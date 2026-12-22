@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+/front
+/back
+/count06
+*.zip
+*.bundle
