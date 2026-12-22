@@ -79,12 +79,16 @@ filename:
     .ifdef system_drive
     .ascii "A:\\"
     .endif
+    .if tool==77
+    .ascii "MKWAT.BIN\0"
+    .else
     .ifdef application_tools
     .ascii "AW"
     .else
     .ascii "TW"
     .endif
     .byte tool,46,66,73,78,0
+    .endif
 loaded:
     mov ax,cs
     add ax,offset paragraphs

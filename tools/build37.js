@@ -14,7 +14,7 @@ function replace(text, before, after) {
     return text.replace(before,after);
 }
 
-function emitter() {
+function emitter(args=process.argv[4]==='--args') {
     // Share the complete E36 reader and validation. Raw function offsets
     // begin at 12, leaving 0 and 8 available as service table indices.
     const dos = application('emit86',false,args?'args':true);
@@ -72,6 +72,7 @@ function build(out, inputs) {
         const raw = stage('emit64',wasm,path.join(seed,'emit64.wasm'));
         executable(name,stage('pack64',raw,path.join(seed,'pack64.wasm')));
     }
+    if (args && process.argv[5]==='--tools') return;
     for (const name of (args?[process.argv[5] || 'greet']:['greet','menu'])) {
         const wasm = fs.readFileSync(path.join(inputs,name.toUpperCase()+'.WAS'));
         const raw = stage('emit64',wasm,path.join(out,'awe64.wasm'));
@@ -79,5 +80,8 @@ function build(out, inputs) {
     }
 }
 
-build(path.resolve(process.argv[2] || path.join(root,'build/e37')),
-      path.resolve(process.argv[3] || path.join(root,'build/e36')));
+if (require.main===module) {
+    build(path.resolve(process.argv[2] || path.join(root,'build/e37')),
+          path.resolve(process.argv[3] || path.join(root,'build/e36')));
+}
+module.exports = {emitter};

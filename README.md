@@ -89,6 +89,8 @@ With Node and GNU ELF binutils configured, run `uv run --locked python tools/bui
 
 ## Working on the compiler
 
+For projects larger than 48 functions, [E41](docs/experiments/E41.md) introduces separate compilation, a native linker and a DOS build utility written in TurboWAT. Run `uv run --locked python tools/build41.py` to stage the 65-function demo and a 1,029-function stress test. On Linux x86-64 run `build/e41/linux/app` to print `A`.
+
 Start at [module.tw](src/frontend/module.tw) for the frontend or [decode.tw](src/backend/decode.tw) for the decoder. The [C seed](seed/) and [bootstrap binaries](bootstrap/) give independent starting points. Platform adapters live in [src/adapters/](src/adapters/).
 
 With Node and uv installed, run `uv run --locked pytest -q -rs` from the repository root. See the [development guide](docs/DEVELOPMENT.md) for optional tools, test groups and build outputs.

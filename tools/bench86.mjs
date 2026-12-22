@@ -21,7 +21,8 @@ const args = order==='args' || order==='args-run';
 const tag = order==='tag' || order==='tag-run';
 const imports = tag || args || order==='imports' || order==='imports-run';
 const input = imports || ['read','read-run','keys','menu'].includes(order);
-const app = input || order==='write' || order==='write-run';
+const link = order==='link' || order==='link-run' || order==='link-big';
+const app = link || input || order==='write' || order==='write-run';
 const dual = app || order==='dual';
 const tight = dual || cross || order==='dos2-17';
 const dos2 = speed || tight || order==='dos2' || order==='probe2';
@@ -36,7 +37,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -135,6 +136,34 @@ if (small) {
                          [guest+'.ELF','build/e24/'+exe]);
             batch.push('TICK '+guest);
         }
+    } else if (order==='link-big') {
+        const dir = 'build/e41/';
+        for (const name of ['AWL.EXE','AWL.BIN','AWP.EXE','AWP.BIN'])
+            files.push({name,data:read(dir+name)});
+        work.push({name:'BIG.LNK',data:read(dir+'BIG.LNK')});
+        batch.push('B:','A:AWL <BIG.LNK >BIG.BIN','if errorlevel 1 goto fail',
+                   'A:AWP <BIG.BIN >BIG.EXE','if errorlevel 1 goto fail');
+        for (const name of ['BIG.BIN','BIG.EXE']) outputs.push([name,dir+name]);
+    } else if (link) {
+        const dir = 'build/e41/';
+        for (const tool of ['MKWAT','AWC','AWL','AWP'])
+            for (const ext of ['.EXE','.BIN'])
+                files.push({name:tool+ext,data:read(dir+tool+ext)});
+        for (const name of ['DEMO.LST','LEFT.TW','RIGHT.TW','MAIN.TW'])
+            work.push({name,data:read(dir+name)});
+        // DOS 2 chains batch files. Append a timing tail to the actual
+        // guest-generated build without keeping another shell in RAM.
+        batch.push('B:','A:MKWAT <DEMO.LST >BUILD.BAT','if errorlevel 1 goto fail',
+                   'COPY /B BUILD.BAT+TAIL.BAT GO.BAT','if errorlevel 1 goto fail','GO.BAT');
+        const tail = ['IF NOT EXIST APP.EXE GOTO BAD'];
+        for (const name of ['BUILD.BAT','LEFT.WAS','RIGHT.WAS','MAIN.WAS','MK1.LNK','APP.BIN','APP.EXE'])
+            outputs.push([name,dir+name]);
+        if (order==='link-run') {
+            tail.push('APP >APP.TXT','if errorlevel 1 goto bad');
+            outputs.push(['APP.TXT',dir+'APP.TXT']);
+        }
+        tail.push('A:TICK >B:END.TIM','goto finished',':bad','A:TICK >B:FAIL.TIM',':finished','');
+        work.push({name:'TAIL.BAT',data:Buffer.from(tail.join('\r\n'))});
     } else if (app) {
         const dir = tag?'build/e40/':args?'build/e39/':imports?'build/e38/':input?'build/e36/':'build/e35/';
         const program = tag?'TAG':args?'GREET':imports || order==='menu'?'MENU':input?'GREET':'HELLO';
@@ -312,7 +341,7 @@ const box = spawn(process.env.BOX86, ['-P',vm,'-L',path.join(vm,'log.txt')],{std
 console.log(machine,variant,order,vm,'PID',box.pid);
 const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
 process.once('SIGINT',stop);
-const runs = imports ? 5 : app ? 2 : small ? (probe?0:8) : bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
+const runs = link ? 6 : imports ? 5 : app ? 2 : small ? (probe?0:8) : bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
 const deadline = Date.now() + (xt ? 100000+190000*runs : 30000+35000*runs);
 if (bootstrap || small) console.log('Initial data bytes',allocation(floppy));
 let times = '';

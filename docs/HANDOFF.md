@@ -1,4 +1,6 @@
-# Where things stand after E40
+# Where things stand after E41
+
+[E41](experiments/E41.md) adds MKWAT and AWL. Run `uv run --locked python tools/build41.py` to stage a multi-unit DOS and Linux build. The compiler still sees up to 48 functions and imports at once. AWL resolves earlier units and reuses that space. Use the E40 single-file path for ordinary applications.
 
 [E40](experiments/E40.md) lets a program use arguments, input and output together. Run `uv run --locked python tools/build40.py` for TAG and the matching tools. Import declarations now share space for external names. The DOS compiler has 17 bytes left in its code slot.
 
