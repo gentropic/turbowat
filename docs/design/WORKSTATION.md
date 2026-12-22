@@ -6,6 +6,14 @@ cover two emulated 360 KiB drives.
 
 ## Small libraries
 
+**libwat** is the proposed portable standard library. Write it in
+TurboWAT where practical. Applications call library routines, and a
+small platform interface connects them to DOS, Linux, UEFI, PicoCalc
+or the web. Keep the core usable without libc, a heap or floating point.
+Document code size, stack, buffers and required host services for each
+routine. Let programs query optional capabilities and provide simple
+fallbacks. A future WASI adapter could reuse these routines.
+
 Start with command-line arguments. The current [DOS filter adapter](../../src/adapters/twc.s)
 copies the command tail into temporary storage. The [8086 emitter](../../src/backend/emit86.tw)
 reads one optimization flag before reusing that space. Applications need
@@ -20,16 +28,38 @@ missing values, malformed quotes and the exact buffer limit.
 
 | Candidate | First uses |
 | --- | --- |
-| `args` | Filenames, flags, option values and help |
-| `io` | Standard input, output and diagnostics |
-| `str` | Byte strings, comparisons and integer conversion |
-| `file` | Open, read, write, seek and close |
-| `screen` | Cursor, colored cells and key events |
-| `gfx` | Pixels, lines, rectangles, bitmaps and fonts |
-| `ui` | Menus, dialogs, windows and shared controls |
+| `libwat.core` | Memory, byte strings, comparisons and conversions |
+| `libwat.args` | Filenames, flags, option values and help |
+| `libwat.io` | Streams, formatting and diagnostics |
+| `libwat.fs` | Files and directories |
+| `libwat.math` | Integer and fixed-point mathematics |
+| `libwat.time` | Clocks and timers |
+| `libwat.screen` | Cursor, colored cells and key events |
+| `libwat.gfx` | Pixels, lines, rectangles, bitmaps and fonts |
+| `libwat.ui` | Menus, dialogs, windows and shared controls |
 
 Keep each library optional. Measure the code and workspace cost of using
 one routine. Aim to include only the routines a program needs.
+
+## Bootable workstations
+
+Try an x86-64 UEFI application under QEMU with OVMF. Put the entry
+image at `EFI/BOOT/BOOTX64.EFI` on removable media and keep `BIN`,
+`LIB`, `SRC`, `EXAMPLES` and `MANUAL` under `TURBOWAT/`. Stay in boot
+services while using firmware console, graphics, memory and file protocols.
+Start with a greeting, then load a file and return cleanly to firmware.
+Measure on actual machines before claiming compatibility.
+
+Test unsigned development builds with Secure Boot off in the virtual
+machine. For deployment with Secure Boot enabled, plan for an image
+signed by a key the owner has enrolled, an already trusted signing
+authority, or a trusted loader that explicitly verifies our image.
+Document the trust requirements for each tested configuration.
+
+Also explore a small Linux kernel and initramfs with a TurboWAT shell,
+editor, compiler and debugger. Running as PID 1 needs process creation,
+child reaping, signal handling and orderly shutdown. Develop those
+services separately from ordinary Linux application support.
 
 ## Display adapters
 

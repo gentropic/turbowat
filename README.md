@@ -57,6 +57,8 @@ The native `twc`, `twe64` and `twp64` programs read standard input and write sta
 
 A [48 KiB PC running MS-DOS 2.00 in 86Box](docs/experiments/E25.md) also produced all four Linux executables from source. On Linux, the floppy-built tools reproduced every executable byte for byte.
 
+The [Linux application tools](docs/experiments/E37.md) run the same interactive Wasm programs as DOS. After preparing the E36 examples below, run `node tools/build37.js` and try `build/e37/menu` on Linux x86-64. Enter `1`, `2`, then `q` to quit.
+
 ## Build the DOS toolchain
 
 Run `node tools/build11.js` to turn the saved Wasm frontend and the TurboWAT sources into three DOS filters in `build/e11/`. TWC compiles source to Wasm, TWE emits 8086 code and TWP wraps a callable filter in a DOS executable. The [E11 guide](docs/design/E11.md) shows how to repeat the build entirely on DOS.
