@@ -114,11 +114,19 @@ The [48 KiB DOS workstation](docs/experiments/E34.md) keeps the system and seed 
 
 The [application emitter and packager](docs/experiments/E35.md) bind `platform.write` on DOS. The 48 KiB PC compiled a WABT-built module without its source. The resulting EXE printed across the 64 KiB boundary on a 176 KiB XT.
 
+## E36 · Interactive DOS programs
+
+The [input experiment](docs/experiments/E36.md) adds `platform.read` for console and redirected input. An emulated XT ran a greeting and a [numbered menu](examples/menu.tw) that responds to repeated choices.
+
 ## Workstation direction
 
 We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.
 
-Extend the existing platform imports to the self-hosted backends. Start with portable input and output for interactive programs, then explore files and screen control.
+Bring the same stream I/O contract to Linux and teach the self-hosted frontend to declare imports directly. Keep redirected input and output usable for scripts and tests.
+
+For full-screen text programs, explore individual key events, cursor positioning, colored character cells and bounded updates. Try a menu with arrow keys, a highlighted selection, Enter to choose and Escape to return. Reuse the controls for dialogs, a file browser and an editor. Restore the screen and keyboard state on exit.
+
+Explore pixel graphics separately. Start with drawing lines, rectangles, text and small bitmaps. Measure display memory and redraw costs on each target before requiring a framebuffer.
 
 The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2350)**. The **RP2350-PiZero** is a possible desktop counterpart. Defer board-specific implementation until hardware is available. Start with a shared text editor and shell design that can adapt to different screen sizes, keyboard drivers and storage. Keep optional external RAM out of the minimum requirements. Validate the real peripherals and memory budget on each board before claiming support.
 

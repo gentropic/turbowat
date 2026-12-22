@@ -1,0 +1,44 @@
+// Build36 replaces these two stubs with platform imports in the Wasm.
+fn read(p:i32,n:i32) -> i32 { return -1 }
+fn write(p:i32,n:i32) -> i32 { return -1 }
+
+// A one-digit counter. Display the last decimal digit after each choice.
+fn prompt(value:i32) -> i32 {
+    store8(0,48+value)
+    return write(0,25)!=25
+}
+
+export fn run(seed:i32) -> i32 {
+    let value = 0
+    let done = 0
+    let error = 0
+    let n = 0
+    let i = 0
+    let key = 0
+    store32(0,0x207c2030)  // "0 | "
+    store32(4,0x312b3a31)  // "1:+1"
+    store32(8,0x3a322020)  // "  2:"
+    store32(12,0x20203278) // "x2  "
+    store32(16,0x75713a51) // "Q:qu"
+    store32(20,0x3e207469) // "it >"
+    store8(24,32)
+    error = prompt(value)
+    while !(done|error) {
+        n = read(32,64)
+        error = n<0
+        done = n==0
+        i = 0
+        while (i<n) & !(done|error) {
+            key = load8(32+i)
+            i = i+1
+            done = (key==81) | (key==113)
+            if (key==49) | (key==50) {
+                if key==49 { value = value+1 }
+                else { value = value*2 }
+                if value>=10 { value = value-10 }
+                error = prompt(value)
+            }
+        }
+    }
+    return error
+}

@@ -73,6 +73,8 @@ With [two 360 KiB drives](docs/experiments/E34.md), the same 48 KiB PC rebuilt a
 
 The [E35 application tools](docs/experiments/E35.md) turn a precompiled Wasm module importing `platform.write` into a standalone DOS program. A 48 KiB PC built the 672-byte executable and a 176 KiB XT ran it. The [example](examples/write.wat) prints `Hello, world!` from a buffer spanning both Wasm pages.
 
+For [interactive DOS programs](docs/experiments/E36.md), run `uv run --locked python tools/build36.py` with GNU ELF binutils and WABT configured. Try `build/e36/MENU.EXE` under DOS. Enter `1` to increment the digit, `2` to double it or `Q` to quit. The [menu](examples/menu.tw) uses the new `platform.read` service and also accepts redirected input.
+
 ## Working on the compiler
 
 Start at [module.tw](src/frontend/module.tw) for the frontend or [decode.tw](src/backend/decode.tw) for the decoder. The [C seed](seed/) and [bootstrap binaries](bootstrap/) give independent starting points. Platform adapters live in [src/adapters/](src/adapters/).

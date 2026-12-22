@@ -2,6 +2,9 @@
 .code16
 .arch i8086
 .text
+    .ifdef interactive
+    .set write_only,1
+    .endif
 start:
     cld
     mov ax,cs
@@ -106,6 +109,57 @@ done:
     ret 8
     .ifdef write_only
     .org 160
+    .ifdef interactive
+// Validate the entire destination before consuming stdin. DOS sees a
+// contiguous buffer even when the Wasm destination straddles two pages.
+host_read:
+    push bp
+    mov bp,sp
+    push ds
+    push es
+    cmp word ptr [bp+6],0
+    jne bad
+    mov cx,[bp+4]
+    dec cx
+    cmp cx,254
+    ja bad
+    mov di,[bp+8]
+    mov dx,[bp+10]
+    cmp dx,1
+    ja bad
+    jb valid
+    mov ax,cx
+    add ax,di
+    jc bad
+valid:
+    inc cx
+    push cs
+    pop ds
+    mov dx,offset buffer
+    xor bx,bx
+    mov ah,0x3f
+    int 0x21
+    jc bad
+    cmp ax,[bp+4]
+    ja bad
+    mov cx,ax
+    xor dx,dx
+    jcxz done
+    mov si,offset buffer
+    mov di,[bp+8]
+    cmp word ptr [bp+10],0
+    jne scatter
+    mov es,[bp-2]
+scatter:
+    movsb
+    or di,di
+    jnz next
+    mov es,[bp-4]
+next:
+    loop scatter
+    jmp done
+    .org 256
+    .endif
 buffer: .zero 256
 application:
     .else

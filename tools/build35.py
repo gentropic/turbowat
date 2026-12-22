@@ -5,9 +5,9 @@ import subprocess
 from build18 import ROOT, TOOLS, loader, stage
 
 
-def application(folder):
+def application(folder, *, io=False):
     folder.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['node', ROOT/'tools/app35.js', folder], check=True)
+    subprocess.run(['node', ROOT/'tools/app35.js', folder, *(['--io'] if io else [])], check=True)
     for key in 'EP':
         name = folder/('AW'+key)
         wasm = stage('twc.js', name.with_suffix('.TW').read_bytes())

@@ -17,7 +17,8 @@ const study = order==='speed-calls';
 const speed = bounds || order==='speed' || reverse || study;
 const bench = bounds ? 'build/e33/timing/' : study ? 'build/e26/calls/' : 'build/e26/';
 const cross = order==='linux64';
-const app = order==='write' || order==='write-run';
+const input = ['read','read-run','keys','menu'].includes(order);
+const app = input || order==='write' || order==='write-run';
 const dual = app || order==='dual';
 const tight = dual || cross || order==='dos2-17';
 const dos2 = speed || tight || order==='dos2' || order==='probe2';
@@ -32,7 +33,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -132,16 +133,25 @@ if (small) {
             batch.push('TICK '+guest);
         }
     } else if (app) {
-        const dir = 'build/e35/';
+        const dir = input?'build/e36/':'build/e35/';
+        const program = order==='menu'?'MENU':input?'GREET':'HELLO';
         for (const name of ['AWE.EXE','AWE.BIN','AWP.EXE','AWP.BIN'])
             files.push({name,data:read(dir+name)});
-        work.push({name:'HELLO.WAS',data:read(dir+'HELLO.WAS')});
-        batch.push('B:', 'A:AWE <HELLO.WAS >HELLO.BIN','if errorlevel 1 goto fail',
-                   'A:AWP <HELLO.BIN >HELLO.EXE','if errorlevel 1 goto fail');
-        outputs.push(['HELLO.BIN',dir+'HELLO.BIN'],['HELLO.EXE',dir+'HELLO.EXE']);
-        if (order==='write-run') {
-            batch.push('HELLO >HELLO.TXT','if errorlevel 1 goto fail');
-            outputs.push(['HELLO.TXT',dir+'HELLO.TXT']);
+        work.push({name:program+'.WAS',data:read(dir+program+'.WAS')});
+        batch.push('B:', `A:AWE <${program}.WAS >${program}.BIN`,'if errorlevel 1 goto fail',
+                   `A:AWP <${program}.BIN >${program}.EXE`,'if errorlevel 1 goto fail');
+        for (const ext of ['.BIN','.EXE']) outputs.push([program+ext,dir+program+ext]);
+        if (order==='menu') {
+            files.push({name:'CHOICES.COM',data:read(dir+'CHOICES.COM')});
+            batch.push('A:CHOICES','if errorlevel 1 goto fail','MENU >MENU.TXT','if errorlevel 1 goto fail');
+            outputs.push(['MENU.TXT',dir+'MENU.TXT']);
+        } else if (order==='keys') {
+            files.push({name:'KEYS.COM',data:read(dir+'KEYS.COM')});
+            batch.push('A:KEYS','if errorlevel 1 goto fail','GREET >CONSOLE.TXT','if errorlevel 1 goto fail');
+        } else if (order.endsWith('-run')) {
+            if (input) work.push({name:'NAME.TXT',data:read(dir+'NAME.TXT')});
+            batch.push(program+(input?' <NAME.TXT':'')+' >'+program+'.TXT','if errorlevel 1 goto fail');
+            outputs.push([program+'.TXT',dir+program+'.TXT']);
         }
     } else if (dual) {
         const stage = (disk,drive,name) => disk.push({name,data:read('build/e34/'+drive+'/'+name)});
@@ -327,6 +337,11 @@ try {
     }
 }
 const ticks = Object.fromEntries(times.trim().split(/\r?\n/).map(line=>line.split(' ')));
+if (order==='keys') {
+    const consoleText = file(result,'CONSOLE.TXT')?.toString('ascii');
+    console.log('Console output',JSON.stringify(consoleText));
+    if (consoleText!=='Name? Hi, Ada!') throw Error('Console mismatch');
+}
 if (emit) {
     const directory = small ? '' : bootstrap ? builds[variant] : calls ? 'build/e10/' : 'build/';
     for (const [guest,host] of outputs) {
