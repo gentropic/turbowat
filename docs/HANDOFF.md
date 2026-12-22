@@ -1,8 +1,8 @@
-# Where things stand after E27
+# Where things stand after E28
 
 The frontend in [module.tw](../src/frontend/module.tw) can compile its own source. The decoder in [decode.tw](../src/backend/decode.tw) can inspect the resulting module and its own binary. Both use the same 28 Wasm opcodes.
 
-[emit86.tw](../src/backend/emit86.tw) emits baseline, compact, dense and arithmetic-optimized 8086 images. [pack86.tw](../src/backend/pack86.tw) wraps a trusted filter in a DOS executable. Run `node tools/build11.js -Oz` to build the [dense toolchain](design/E13.md) from the saved Wasm frontend. Its three executables total 33,152 bytes.
+[emit86.tw](../src/backend/emit86.tw) emits baseline, compact, dense and optimized 8086 images. [pack86.tw](../src/backend/pack86.tw) wraps a trusted filter in a DOS executable. Run `node tools/build11.js -Oz` to build the [dense toolchain](design/E13.md) from the saved Wasm frontend. Its three executables total 32,768 bytes.
 
 The original three modes reproduced the toolchain and ran the rebuilt tools on the [emulated XT](experiments/E14.md). The dense run finished in 306.59 guest seconds including disk I/O. [back.c](../seed/back.c) remains the independent reference and supplies the segmented mode.
 
@@ -24,7 +24,9 @@ The [E20 compiler loader](experiments/E20.md) selects scratch storage from the r
 
 [E25](experiments/E25.md) built the Linux tools and example on a booted 48 KiB PC. The 16 output checks passed, and all four Linux files reproduced on x86-64. [E26](experiments/E26.md) measures execution on the 640 KiB XT. Compact took 8–11 times as long as Watcom C with 32-bit variables on the four kernels. Use the raw BIOS ticks and keep the calls example unchanged as a baseline.
 
-[E27](experiments/E27.md) adds opt-in `-O2` arithmetic optimization. The calls example took 32% less time than compact on the XT. The dense emitter still fits the 48 KiB PC rebuild, leaving 1,190 bytes in its 16 KiB slot. Keep the small rebuild on `-Oz`. Use the additional TWE2.EXE loader for optimized output from that same dense emitter.
+[E27](experiments/E27.md) adds opt-in `-O2` arithmetic optimization. The calls example took 32% less time than compact on the XT.
+
+[E28](experiments/E28.md) keeps one operand in DX:AX and addresses arguments in place. All four kernels took 11–35% less time than E27 on the emulated XT. The streaming emitter has 986 bytes free in its 16 KiB code slot. Keep the small rebuild on `-Oz`. Use the additional TWE2.EXE loader for optimized output from that same dense emitter.
 
 The earlier timing work measured a different workload. In the [86Box benchmark](experiments/E07.6.md), the dense frontend took about 2.5% longer than compact to compile itself on an emulated XT, excluding disk I/O. Its DOS executable is about half the size. Physical hardware timing is still an open question.
 

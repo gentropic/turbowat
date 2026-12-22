@@ -1,7 +1,9 @@
-// E27. Import-free Wasm to raw 8086. Modes 0 to 2 match back.c. Mode 3 optimizes arithmetic.
+// E28. Import-free Wasm to raw 8086. Modes 0 to 2 match back.c. Mode 3 optimizes arithmetic.
 // Standalone E07 reader: first error wins, subranges cannot cross their parent.
+fn ok() -> i32 { return !load32(16) }
+
 fn fail(code:i32) -> i32 {
-    if !load32(16) {
+    if ok() {
         store32(16,code)
         store32(28,load32(12)-load32(0))
     }
@@ -12,7 +14,7 @@ fn fail(code:i32) -> i32 {
 fn read() -> i32 {
     const p = load32(12)
     let x = 0
-    if !load32(16) {
+    if ok() {
         if p>=load32(24) { x = fail(2) }
         else {
             x = load8(p)
@@ -38,7 +40,7 @@ fn leb(signed:i32) -> i32 {
     let i = 0
     let more = 1
     let high = 0
-    while more & !load32(16) {
+    while more & ok() {
         b = read()
         i = i+1
         more = b>=128
@@ -67,7 +69,7 @@ fn region() -> i32 {
     const p = load32(12)
     let z = 0
     if (size<0) | (size>load32(24)-p) { z = fail(6) }
-    if !load32(16) { store32(24,p+size) }
+    if ok() { store32(24,p+size) }
     return z
 }
 
@@ -83,26 +85,38 @@ fn section(id:i32) -> i32 {
     return region()
 }
 
+// Check fixed four-byte strings in wire order. Keep the first bad offset.
+fn expectFour(x:i32) -> i32 {
+    let i = 0
+    let z = 0
+    while i<4 {
+        z = expect(x&255)
+        x = x>>8
+        i = i+1
+    }
+    return z
+}
+
+fn requireCount(n:i32) -> i32 {
+    let z = 0
+    if bounded(n)!=n { z = fail(7) }
+    return z
+}
+
 fn header(end:i32) -> i32 {
-    let z = expect(0)
+    let z = expectFour(0x6d736100) // Wasm magic
     let i = 0
     let j = 0
     let types = 0
     let count = 0
     let a = 0
     let seen = 0
-    z = expect(97)
-    z = expect(115)
-    z = expect(109)
-    z = expect(1)
-    z = expect(0)
-    z = expect(0)
-    z = expect(0)
+    z = expectFour(1) // version
     z = section(1)
     // Borrow the control stack until all signatures have been resolved.
     types = bounded(48)
     if !types { z = fail(7) }
-    while (i<types) & !load32(16) {
+    while (i<types) & ok() {
         z = expect(96)
         a = bounded(8)
         store8(36+i,a)
@@ -111,7 +125,7 @@ fn header(end:i32) -> i32 {
             z = expect(127)
             j = j+1
         }
-        if bounded(1)!=1 { z = fail(7) }
+        z = requireCount(1)
         z = expect(127)
         i = i+1
     }
@@ -120,28 +134,25 @@ fn header(end:i32) -> i32 {
     count = bounded(48)
     if !count { z = fail(7) }
     i = 0
-    while (i<count) & !load32(16) {
+    while (i<count) & ok() {
         store8(292+i,load8(36+bounded(types-1)))
         i = i+1
     }
     if load8(291+count)!=1 { z = fail(7) }
     z = leave(end)
     z = section(5)
-    if bounded(1)!=1 { z = fail(7) }
+    z = requireCount(1)
     z = expect(1)
-    if bounded(2)!=2 { z = fail(7) }
-    if bounded(2)!=2 { z = fail(7) }
+    z = requireCount(2)
+    z = requireCount(2)
     z = leave(end)
     z = section(7)
-    if bounded(2)!=2 { z = fail(7) }
+    z = requireCount(2)
     i = 0
-    while (i<2) & !load32(16) {
+    while (i<2) & ok() {
         a = bounded(6)
         if (a==6) & !(seen&1) {
-            z = expect(109)
-            z = expect(101)
-            z = expect(109)
-            z = expect(111)
+            z = expectFour(0x6f6d656d) // memo
             z = expect(114)
             z = expect(121)
             z = expect(2)
@@ -149,10 +160,7 @@ fn header(end:i32) -> i32 {
             seen = seen+1
         } else {
             if (a!=3) | ((seen&2)!=0) { z = fail(7) }
-            z = expect(114)
-            z = expect(117)
-            z = expect(110)
-            z = expect(0)
+            z = expectFour(0x006e7572) // run, function
             if bounded(47)!=count-1 { z = fail(7) }
             seen = seen+2
         }
@@ -164,10 +172,12 @@ fn header(end:i32) -> i32 {
     return count
 }
 
+fn cursor() -> i32 { return load32(20) }
+
 fn put(b:i32) -> i32 {
-    const p = load32(20)
+    const p = cursor()
     let z = 0
-    if !load32(16) {
+    if ok() {
         if p>=load32(4)+load32(8) { z = fail(12) }
         else {
             store8(p,b)
@@ -209,25 +219,30 @@ fn literal(x:i32,dense:i32) -> i32 {
     return z
 }
 
+// Two BP-relative instructions, one for each half of a slot.
+fn slotPair(lo:i32,hi:i32,d:i32) -> i32 {
+    let z = pair(lo)
+    z = put(d)
+    z = pair(hi)
+    return put(d+2)
+}
+
 fn getslot(d:i32) -> i32 {
+    // Push the high half first.
     let z = pair(0xff76)
     z = put(d+2)
     z = pair(0xff76)
     return put(d)
 }
 
-fn setslot(d:i32,dense:i32) -> i32 {
+fn setslot(d:i32,dense:i32,hot:i32) -> i32 {
     let z = 0
-    if dense {
-        z = pair(0x8f46)
-        z = put(d)
-        z = pair(0x8f46)
-    } else {
-        z = four(0x585a8946)
-        z = put(d)
-        z = pair(0x8956)
+    if dense { z = slotPair(0x8f46,0x8f46,d) }
+    else {
+        if !hot { z = pair(0x585a) }
+        z = slotPair(0x8946,0x8956,d)
     }
-    return put(d+2)
+    return z
 }
 
 fn frame(args:i32,slots:i32,dense:i32) -> i32 {
@@ -247,22 +262,22 @@ fn frame(args:i32,slots:i32,dense:i32) -> i32 {
         z = put(4*slots)
         while i<args {
             z = getslot(4*(args-i))
-            z = setslot(-4*(i+1),0)
+            z = setslot(-4*(i+1),0,0)
             i = i+1
         }
         while i<slots {
             z = literal(0,0)
-            z = setslot(-4*(i+1),0)
+            z = setslot(-4*(i+1),0,0)
             i = i+1
         }
     }
     return z
 }
 
-fn binary(op:i32) -> i32 {
+fn math(op:i32) -> i32 {
     let cc = 0
-    // Pop right into CX:BX and left into DX:AX.
-    let z = four(0x5b59585a)
+    // Right in CX:BX, left and result in DX:AX.
+    let z = 0
     if op==106 { z = four(0x01d811ca) } // ADD, ADC
     if op==107 { z = four(0x29d819ca) } // SUB, SBB
     if op==108 {
@@ -301,6 +316,12 @@ fn binary(op:i32) -> i32 {
         z = put(0x70+(cc^1))
         z = pair(0x0140)
     }
+    return z
+}
+
+fn binary(op:i32) -> i32 {
+    let z = four(0x5b59585a)
+    z = math(op)
     return pair(0x5250)
 }
 
@@ -370,11 +391,11 @@ fn operation(op:i32,dense:i32) -> i32 {
         start = load8(slot)+256*load8(slot+1)
         z = put(0xe8)
         if start {
-            z = word(base+start-load32(20)-2)
+            z = word(base+start-cursor()-2)
             emit = 0
         } else {
             z = four(0x0200eb00)
-            start = load32(20)-base
+            start = cursor()-base
             store8(slot,start)
             store8(slot+1,start>>8)
             z = put(0x5e)
@@ -385,9 +406,9 @@ fn operation(op:i32,dense:i32) -> i32 {
         else { z = binary(op) }
         if dense & !offset {
             z = pair(0xffe6)
-            span = load32(20)-base-start
+            span = cursor()-base-start
             if span>127 { z = fail(14) }
-            if !load32(16) { store8(base+start-1,span) }
+            if ok() { store8(base+start-1,span) }
         }
     }
     return z
@@ -402,18 +423,24 @@ fn branch(test:i32) -> i32 {
         z = pair(0x7503)
     }
     z = put(0xe9)
-    p = load32(20)
+    p = cursor()
     z = word(0)
     return p
 }
 
 fn patch(p:i32,target:i32) -> i32 {
     const distance = target-p-2
-    if !load32(16) {
+    if ok() {
         store8(p,distance)
         store8(p+1,distance>>8)
     }
     return 0
+}
+
+fn checkStack(invalid:i32) -> i32 {
+    let z = 0
+    if invalid { z = fail(9) }
+    return z
 }
 
 // Frame: 1 for then, 2 for else, or the absolute loop head (always >=36).
@@ -430,15 +457,15 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
     }
     if (op==2) | (op==4) {
         if (level>=32) | ((tag>2) & !exit) { z = fail(10) }
-        if sp!=(op==4) { z = fail(9) }
+        z = checkStack(sp!=(op==4))
         z = expect(64)
         if op==2 {
             z = expect(3)
             z = expect(64)
         }
-        if !load32(16) {
+        if ok() {
             if op==2 {
-                store32(p,load32(20))
+                store32(p,cursor())
                 store32(p+4,0)
             } else {
                 store32(p,1)
@@ -455,13 +482,13 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
                 store32(p-4,branch(1))
             }
         } else {
-            if sp { z = fail(9) }
+            z = checkStack(sp)
             if op==5 {
                 if tag!=1 { z = fail(10) }
                 else {
                     store32(p-8,2)
                     store32(p-4,branch(0))
-                    z = patch(exit,load32(20))
+                    z = patch(exit,cursor())
                 }
             } else {
                 if op==12 {
@@ -473,7 +500,7 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
                 } else {
                     if (op!=11) | !tag | (tag>2) { z = fail(10) }
                 }
-                z = patch(exit,load32(20))
+                z = patch(exit,cursor())
                 next = level-1
             }
         }
@@ -483,16 +510,16 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
 
 // A prior entry fits in a 16-bit segment offset even if the output
 // buffer itself starts on the second page. No call-site list is needed.
-fn invoke(f:i32,sp:i32) -> i32 {
+fn invoke(f:i32,sp:i32,fast:i32) -> i32 {
     const callee = bounded(f-1)
     const args = load8(292+callee)
     const p = 340+2*callee
     let z = 0
-    if sp<args { z = fail(9) }
-    if !load32(16) {
+    z = checkStack(sp<args)
+    if ok() {
         z = put(0xe8)
-        z = word(load32(4)+load8(p)+256*load8(p+1)-load32(20)-2)
-        z = pair(0x5250)
+        z = word(load32(4)+load8(p)+256*load8(p+1)-cursor()-2)
+        if !fast { z = pair(0x5250) }
     }
     return sp-args+1
 }
@@ -521,35 +548,28 @@ fn increment(d:i32) -> i32 {
 fn immediate(op:i32,x:i32) -> i32 {
     let z = 0
     if op==108 {
-        if !x {
-            // Discard the value, never its producer.
-            z = four(0x585a31c0)
-            z = pair(0x5050)
-        } else {
+        if !x { z = four(0x31c031d2) }
+        else {
             if (x<0) | (x>16) | ((x & (x-1))!=0) {
-                z = literal(x,0)
-                z = binary(op)
+                z = put(0xbb)
+                z = word(x)
+                z = put(0xb9)
+                z = word(x>>16)
+                z = math(108)
             } else {
-                if x>1 {
-                    z = pair(0x585a)
-                    while x>1 {
-                        // Double DX:AX, propagating carry across the word boundary.
-                        z = four(0x01c011d2)
-                        x = x>>1
-                    }
-                    z = pair(0x5250)
+                while x>1 {
+                    z = four(0x01c011d2)
+                    x = x>>1
                 }
             }
         }
     } else {
         if x {
             if op==107 { x = 0-x }
-            z = pair(0x585a)
             z = put(0x05)
             z = word(x)
             z = pair(0x81d2)
             z = word(x>>16)
-            z = pair(0x5250)
         }
     }
     return z
@@ -557,9 +577,10 @@ fn immediate(op:i32,x:i32) -> i32 {
 
 fn body(f:i32,mode:i32) -> i32 {
     const dense = mode==2
+    const fast = mode==3
     const parent = load32(24)
     const args = load8(292+f)
-    const entry = load32(20)-load32(4)
+    const entry = cursor()-load32(4)
     let z = region()
     let groups = bounded(24)
     let slots = args
@@ -573,45 +594,44 @@ fn body(f:i32,mode:i32) -> i32 {
     let state = 0
     let saved = 0
     let value = 0
+    let hot = 0
     let held = 0
     let left = 0
     let right = 0
-    while (groups>0) & !load32(16) {
+    while (groups>0) & ok() {
         slots = slots+bounded(24-slots)
         z = expect(127)
         groups = groups-1
     }
     store8(340+2*f,entry)
     store8(341+2*f,entry>>8)
-    z = frame(args,slots,dense)
-    while !done & !load32(16) {
+    z = frame(args,slots,mode>=2)
+    while !done & ok() {
         if pending<0 { op = read() }
         else {
             op = pending
             pending = -1
         }
-        if (op==32) | (op==33) {
-            d = bounded(slots-1)-args*dense
+        if (op&-2)==32 {
+            d = bounded(slots-1)-args*(mode>=2)
             if d<0 { d = -4*d }
             else { d = -4*(d+1) }
         }
         if op==65 { value = leb(1) }
-        // If the increment pattern breaks, let the constant path finish it.
-        if (mode==3) & (state==2) & (op!=106) {
-            z = getslot(saved)
-            state = 0
-            held = 1
-            right = 1
-        }
-        // On mismatch, emit the prefix and process this opcode normally.
-        // All paths below keep exactly the original Wasm stack accounting.
+        // The pending increment prefix and the literal queue never overlap.
         if state {
             if !(((state==1) & (op==65) & (value==1)) |
                  ((state==2) & (op==106)) |
                  ((state==3) & (op==33) & (d==saved))) {
-                if (mode==3) & (state==3) {
-                    z = getslot(saved)
-                    z = immediate(106,1)
+                if fast {
+                    if hot { z = pair(0x5250) }
+                    z = slotPair(0x8b46,0x8b56,saved)
+                    hot = 1
+                    if state==3 { z = immediate(106,1) }
+                    if state==2 {
+                        held = 1
+                        right = 1
+                    }
                 } else { z = flush(state,saved,dense) }
                 state = 0
             }
@@ -629,13 +649,26 @@ fn body(f:i32,mode:i32) -> i32 {
                     op = 65
                 }
             } else {
+                if hot { z = pair(0x5250) }
+                hot = 0
                 if held==2 { z = literal(left,0) }
                 z = literal(right,0)
                 held = 0
             }
         }
+        // Spill before calls, memory and control boundaries. A final return
+        // consumes DX:AX directly. Deferred gets and literals need no spill yet.
+        if hot & ((op<=16) | ((op>33) & (op<70) & (op!=65))) {
+            if (op!=11) | level {
+                z = pair(0x5250)
+                hot = 0
+            }
+        }
         if op<=16 {
-            if op==16 { sp = invoke(f,sp) }
+            if op==16 {
+                sp = invoke(f,sp,fast)
+                hot = fast
+            }
             else {
                 if (op==11) & !level { done = 1 }
                 else {
@@ -646,7 +679,7 @@ fn body(f:i32,mode:i32) -> i32 {
                 }
             }
         } else {
-            if (op==32) | (op==33) {
+            if (op&-2)==32 {
                 if op==32 {
                     sp = sp+1
                     if mode {
@@ -654,17 +687,20 @@ fn body(f:i32,mode:i32) -> i32 {
                         saved = d
                     } else { z = getslot(d) }
                 } else {
-                    if !sp { z = fail(9) }
+                    z = checkStack(!sp)
                     sp = sp-1
                     if state {
                         z = increment(d)
                         state = 0
-                    } else { z = setslot(d,dense) }
+                    } else {
+                        z = setslot(d,dense,hot)
+                        hot = 0
+                    }
                 }
             } else {
                 if (op==40) | (op==45) | (op==54) | (op==58) {
                     wr = (op==54) | (op==58)
-                    if sp<1+wr { z = fail(9) }
+                    z = checkStack(sp<1+wr)
                     sp = sp-2*wr
                     z = operation(op,dense)
                 } else {
@@ -672,8 +708,12 @@ fn body(f:i32,mode:i32) -> i32 {
                         sp = sp+1
                         if state { state = 2 }
                         else {
-                            if mode==3 {
-                                if held==2 { z = literal(left,0) }
+                            if fast {
+                                if held==2 {
+                                    if hot { z = pair(0x5250) }
+                                    hot = 0
+                                    z = literal(left,0)
+                                }
                                 else { held = held+1 }
                                 left = right
                                 right = value
@@ -687,20 +727,29 @@ fn body(f:i32,mode:i32) -> i32 {
                                 level = control(13,level,sp)
                                 sp = 0
                             } else {
-                                if !sp | (sp==64) { z = fail(9) }
+                                z = checkStack(!sp | (sp==64))
                                 z = literal(0,dense)
                                 z = operation(70,dense)
                             }
                         } else {
                             if ((op>=70) & (op<=72)) | (op==74) | (op==76) | (op==78) |
                                ((op>=106) & (op<=108)) | ((op>=113) & (op<=115)) | (op==117) {
-                                if sp<2 { z = fail(9) }
+                                z = checkStack(sp<2)
                                 sp = sp-1
                                 if state { state = 3 }
                                 else {
-                                    if held {
-                                        z = immediate(op,right)
-                                        held = 0
+                                    if fast {
+                                        if held {
+                                            if !hot { z = pair(0x585a) }
+                                            z = immediate(op,right)
+                                            held = 0
+                                        } else {
+                                            if hot { z = four(0x89c389d1) }
+                                            else { z = pair(0x5b59) }
+                                            z = pair(0x585a)
+                                            z = math(op)
+                                        }
+                                        hot = 1
                                     } else { z = operation(op,dense) }
                                 }
                             } else { z = fail(8) }
@@ -709,15 +758,21 @@ fn body(f:i32,mode:i32) -> i32 {
                 }
             }
         }
-        if sp>64 { z = fail(9) }
+        z = checkStack(sp>64)
         if sp>load32(32) { store32(32,sp) }
     }
-    if sp!=1 { z = fail(9) }
+    z = checkStack(sp!=1)
     z = leave(parent)
     // Pop DX:AX, restore SP and BP, return and discard the arguments.
-    z = four(0x585a89ec)
+    if !hot { z = pair(0x585a) }
+    z = pair(0x89ec)
     z = pair(0x5dc2)
     return word(4*args)
+}
+
+fn skipSpace(p:i32,end:i32) -> i32 {
+    while (p<end) & ((load8(p)==32) | (load8(p)==9)) { p = p+1 }
+    return p
 }
 
 // A host may supply a length-prefixed DOS command tail at 36, tagged
@@ -729,7 +784,7 @@ fn options() -> i32 {
     if load32(12)==0x4f540000 {
         if end>164 { mode = -1 }
         else {
-            while (p<end) & ((load8(p)==32) | (load8(p)==9)) { p = p+1 }
+            p = skipSpace(p,end)
             if p<end {
                 if (end-p<3) | (load8(p)!=45) | (load8(p+1)!=79) { mode = -1 }
                 else {
@@ -743,7 +798,7 @@ fn options() -> i32 {
                     }
                 }
                 p = p+3
-                while (p<end) & ((load8(p)==32) | (load8(p)==9)) { p = p+1 }
+                p = skipSpace(p,end)
                 if p!=end { mode = -1 }
             }
         }
@@ -775,7 +830,7 @@ export fn run(n:i32) -> i32 {
        ((src<out+cap) & (out<end)) { z = fail(1) }
     // END resident layout
     if mode<0 { z = fail(13) }
-    if !load32(16) {
+    if ok() {
         while i<floor {
             store32(i,0)
             i = i+4
@@ -785,14 +840,14 @@ export fn run(n:i32) -> i32 {
         z = four(0x5250e800)
         z = pair(0x00c3)
     }
-    while (f<count) & !load32(16) {
-        if f==count-1 { z = patch(out+3,load32(20)) }
+    while (f<count) & ok() {
+        if f==count-1 { z = patch(out+3,cursor()) }
         z = body(f,mode)
         f = f+1
     }
     z = leave(end)
     if load32(12)!=end { z = fail(6) }
-    result = load32(20)-out
+    result = cursor()-out
     if load32(16) { result = -load32(16) }
     else { store32(28,n) }
     return result

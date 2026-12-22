@@ -80,7 +80,11 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 ## E27 · Arithmetic optimization
 
-[The new 8086 mode](docs/experiments/E27.md) folds constants and uses immediate arithmetic and repeated doubling. The dense build still reproduces on 48 KiB. Next, measure the benefit of keeping an operand in registers and track the emitter size alongside execution speed.
+[The new 8086 mode](docs/experiments/E27.md) folds constants and uses immediate arithmetic and repeated doubling. The dense build still reproduces on 48 KiB.
+
+## E28 · One operand in registers
+
+[Keeping the top result in DX:AX](docs/experiments/E28.md) and using argument slots directly reduced execution time across all four XT benchmarks. The dense DOS executables total exactly 32 KiB. Next, measure the cost of checked memory accesses in sieve and sort before changing that path. Preserve page crossings and traps.
 
 ## Workstation direction
 

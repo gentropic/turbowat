@@ -1,64 +1,45 @@
 // Wrap one trusted near-call filter in the command-tail DOS adapter (src/adapters/twc.s).
 // Little-endian instruction bytes. Only ADD AX,pages depends on image size.
+
+// Share the six address calculations for each 24-byte chunk.
+fn chunk(p:i32,a:i32,b:i32,c:i32,d:i32,e:i32,f:i32) -> i32 {
+    store32(p,a)
+    store32(p+4,b)
+    store32(p+8,c)
+    store32(p+12,d)
+    store32(p+16,e)
+    store32(p+20,f)
+    return p+24
+}
+
 fn adapter(p:i32,pages:i32) -> i32 {
-    // Clear the two linear memory pages following the loaded text.
-    store32(p+0,0x05c88cfc)
-    store32(p+4,0xd88e0000 | pages)
-    store32(p+8,0xc031c08e)
-    store32(p+12,0x00b9ff31)
-    store32(p+16,0x8cabf380)
-    store32(p+20,0x100005d8)
-    store32(p+24,0xc031c08e)
-    store32(p+28,0xf38000b9)
-    // Initialize the filter descriptor and input pointer.
-    store32(p+32,0x0006c7ab)
-    store32(p+36,0xc7100000)
-    store32(p+40,0x01000606)
-    store32(p+44,0x0806c700)
-    store32(p+48,0xbaffff00)
-    // Read stdin in chunks up to 8192 bytes. Reject offset wrap.
-    store32(p+52,0xdb311000)
-    store32(p+56,0xd129c931)
-    store32(p+60,0x2000f981)
-    store32(p+64,0x00b90376)
-    store32(p+68,0xcd3fb420)
-    store32(p+72,0x094a7221)
-    store32(p+76,0x010974c0)
-    store32(p+80,0xb8e373c2)
-    store32(p+84,0x21cd4cfe)
-    // Pass the length in DX:AX, call offset 154 and check status.
-    store32(p+88,0x002dd089)
-    store32(p+92,0xe8d23110)
-    store32(p+96,0xd2090038)
-    store32(p+100,0xd8f70674)
-    store32(p+104,0x21cd4cb4)
-    // Write the result from the second page, handling short writes.
-    store32(p+108,0xc6891f06)
-    store32(p+112,0xf189d231)
-    store32(p+116,0x2000f981)
-    store32(p+120,0x00b90376)
-    store32(p+124,0x0001bb20)
-    store32(p+128,0x21cd40b4)
-    store32(p+132,0xc0090f72)
-    store32(p+136,0xc2010b74)
-    store32(p+140,0xe275c629)
+    // Clear both pages, initialize the descriptor and read stdin.
+    // Call the filter and write stdout, retrying short writes.
+    p = chunk(p,0x05c88cfc,0xd88e0000 | pages,0xc031c08e,
+                0x00b9ff31,0x8cabf380,0x100005d8)
+    p = chunk(p,0xc031c08e,0xf38000b9,0x0006c7ab,
+                0xc7100000,0x01000606,0x0806c700)
+    p = chunk(p,0xbaffff00,0xdb311000,0xd129c931,
+                0x2000f981,0x00b90376,0xcd3fb420)
+    p = chunk(p,0x094a7221,0x010974c0,0xb8e373c2,
+                0x21cd4cfe,0x002dd089,0xe8d23110)
+    p = chunk(p,0xd2090038,0xd8f70674,0x21cd4cb4,
+                0xc6891f06,0xf189d231,0x2000f981)
+    p = chunk(p,0x00b90376,0x0001bb20,0x21cd40b4,
+                0xc0090f72,0xc2010b74,0xe275c629)
     // Exit with success or I/O failure.
-    store32(p+144,0xcd4c00b8)
-    store32(p+148,0x4cffb821)
-    store8(p+152,0xcd)
-    store8(p+153,0x21)
+    store32(p,0xcd4c00b8)
+    store32(p+4,0x4cffb821)
+    store8(p+8,0xcd)
+    store8(p+9,0x21)
     // At the old entry point, copy PSP:80h to the filter workspace.
     // Save AX, ES and DS. PSP = CS-16. DX stays zero.
-    store32(p+154,0x1e1e0650)
-    store32(p+158,0x83c88c07)
-    store32(p+162,0xd88e10e8)
-    store32(p+166,0xbf0080be)
-    store32(p+170,0x40b90024)
-    store32(p+174,0x1fa5f300)
+    p = chunk(p+10,0x1e1e0650,0x83c88c07,0xd88e10e8,
+                0xbf0080be,0x40b90024,0x1fa5f300)
     // Restore registers and tag the tail before falling into the image.
-    store32(p+178,0x06c75807)
-    store32(p+182,0x4f54000e)
-    return p+186
+    store32(p,0x06c75807)
+    store32(p+4,0x4f54000e)
+    return p+8
 }
 
 export fn run(n:i32) -> i32 {
@@ -83,13 +64,9 @@ export fn run(n:i32) -> i32 {
             store32(out,0x5a4d | ((size & 511)*65536))
             store32(out+4,(size+511) >> 9)
             // Two header paragraphs. Reserve exactly 128 KiB + 16 KiB.
-            store32(out+8,0x24000002)
-            store32(out+12,0x2400 | ((pages+0x2000)*65536))
-            store32(out+16,0x4000)
-            store32(out+20,0)
-            store32(out+24,28)
-            store32(out+28,0)
-            p = adapter(out+32,pages)
+            p = chunk(out+8,0x24000002,0x2400 | ((pages+0x2000)*65536),
+                      0x4000,0,28,0)
+            p = adapter(p,pages)
             // BEGIN resident copy
             while i<n {
                 store8(p,load8(src+i))

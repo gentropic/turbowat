@@ -61,9 +61,9 @@ A [48 KiB PC running MS-DOS 2.00 in 86Box](docs/experiments/E25.md) also produce
 
 Run `node tools/build11.js` to turn the saved Wasm frontend and the TurboWAT sources into three DOS filters in `build/e11/`. TWC compiles source to Wasm, TWE emits 8086 code and TWP wraps a callable filter in a DOS executable. The [E11 guide](docs/design/E11.md) shows how to repeat the build entirely on DOS.
 
-For [dense output](docs/design/E13.md), run `node tools/build11.js -Oz`. The three DOS executables in `build/e13/` total **33,152 bytes**. For [compact output](docs/design/E12.md), use `-Os` and look in `build/e12/`. Omit the flag or use `-O0` for baseline output.
+For [dense output](docs/design/E13.md), run `node tools/build11.js -Oz`. The three DOS executables in `build/e13/` total **32,768 bytes**. For [compact output](docs/design/E12.md), use `-Os` and look in `build/e12/`. Omit the flag or use `-O0` for baseline output.
 
-To emit one dense module, use `node tools/emit86.js -Oz` on the desktop or `TWE -Oz` on DOS with redirected files. For [arithmetic optimization](docs/experiments/E27.md), use `-O2` with either emitter. All four standard builds support all four modes.
+To emit one dense module, use `node tools/emit86.js -Oz` on the desktop or `TWE -Oz` on DOS with redirected files. For [optimized arithmetic and register use](docs/experiments/E28.md), use `-O2` with either emitter. All four standard builds support all four modes.
 
 The [experimental small DOS build](docs/experiments/E18.md) rebuilt its three dense filters with **4 KiB of data RAM**. With [DOS version detection](docs/experiments/E20.md), its largest process reserves **24,432 bytes** including code space, loader, stack and program prefix. DOS and its environment need additional memory. These loaders use separate BIN files and require a trusted working directory. On one 360 KiB floppy the rebuild passed with [176 KiB on FreeDOS](docs/experiments/E19.md) and [64 KiB on MS-DOS 2.00](docs/experiments/E21.md) in an emulated XT. A smaller compiler code reservation brought the MS-DOS 2.00 rebuild down to **48 KiB total** on an emulated IBM PC.
 

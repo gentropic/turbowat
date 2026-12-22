@@ -1,4 +1,4 @@
-"""Run trusted E27 output against V8, including the optimizer compiling itself."""
+"""Run trusted -O2 output against V8, including the optimizer compiling itself."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import subprocess
@@ -8,7 +8,7 @@ from roundtrip import leb
 from test05 import host, input_memory, js
 from test07 import wrap
 from test08 import node
-from test09 import MEM, EDGES
+from test09 import MEM, EDGES, fixtures as memory_cases
 from test10 import fixtures as calls
 
 
@@ -30,12 +30,22 @@ def cases():
     save(bytes.fromhex('4101 4102 4103 6b 6c'))
     save(bytes.fromhex('2000 4182808000 6c'))
     save(bytes.fromhex('2000 4101 6a 4102 6c'))
+    # A cached value below a fused increment, a spill, and a consumed top.
+    save(bytes.fromhex('2000 2000 4101 6a 2100 2000 6b'))
+    save(bytes.fromhex('2000 4102 4103 4104 6a 6a 6b'))
+    save(bytes.fromhex('2000 2000 4102 6c 2100 4103 6a'))
     yield 'arithmetic', wrap(bytes(stores)+get), EDGES
     yield 'checked load times zero', wrap(bytes.fromhex('2000 280200 4100 6c')), EDGES
     yield 'side effect times zero', node('twc.js', b"""
         fn touch(x:i32)->i32 { store32(32,x) return x }
         export fn run(n:i32)->i32 { return touch(n)*0 }
     """), EDGES
+    yield 'live across calls', node('twc.js', b"""
+        fn one()->i32 { return 1 }
+        fn twice(x:i32)->i32 { x = x+x return x }
+        export fn run(n:i32)->i32 { return n-(one()+twice(n)) }
+    """), EDGES
+    yield from memory_cases()
     for name, wasm in calls():
         yield name, wasm, [0, 12, -1]
 

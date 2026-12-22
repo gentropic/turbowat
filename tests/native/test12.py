@@ -55,6 +55,8 @@ def suite(work, native, flag, mode):
             assert xt(raw, n & MASK, ZERO) == host(js(program), n, ZERO), (code, n)
 
     if flag == '-Oz':
+        sizes = [(work/f'TW{tool}.EXE').stat().st_size for tool in 'CEP']
+        assert sum(sizes) <= 32*1024, sizes
         decoder = node('emit86.js', (ROOT/'bootstrap/decode.wasm').read_bytes(), flag, emitter)
         assert decoder == (ROOT/'tests/fixtures/decode86d.bin').read_bytes()
         for label, wasm, inputs in dense_cases():
