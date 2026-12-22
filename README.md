@@ -1,107 +1,69 @@
-# TurboWAT E02 · A lexer that reads itself
+# TurboWAT E02.5 · Hello, yesterday!
 
-**22 December 2026 · Independent compiler experiment · Experimental subset of TurboWAT draft 0.1**
+A standalone language and compiler experiment from the GCU discussion. One source, one standard 374-byte Wasm module, four host bindings. No Auditable checkout is required.
 
-The first part of the compiler now exists as a TurboWAT program. A C seed compiler reads lexer.tw once and emits a standard WebAssembly module. A separate program reads that binary once and emits directly callable x86 machine code. The lexer can scan its own source in all three environments. The parser and code generators are still written in C.
+**Start here.** Open out/TurboWAT-Hello.html offline to see the call trace and source. The other products are out/hello.wasm, out/hello-linux (x86-64 Linux ELF, dynamically linked), out/HELLO.EXE (16-bit MZ for DOS) and out/HELLO32.EXE (Windows i386 GUI PE32). The two .EXE files target different loaders. The greeting is intentionally 17 bytes without a trailing newline.
 
-Open **TurboWAT-Lexer.html** locally to use the embedded 737-byte module. No server, installation or network request is needed. Edit a sample, select any token to highlight its original text or export the offsets to TSV. “Cross 64 KiB” places ore_grade123 at byte 65533. The viewer accepts ASCII for exact correspondence between byte and editor offsets. It executes only the bundled lexer. Rebuild with `python3 viewer.py` after regenerating lexer.wasm.
+| Document | Purpose |
+|---|---|
+| TurboWAT-0.2.md | Updated language and toolchain design, including results and future requirements |
+| DESIGN.md | Binding contract, ABI decisions, limitations and follow-up work |
+| hello.tw | Example calling the host and receiving a callback |
+| front.c, back.c, io.h | C99 seed and streaming native generator |
+| adapters/ and build.py | Platform shims, link step, MZ/PE writers and browser packaging |
+| testffi.py, smoke.py, check.py | Host suite, optional integration checks and E02 regression harness |
+| *results.txt, e02-regression.txt | Recorded test results |
+| SHA256SUMS | File digests excluding the checksum file itself |
 
-## What ran
+## Build from source
 
-| Input to the lexer | Tokens | Name-like | Decimal | Other symbols |
-|---|---:|---:|---:|---:|
-| Its complete 2,724-byte source | 581 | 219 | 62 | 300 |
-| sum.tw | 42 | 21 | 4 | 17 |
+Use x86-64 Linux with Python 3, GCC, glibc development files and GNU binutils (as, ld, size). The main build uses no third-party Python packages. Run in the extracted project directory on a trusted machine.
 
-The reference lexer is the actual C scanner in front.c with token tracing enabled. Names include keywords. The harness compares class, start and length of every token, two counts, total, status, return value and all 131,072 bytes of guest memory. It uses separate expected results for selected lexical edge cases and independent Python oracles for arithmetic and memory. It exercises an independently assembled Wasm module as well.
+```sh
+sha256sum -c SHA256SUMS
+python3 build.py
+./out/hello-linux
+echo " status $?"
+objdump -p out/HELLO32.EXE
+```
 
-| Backend | Function image, including wrapper | Entry and local initialization code across functions | Call sites | Inline memory sequences |
-|---|---:|---:|---:|---:|
-| System V AMD64 wrapper | 2,161 B | 247 B | 66 B | 263 B |
-| 8086 baseline | 3,409 B | 388 B | 55 B | 384 B |
-| 8086 compact | 3,265 B | 388 B | 55 B | 384 B |
+The first command verifies the supplied files before rebuilding. Executable bytes can change across toolchain versions. If extraction removed the Linux executable bit, rebuild or use chmod +x out/hello-linux. Building replaces the five files in out/. Use a copy of the directory for experiments. The optional argument to build.py is a trusted .tw source in the same binding profile. The HTML description is specific to hello.tw.
 
-The lexer uses six functions, eleven static calls, nine static memory operations and six fusible increments. E01's ADD/ADC fusion saved 144 bytes, about 4.2% of the 8086 image. Function prologues and inline memory operations together occupy 772 bytes of compact code. That makes explicit initialization of already initialized locals and duplicated memory access logic worth investigating before broader arithmetic optimization. Load/store costs above include bounds checks. None of these byte counts are timing estimates.
+For debugging the exchange boundary directly, build the two seed tools and capture the two native outputs together.
 
-**Resources.** On the self-input test the 16-bit emulator observed stack writes down to 96 bytes below the entry SP in both modes. This excludes the caller's return address and is specific to this input. It is neither compiler stack usage nor a worst-case guarantee. Guest memory has two fixed 64 KiB pages. The output table is deliberately generous for observability. A parser consuming one token at a time would not need the whole table.
+```sh
+gcc -Os -std=c99 front.c -o front
+gcc -Os -std=c99 back.c -o back
+./front hello.wasm < hello.tw
+./back dos body.bin < hello.wasm > guest.inc
+```
 
-The frontend used a 659-byte encoded body spool, 12 locals at the largest function, parser depth 9 and 25 output/scratch seeks. Two length patches per function account for 24 seeks. The last rewinds the spool. TWGEN recorded peak operand depth 4, control depth 6 and 68 output seeks per mode. It uses the output file itself to patch jumps and calls. This is a demonstration of streaming input with seekable scratch. It does not predict SD-card latency. See results.txt for host build section sizes and GCC stack-frame estimates. These exclude library overhead and do not establish a microcontroller RAM budget.
+The app target names are dos, linux and win. body.bin alone lacks import targets. Use build.py to assemble and link a runnable file. Raw E02 targets 64, 86 and 86c still require the E02 harness and reject imports. Prototype errors can leave partial outputs. Treat failures as invalidating the whole build.
 
-## Reproduce
-
-Test platform: x86-64 Linux with GCC, GNU binutils, Python 3, Unicorn 2.1.4 and Node.js. The C99 tools need libc and no external packages. The harness runs native code from fixed, trusted project fixtures. Use a temporary working directory for your own builds. These are research tools without a hostile-input sandbox.
+## Tests
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install unicorn==2.1.4
+.venv/bin/python -m pip install unicorn==2.1.4 pefile==2024.8.26
+.venv/bin/python testffi.py
 .venv/bin/python check.py
 ```
 
-The harness builds both programs in a temporary directory, repeats compilation for determinism, verifies lexer.wasm matches the seed compiler output and removes the temporary files on exit. Do not disable Python assertions. The Node runner uses the platform's WebAssembly implementation. A small GNU assembler wrapper inserts the binary function body into a native executable for testing. Unicorn emulates 16-bit x86 and monitors stack writes. This does not test period timings, actual DOS startup or enforce the original 8086 instruction set. The backend intentionally emits 8086-era instructions.
+Node.js is required for both suites. The first suite compiles twelve trusted programs for V8, Linux, DOS and Windows, injects two host errors, rejects invalid bindings and compares two complete builds on one machine. It uses Unicorn for DOS and Windows with simulated services. The second checks the E02 fixture and 168 full-memory differential cases. The independent binary fixture boundary.wasm came from boundary.wat using WABT 1.0.37. No installation of WABT is required. Test harnesses run native code directly. Never use untrusted fixtures. The validator is intentionally partial and the emitted programs do not provide a security sandbox.
 
-For manual inspection, run these commands from the extracted project directory. They use fresh output filenames inside the build folder.
+Optional integration tests use Chromium via Playwright and DOSBox. Set CHROMIUM and DOSBOX to their executable paths if needed. Only the temporary directory containing HELLO.EXE is mounted in DOSBox.
 
 ```sh
-mkdir -p build
-gcc -std=c99 -Os -Wall -Wextra -Werror front.c -o build/front
-gcc -std=c99 -Os -Wall -Wextra -Werror back.c -o build/back
-build/front build/lexer.wasm < lexer.tw
-cmp lexer.wasm build/lexer.wasm
-build/front --tokens < lexer.tw | head
-build/back 64 build/amd.bin < build/lexer.wasm
-build/back 86 build/xt.bin < build/lexer.wasm
-build/back 86c build/xtc.bin < build/lexer.wasm
-objdump -D -b binary -m i8086 -M intel build/xtc.bin
+.venv/bin/python -m pip install playwright
+.venv/bin/python smoke.py
 ```
 
-For a simple standalone invocation in Node.js use
+Recorded environment: GCC 14.2, GNU binutils 2.44, Node 24.24, Chromium 131, DOSBox 0.74-3 and the Python packages above. The Windows file is tested under emulation with simulated imports. No Windows installation or physical retro computer was used.
 
-```js
-const fs = require('fs')
-const binary = fs.readFileSync('lexer.wasm')
-const { memory, run } = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
-const src = fs.readFileSync('lexer.tw')
-new Uint8Array(memory.buffer).set(src)
-console.log(run(src.length))
-console.log(new Uint32Array(memory.buffer, 98304, 4))
-```
+## Scope
 
-The numbers should be 581 and [219, 62, 581, 0] on a little-endian host. To regenerate boundary.wasm with an independent assembler, use `wat2wasm boundary.wat -o boundary.wasm` with WABT 1.0.37 (npm build reporting 1.0.36 git~1.0.37). Both fixture source and compiled binary are included. No WABT installation is needed to run the tests.
+The compiler accepts a restricted i32 subset. Parameters and let are mutable. const is immutable. Only leading initialized bindings, assignments, if/else, while and one final return. Decimal literals, bitwise AND/OR, addition, subtraction, signed ordering and equality. Byte and word memory operations. Calls to imports or earlier definitions. No recursion, general pointer types, string literal expressions, records, native annotation syntax or WASI yet.
 
-## Scanner contract
+At most 48 functions including imports, eight parameters, 24 local slots including arguments, 31-byte names and 32 levels of parse nesting. The seed requires a final exported run(i32) returning i32. E02.5 app targets admit memory, run and optional on_visit exports, two fixed pages, and only the platform imports documented in DESIGN.md. Import strings are quoted printable ASCII without escapes. The lexer written in TurboWAT from E02 still reports quotes separately. The C parser handles import string scanning.
 
-The caller fills [0,n) with source bytes, then invokes exported run(i32). Memory is exported as memory. Integers in the following layout are little-endian 32-bit words.
-
-| Bytes | Content |
-|---|---|
-| 0…98,303 | Input, at most 96 KiB |
-| 98,304…98,319 | Names, decimals, number of records, status |
-| 98,320…131,067 | Up to 2,729 records, three words each: class, start, length |
-| 131,068…131,071 | Unused |
-
-Status zero returns the number of tokens. Status one returns −1 for invalid length. Status two returns −2 after the first 2,729 records, leaving a valid prefix and counts. The scanner never reads beyond the specified end. The caller may reuse memory. Ignore records past the current count.
-
-Class 1 matches ASCII letters and underscore followed by letters, digits or underscore. Class 2 is a run of decimal digits. Class 3 covers the pairs ->, ==, !=, <= and >=, or a single remaining byte. Space, horizontal tab, CR, LF and // comments through line end are skipped. The scanner is byte-oriented. It does not decode strings, classify keywords, reject malformed UTF-8 or validate literal ranges. Source grammar checks belong to the seed parser. C trace mode reports arbitrary token lengths even though compiling a name longer than 31 bytes is rejected.
-
-## Compiler boundary
-
-- Optional earlier helper definitions, followed by exactly one exported run with one i32 parameter. All functions return one i32. Direct calls to earlier functions only. At most 48 functions, eight parameters, 24 slots per function including arguments, 31-byte identifiers, 32 combined parser levels. No recursion, forward declarations, or imports.
-- Mutable parameters and let, immutable const, optional i32 binding annotations. Leading initialized bindings only. Final return. Assignment, if/else and while. Expressions include parentheses, positive decimal values through 2147483647, + and −, signed comparisons, bitwise & and |. These bitwise operators evaluate both sides. No short-circuit boolean operators yet. Use parentheses to make comparison grouping explicit.
-- load8, load32, store8 and store32. Fixed two-page guest memory, even for a leaf program. No runtime allocator. The compiler accepts only a narrower subset of draft BOOT1. The experiment adds const and uses the draft writer's fixed-width section slots. It does not supersede the full draft.
-- The decoder expects standard magic and version, then type, function, fixed memory, export and code sections in that order. Exports must be memory then run, pointing to memory zero and the final function. No custom sections. The accepted instructions match the frontend, including its particular block/loop/eqz/br_if pattern. At most 64 live operands, 32 nested control levels. Out-of-range static offsets, unsupported layouts and operations fail compilation. This is not a general Wasm validator.
-- Both compilers consume stdin once. The front spools already emitted body bytes to tmpfile while collecting signatures. The back uses a seekable image. A failing prototype may leave partial output. Never consume an output after failure. Production atomic commit and failure diagnostics remain future work.
-
-## Native ABI and boundaries
-
-The 64-bit callable wrapper takes EDI = argument and RSI = pointer to 131,072 accessible bytes. RAX returns an unsigned zero-extended i32 or 2^32 on a bounds trap. R11 retains the entry frame for a trap in a nested call. The internal ABI uses caller-pushed arguments, callee pop and private stack slots. The harness invokes only this wrapper.
-
-8086 callable code starts at CS:0. DX:AX holds the argument and result. SS:SP contains a near return address. DS points at guest page zero and ES at page one. The harness places their physical bases at 40000h and 70000h with an unmapped gap. A bounds violation emits INT 3 as a harness signal. The emulator stops the machine, reports a trap and examines both guest pages. A DOS host would need a real trap adapter. The blobs are not .COM or .EXE files.
-
-The 8086 memory sequence adds the static offset using ADD/ADC and checks final carry, high word and last legal byte before any write. Four-byte accesses advance byte by byte, switching DS to the second page on low-word wrap. Successful operations restore DS. Every trap test compares both complete pages, including the bytes that would have been overwritten by a partial store.
-
-## What was tested
-
-- 27 lexer cases including self, sum.tw, a 512-byte buffered-input crossing, a 65,536-byte page crossing, all byte values, full/overflow tables, invalid lengths, comments, deterministic random streams and maximum input.
-- 85 memory cases covering two widths, loads, stores, addresses around both boundaries, high unsigned values and the independent WABT fixture. Its offset of one tests effective address overflow at 0xffffffff.
-- 56 control and arithmetic cases including nested loops, direct calls, signed comparisons and carry. Each of the 168 positive or trapping cases runs through four execution paths. Ten negative source cases plus 78 negative module cases per backend mode are separate.
-- The sample is an executable lexer, **not a self-hosting compiler**. The seed still tokenizes the source, parses it and emits Wasm. The next experiment should make the token consumer real: replace the fixed output table with a cursor, parse expressions in TurboWAT and compare emitted bytes against the C seed. That tests the step from recognizing the language to rebuilding it.
+The supplied native programs use hand-written adapters and a C seed. True self-hosting and general foreign declarations are longer-term goals. The project license and public release remain the owner's decision.

@@ -1,4 +1,4 @@
-// E02 seed compiler. Scan one input stream, spool only encoded bodies.
+// E02.5 seed compiler. Scan one input stream, spool only encoded bodies.
 #include "io.h"
 #include <ctype.h>
 #define NF 48
@@ -7,6 +7,8 @@
 #define DEPTH 32
 typedef struct { char name[ID]; int arity; } Func;
 static Func funcs[NF];
+static struct { char module[ID], field[ID]; } imports[NF];
+static int ni, exported[NF];
 static char names[NL][ID], tok[ID];
 static int ro[NL], nf, nl, c, kind, depth, peak, locals_peak, trace;
 static long offset, length, sites;
@@ -136,10 +138,31 @@ static void statements(void) {
     }
     depth--;
 }
-static void definition(int last) {
+// Scan import strings with the current byte still just after the quote.
+// Trace mode keeps the E02 lexical classes, including separate quote tokens.
+static void string(char *to) {
+    if(!is("\"")) fail("expected import string");
+    int n=0;
+    while(c!='"') {
+        if(c<32 || c>126 || c==92 || n>=ID-1) fail("invalid import string");
+        to[n++]=(char)c; c=read1();
+    }
+    if(!n) fail("empty import string");
+    to[n]=0; c=read1(); next();
+}
+static void text(const char *s) {
+    byte(strlen(s)); bytes((const unsigned char *)s,strlen(s));
+}
+static void definition(int external,int pub) {
     if(nf>=NF) fail("function limit");
-    nl=0; need("fn");
-    if(last && !is("run")) fail("export run required");
+    nl=0;
+    if(external) {
+        need("import"); string(imports[nf].module); string(imports[nf].field);
+        for(int i=0;i<ni;i++) if(!strcmp(imports[i].module,imports[nf].module) &&
+            !strcmp(imports[i].field,imports[nf].field)) fail("duplicate import");
+    }
+    exported[nf]=pub; need("fn");
+    if(pub && is("memory")) fail("export collision");
     ident(funcs[nf].name); need("(");
     if(!is(")")) for(;;) {
         bind(0); nl++; need(":"); need("i32");
@@ -147,9 +170,11 @@ static void definition(int last) {
         next();
     }
     int args=nl;
-    if(args>8 || (last && args!=1)) fail("arity");
+    if(args>8) fail("arity");
     funcs[nf].arity=args;
-    need(")"); need("->"); need("i32"); need("{");
+    need(")"); need("->"); need("i32");
+    if(external) { ni++; nf++; return; }
+    need("{");
     long body=pos(); slot(0); byte(1);
     long locals=pos(); slot(0); byte(127);
     while(is("let")||is("const")) {
@@ -176,11 +201,24 @@ static void module(FILE *spool,long n) {
         for(int j=0;j<order[i];j++) byte(127);
         EMIT(1,127);
     }
-    byte(3); slot(nf+1); byte(nf);
-    for(int i=0;i<nf;i++) byte(sig[funcs[i].arity]);
+    if(ni) {
+        int nbytes=1;
+        for(int i=0;i<ni;i++) nbytes+=4+strlen(imports[i].module)+strlen(imports[i].field);
+        byte(2); slot(nbytes); byte(ni);
+        for(int i=0;i<ni;i++) {
+            text(imports[i].module); text(imports[i].field); EMIT(0,sig[funcs[i].arity]);
+        }
+    }
+    byte(3); slot(nf-ni+1); byte(nf-ni);
+    for(int i=ni;i<nf;i++) byte(sig[funcs[i].arity]);
     byte(5); slot(4); EMIT(1,1,2,2);
-    byte(7); slot(16); EMIT(2,6,'m','e','m','o','r','y',2,0,3,'r','u','n',0,nf-1);
-    byte(10); slot(n+1); byte(nf);
+    int nexports=1,esize=10;
+    for(int i=ni;i<nf;i++) if(exported[i]) {
+        nexports++; esize+=3+strlen(funcs[i].name);
+    }
+    byte(7); slot(esize); byte(nexports); text("memory"); EMIT(2,0);
+    for(int i=ni;i<nf;i++) if(exported[i]) { text(funcs[i].name); EMIT(0,i); }
+    byte(10); slot(n+1); byte(nf-ni);
     while(n-->0){ int x=getc(spool); if(x==EOF) fail("spool read"); byte(x); }
 }
 int main(int argc,char **argv) {
@@ -193,8 +231,14 @@ int main(int argc,char **argv) {
     }
     FILE *spool=tmpfile(); if(!spool) fail("scratch");
     out=spool;
-    while(is("fn")) definition(0);
-    need("export"); definition(1); need("");
+    while(is("import")) definition(1,0);
+    while(is("fn") || is("export")) {
+        int pub=is("export"); if(pub) next();
+        definition(0,pub);
+    }
+    need("");
+    if(nf==ni || !exported[nf-1] || strcmp(funcs[nf-1].name,"run") ||
+       funcs[nf-1].arity!=1) fail("last definition must export run(i32)");
     long n=pos(); seek(0);
     start(argv[1]); module(spool,n); fclose(spool);
     fprintf(stderr,"functions=%d calls=%ld locals=%d depth=%d spool=%ld ",nf,sites,locals_peak,peak,n);

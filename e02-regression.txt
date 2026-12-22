@@ -1,25 +1,27 @@
 x86_64 Linux GCC 14.2.0 Node v24.24.0 Unicorn 2.1.4
 text	   data	    bss	    dec	    hex	filename
-   8698	   1016	   3288	  13002	   32ca	front
+   9823	   1024	   6584	  17431	   4417	front
 GCC stack frames (bytes, not cumulative)
   is	16	static
   lookup	32	static
   function	32	static
   eat	16	static
   next	32	static
-  enter	16	static
-  need	32	static
+  string	32	static
   ident	32	static
   bind	16	static
+  enter	16	static
+  need	32	static
   slot	32	static
   expr	48	static
   arguments	32	static
   statements	48	static
   block	16	static
+  text	16	static
   definition	96	static
-  main	192	dynamic,bounded
+  main	224	dynamic,bounded
 text	   data	    bss	    dec	    hex	filename
-   9145	    664	    760	  10569	   2949	back
+  11346	    684	   1168	  13198	   338e	back
 GCC stack frames (bytes, not cumulative)
   local	32	static
   pop	16	static
@@ -28,16 +30,19 @@ GCC stack frames (bytes, not cumulative)
   endat	16	static
   get	16	static
   leb	32	static
+  payload	16	static
   limit	16	static
+  name	32	static
   expect	16	static
-  section	16	static
   little	32	static
   false_branch	48	static
   jump	48	static
   literal	32	static
   binary	64	static
+  trap	16	static
   sequence	112	static
-  main	352	dynamic,bounded
+  header	384	static
+  main	128	dynamic,bounded
 lexer functions=6 calls=11 locals=12 depth=9 spool=659 seeks=25 in=2724 out=737
  wasm sha256 35ea3a83538bd8f066f4bcf5b0e08209d23227dbe9d91d1d7a1371b49602ae3e
   64 operands=4 depth=6 fused=0 calls=11 memory=9 prologue_bytes=247 call_bytes=66 memory_bytes=263 seeks=68 in=737 out=2161

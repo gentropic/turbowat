@@ -1,0 +1,36 @@
+// All text comes from the guest. The last four bytes of page zero
+// and the first thirteen bytes of page one form a single message.
+import "platform" "write" fn write(p: i32, n: i32) -> i32
+import "platform" "visit" fn visit(value: i32) -> i32
+
+// The host calls back while run and visit are still on the stack.
+export fn on_visit(mark: i32) -> i32 {
+    const p = 65532
+    store8(p + 16, mark)
+    return write(p, 17)
+}
+
+export fn run(seed: i32) -> i32 {
+    const p = 65532
+    let status = 1
+    store8(p,      72) // H
+    store8(p + 1, 101) // e
+    store8(p + 2, 108) // l
+    store8(p + 3, 108) // l
+    store8(p + 4, 111) // o
+    store8(p + 5,  44)
+    store8(p + 6,  32)
+    store8(p + 7, 121) // y
+    store8(p + 8, 101)
+    store8(p + 9, 115)
+    store8(p + 10,116)
+    store8(p + 11,101)
+    store8(p + 12,114)
+    store8(p + 13,100)
+    store8(p + 14, 97)
+    store8(p + 15,121)
+    if visit(33 + seed) == 17 {
+        status = 0
+    }
+    return status
+}

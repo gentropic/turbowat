@@ -1,6 +1,7 @@
 // E02 accepts only the Wasm grammar in README.md. Emit raw callable code.
 #include "io.h"
-static int compact, fused;
+static int compact, fused, app, win, ni, callback=-1;
+static const char *bindings[48];
 static int xt, nlocals, sp, peak, level, deepest;
 static unsigned get(void) {
     int x=read1();
@@ -89,6 +90,10 @@ static void binary(unsigned op) {
 // DS and ES point to two independent physical pages. Preserve DS.
 // Address DX:BX, store value CX:AX, load result CX:AX. INT3 signals a trap.
 // Check the entire effective range *before* the first access.
+static void trap(void) {
+    if(!app) {byte(0xcc);return;}
+    byte(0xe9); long p=pos(); little(0,xt?2:4); jump(p,0);
+}
 static void memory(unsigned op) {
     long start_at=pos();
     int store=op==0x36||op==0x3a, wide=op==0x36||op==0x28;
@@ -104,11 +109,11 @@ static void memory(unsigned op) {
         if(offset) {
             byte(0x81); byte(0xc3); little(offset,2); // add bx,lo
             EMIT(0x81,0xd2); little(offset>>16,2); // adc dx,hi
-            EMIT(0x73,1,0xcc); // carry traps
+            EMIT(0x73,app?3:1); trap(); // carry traps
         }
-        EMIT(0x1e,0x09,0xd2,0x74,wide?15:8); // push ds, test dx, skip page1 path
-        EMIT(0x83,0xfa,1,0x74,1,0xcc); // only page 1 is legal here
-        if(wide) { EMIT(0x81,0xfb,0xfc,0xff,0x76,1,0xcc); }
+        EMIT(0x1e,0x09,0xd2,0x74,(wide?15:8)+(app?(wide?4:2):0)); // push ds, test dx, skip page1 path
+        EMIT(0x83,0xfa,1,0x74,app?3:1); trap(); // only page 1 is legal here
+        if(wide) { EMIT(0x81,0xfb,0xfc,0xff,0x76,app?3:1); trap(); }
         EMIT(0x06,0x1f); // push es / pop ds
         if(!store) { EMIT(0x31,0xc0,0x31,0xc9); }
         const unsigned reg[]={0,4,1,5}; // AL AH CL CH
@@ -122,8 +127,9 @@ static void memory(unsigned op) {
         if(store) byte(0x59); // ecx
         EMIT(0x58,0x89,0xc0,0x3d); little(max-offset,4);
         // jbe success, else restore entry stack and return sentinel 2^32.
+        if(app) { EMIT(0x76,5); trap(); } else {
         EMIT(0x76,15,0x4c,0x89,0xdc,0x48,0xb8);
-        little(0,4); little(1,4); EMIT(0x5d,0xc3);
+        little(0,4); little(1,4); EMIT(0x5d,0xc3); }
         if(offset){ byte(0x05); little(offset,4); }
         if(store) { EMIT(wide?0x89:0x88,0x0c,0x06); }
         else if(wide) { EMIT(0x8b,0x04,0x06,0x50); }
@@ -226,15 +232,24 @@ static unsigned sequence(void) {
         }
     }
 }
-static long section(int id) {
-    expect(id); uint32_t n=leb(0);
+static long payload(void) {
+    uint32_t n=leb(0);
     if(n>0x3fffffff || consumed>0x3fffffffL-n) fail("length limit");
     return consumed+n;
 }
+static long section(int id) { expect(id); return payload(); }
 static void endat(long limit) { if(consumed!=limit) fail("length mismatch"); }
 static int limit(int max) {
     uint32_t x=leb(0); if(x>(unsigned)max) fail("count limit");
     return (int)x;
+}
+static void name(char *s) {
+    int n=limit(31); if(!n) fail("empty name");
+    for(int i=0;i<n;i++){
+        unsigned b=get(); if(b<32||b>126) fail("non-ASCII binding");
+        s[i]=(char)b;
+    }
+    s[n]=0;
 }
 static int header(void) {
     const unsigned char magic[]={0,97,115,109,1,0,0,0};
@@ -247,16 +262,42 @@ static int header(void) {
         for(int j=0;j<types[i];j++) expect(127);
         expect(1); expect(127);
     }
-    endat(end); end=section(3);
-    int nf=limit(48); if(!nf) fail("missing run");
-    for(int i=0;i<nf;i++) arity[i]=types[limit(nt-1)];
+    endat(end);
+    int id=get(), visits=0, writes=0;
+    if(id==2) {
+        if(!app) fail("select an application target for imports");
+        end=payload(); ni=limit(2);
+        for(int i=0;i<ni;i++) {
+            char mod[32],field[32];
+            name(mod); name(field); expect(0);
+            arity[i]=types[limit(nt-1)];
+            if(strcmp(mod,"platform")) fail("unsupported host module");
+            if(!strcmp(field,"write") && !writes++ && arity[i]==2) bindings[i]="host_write";
+            else if(!strcmp(field,"visit") && !visits++ && arity[i]==1) bindings[i]="host_visit";
+            else fail("unknown, duplicate or mistyped host function");
+        }
+        endat(end); id=get();
+    }
+    if(id!=3) fail("function section");
+    end=payload();
+    int nf=limit(48-ni)+ni; if(nf==ni) fail("missing run");
+    for(int i=ni;i<nf;i++) arity[i]=types[limit(nt-1)];
     if(arity[nf-1]!=1) fail("entry arity");
     endat(end); end=section(5);
     expect(1); expect(1); expect(2); expect(2); endat(end);
     end=section(7);
-    const unsigned char exports[]={2,6,'m','e','m','o','r','y',2,0,3,'r','u','n',0};
-    for(size_t i=0;i<sizeof exports;i++) expect(exports[i]);
-    expect(nf-1); endat(end); return nf;
+    int ne=limit(3), memory_export=0, run=0;
+    for(int i=0;i<ne;i++) {
+        char field[32]; name(field);
+        int k=get(), idx=limit(47);
+        if(!strcmp(field,"memory") && k==2 && idx==0 && !memory_export) memory_export=1;
+        else if(!strcmp(field,"run") && !k && idx==nf-1 && !run) run=1;
+        else if(app && !strcmp(field,"on_visit") && !k && idx>=ni &&
+                idx<nf-1 && arity[idx]==1 && callback==-1) callback=idx;
+        else fail("unsupported export or signature");
+    }
+    if(!run || !memory_export || (visits && callback<0)) fail("missing run, memory or on_visit");
+    endat(end); return nf;
 }
 static void function(int nargs,long end) {
     uint32_t size=leb(0);
@@ -267,9 +308,10 @@ static void function(int nargs,long end) {
     for(int i=0;i<groups;i++){ nlocals+=limit(24-nlocals); expect(127); }
     entry[current]=pos();
     if(xt) { EMIT(0x55,0x89,0xe5,0x83,0xec,4*nlocals); }
+    else if(win) { EMIT(0x55,0x89,0xe5,0x83,0xec,4*nlocals); }
     else { EMIT(0x55,0x48,0x89,0xe5,0x48,0x83,0xec,4*nlocals); }
     for(int i=0;i<nargs;i++) {
-        int d=(xt?4:16)+(xt?4:8)*(nargs-1-i);
+        int d=(xt?4:win?8:16)+((xt||win)?4:8)*(nargs-1-i);
         if(xt) { EMIT(0xff,0x76,d+2,0xff,0x76,d); }
         else { EMIT(0x8b,0x45,d,0x50); }
         local(i,1);
@@ -281,25 +323,49 @@ static void function(int nargs,long end) {
     endat(stop);
     if(xt) { EMIT(0x58,0x5a,0x89,0xec,0x5d); }
     else { EMIT(0x58,0x89,0xc0,0xc9); }
-    EMIT(0xc2,(xt?4:8)*nargs,0);
+    EMIT(0xc2,((xt||win)?4:8)*nargs,0);
+}
+// An object-like body plus a small, fixed import jump table. GAS sees only
+// trusted binding labels and numeric offsets. No Wasm name becomes assembly.
+static void glue(int nf) {
+    int w=xt?3:5;
+    printf(".text\n%s\ntw_body:\n",xt?".code16":win?".code32":".code64");
+    for(int i=-1;i<ni;i++){
+        printf(".byte 0xe9\n%s %s - . - %d\n",xt?".word":".long",
+               i<0?"host_trap":bindings[i],w-1);
+    }
+    printf(".incbin \"body.bin\",%d\n",w*(ni+1));
+    printf(".set tw_run,tw_body+%ld\n",entry[nf-1]);
+    if(callback>=0) printf(".set tw_callback,tw_body+%ld\n",entry[callback]);
+    else puts(".set tw_callback,host_trap");
 }
 int main(int argc,char **argv) {
-    if(argc!=3 || (strcmp(argv[1],"86") && strcmp(argv[1],"86c") && strcmp(argv[1],"64")))
-        fail("back 86|86c|64 output.bin");
-    compact=!strcmp(argv[1],"86c"); xt=compact || !strcmp(argv[1],"86");
+    if(argc!=3) fail("back 86|86c|64|dos|linux|win output.bin");
+    win=!strcmp(argv[1],"win");
+    app=win || !strcmp(argv[1],"dos") || !strcmp(argv[1],"linux");
+    compact=!strcmp(argv[1],"86c")||!strcmp(argv[1],"dos");
+    xt=compact || !strcmp(argv[1],"86");
+    if(!app && !xt && strcmp(argv[1],"64")) fail("target");
     int nf=header();
-    long end=section(10); expect(nf);
+    long end=section(10); expect(nf-ni);
     start(argv[2]);
-    // Public wrapper. Internal calls use a private stack, callee pops args.
-    if(xt){ EMIT(0x52,0x50,0xe8); }
-    else { EMIT(0x55,0x49,0x89,0xe3,0x57,0xe8); } // r11 points at saved rbp
-    long p=pos(); little(0,xt?2:4);
-    if(!xt) byte(0x5d);
-    byte(0xc3);
-    for(current=0;current<nf;current++) function(arity[current],end);
+    long p=0;
+    if(app) {
+        for(int i=-1;i<ni;i++){
+            if(i>=0) entry[i]=pos();
+            for(int j=0;j<(xt?3:5);j++) byte(0);
+        }
+    } else {
+        if(xt){ EMIT(0x52,0x50,0xe8); }
+        else { EMIT(0x55,0x49,0x89,0xe3,0x57,0xe8); }
+        p=pos(); little(0,xt?2:4);
+        if(!xt) byte(0x5d);
+        byte(0xc3);
+    }
+    for(current=ni;current<nf;current++) function(arity[current],end);
     endat(end); if(read1()!=EOF) fail("trailing bytes");
     if(xt && pos()>65535) fail("code segment limit");
-    jump(p,entry[nf-1]);
+    if(app) glue(nf); else jump(p,entry[nf-1]);
     fprintf(stderr,"operands=%d depth=%d fused=%d calls=%d memory=%d ",peak,deepest,fused,calls,memops);
     fprintf(stderr,"prologue_bytes=%ld call_bytes=%ld memory_bytes=%ld ",frameb,callb,memb);
     finish();
