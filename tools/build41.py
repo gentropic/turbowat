@@ -21,12 +21,9 @@ def chain(count,step):
     return ('\n'.join(lines)+'\n').encode()
 
 
-def large_project():
+def large_units():
     # 32 instances of a 32-function library, four reducers and one main.
     # Invoke every function. Each unit still fits the DOS symbol budget.
-    blob = bytearray()
-    def add(name,wasm):
-        blob.extend(name.encode()+b'\n'+wasm)
     def reduce_units(names,main=False):
         text = ''.join(f'import "unit" "{s}" fn {s}(v:i32) -> i32\n' for s in names)
         if main:
@@ -43,11 +40,17 @@ def large_project():
     for group in range(4):
         names = [f'U{group}{i}' for i in range(8)]
         for name in names:
-            add(name,leaf)
+            yield name,leaf
         groups.append(f'G{group}')
-        add(groups[-1],reduce_units(names))
-    add('MAIN',reduce_units(groups,True))
-    return bytes(blob)
+        yield groups[-1],reduce_units(names)
+    yield 'MAIN',reduce_units(groups,True)
+
+
+def demo_units():
+    examples = ROOT/'examples/units'
+    plan = (examples/'demo.lst').read_text().replace('\n','\r\n').encode()
+    units = [chain(32,1),chain(32,1).replace(b'x+1',b'1+x'),(examples/'main.tw').read_bytes()]
+    return plan,dict(zip(plan.decode().splitlines(),units,strict=True))
 
 
 def build(folder):
@@ -67,14 +70,12 @@ def build(folder):
             (folder/(name+'.'+ext)).write_bytes(data)
     awl = folder/'AWL.wasm'
     awl.write_bytes(stage('twc.js',linker(),seed))
-    examples = ROOT/'examples/units'
-    plan = (examples/'demo.lst').read_text().replace('\n','\r\n').encode()
+    plan,units = demo_units()
     (folder/'DEMO.LST').write_bytes(plan)
     (folder/'BUILD.BAT').write_bytes(stage('mkwat.js',plan,folder/'MKWAT.WAS'))
     # Two different objects with identical private names and equal net increments.
-    units = [chain(32,1),chain(32,1).replace(b'x+1',b'1+x'),(examples/'main.tw').read_bytes()]
     linked = bytearray()
-    for i,(name,src) in enumerate(zip(plan.decode().splitlines(),units,strict=True)):
+    for i,(name,src) in enumerate(units.items()):
         wasm = stage('twc.js',src)
         (folder/(name+'.TW')).write_bytes(src)
         (folder/(name+'.WAS')).write_bytes(wasm)
@@ -84,7 +85,7 @@ def build(folder):
     (folder/'APP.BIN').write_bytes(raw)
     (folder/'APP.EXE').write_bytes(stage('pack86.js',raw,folder/'AWP.wasm'))
     (folder/'APP.TXT').write_bytes(b'A')
-    big = large_project()
+    big = b''.join(name.encode()+b'\n'+data for name,data in large_units())
     (folder/'BIG.LNK').write_bytes(big)
     big_raw = stage('emit86.js',big,awl)
     (folder/'BIG.BIN').write_bytes(big_raw)

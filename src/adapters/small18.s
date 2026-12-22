@@ -5,6 +5,15 @@
 // E18. Trusted dense filter in the current directory, stdin/stdout files.
 // DS is the data allocation, SS is separate. ES points outside the guest.
 // The E17 reader and the largest possible prefix end at 3365.
+.ifdef objects
+// E42. AWL writes through the host, so outbase is a logical offset.
+.set block,256
+.set handle,base+block
+.set buffer,handle+32
+.set outbase,base+block
+.set object_handle,handle+8
+.set list_byte,handle+10
+.else
 .ifdef imports
 // E38. 112-byte input and output buffers. The final Wasm prefix reuses
 // the expired local name table. Only the streamed body lives on disk.
@@ -20,6 +29,7 @@
 .set block,512
 .set outbase,base+block
 .set prefix_limit,181
+.endif
 .endif
 .set written,handle+2
 .set used,handle+4
@@ -152,6 +162,11 @@ dos2:
 opened:
     mov [handle],ax
     .endif
+    .ifdef objects
+    // The project list and individual objects are read sequentially.
+    xor ax,ax
+    xor dx,dx
+    .else
     xor bx,bx
     xor cx,cx
     xor dx,dx
@@ -164,6 +179,7 @@ opened:
     call seek
     pop ax
     pop dx
+    .endif
     call raw
     or dx,dx
     jnz failed
@@ -270,13 +286,58 @@ refill:
     mov bp,sp
     mov cx,[bp+4]
     mov dx,base
+    .ifdef objects
+    cmp cx,-1
+    je project_byte
+    cmp cx,-2
+    je close_object
+    jcxz open_object
+    mov bx,[object_handle]
+    .else
     xor bx,bx
+    .endif
     mov ah,0x3f
     int 0x21
     jc failed
+refilled:
     xor dx,dx
     pop bp
     ret 4
+
+    .ifdef objects
+project_byte:
+    xor bx,bx
+    mov cx,1
+    mov dx,list_byte
+    mov ah,0x3f
+    int 0x21
+    jc failed
+    or ax,ax
+    jz list_end
+    mov al,[list_byte]
+    jmp refilled
+list_end:
+    dec ax
+    cwd
+    pop bp
+    ret 4
+open_object:
+    mov ax,0x3d00
+    int 0x21
+    jc object_error
+    mov [object_handle],ax
+    xor ax,ax
+    jmp refilled
+close_object:
+    mov bx,[object_handle]
+    mov ah,0x3e
+    int 0x21
+    jc object_error
+    xor ax,ax
+    jmp refilled
+object_error:
+    jmp failed
+    .endif
 
 write:
     push bp

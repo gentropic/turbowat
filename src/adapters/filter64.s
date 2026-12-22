@@ -3,13 +3,20 @@
 .global _start
 # E24 Linux x86-64. pack64.tw appends one trusted E23 filter at image.
 .set ram, 0x420000
+.ifdef objects
+.set input, ram+2656
+.else
 .set input, ram+4096
+.endif
 .set output, ram+65536
 _start:
     mov esi,ram
-    mov dword ptr [rsi],4096
+    mov dword ptr [rsi],input-ram
     mov dword ptr [rsi+4],65536
     mov dword ptr [rsi+8],65536
+    .ifdef objects
+    xor edi,edi
+    .else
     mov esi,input
     mov edx,61441                 # one extra byte detects overflow at exact capacity
     xor edi,edi
@@ -29,6 +36,7 @@ read_more:
 ready:
     lea edi,[rsi-input]
     mov esi,ram
+    .endif
     call image
     mov edi,253
     mov edx,eax
@@ -65,5 +73,61 @@ io_error:
 exit:
     mov eax,60
     syscall
+    .ifdef objects
+# AWL only. R15 holds the current object. Preserve R11 (trap stack)
+# and RSI (guest memory base) across the Linux system calls.
+refill:
+    mov edx,[rsp+8]
+    push rsi
+    push r11
+    cmp edx,-1
+    je list_byte
+    cmp edx,-2
+    je close_file
+    test edx,edx
+    jz open_file
+    mov edi,r15d
+    mov esi,input
+    jmp read_bytes
+list_byte:
+    xor edi,edi
+    mov esi,input+256
+    mov edx,1
+read_bytes:
+    xor eax,eax
+    syscall
+    cmp eax,-4
+    je read_bytes
+    test eax,eax
+    js io_error
+    test edi,edi
+    jnz return_value
+    dec eax
+    js return_value
+    movzx eax,byte ptr [rsi]
+    jmp return_value
+open_file:
+    mov eax,2
+    mov edi,input
+    mov esi,0x20800                 # O_NOFOLLOW | O_NONBLOCK, read only
+    syscall
+    test eax,eax
+    js io_error
+    mov r15d,eax
+    xor eax,eax
+    jmp return_value
+close_file:
+    mov edi,r15d
+    mov eax,3
+    syscall
+return_value:
+    pop r11
+    pop rsi
+    ret 8
+    .endif
     .balign 4,0x90
 image:
+    .ifdef objects
+    # Displacement for the five-byte JMP replacing refill's prologue.
+    .long refill-(image+12+5)
+    .endif

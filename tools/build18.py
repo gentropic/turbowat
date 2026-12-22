@@ -14,7 +14,7 @@ STACK = 1024
 
 
 def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False,
-           application_tools=False):
+           application_tools=False, objects=False):
     imports = application_tools and tool == 'C'
     if imports:
         if small_code or budget != 3:
@@ -33,6 +33,12 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
         base = 2800
     with TemporaryDirectory() as wd:
         opts = []
+        data_bytes,code_bytes = budget*1024,capacity*1024
+        if objects:
+            if tool!='L' or budget!=4:
+                raise ValueError('E42 layout is specific to AWL')
+            opts.extend(['--defsym','objects=1'])
+            data_bytes,code_bytes = 3200,18240
         if imports:
             opts.extend(['--defsym', 'imports=1'])
         if application_tools:
@@ -44,7 +50,7 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
                 raise ValueError('only the emitter selects output mode')
             opts.extend(['--defsym', 'speed_output=1'])
         for name, value in [('tool', ord(tool)), ('base', base), ('slot', slot),
-                            ('capacity', capacity*1024)]:
+                            ('capacity', code_bytes)]:
             opts.extend(['--defsym', f'{name}={value}'])
         cmd([binutil('as'), '--32', '--divide', *opts, ROOT/'src/adapters/small18.s',
              '-o', 'host.o'], wd)
@@ -52,8 +58,8 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
              '-e', '0', 'host.o', '-o', 'host.bin'], wd)
         host = (Path(wd)/'host.bin').read_bytes()
     n = len(host)+32
-    ss = (len(host)+(budget+capacity)*1024)//16
-    reserve = ((capacity+budget)*1024+STACK)//16
+    ss = (len(host)+data_bytes+code_bytes)//16
+    reserve = (data_bytes+code_bytes+STACK)//16
     return struct.pack('<14H4x', 0x5a4d, n%512, (n+511)//512, 0, 2, reserve, reserve,
                        ss, STACK, 0, 0, 0, 28, 0) + host
 

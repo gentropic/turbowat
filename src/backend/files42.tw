@@ -1,0 +1,33 @@
+// AWL file adapter. refill(-1) reads one project byte (-1 at EOF).
+// refill(0) opens the validated name at base, refill(-2) closes it.
+// Positive requests read only the current object. Errors fail the link.
+fn nextObject() -> i32 {
+    const base = load32(0)
+    let c = refill(-1)
+    let n = 0
+    let z = 0
+    if c!=-1 {
+        if c==61 { c = refill(-1) }
+        while (c!=-1) & (c!=10) & (c!=13) & ok() {
+            z = check((n>=8) | !(((c>=65) & (c<=90)) | ((c>=48) & (c<=57)) | (c==95)),19)
+            if ok() {
+                store8(base+n,c)
+                n = n+1
+                c = refill(-1)
+            }
+        }
+        if c==13 { z = check(refill(-1)!=10,19) }
+        z = check(!n | reserved(n),19)
+        if ok() {
+            store32(base+n,0x5341572e)
+            store8(base+n+4,0)
+            z = check(refill(0)!=0,20)
+            // Reuse the existing unit reader with a synthetic first window.
+            store8(base+n,10)
+            store32(12,base)
+            store32(596,base)
+            store32(600,base+n+1)
+        }
+    }
+    return n
+}

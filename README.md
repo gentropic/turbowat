@@ -89,7 +89,7 @@ With Node and GNU ELF binutils configured, run `uv run --locked python tools/bui
 
 ## Working on the compiler
 
-For projects larger than 48 functions, [E41](docs/experiments/E41.md) introduces separate compilation, a native linker and a DOS build utility written in TurboWAT. Run `uv run --locked python tools/build41.py` to stage the 65-function demo and a 1,029-function stress test. On Linux x86-64 run `build/e41/linux/app` to print `A`.
+For projects larger than 48 functions, run `uv run --locked python tools/build42.py` to stage the 65-function demo and a 1,029-function stress test. The [E42 linker](docs/experiments/E42.md) reads individual Wasm files on DOS and Linux. [E41](docs/experiments/E41.md) remains available for preassembled link streams.
 
 Start at [module.tw](src/frontend/module.tw) for the frontend or [decode.tw](src/backend/decode.tw) for the decoder. The [C seed](seed/) and [bootstrap binaries](bootstrap/) give independent starting points. Platform adapters live in [src/adapters/](src/adapters/).
 
