@@ -1,4 +1,4 @@
-# Where things stand after E20
+# Where things stand after E21
 
 The frontend in [module.tw](../src/frontend/module.tw) can compile its own source. The decoder in [decode.tw](../src/backend/decode.tw) can inspect the resulting module and its own binary. Both use the same 28 Wasm opcodes.
 
@@ -16,7 +16,9 @@ The [E18 DOS loaders](experiments/E18.md) bring both input and output buffering 
 
 The [E19 XT trials](experiments/E19.md) completed a rebuild and ran the rebuilt filters with 176 KiB of conventional memory on a single 360 KiB FreeDOS floppy. All nine output files matched at each of three successful RAM settings. Allow roughly 15 minutes of guest time including the final compiler build. The 160 KiB guest stopped while loading the shell.
 
-The [E20 compiler loader](experiments/E20.md) selects scratch storage from the reported DOS version. It now reserves 24,432 bytes including code, data, stack and PSP. Both paths have emulator coverage. A booted DOS 2.x system remains unverified.
+The [E20 compiler loader](experiments/E20.md) selects scratch storage from the reported DOS version. It now reserves 24,432 bytes including code, data, stack and PSP. Both paths have emulator coverage.
+
+[The E21 trials](experiments/E21.md) booted MS-DOS 2.00 in 86Box. The standard loader passed on a 64 KiB XT. A 17 KiB code slot reduced TWC to 23,408 bytes and allowed the full rebuild on a 48 KiB IBM PC. Check the 590 bytes of remaining code space when changing the compiler.
 
 The earlier timing work measured a different workload. In the [86Box benchmark](experiments/E07.6.md), the dense frontend took about 2.5% longer than compact to compile itself on an emulated XT, excluding disk I/O. Its DOS executable is about half the size. Physical hardware timing is still an open question.
 

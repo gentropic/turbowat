@@ -11,20 +11,22 @@ import {setTimeout as sleep} from 'node:timers/promises';
 const [machine, order='CD', argument, ...extra] = process.argv.slice(2);
 const calls = order==='calls';
 const bootstrap = order==='bootstrap';
-const probe = order==='probe';
-const small = order==='small' || probe;
+const tight = order==='dos2-17';
+const dos2 = tight || order==='dos2' || order==='probe2';
+const probe = order==='probe' || order==='probe2';
+const small = order==='small' || probe || dos2;
 const ram = small ? Number(argument) : 640;
 const emit = small || order==='emit' || calls || bootstrap;
 const variant = argument ?? (bootstrap ? '-O0' : emit ? 'emit' : 'timed');
 const builds = {'-O0':'build/e11/', '-Os':'build/e12/', '-Oz':'build/e13/'};
-const valid = small ? machine==='xt' && Number.isInteger(ram) && ram>=64 && ram<=640 && ram%16===0
+const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isInteger(ram) && ram>=(dos2?48:64) && ram<=640 && ram%16===0
     : bootstrap ? Object.hasOwn(builds,variant)
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
-if (extra.length || !['xt','386'].includes(machine) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386 [small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+if (extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
-const xt = machine === 'xt';
+const xt = machine !== '386';
 const timed = variant === 'timed';
 const root = path.resolve(import.meta.dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file));
@@ -71,22 +73,25 @@ function allocation(disk) {
     return {used:used*cluster, free:(total-used)*cluster};
 }
 
-const boot = load('build/dist/starstereo-1440k-boot30.img');
-const files = ['KERNEL.SYS','COMMAND.COM'].map(name => ({name,data:file(boot,name)}));
-files.push({name:'TICK.COM',data:load('build/86box/TICK.COM')});
-const batch = ['@echo off','TICK BOOT'];
+const boot = dos2 ? null : load('build/dist/starstereo-1440k-boot30.img');
+const files = dos2 ? ['IO.SYS','MSDOS.SYS','COMMAND.COM'].map(name=>({
+    name,data:read('build/'+name),attr:name==='COMMAND.COM'?32:7
+})) : ['KERNEL.SYS','COMMAND.COM'].map(name => ({name,data:file(boot,name)}));
+// INT 1Ah returns BIOS ticks in CX:DX. Write the little-endian pair to stdout.
+files.push({name:'TICK.COM',data:dos2?Buffer.from('30e4cd1a89168000890e8200ba8000b90400bb0100b440cd21b8004ccd21','hex'):load('build/86box/TICK.COM')});
+const batch = dos2 ? ['TICK BOOT'] : ['@echo off','TICK BOOT'];
 const examples = small ? [] : calls || bootstrap ? [['CALLS',132]] : [['AFFINE',43],['SUM',144]];
 const outputs = [];
 const stub = Buffer.from('31d2b80c00e80400b44ccd21','hex');
 if (small) {
-    files.push({name:'MEM.COM',data:read('build/e18/MEM.COM')});
+    files.push({name:'MEM.COM',data:read(dos2?'build/MEM2.COM':'build/e18/MEM.COM')});
     batch.push('MEM >RAM.BIN','if errorlevel 1 goto fail','TICK READY');
     if (!probe) {
         for (const key of 'CEP') {
             const tool = 'TW'+key;
             for (const ext of ['EXE','BIN','TW']) {
                 const name = tool+'.'+ext;
-                files.push({name,data:read('build/e18/'+name)});
+                files.push({name,data:read(tight && name==='TWC.EXE'?'build/TWC17.EXE':'build/e18/'+name)});
             }
             batch.push('TWC <'+tool+'.TW >'+tool+'.WAS','if errorlevel 1 goto fail',
                        'TWE <'+tool+'.WAS >NEW'+key+'.BIN','if errorlevel 1 goto fail','TICK NEW'+key);
@@ -154,8 +159,23 @@ for (const mode of emit ? '' : order) {
     if (timed) batch.push('ren CLOCK.BIN '+mode+'.BIN','if errorlevel 1 goto fail');
 }
 batch.push('TICK END','goto finished',bootstrap?':failed':':fail','TICK FAIL',':finished','');
+const stamps = [];
+if (dos2) {
+    for (let i=0; i<batch.length; i++) {
+        if (!batch[i].startsWith('TICK ')) continue;
+        const stamp = batch[i].slice(5);
+        stamps.push(stamp);
+        batch[i] = 'TICK >'+stamp+'.TIM';
+    }
+}
 files.push({name:'AUTOEXEC.BAT',data:Buffer.from(batch.join('\r\n'))});
-const floppy = makeFloppy(xt?'360':'1440',files,{label:'TURBOWAT',boot:load('release/freedos/BOOTFD.BIN')});
+const sector = dos2 ? read('build/BOOT.BIN') : load('release/freedos/BOOTFD.BIN');
+const floppy = makeFloppy(xt?'360':'1440',files,{label:'TURBOWAT',boot:sector});
+if (dos2) {
+    // Keep DOSBIOS's complete boot record except for the 360 KiB geometry.
+    floppy.copy(sector,11,11,28);
+    sector.copy(floppy,0);
+}
 const vm = fs.mkdtempSync(path.join(os.tmpdir(),'tw86-'));
 const img = path.join(vm,'bench.img');
 const cfg = path.join(vm,'86box.cfg');
@@ -164,7 +184,7 @@ if (!xt) fs.writeFileSync(path.join(vm,'nvr/asus386.nvr'),load('test/86box/asus3
 fs.writeFileSync(img,floppy);
 fs.writeFileSync(cfg,[
     '[General]','confirm_exit = 0','confirm_reset = 0','confirm_save = 0','vid_renderer = qt_software',
-    '[Machine]','machine = '+(xt?'ibmxt86':'asus386'),'cpu_family = '+(xt?'8088':'i386dx'),
+    '[Machine]','machine = '+(machine==='pc'?'ibmpc':xt?'ibmxt86':'asus386'),'cpu_family = '+(xt?'8088':'i386dx'),
     'cpu_speed = '+(xt?4772728:33333333),'cpu_multi = 1','cpu_use_dynarec = 0',
     'mem_size = '+(xt?ram:4096),'[Video]','gfxcard = '+(xt?'cga':'vga'),
     '[Floppy and CD-ROM drives]','fdd_01_type = '+(xt?'525_2dd':'35_2hd'),
@@ -186,7 +206,13 @@ try {
         let text, disk;
         try {
             disk = fs.readFileSync(img);
-            text = file(disk,'TIMES.TXT')?.toString('ascii') || '';
+            if (dos2) {
+                text = '';
+                for (const stamp of stamps) {
+                    const value = file(disk,stamp+'.TIM');
+                    if (value?.length===4) text += stamp+' '+value.readUInt32LE(0)+'\n';
+                }
+            } else text = file(disk,'TIMES.TXT')?.toString('ascii') || '';
         }
         catch { continue; } // The guest may be updating the FAT.
         if (text.includes('\0') || !text.endsWith('\n')) continue;
@@ -194,9 +220,10 @@ try {
         if ((bootstrap || small) && text!==times) console.log('Data bytes',allocation(disk));
         if (small && text!==times && /^READY /m.test(text)) {
             const info = file(disk,'RAM.BIN');
-            if (info?.length===4) {
+            if (info?.length===(dos2?6:4)) {
                 const actual = info.readUInt16LE(0);
                 console.log('BIOS KiB',actual,'DOS largest block',info.readUInt16LE(2)*16);
+                if (dos2) console.log('DOS',info[4],info[5]);
                 if (actual!==ram) throw Error('Emulator selected '+actual+' KiB instead of '+ram);
             }
         }
@@ -225,8 +252,9 @@ if (emit) {
 }
 if (small) {
     const info = file(result,'RAM.BIN');
-    if (info?.length!==4 || info.readUInt16LE(0)!==ram || !ticks.READY ||
+    if (info?.length!==(dos2?6:4) || info.readUInt16LE(0)!==ram || !ticks.READY ||
         !info.readUInt16LE(2) || info.readUInt16LE(2)*16>=ram*1024) throw Error('Invalid RAM measurement');
+    if (dos2 && info[4]!==2) throw Error('Expected DOS 2.x');
     console.log('Wall seconds including boot', (Date.now()-started)/1000);
 }
 if (bootstrap || (small && !probe)) {

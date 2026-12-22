@@ -52,7 +52,11 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 ## E20 · DOS runtime detection
 
-[One compiler loader](docs/experiments/E20.md) uses a fresh scratch directory on DOS 2 and exclusive file creation on DOS 3 and later. Verify the complete rebuild on a period DOS boot disk before claiming a lower whole-machine RAM requirement.
+[One compiler loader](docs/experiments/E20.md) uses a fresh scratch directory on DOS 2 and exclusive file creation on DOS 3 and later.
+
+## E21 · MS-DOS 2.00
+
+[The full rebuild](docs/experiments/E21.md) passed on a 64 KiB XT and a 48 KiB PC in 86Box. The PC used a 17 KiB compiler code slot. Both runs kept 4 KiB of data and verified nine files.
 
 ## Workstation direction
 

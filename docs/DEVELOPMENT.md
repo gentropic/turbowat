@@ -48,6 +48,8 @@ The [E19 XT runs](experiments/E19.md) require private boot media and 86Box. Run 
 
 For [E20 runtime detection](experiments/E20.md), the same small-loader tests exercise reported DOS 2 and later versions. Use `uv run --locked python tests/native/measure18.py --check --dos 2 4 4` to repeat the guarded DOS 2 path with two 4 KiB generations.
 
+For [E21 on booted MS-DOS 2.00](experiments/E21.md#repeat-locally), prepare the pinned system files and tools with `uv run --locked python tools/build21.py`. Run `node tools/bench86.mjs xt dos2 64` for the standard loader or `node tools/bench86.mjs pc dos2-17 48` for the smaller code slot.
+
 Use a POSIX shell on Linux x86-64 for the complete decoder build.
 
 ```sh

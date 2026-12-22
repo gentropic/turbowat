@@ -13,10 +13,12 @@ TOOLS = {'C': ('twc', 2672, 2624, 18), 'E': ('emit86', 608, 592, 16),
 STACK = 1024
 
 
-def loader(tool, budget):
+def loader(tool, budget, *, small_code=False):
     if budget not in (4, 8, 16, 32, 64):
         raise ValueError('unsupported data budget in KiB')
     _, base, slot, capacity = TOOLS[tool]
+    if small_code and tool == 'C':
+        capacity = 17
     with TemporaryDirectory() as wd:
         opts = []
         for name, value in [('tool', ord(tool)), ('base', base), ('slot', slot),

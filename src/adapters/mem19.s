@@ -18,13 +18,21 @@
     cmp ax,8
     jne failed
     mov [0x82],bx
+    .ifdef version
+    mov ax,0x3000
+    int 0x21
+    mov [0x84],ax
+    .set length,6
+    .else
+    .set length,4
+    .endif
     mov dx,0x80
-    mov cx,4
+    mov cx,length
     mov bx,1
     mov ah,0x40
     int 0x21
     jc failed
-    cmp ax,4
+    cmp ax,length
     jne failed
     mov ax,0x4c00
     int 0x21

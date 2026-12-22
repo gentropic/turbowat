@@ -7,9 +7,10 @@ from build import ROOT, binutil, cmd
 from build18 import seed
 
 
-def probe():
+def probe(*, version=False):
     with TemporaryDirectory() as wd:
-        cmd([binutil('as'), '--32', ROOT/'src/adapters/mem19.s', '-o', 'mem.o'], wd)
+        options = ['--defsym', 'version=1'] if version else []
+        cmd([binutil('as'), '--32', *options, ROOT/'src/adapters/mem19.s', '-o', 'mem.o'], wd)
         cmd([binutil('ld'), '-m', 'elf_i386', '--oformat', 'binary', '-Ttext', '0x100',
              '-e', '0x100', 'mem.o', '-o', 'mem.com'], wd)
         return (Path(wd)/'mem.com').read_bytes()
