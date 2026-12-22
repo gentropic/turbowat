@@ -11,7 +11,8 @@ import {setTimeout as sleep} from 'node:timers/promises';
 const [machine, order='CD', argument, ...extra] = process.argv.slice(2);
 const calls = order==='calls';
 const bootstrap = order==='bootstrap';
-const tight = order==='dos2-17';
+const cross = order==='linux64';
+const tight = cross || order==='dos2-17';
 const dos2 = tight || order==='dos2' || order==='probe2';
 const probe = order==='probe' || order==='probe2';
 const small = order==='small' || probe || dos2;
@@ -24,7 +25,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if (extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [linux64 KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -86,7 +87,36 @@ const stub = Buffer.from('31d2b80c00e80400b44ccd21','hex');
 if (small) {
     files.push({name:'MEM.COM',data:read(dos2?'build/MEM2.COM':'build/e18/MEM.COM')});
     batch.push('MEM >RAM.BIN','if errorlevel 1 goto fail','TICK READY');
-    if (!probe) {
+    if (cross) {
+        // Only sources, DOS loaders and the original 8086 compiler and emitter go on disk.
+        for (const name of ['TWC.EXE','TWE.EXE','TWP.EXE','TWC.BIN','TWE.BIN']) {
+            files.push({name,data:read(name==='TWC.EXE'?'build/TWC17.EXE':'build/e18/'+name)});
+        }
+        const step = cmd => batch.push(cmd,'if errorlevel 1 goto fail');
+        for (const [key,name] of [['E','emit64'],['P','pack64']]) {
+            const base = 'build/e25/'+name;
+            files.push({name:key+'.TW',data:read(base+'.tw')});
+            step('TWC <'+key+'.TW >'+key+'.WAS');
+            step('TWE <'+key+'.WAS >NEW'+key+'.BIN');
+            outputs.push([key+'.WAS',base+'.wasm'],['TW'+key+'.BIN',base+'.bin']);
+            batch.push('TICK NEW'+key);
+        }
+        step('ren TWE.BIN OLD.BIN');
+        step('ren NEWE.BIN TWE.BIN');
+        step('ren NEWP.BIN TWP.BIN');
+        for (const [guest,src,exe] of [['UPPER','examples/upper','upper'],
+            ['TWC','src/frontend/module','twc'],['TWE64','src/backend/emit64','twe64'],
+            ['TWP64','src/backend/pack64','twp64']]) {
+            const base = 'build/e24/'+path.basename(src);
+            files.push({name:guest+'.TW',data:read(src+'.tw')});
+            step('TWC <'+guest+'.TW >'+guest+'.WAS');
+            step('TWE <'+guest+'.WAS >'+guest+'.RAW');
+            step('TWP <'+guest+'.RAW >'+guest+'.ELF');
+            outputs.push([guest+'.WAS',base+'.wasm'],[guest+'.RAW',base+'.bin'],
+                         [guest+'.ELF','build/e24/'+exe]);
+            batch.push('TICK '+guest);
+        }
+    } else if (!probe) {
         for (const key of 'CEP') {
             const tool = 'TW'+key;
             for (const ext of ['EXE','BIN','TW']) {
@@ -258,15 +288,23 @@ if (small) {
     console.log('Wall seconds including boot', (Date.now()-started)/1000);
 }
 if (bootstrap || (small && !probe)) {
-    const points = [small?'READY':'BOOT','NEWC','NEWE','NEWP','END'];
+    const points = cross ? ['READY','NEWE','NEWP','UPPER','TWC','TWE64','TWP64','END']
+                         : [small?'READY':'BOOT','NEWC','NEWE','NEWP','END'];
     for (const [i,point] of points.entries()) {
         if (!i) continue;
         const elapsed = ticks[point]-ticks[points[i-1]];
         if (!(elapsed>0)) throw Error('invalid timestamp for '+point);
         console.log(point,elapsed,'ticks');
     }
+    if (cross) {
+        const dir = fs.mkdtempSync(path.join(root,'build/e25/floppy-'));
+        for (const [guest,host] of outputs) {
+            if (guest.endsWith('.ELF')) fs.writeFileSync(path.join(dir,path.basename(host)),file(result,guest));
+        }
+        console.log('Verified guest files',dir);
+    }
     const total = ticks.END-ticks[points[0]];
-    if (small) console.log('Raw tool rebuild seconds', ((ticks.NEWP-ticks.READY)/18.2065).toFixed(2));
+    if (small) console.log(cross?'Cross-tool build seconds':'Raw tool rebuild seconds', ((ticks.NEWP-ticks.READY)/18.2065).toFixed(2));
     console.log(variant,'batch',total,'ticks', (total/18.2065).toFixed(2),'s');
 }
 const expected = read('bootstrap/module.wasm');

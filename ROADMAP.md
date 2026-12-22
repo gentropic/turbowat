@@ -70,16 +70,19 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 [Three Linux x86-64 executables](docs/design/E24.md) reproduce themselves and an uppercase filter using only the previous generation and sources.
 
+## E25 · Cross-compile from DOS to Linux
+
+[The 48 KiB PC](docs/experiments/E25.md) built the Linux tools and example on one floppy. Those binaries rebuilt themselves on Linux.
+
 ## Next experiments
 
-- **E25.** Build it on the 48 KiB PC and run it on the Linux lab.
 - **E26.** Compare program execution speed across compilers separately from build time.
 
 ## Workstation direction
 
 We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.
 
-One useful next test is to produce a modern desktop executable on the XT and compare it with the same build on a workstation.
+Extend the existing platform imports to the self-hosted backends. Start with portable input and output for interactive programs, then explore files and screen control.
 
 The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2350)**. The **RP2350-PiZero** is a possible desktop counterpart. Defer board-specific implementation until hardware is available. Start with a shared text editor and shell design that can adapt to different screen sizes, keyboard drivers and storage. Keep optional external RAM out of the minimum requirements. Validate the real peripherals and memory budget on each board before claiming support.
 

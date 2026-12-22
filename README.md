@@ -55,6 +55,8 @@ printf 'Hello, TurboWAT!\n' | build/e24/upper
 
 The native `twc`, `twe64` and `twp64` programs read standard input and write standard output. Together they can reproduce their own executables without Node, GCC or a linker. Use trusted filter code only.
 
+A [48 KiB PC running MS-DOS 2.00 in 86Box](docs/experiments/E25.md) also produced all four Linux executables from source. On Linux, the floppy-built tools reproduced every executable byte for byte.
+
 ## Build the DOS toolchain
 
 Run `node tools/build11.js` to turn the saved Wasm frontend and the TurboWAT sources into three DOS filters in `build/e11/`. TWC compiles source to Wasm, TWE emits 8086 code and TWP wraps a callable filter in a DOS executable. The [E11 guide](docs/design/E11.md) shows how to repeat the build entirely on DOS.
