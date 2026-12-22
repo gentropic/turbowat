@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.wasm binary
+*.WAS binary
+*.EXE binary
+*.bin binary
+*.BIN binary

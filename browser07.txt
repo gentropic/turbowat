@@ -1,2 +1,0 @@
-PASS inspector 390 samples, calls, save, rejection and upload
-PASS inspector 1280 samples, calls, save, rejection and upload

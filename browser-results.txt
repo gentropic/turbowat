@@ -1,2 +1,0 @@
-PASS examples, download, timeout, recovery and viewport 390
-PASS examples, download, timeout, recovery and viewport 1280

@@ -1,0 +1,22 @@
+[project]
+name = "turbowat"
+version = "0.0.0"
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8", "unicorn==2.1.4", "pefile", "playwright==1.61.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+pythonpath = ["tools", "tests/native"]
+markers = [
+    "wasm: Node bootstrap and Wasm checks",
+    "backend: decoder and native code checks",
+    "dos: DOSBox integration",
+    "browser: offline HTML applications",
+    "linux: Linux x86-64 host integration",
+    "binutils: DOS adapter rebuild with GNU ELF tools",
+    "wabt: independent Wasm disassembly",
+]

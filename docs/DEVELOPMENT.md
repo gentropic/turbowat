@@ -1,0 +1,65 @@
+# Developing TurboWAT
+
+For a first program, use the [Node host or offline editor](../README.md). For a compiler rebuild with only C or Node, follow [Recovering the compiler](bootstrap/BOOTSTRAP.md). The tools below are for development and verification.
+
+## Run the tests
+
+Start at the repository root with Node and uv. Use trusted fixtures. The native suites execute generated machine code. Leave Python assertions enabled.
+
+```sh
+uv run --locked pytest -q -rs
+uv run --locked pytest -m wasm
+uv run --locked pytest -k 8086
+```
+
+The first command creates the local environment from [uv.lock](../uv.lock) and runs all applicable tests. Read the skip summary to see which integrations ran. Python 3.12 is a tested choice. When sharing a checkout between Windows and Linux, set `UV_PROJECT_ENVIRONMENT=build/linux-venv` in Linux to keep the two Python environments separate.
+
+| pytest marker | Checks | Additional tools |
+|---|---|---|
+| `wasm` | Self-compilation, sample execution, saved modules and decoder mutations | Node |
+| `backend` | Decoder reports, V8 versus Unicorn, disassembly and DOS images | See the two rows below for optional comparisons |
+| `wabt` | Independent decoder reports | WABT 1.0.37, set `OBJDUMP_WASM` to wasm-objdump |
+| `binutils` | Byte-identical DOS adapter builds | GNU ELF assembler and linker |
+| `browser` | Compiler and inspector, including the early expression and body demos | Set `CHROMIUM` to a Chromium executable or run `uv run playwright install chromium` |
+| `dos` | Redirected files and exit codes | Set `DOSBOX` to DOSBox or DOSBox-X. The two frontend suites also use binutils |
+| `linux` | Full native regression scripts in [tests/native](../tests/native/) | Linux x86-64, GCC, GNU binutils and Node. E06 also needs DOSBox and E07 needs WABT |
+
+The test runner supplies the import paths for the historical scripts. To run one directly on Linux, for example, use `PYTHONPATH=tools:tests/native uv run python tests/native/test07.py`. The [experiment notes](experiments/) use the filenames from their release tags.
+
+## Build and compare
+
+Use a POSIX shell on Linux x86-64 for the complete decoder build.
+
+```sh
+mkdir -p build
+gcc -Os -std=c99 seed/back.c -o build/back
+uv run python tools/build07.py
+cmp build/decode.wasm bootstrap/decode.wasm
+cmp build/TWD.EXE bootstrap/TWD.EXE
+cmp build/frontend.rpt tests/fixtures/frontend.rpt
+cmp build/decoder.rpt tests/fixtures/decoder.rpt
+```
+
+For a quick report without a native build, run `node tools/decode.js < bootstrap/module.wasm`. Redirect binary data with a POSIX shell or Windows cmd. The decoder treats the input as data.
+
+To rebuild the DOS compiler from the reference 8086 image, run `uv run python tools/dos06.py` and compare `build/TWC.EXE` with `bootstrap/TWC.EXE`. To regenerate that raw image from Wasm, use `build/back 86d build/module86d.bin < bootstrap/module.wasm` and compare with `tests/fixtures/module86d.bin`.
+
+On Windows, point `AS`, `LD` and `NM` at the GNU ELF cross tools. Each variable holds one executable path. For example, with the MSYS2 UCRT64 x86_64-elf tools installed under the default prefix, use PowerShell.
+
+```powershell
+$env:AS = 'C:\msys64\ucrt64\bin\x86_64-elf-as.exe'
+$env:LD = 'C:\msys64\ucrt64\bin\x86_64-elf-ld.exe'
+$env:NM = 'C:\msys64\ucrt64\bin\x86_64-elf-nm.exe'
+uv run --locked pytest -m binutils
+```
+
+For repeat runs, save the executable paths as single-quoted assignments such as `AS='C:\msys64\ucrt64\bin\x86_64-elf-as.exe'` in an ignored file under `build/`. Load it with `uv run --locked --env-file build/local.env pytest -q -rs`.
+
+The assembler needs `--32 --divide` to interpret paragraph calculations such as `(.-start)/16` correctly on generic ELF targets. The linker needs `elf_i386`. The tests compare the complete executables, including headers. DOSBox-X gets unattended startup flags when the executable is named dosbox-x.
+
+## What belongs in Git
+
+- [src](../src/) contains TurboWAT sources and host adapters. [seed](../seed/) contains the independent C frontend and native generator.
+- [bootstrap](../bootstrap/) holds runnable starting points. [tests/fixtures](../tests/fixtures/) holds known inputs and expected outputs, including raw images for the private harness ABI. Review changes to these files independently of the generators.
+- [web](../web/) ships the current self-contained editor and inspector. Rebuild with `uv run python tools/demo05.py` and `uv run python tools/demo07.py`. The tests compare both pages byte for byte.
+- Generated outputs go under the ignored `build/` directory. Text files use LF on all hosts so redirected reports compare byte for byte. Historical results can be recovered from [release tags](HISTORY.md).

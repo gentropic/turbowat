@@ -1,7 +1,0 @@
-{
-  total: 12363,
-  acceptedAndValid: 2244,
-  rejectedInvalid: 9371,
-  rejectedOther: 748
-}
-PASS all accepted mutations validated in V8

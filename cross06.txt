@@ -1,3 +1,0 @@
-local_bytes=64836 literal_bytes=32430 math_bytes=16263 inc_bytes=0 exit_bytes=40 control_bytes=0 wraps=0 shared=5397 locals=10806 constants=5404 maths=5401 operands=2 depth=0 fused=0 calls=5 memory=2 prologue_bytes=15 call_bytes=35 memory_bytes=132 seeks=12 in=37987 out=113751
-source 32641 Wasm 37987 {'segments': [37886, 37839, 38026], 'near': 2, 'far': 3, 'relocations': 4, 'exe': 113920}
-PASS both DOS frontends match Node, DOS executable matches V8 4f 3f 34 12

@@ -1,2 +1,0 @@
-PASS F3, examples, download, timeout, recovery and viewport 390
-PASS F3, examples, download, timeout, recovery and viewport 1280

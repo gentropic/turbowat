@@ -6,5 +6,9 @@ __pycache__/
 *.zip
 *.bundle
 
+/build/
+/.venv/
+.pytest_cache/
+
 [Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
 [Pp][Hh][Ii][Ll][Oo][Ss][Oo][Pp][Hh][Yy].[Mm][Dd]
