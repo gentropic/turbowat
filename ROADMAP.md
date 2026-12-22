@@ -118,17 +118,27 @@ The [application emitter and packager](docs/experiments/E35.md) bind `platform.w
 
 The [input experiment](docs/experiments/E36.md) adds `platform.read` for console and redirected input. An emulated XT ran a greeting and a [numbered menu](examples/menu.tw) that responds to repeated choices.
 
+## Proposed E37 · Run the same interactive programs on Linux
+
+Translate the unchanged E36 GREET.WAS and MENU.WAS into standalone Linux x86-64 ELF programs. Bind `platform.read` and `platform.write` in the self-hosted backend. The [E24 filter](docs/design/E24.md) waits for EOF before calling the guest. An interactive application must print its prompt and accept input while stdin remains open.
+
+Test a live conversation over pipes, then compare scripted output and exit status with DOS and V8. Include both import orders, short reads, EOF and invalid buffers. Keep the existing Linux filter rebuild and 48 KiB DOS bootstrap working.
+
 ## Workstation direction
 
 We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.
 
-Bring the same stream I/O contract to Linux and teach the self-hosted frontend to declare imports directly. Keep redirected input and output usable for scripts and tests.
+Teach the self-hosted frontend to declare imports directly. Keep redirected input and output usable for scripts and tests. Start the [optional standard library](docs/design/WORKSTATION.md#small-libraries) with portable command-line arguments.
 
 For full-screen text programs, explore individual key events, cursor positioning, colored character cells and bounded updates. Try a menu with arrow keys, a highlighted selection, Enter to choose and Escape to return. Reuse the controls for dialogs, a file browser and an editor. Restore the screen and keyboard state on exit.
 
 Explore pixel graphics separately. Start with drawing lines, rectangles, text and small bitmaps. Measure display memory and redraw costs on each target before requiring a framebuffer.
 
 The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2350)**. The **RP2350-PiZero** is a possible desktop counterpart. Defer board-specific implementation until hardware is available. Start with a shared text editor and shell design that can adapt to different screen sizes, keyboard drivers and storage. Keep optional external RAM out of the minimum requirements. Validate the real peripherals and memory budget on each board before claiming support.
+
+## Offline distribution and manuals
+
+Plan a [four-disk 1.44 MB edition and three printed books](docs/design/WORKSTATION.md). Preserve the 360 KiB recovery path. Test the distribution with a USB floppy drive and verify the documented procedures offline. Start with LuaLaTeX and evaluate ConTeXt for the print edition.
 
 ## Long-term goal · Compile prebuilt WASI programs to native code
 
