@@ -28,7 +28,7 @@ def test_emitter_bootstrap(tmp_path):
         assert raw in (tmp_path/exe).read_bytes()
 
 
-@pytest.mark.parametrize("suite", ["test08", "test09", "test10", "test12"])
+@pytest.mark.parametrize("suite", ["test08", "test09", "test10", "test12", "test27"])
 def test_emitted_code(suite):
     subprocess.run([sys.executable, ROOT/f'tests/native/{suite}.py', '--portable'], check=True)
 

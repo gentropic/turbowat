@@ -10,7 +10,7 @@ from dosbox import dosbox
 
 
 @pytest.mark.dos
-@pytest.mark.parametrize("mode", ["-O0", "-Os", "-Oz"])
+@pytest.mark.parametrize("mode", ["-O0", "-Os", "-Oz", "-O2"])
 def test_bootstrap(tmp_path, mode):
     if not shutil.which(dosbox()[0]):
         pytest.skip("set DOSBOX")

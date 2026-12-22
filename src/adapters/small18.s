@@ -85,7 +85,11 @@ loaded:
     .if tool==69
     mov word ptr [14],0x4f54
     mov word ptr [36],0x2d03
+    .ifdef speed_output
+    mov word ptr [38],0x324f
+    .else
     mov word ptr [38],0x7a4f
+    .endif
     .endif
     .if tool==67
     // E20. The zeroed workspace holds "TW18\TW18.$$$". Only DOS 2

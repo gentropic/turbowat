@@ -76,7 +76,11 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 ## E26 · Time generated programs on the XT
 
-[Four execution benchmarks](docs/experiments/E26.md) compare three TurboWAT modes with Open Watcom C and handwritten 8086. Compact won or tied among TurboWAT modes. Measure a bounded multiply-by-two optimization against this baseline and keep the 4 KiB cross-build check.
+[Four execution benchmarks](docs/experiments/E26.md) compare three TurboWAT modes with Open Watcom C and handwritten 8086. Compact won or tied among TurboWAT modes.
+
+## E27 · Arithmetic optimization
+
+[The new 8086 mode](docs/experiments/E27.md) folds constants and uses immediate arithmetic and repeated doubling. The dense build still reproduces on 48 KiB. Next, measure the benefit of keeping an operand in registers and track the emitter size alongside execution speed.
 
 ## Workstation direction
 

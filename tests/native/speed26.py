@@ -52,7 +52,7 @@ def watcom(folder, case, narrow):
 
 
 def kernels(folder, case, wasm, include_c):
-    for mode in ('-O0', '-Os', '-Oz'):
+    for mode in ('-O0', '-Os', '-Oz', '-O2'):
         yield mode, node('emit86.js', wasm, mode), 0
     if include_c:
         for narrow in (False, True):

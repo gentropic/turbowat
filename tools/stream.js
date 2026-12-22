@@ -3,7 +3,7 @@ const {create,compile,bind} = require('./refill');
 const layouts = {twc:[2672,2624,24], emit86:[608,592,28], pack86:[36,32,28]};
 function main(args) {
     const tool = args.shift();
-    const usage = 'usage: stream.js twc|emit86|pack86 [-O0|-Os|-Oz] [--chunk N] (file | --length N -)';
+    const usage = 'usage: stream.js twc|emit86|pack86 [-O0|-Os|-Oz|-O2] [--chunk N] (file | --length N -)';
     if (!Object.hasOwn(layouts,tool)) throw Error(usage);
     const compiler = tool==='twc';
     const [base,capacity,offset] = layouts[tool];
@@ -11,7 +11,7 @@ function main(args) {
     if (tool==='emit86' && args[0]?.startsWith('-O')) flag = args.shift();
     if (args[0]==='--chunk') { args.shift(); block = Number(args.shift()); }
     if (args[0]==='--length') { args.shift(); size = Number(args.shift()); }
-    if (!['-O0','-Os','-Oz'].includes(flag) || !Number.isInteger(block) || block<1 || block>65536-base ||
+    if (!['-O0','-Os','-Oz','-O2'].includes(flag) || !Number.isInteger(block) || block<1 || block>65536-base ||
         args.length!==1 || (args[0]==='-') !== (size!==undefined)) {
         throw Error(usage);
     }

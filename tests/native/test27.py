@@ -1,0 +1,72 @@
+"""Run trusted E27 output against V8, including the optimizer compiling itself."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import subprocess
+
+from check import ROOT, MASK, xt
+from roundtrip import leb
+from test05 import host, input_memory, js
+from test07 import wrap
+from test08 import node
+from test09 import MEM, EDGES
+from test10 import fixtures as calls
+
+
+def cases():
+    # Combine independent results in memory so a later op cannot mask a mistake.
+    stores = bytearray()
+    def save(code):
+        stores.extend(b'\x41'+leb(len(stores), True)+code+b'\x36\x02\x00')
+
+    def const(value):
+        return b'\x41'+leb(value, True)
+
+    get = b'\x20\x00'
+    for x in (-2147483648, -65537, -1, 0, 1, 2, 3, 4, 8, 16, 32, 65535, 65536, 2147483647):
+        for op in (b'\x6a', b'\x6b', b'\x6c'):
+            save(get+const(x)+op)
+            save(const(2147483647)+const(x)+op)
+            save(get+const(1)+const(x)+op+b'\x6a')
+    save(bytes.fromhex('4101 4102 4103 6b 6c'))
+    save(bytes.fromhex('2000 4182808000 6c'))
+    save(bytes.fromhex('2000 4101 6a 4102 6c'))
+    yield 'arithmetic', wrap(bytes(stores)+get), EDGES
+    yield 'checked load times zero', wrap(bytes.fromhex('2000 280200 4100 6c')), EDGES
+    yield 'side effect times zero', node('twc.js', b"""
+        fn touch(x:i32)->i32 { store32(32,x) return x }
+        export fn run(n:i32)->i32 { return touch(n)*0 }
+    """), EDGES
+    for name, wasm in calls():
+        yield name, wasm, [0, 12, -1]
+
+
+def test(work):
+    subprocess.run(['node', ROOT/'tools/build11.js', '-O2', work], check=True)
+    emitter = work/'emit86.wasm'
+    program = work/'case.wasm'
+    for label, wasm, inputs in cases():
+        raw = node('emit86.js', wasm, '-O2', emitter)
+        program.write_bytes(wasm)
+        for n in inputs:
+            assert xt(raw, n & MASK, MEM) == host(js(program), n, MEM), (label, n)
+    for name, folder in [('module','frontend'), ('emit86','backend'), ('pack86','backend')]:
+        source = (ROOT/f'src/{folder}/{name}.tw').read_bytes()
+        wasm = (work/f'{name}.wasm').read_bytes()
+        raw = (work/f'{name}.bin').read_bytes()
+        exe = (work/('TW'+{'module':'C','emit86':'E','pack86':'P'}[name]+'.EXE')).read_bytes()
+        for tool, data, expected in [('module',source,wasm), ('emit86',wasm,raw), ('pack86',raw,exe)]:
+            mem = bytearray(input_memory(data))
+            if tool == 'emit86':
+                mem[12:16] = (0x4f540000).to_bytes(4, 'little')
+                mem[36:40] = b'\x03-O2'
+            result = xt((work/f'{tool}.bin').read_bytes(), len(data), bytes(mem))
+            assert result == host(js(work/f'{tool}.wasm'), len(data), mem), (name,tool)
+            size, after = result
+            assert size == len(expected) and after[65536:65536+size] == expected, (name,tool)
+
+
+if __name__ == '__main__':
+    if not __debug__:
+        raise RuntimeError('enable assertions')
+    with TemporaryDirectory() as tmp:
+        test(Path(tmp))

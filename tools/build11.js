@@ -5,9 +5,9 @@ const {execFileSync} = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
 const mode = args[0]?.startsWith('-') ? args.shift() : '-O0';
-const directories = {'-O0':'build/e11', '-Os':'build/e12', '-Oz':'build/e13'};
+const directories = {'-O0':'build/e11', '-Os':'build/e12', '-Oz':'build/e13', '-O2':'build/e27'};
 if (!Object.hasOwn(directories, mode) || args.length>1 || args[0]?.startsWith('-')) {
-    throw Error('usage: build11.js [-O0|-Os|-Oz] [directory]');
+    throw Error('usage: build11.js [-O0|-Os|-Oz|-O2] [directory]');
 }
 const out = path.resolve(args[0] || path.join(root, directories[mode]));
 fs.mkdirSync(out, {recursive:true});

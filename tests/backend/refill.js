@@ -48,7 +48,7 @@ function run(data, block, flag, cap=65536, maxRead=block) {
 
 const modules = [fs.readFileSync('bootstrap/module.wasm'), emitter, compile('src/backend/pack86.tw'),
                  fs.readFileSync('bootstrap/decode.wasm'), compile('examples/calls.tw')];
-for (const flag of ['-O0','-Os','-Oz']) {
+for (const flag of ['-O0','-Os','-Oz','-O2']) {
     for (const data of modules) {
         const want = reference(data,flag);
         assert.ok(want.n>0);

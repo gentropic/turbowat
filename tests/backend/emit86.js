@@ -179,3 +179,18 @@ assert.equal(dense(wrap(hex(denseFull))),65536);
 dense(wrap(hex(denseFull)),12,65535);
 dense(wrap(hex(denseFull+'20006a')),12);
 console.log('PASS dense helper reuse, exact segment fit and overflow');
+
+// Fold two adjacent constants without bypassing the abstract depth limit.
+const fast = (code, error=0, cap=65536) => compact(wrap(hex(code)),error,cap,'-O2');
+assert.equal(fast('4103 4104 6c 4102 6b'),fast('410a'));
+assert.equal(word(32),1);
+assert.equal(fast('2000 4100 6a 4100 6b 4101 6c'),fast('2000'));
+assert.equal(fast('2000 4101 6a 2100 2000'),48);
+fast('4101 6a',9);
+fast('4101 4102',9);
+fast('4101'.repeat(65)+'6a'.repeat(64),9);
+fast('4101'.repeat(64)+'6a'.repeat(63));
+assert.equal(word(32),64);
+const doubleSize = fast('2000 4102 6c');
+assert.ok(ram.subarray(65536,65536+doubleSize).includes(hex('585a01c011d25250')));
+for (let i=0; i<doubleSize; i++) fast('2000 4102 6c',12,i);

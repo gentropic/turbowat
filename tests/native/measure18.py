@@ -212,6 +212,14 @@ def faults(work):
         assert failed['status']==255 and not (folder/'TW18.$$$').exists()
         source = output
 
+    # Keep the running emitter dense in its 16 KiB slot. Optimize the output only.
+    fast = (folder/'TWE2.EXE').read_bytes()
+    for name in ('TWC', 'TWE'):
+        source = folder/(name+'.WAS')
+        output = folder/(name+'.O2')
+        row = invoke('E', fast, folder, source, output, short=True)
+        assert row['status']==0 and output.read_bytes()==stage('emit86.js', source.read_bytes(), '-O2')
+
 
 def version_checks(work):
     folder = work/'seed'

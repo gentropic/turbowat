@@ -7,7 +7,7 @@ const layouts = {twc:[2672,2624,181],emit86:[608,592,0],pack86:[36,32,218]};
 
 function run(tool,input,output,{mode='-Oz',block=512,log=false,io=fs,wasm,guard=false}={}) {
     if (!Object.hasOwn(layouts,tool) || !Number.isInteger(block) || block<1 || block>8192 ||
-        !['-O0','-Os','-Oz'].includes(mode) || (log && tool!=='emit86')) throw Error('Invalid filter options');
+        !['-O0','-Os','-Oz','-O2'].includes(mode) || (log && tool!=='emit86')) throw Error('Invalid filter options');
     const [base,slot,reserve] = layouts[tool], out = base+block;
     const front = tool==='twc';
     const scratch = front || log;
@@ -131,8 +131,8 @@ function run(tool,input,output,{mode='-Oz',block=512,log=false,io=fs,wasm,guard=
 if (require.main===module) {
     try {
         const [tool,input,output,...flags] = process.argv.slice(2);
-        if (!output || flags.some(f=>tool!=='emit86' || !['-O0','-Os','-Oz','--log'].includes(f)))
-            throw Error('usage: spool.js twc|emit86|pack86 input new-output [-O0|-Os|-Oz] [--log]');
+        if (!output || flags.some(f=>tool!=='emit86' || !['-O0','-Os','-Oz','-O2','--log'].includes(f)))
+            throw Error('usage: spool.js twc|emit86|pack86 input new-output [-O0|-Os|-Oz|-O2] [--log]');
         console.log(JSON.stringify(run(tool,input,output,{
             mode:flags.find(f=>f.startsWith('-O')),log:flags.includes('--log')
         })));

@@ -13,7 +13,7 @@ TOOLS = {'C': ('twc', 2672, 2624, 18), 'E': ('emit86', 608, 592, 16),
 STACK = 1024
 
 
-def loader(tool, budget, *, small_code=False):
+def loader(tool, budget, *, small_code=False, speed_output=False):
     if budget not in (4, 8, 16, 32, 64):
         raise ValueError('unsupported data budget in KiB')
     _, base, slot, capacity = TOOLS[tool]
@@ -21,6 +21,10 @@ def loader(tool, budget, *, small_code=False):
         capacity = 17
     with TemporaryDirectory() as wd:
         opts = []
+        if speed_output:
+            if tool != 'E':
+                raise ValueError('only the emitter selects output mode')
+            opts.extend(['--defsym', 'speed_output=1'])
         for name, value in [('tool', ord(tool)), ('base', base), ('slot', slot),
                             ('capacity', capacity*1024)]:
             opts.extend(['--defsym', f'{name}={value}'])
@@ -51,6 +55,7 @@ def seed(folder, budget=4):
             raise ValueError('filter exceeds code slot')
         for ext, data in [('TW', source), ('WAS', wasm), ('BIN', raw), ('EXE', loader(key, budget))]:
             (folder/f'TW{key}.{ext}').write_bytes(data)
+    (folder/'TWE2.EXE').write_bytes(loader('E', budget, speed_output=True))
     (folder/'MOD.TW').write_bytes((ROOT/'src/frontend/module.tw').read_bytes())
     # Keep the seed in place. The same loaders open the next generation's
     # code in the new working directory.

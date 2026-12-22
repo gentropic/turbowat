@@ -34,7 +34,7 @@ for (const input of ['src/frontend/module.tw','src/backend/emit86.tw','src/backe
     const wasm = check('twc',input,expected);
     check('twc',input,expected,{block:1});
     check('twc',input,expected,{block:31,io:short});
-    for (const mode of ['-O0','-Os','-Oz']) {
+    for (const mode of ['-O0','-Os','-Oz','-O2']) {
         const image = resident('emit86',wasm,mode);
         const raw = check('emit86',wasm,image,{mode});
         check('emit86',wasm,image,{mode,log:true});

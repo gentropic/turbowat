@@ -30,7 +30,7 @@ The test runner supplies the import paths for the historical scripts. To run one
 
 Run `node tools/build11.js` to build the three [E11 DOS tools](design/E11.md) in `build/e11/` from the saved Wasm frontend. Run `uv run --locked pytest -k "packager or dos_bootstrap"` for layout, GNU comparison and DOS rebuild tests. The DOS test uses a fresh directory and needs no assembler.
 
-Use `node tools/build11.js -Os` for the [compact build](design/E12.md) in `build/e12/` or `node tools/build11.js -Oz` for the [dense build](design/E13.md) in `build/e13/`. Run `uv run --locked pytest -k "emitter or emitted or test12 or dos_bootstrap"` to exercise all three modes. The independent C comparisons run on Linux.
+Use `node tools/build11.js -Os` for the [compact build](design/E12.md) in `build/e12/` or `node tools/build11.js -Oz` for the [dense build](design/E13.md) in `build/e13/`. Use `node tools/build11.js -O2` for the [arithmetic optimizations](experiments/E27.md) in `build/e27/`. Run `uv run --locked pytest -k "emitter or emitted or test12 or dos_bootstrap"` to exercise all four modes. The independent C comparisons cover the original three modes on Linux.
 
 The [E10 emitter](design/E10.md) also has a reference build using GNU binutils in `uv run --locked python tools/build10.py`. Run `uv run --locked pytest -k 'emitter or emitted or test08 or test09 or test10'` for the portable boundary and execution tests plus the Linux C comparison.
 

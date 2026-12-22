@@ -46,12 +46,12 @@ save:
     push cs
     pop ds
     mov dx,offset iterations
-    mov cx,offset end-offset iterations
+    mov cx,offset record_bytes
     mov bx,1
     mov ah,0x40
     int 0x21
     jc failed
-    cmp ax,offset end-offset iterations
+    cmp ax,offset record_bytes
     jne failed
     mov ax,0x4c00
     int 0x21
@@ -66,4 +66,5 @@ iterations: .word 0
 pilot: .word 0
 samples: .space 6
 end:
+.set record_bytes,end-iterations
 kernel:
