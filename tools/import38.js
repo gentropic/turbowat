@@ -43,6 +43,14 @@ function frontend(stream=false) {
          'p = imports(p,ni)\n        p = section(p,3,nf-ni+1,nf-ni)\n        i = ni');
     edit('section(p+15,10,bodies+1,nf)', 'section(p+15,10,bodies+1,nf-ni)');
     edit('    store32(924,0)', '    store32(924,0)\n    store32(2608,0)\n    store32(2612,2640)');
+    if (stream) {
+        // With two length bytes per pair the 128-byte pool already
+        // guarantees every name fits in a one-byte Wasm length.
+        edit(' | (q-s>127)', '');
+        edit('q>=load32(2616)', 'q>=2768');
+    } else {
+        edit('    store32(2612,2640)', '    store32(2612,2640)\n    store32(2616,start)\n    if out<start { store32(2616,out) }');
+    }
     edit('    let pub = 0', '    let pub = 0\n    let k = 0');
     edit('pub = keyword(p,word(p,', 'k = keyword(p,word(p,');
     edit('))==9\n        if pub', '))\n        pub = k==9\n        if pub');

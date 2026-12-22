@@ -2,6 +2,7 @@
 import os
 import shutil
 import subprocess
+from itertools import permutations
 
 import pytest
 
@@ -17,6 +18,7 @@ from test_write35 import require_tools, assemble
 
 pytestmark = pytest.mark.backend
 USAGE = b'Usage: GREET --name NAME'
+TAGS = [f'TAG{i}' for i in range(6)]
 CASES = [
     ('GREET', ['--name','Arthur'], b'Hello, Arthur!',0),
     ('GREET', ['--name','Ada Lovelace'], b'Hello, Ada Lovelace!',0),
@@ -29,6 +31,9 @@ CASES = [
     ('GREET', ['--name',''], USAGE,2),
     ('PROBE', ['ABC','','Z'], b'',0),
     ('MENU', [], b'0 | 1:+1  2:x2  Q:quit > ',0),
+    *((name, ['Build log'], b'Build log> q',0) for name in TAGS),
+    ('TAG0', [], b'',2),
+    ('TAG0', ['one','two'], b'',2),
 ]
 PROBE = b"""import "platform" "arg" fn arg(p:i32,n:i32) -> i32
 export fn run(seed:i32) -> i32 {
@@ -58,6 +63,15 @@ def app39(tmp_path_factory):
     menu(out)
     (out/'PROBE.WAS').write_bytes(stage('twc.js',PROBE))
     native(out,'PROBE')
+    # E40. Every order must bind to the same services on both targets.
+    lines = (ROOT/'examples/tag.tw').read_bytes().splitlines(keepends=True)
+    imports = [line for line in lines if line.startswith(b'import ')]
+    body = b''.join(line for line in lines if line not in imports)
+    for name,order in zip(TAGS,permutations(imports),strict=True):
+        source = b''.join(order)+b'\n'+body
+        (out/(name+'.TW')).write_bytes(source)
+        (out/(name+'.WAS')).write_bytes(stage('twc.js',source))
+        native(out,name)
     return out
 
 
@@ -76,7 +90,7 @@ def test_invalid_imports(app39,decl):
         pytest.skip('needs WABT')
     imports = f'(import "platform" "arg" (func {decl}))'
     if 'result' in decl:
-        imports *= 2
+        imports += imports.replace('"arg"','"read"')+imports
     data = assemble('i32.const 0', imports)
     for tool,host in [('emit86.js',app39/'AWE.wasm'),('emit64.js',app39/'linux/awe64.wasm')]:
         p = subprocess.run(['node',ROOT/'tools'/tool,host],input=data,capture_output=True)
@@ -102,9 +116,12 @@ def test_linux(app39):
     wasm = execute(folder/'awc64',(app39/'GREET.TW').read_bytes())
     assert wasm==(app39/'GREET.WAS').read_bytes()
     assert translate(folder,wasm)==(folder/'greet').read_bytes()
-    for name in ['probe','menu']:
-        path = folder/name
-        path.write_bytes(translate(folder,(app39/(name.upper()+'.WAS')).read_bytes()))
+    for name in ['PROBE','MENU',*TAGS]:
+        path = folder/name.lower()
+        wasm = (app39/(name+'.WAS')).read_bytes()
+        if name in TAGS:
+            assert execute(folder/'awc64',(app39/(name+'.TW')).read_bytes())==wasm
+        path.write_bytes(translate(folder,wasm))
         path.chmod(0o755)
     for name,args,output,status in CASES:
         check([folder/name.lower()],args,output,status)
@@ -120,7 +137,7 @@ def test_dos(app39,tmp_path):
         pytest.skip('set DOSBOX')
     workstation(tmp_path)
     system, disk = tmp_path/'A', tmp_path/'B'
-    for name in ['PROBE','MENU']:
+    for name in ['PROBE','MENU',*TAGS]:
         shutil.copy(app39/(name+'.EXE'),disk)
     shutil.copy(app39/'GREET.TW',disk)
     batch = ['@echo off','B:']

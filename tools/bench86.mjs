@@ -18,7 +18,8 @@ const speed = bounds || order==='speed' || reverse || study;
 const bench = bounds ? 'build/e33/timing/' : study ? 'build/e26/calls/' : 'build/e26/';
 const cross = order==='linux64';
 const args = order==='args' || order==='args-run';
-const imports = args || order==='imports' || order==='imports-run';
+const tag = order==='tag' || order==='tag-run';
+const imports = tag || args || order==='imports' || order==='imports-run';
 const input = imports || ['read','read-run','keys','menu'].includes(order);
 const app = input || order==='write' || order==='write-run';
 const dual = app || order==='dual';
@@ -35,7 +36,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -135,23 +136,23 @@ if (small) {
             batch.push('TICK '+guest);
         }
     } else if (app) {
-        const dir = args?'build/e39/':imports?'build/e38/':input?'build/e36/':'build/e35/';
-        const program = args?'GREET':imports || order==='menu'?'MENU':input?'GREET':'HELLO';
+        const dir = tag?'build/e40/':args?'build/e39/':imports?'build/e38/':input?'build/e36/':'build/e35/';
+        const program = tag?'TAG':args?'GREET':imports || order==='menu'?'MENU':input?'GREET':'HELLO';
         for (const name of ['AWE.EXE','AWE.BIN','AWP.EXE','AWP.BIN'])
             files.push({name,data:read(dir+name)});
         batch.push('B:');
         if (imports) {
             for (const name of ['AWC.EXE','AWC.BIN'])
                 files.push({name,data:read(dir+name)});
-            work.push({name:program+'.TW',data:read(args?dir+'GREET.TW':'examples/menu.tw')});
-            if (order==='imports') {
+            work.push({name:program+'.TW',data:read(args || tag?dir+program+'.TW':'examples/menu.tw')});
+            if (order==='imports' || order==='tag') {
                 files.push({name:'NEXT.EXE',data:read(dir+'NEXT.EXE')});
                 for (const name of ['TWE.EXE','TWE.BIN'])
                     files.push({name,data:read('build/e34/A/'+name)});
                 work.push({name:'AWC.TW',data:read(dir+'AWC.TW')});
                 batch.push('A:AWC <AWC.TW >AWC.WAS','if errorlevel 1 goto fail',
                            'A:TWE <AWC.WAS >AWC.BIN','if errorlevel 1 goto fail',
-                           'A:NEXT <MENU.TW >MENU.WAS','if errorlevel 1 goto fail');
+                           `A:NEXT <${program}.TW >${program}.WAS`,'if errorlevel 1 goto fail');
                 outputs.push(['AWC.WAS',dir+'AWC.WAS'],['AWC.BIN',dir+'AWC.BIN']);
             } else batch.push(`A:AWC <${program}.TW >${program}.WAS`,'if errorlevel 1 goto fail');
             outputs.push([program+'.WAS',dir+program+'.WAS']);
@@ -159,7 +160,11 @@ if (small) {
         batch.push(`A:AWE <${program}.WAS >${program}.BIN`,'if errorlevel 1 goto fail',
                    `A:AWP <${program}.BIN >${program}.EXE`,'if errorlevel 1 goto fail');
         for (const ext of ['.BIN','.EXE']) outputs.push([program+ext,dir+program+ext]);
-        if (order==='args-run') {
+        if (order==='tag-run') {
+            work.push({name:'INPUT.TXT',data:read(dir+'INPUT.TXT')});
+            batch.push('TAG "Build log" <INPUT.TXT >TAG.TXT','if errorlevel 1 goto fail');
+            outputs.push(['TAG.TXT',dir+'TAG.TXT']);
+        } else if (order==='args-run') {
             batch.push('GREET --name "Ada Lovelace" >GREET.TXT','if errorlevel 1 goto fail',
                        'GREET --help >HELP.TXT','if errorlevel 1 goto fail');
             for (const name of ['GREET.TXT','HELP.TXT']) outputs.push([name,dir+name]);

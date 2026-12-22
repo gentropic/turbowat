@@ -18,6 +18,8 @@ function application(tool, streaming=false, io=false) {
     if (tool==='emit86') {
         edit('    z = nextSection(3,end)',read(io?'io36':'write35'),'    while (i<count)');
         if (args) {
+            edit('one or two distinct','up to three distinct');
+            edit('j = bounded(2)','j = bounded(3)');
             edit('        if a==4 {',read('arg39')+'        if a==4 {');
             edit('            a = 48\n        }','            a = 48\n        }\n        }');
             edit('// Near call displacement relative to raw at CS:512.',

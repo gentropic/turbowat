@@ -128,13 +128,11 @@ The [application frontend](docs/experiments/E38.md) compiles the menu directly o
 
 ## E39 · Portable command-line arguments
 
-[libwat.args](docs/experiments/E39.md) handles long options and values. The same greeting runs on DOS, Linux x86-64 and the Node Wasm host. Each native program can choose up to two of the three available services.
+[libwat.args](docs/experiments/E39.md) handles long options and values. The same greeting runs on DOS, Linux x86-64 and the Node Wasm host.
 
-## E40 · More imports (planned)
+## E40 · More imports
 
-First demonstrate one program using `platform.arg`, `platform.read` and `platform.write` together, with redirected input and output. Replace the two-import ceiling with a limit based on available name storage and function slots. Check every import order, duplicates beyond the first pair and the largest possible Wasm prefix. Keep the 48 KiB rebuild working.
-
-Explore a bounded arena sized from available RAM so larger hosts can hold more names. Keep the smallest configuration predictable and report exhaustion before writing outside the arena.
+[TAG](docs/experiments/E40.md) uses `platform.arg`, `platform.read` and `platform.write` together. The frontend shares space across all external names. The resident compiler uses the available gap before its buffers. The DOS compiler keeps a 128-byte pool and rebuilt itself on the 48 KiB PC.
 
 ## Workstation direction
 
@@ -142,7 +140,7 @@ We want a compiler that people can recover, use for real programs and carry betw
 
 Grow [libwat, the optional standard library](docs/design/WORKSTATION.md#small-libraries), with byte strings, conversions, formatted output and file access.
 
-Lift the 31-byte limit on individual external names. First try sharing the existing 128-byte pool across module and field names, with a diagnostic when the whole pool fills. Test long names across input blocks and preserve duplicate detection, short local aliases and the 48 KiB rebuild. Revisit storage for larger profiles separately.
+Explore sizing the DOS workspace from available memory. Account for the input history, output prefix and loader buffers together. Preserve the smallest configuration and recover code space before growing the compiler further.
 
 Explore [bootable workstations](docs/design/WORKSTATION.md#bootable-workstations) as a UEFI application under QEMU/OVMF and as a minimal Linux userspace.
 

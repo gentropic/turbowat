@@ -83,6 +83,10 @@ For [interactive DOS programs](docs/experiments/E36.md), run `uv run --locked py
 
 With Node and GNU ELF binutils configured, run `uv run --locked python tools/build39.py` and then `node tools/write35.js build/e39/GREET.WAS --name "Ada Lovelace"`. The [first libwat example](docs/experiments/E39.md) also runs as `build/e39/linux/greet` on Linux x86-64 and `GREET.EXE` on DOS.
 
+## Combine arguments and redirected input
+
+[TAG](examples/tag.tw) uses all three native services. Run `uv run --locked python tools/build40.py` to build the DOS and Linux versions. On Linux, try `printf 'hello\n' | build/e40/linux/tag "Build log"` to print `Build log> hello`. See [E40](docs/experiments/E40.md) for the DOS commands and import limits.
+
 ## Working on the compiler
 
 Start at [module.tw](src/frontend/module.tw) for the frontend or [decode.tw](src/backend/decode.tw) for the decoder. The [C seed](seed/) and [bootstrap binaries](bootstrap/) give independent starting points. Platform adapters live in [src/adapters/](src/adapters/).

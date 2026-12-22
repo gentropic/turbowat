@@ -12,7 +12,8 @@
 .set handle,base+block
 .set buffer,handle+32
 .set outbase,32
-.set prefix_limit,318
+// 181 original + 7 framing + 128 name bytes + at most 32 imports.
+.set prefix_limit,348
 .else
 .set handle,3366
 .set buffer,3392

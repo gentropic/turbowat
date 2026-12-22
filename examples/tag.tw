@@ -1,0 +1,31 @@
+// TAG "Build log" <INPUT.TXT >OUTPUT.TXT
+// Prefix the first printable line. Stop at CR, LF or EOF.
+import "platform" "arg" fn nextArg(p:i32,n:i32) -> i32
+import "platform" "read" fn read(p:i32,n:i32) -> i32
+import "platform" "write" fn write(p:i32,n:i32) -> i32
+
+export fn run(seed:i32) -> i32 {
+    let n = nextArg(0,253)
+    let status = 2
+    let done = 0
+    let i = 0
+    if n>0 {
+        if nextArg(256,255) == -1 {
+            store8(n,62)
+            store8(n+1,32)
+            status = write(0,n+2)!=n+2
+        }
+    }
+    while !(done|status) {
+        n = read(256,64)
+        status = n<0
+        done = n==0
+        i = 0
+        while (i<n) & !done {
+            done = (load8(256+i)==13) | (load8(256+i)==10)
+            if !done { i = i+1 }
+        }
+        if i { status = write(256,i)!=i }
+    }
+    return status
+}
