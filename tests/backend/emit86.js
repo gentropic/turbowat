@@ -231,3 +231,19 @@ for (let i=0; i<branchSize; i++) fast(conditional,12,i);
 fast('2000 4101 48 450d01',10);
 fast('2000 4101 48 0d01',8);
 fast('2000 4101 48 0441 0b 2000',3);
+
+// A deferred local supplies both memory operands, low half first.
+// Argument zero is at BP+4. Local one is at BP-4.
+for (const [op, pair] of [['6a','034604135606'], ['6b','2b46041b5606']]) {
+    const expr = '2000 2000 '+op;
+    const size = fast(expr);
+    assert.ok(ram.subarray(65536,65536+size).includes(hex('8b46048b5606 '+pair+' 89ec')));
+    for (let i=0; i<size; i++) fast(expr,12,i);
+    fast('2000 '+op,9);
+    fast('2000 2001 '+op,5);
+}
+const update = compact(wrap(hex('2000 2001 6a 2101 2001'),[1,1,127]),0,65536,'-O2');
+assert.ok(ram.subarray(65536,65536+update).includes(hex('0346fc 1356fe 8946fc 8956fe')));
+fast('2000'.repeat(64)+'6a'.repeat(63));
+assert.equal(word(32),64);
+fast('2000'.repeat(65)+'6a'.repeat(64),9);

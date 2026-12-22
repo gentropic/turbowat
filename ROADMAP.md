@@ -96,7 +96,11 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 ## E31 · Direct conditional branches
 
-[Branching on comparison flags](docs/experiments/E31.md) saves 15 bytes per fused test. The next candidate is arithmetic involving locals. Measure stack traffic, code size and execution time alongside the cost of rebuilding the compiler.
+[Branching on comparison flags](docs/experiments/E31.md) saves 15 bytes per fused test.
+
+## E32 · Arithmetic with locals
+
+[Direct local operands](docs/experiments/E32.md) reduce code size in all four XT kernels. The next proposed experiment is to isolate the cost of memory bounds checks. Keep the checked modes and the small DOS rebuild as controls.
 
 ## Workstation direction
 

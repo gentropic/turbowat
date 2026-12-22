@@ -1,4 +1,4 @@
-// E31. Wasm to 8086. Modes 0..2 match back.c. Mode 3 optimizes for speed.
+// E32. Wasm to 8086. Modes 0..2 match back.c. Mode 3 optimizes for speed.
 // Standalone E07 reader: first error wins, subranges cannot cross their parent.
 fn ok() -> i32 { return !load32(16) }
 
@@ -14,21 +14,17 @@ fn fail(code:i32) -> i32 {
 fn read() -> i32 {
     const p = load32(12)
     let x = 0
-    if ok() {
-        if p>=load32(24) { x = fail(2) }
-        else {
-            x = load8(p)
-            store32(12,p+1)
-        }
-    }
+    if ok() & (p<load32(24)) {
+        x = load8(p)
+        store32(12,p+1)
+    } else { x = fail(2) }
     return x
 }
 // END resident reader
 
 fn check(invalid:i32,code:i32) -> i32 {
-    let z = 0
-    if invalid { z = fail(code) }
-    return z
+    if invalid { invalid = fail(code) }
+    return invalid
 }
 
 fn expect(b:i32) -> i32 {
@@ -56,7 +52,8 @@ fn leb(signed:i32) -> i32 {
         }
         scale = scale*128
     }
-    if signed & ((b&64)!=0) & (i<5) { x = x-scale }
+    // After five bytes scale has wrapped to zero.
+    if signed & ((b&64)!=0) { x = x-scale }
     return x
 }
 
@@ -82,19 +79,20 @@ fn leave(parent:i32) -> i32 {
     return z
 }
 
-fn section(id:i32) -> i32 {
-    const z = expect(id)
+fn nextSection(id:i32,end:i32) -> i32 {
+    let z = leave(end)
+    z = expect(id)
     return region()
 }
 
 // Check fixed four-byte strings in wire order. Keep the first bad offset.
 fn expectFour(x:i32) -> i32 {
-    let i = 0
+    let i = 4
     let z = 0
-    while i<4 {
+    while i {
         z = expect(x&255)
         x = x>>8
-        i = i+1
+        i = i-1
     }
     return z
 }
@@ -112,7 +110,8 @@ fn header(end:i32) -> i32 {
     let a = 0
     let seen = 0
     z = expectFour(1) // version
-    z = section(1)
+    z = expect(1)
+    z = region()
     // Borrow the control stack until all signatures have been resolved.
     types = bounded(48)
     z = check(!types,7)
@@ -129,8 +128,7 @@ fn header(end:i32) -> i32 {
         z = expect(127)
         i = i+1
     }
-    z = leave(end)
-    z = section(3)
+    z = nextSection(3,end)
     count = bounded(48)
     z = check(!count,7)
     i = 0
@@ -139,14 +137,12 @@ fn header(end:i32) -> i32 {
         i = i+1
     }
     z = check(load8(291+count)!=1,7)
-    z = leave(end)
-    z = section(5)
+    z = nextSection(5,end)
     z = requireCount(1)
     z = expect(1)
     z = requireCount(2)
     z = requireCount(2)
-    z = leave(end)
-    z = section(7)
+    z = nextSection(7,end)
     z = requireCount(2)
     i = 0
     while (i<2) & ok() {
@@ -166,8 +162,7 @@ fn header(end:i32) -> i32 {
         }
         i = i+1
     }
-    z = leave(end)
-    z = section(10)
+    z = nextSection(10,end)
     z = check(bounded(48)!=count,7)
     return count
 }
@@ -177,13 +172,10 @@ fn cursor() -> i32 { return load32(20) }
 fn put(b:i32) -> i32 {
     const p = cursor()
     let z = 0
-    if ok() {
-        if p>=load32(4)+load32(8) { z = fail(12) }
-        else {
-            store8(p,b)
-            store32(20,p+1)
-        }
-    }
+    if ok() & (p<load32(4)+load32(8)) {
+        store8(p,b)
+        store32(20,p+1)
+    } else { z = fail(12) }
     return z
 }
 
@@ -403,9 +395,7 @@ fn access(wide:i32,wr:i32,offset:i32) -> i32 {
 
 fn isWide(op:i32) -> i32 { return (op==40) | (op==54) }
 
-// One near offset per opcode 40..117. A first call jumps over EB len,
-// then POP SI saves its return IP outside the operand stack. These leaf
-// bodies must preserve SI. A later call needs just E8 and a displacement.
+// Dense leaf helpers save IP in SI. Later calls reuse their near offset.
 fn operation(op:i32,dense:i32) -> i32 {
     const wide = isWide(op)
     const slot = 436+2*(op-40)
@@ -413,30 +403,28 @@ fn operation(op:i32,dense:i32) -> i32 {
     let offset = 0
     let start = 0
     let span = 0
-    let emit = 1
     let z = 0
     if op<70 {
         z = bounded(2*wide)
         offset = bounded(131071-3*wide)
     }
-    if dense & !offset {
+    dense = dense & !offset
+    if dense {
         start = load8(slot)+256*load8(slot+1)
         z = put(0xe8)
-        if start {
-            z = word(base+start-cursor()-2)
-            emit = 0
-        } else {
+    }
+    if start { z = word(base+start-cursor()-2) }
+    else {
+        if dense {
             z = four(0x0200eb00)
             start = cursor()-base
             store8(slot,start)
             store8(slot+1,start>>8)
             z = put(0x5e)
         }
-    }
-    if emit {
         if op<70 { z = access(wide,op>=54,offset) }
         else { z = binary(op) }
-        if dense & !offset {
+        if dense {
             z = pair(0xffe6)
             span = cursor()-base-start
             z = check(span>127,14)
@@ -483,7 +471,6 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
     let tag = 0
     let exit = 0
     let z = 0
-    let next = level
     if level {
         tag = load32(p-8)
         exit = load32(p-4)
@@ -504,7 +491,7 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
                 store32(p,1)
                 store32(p+4,branch(hot))
             }
-            next = level+1
+            level = level+1
         }
     } else {
         if op==69 {
@@ -531,14 +518,14 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
                     z = expect(11)
                     z = patch(branch(-1),tag)
                 } else {
-                    z = check((op!=11) | !tag | (tag>2),10)
+                    z = check(!tag | (tag>2),10) // end
                 }
                 z = patch(exit,cursor())
-                next = level-1
+                level = level-1
             }
         }
     }
-    return next
+    return level
 }
 
 // Calls use prior 16-bit offsets relative to the output base.
@@ -575,7 +562,6 @@ fn increment(d:i32) -> i32 {
 }
 
 // The left operand has already executed, including any traps or stores.
-// Replace the right constant and binary op together, modulo 2^32.
 fn immediate(op:i32,x:i32) -> i32 {
     let z = 0
     if op==108 {
@@ -645,9 +631,9 @@ fn body(f:i32,mode:i32) -> i32 {
             d = -4*(d+(d>=0))
         }
         if op==65 { value = leb(1) }
-        // Pending increment and literal queue are disjoint.
+        // State 1 can feed a fast ADD/SUB. States 2 and 3 track increments.
         if state {
-            if !(((state==1) & (op==65) & (value==1)) |
+            if !(((state==1) & (((op==65) & (value==1)) | (fast & ((op&-2)==106)))) |
                  ((state==2) & (op==106)) |
                  ((state==3) & (op==33) & (d==saved))) {
                 if fast {
@@ -769,14 +755,20 @@ fn body(f:i32,mode:i32) -> i32 {
                                (((op&-32)==96) & (0x2e1c00>>op)) {
                                 z = checkStack(sp<2)
                                 sp = sp-1
-                                if state { state = 3 }
+                                if state==2 { state = 3 }
                                 else {
                                     if fast {
-                                        if held {
+                                        if held | state {
                                             if !hot { z = pair(0x585a) }
-                                            z = immediate(op,right)
+                                            if state {
+                                                if op==106 { z = slotPair(0x0346,0x1356,saved) }
+                                                else { z = slotPair(0x2b46,0x1b56,saved) }
+                                                state = 0
+                                            } else {
+                                                z = immediate(op,right)
+                                                held = 0
+                                            }
                                             hot = 1
-                                            held = 0
                                         } else {
                                             if hot { z = four(0x89c389d1) }
                                             else { z = pair(0x5b59) }
@@ -810,21 +802,19 @@ fn skipSpace(p:i32,end:i32) -> i32 {
 // A host may supply a length-prefixed DOS command tail at 36, tagged
 // with 0x4f540000 at 12. Consume it before header() reuses the workspace.
 fn options() -> i32 {
-    let p = 37
-    const end = p+load8(36)
+    const end = 37+load8(36)
+    let p = 0
     let mode = 0
     let flag = 0
     if load32(12)==0x4f540000 {
         if end>164 { mode = -1 }
         else {
-            p = skipSpace(p,end)
+            p = skipSpace(37,end)
             if p<end {
                 // Three little-endian bytes: -O0, -Os, -Oz or -O2.
                 flag = load32(p)&0xffffff
                 mode = (flag==0x734f2d)+2*(flag==0x7a4f2d)+3*(flag==0x324f2d)
-                if !mode & (flag!=0x304f2d) { mode = -1 }
-                p = skipSpace(p+3,end)
-                if p!=end { mode = -1 }
+                if (!mode & (flag!=0x304f2d)) | (skipSpace(p+3,end)!=end) { mode = -1 }
             }
         }
     }

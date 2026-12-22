@@ -34,6 +34,12 @@ def cases():
     save(bytes.fromhex('2000 2000 4101 6a 2100 2000 6b'))
     save(bytes.fromhex('2000 4102 4103 4104 6a 6a 6b'))
     save(bytes.fromhex('2000 2000 4102 6c 2100 4103 6a'))
+    # Carry, borrow and operand order with stacked and register left values.
+    for op in (b'\x6a', b'\x6b'):
+        save(get+get+op)
+        for x in (1, 65535, 65536, -1, 0x7fffffff, -0x80000000):
+            save(const(x)+get+op)
+            save(get+const(x)+op+get+op)
     yield 'arithmetic', wrap(bytes(stores)+get), EDGES
     yield 'checked load times zero', wrap(bytes.fromhex('2000 280200 4100 6c')), EDGES
     yield 'side effect times zero', node('twc.js', b"""
@@ -79,6 +85,20 @@ def cases():
     # A direct condition still needs a near jump past a large body.
     far = '02400340 2000 4100 4a 450d01 '+'20002100'*2800+'41002100 0c00 0b0b 2000'
     yield 'direct far loop', wrap(bytes.fromhex(far)), [-1, 0, 1]
+    # Keep flags, increments and different BP displacements in the same chain.
+    yield 'local arithmetic', node('twc.js', b"""
+        fn mix(a:i32,b:i32)->i32 {
+            let x = a
+            let y = b
+            x = x+y
+            y = y+1
+            a = (x<y)-a
+            return x-y+a-b
+        }
+        export fn run(n:i32)->i32 { return mix(n,65535) }
+    """), EDGES
+    yield 'last local', wrap(bytes.fromhex('2000 2117 4101 2017 6b'),
+                             bytes([1,23,127])), EDGES
     yield from memory_cases()
     for name, wasm in calls():
         yield name, wasm, [0, 12, -1]
