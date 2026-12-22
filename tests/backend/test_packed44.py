@@ -105,6 +105,10 @@ def test_import_limit(project,tmp_path,extra):
 
 
 def test_old_project(project,tmp_path):
+    check_old_project(project,tmp_path)
+
+
+def check_old_project(project,tmp_path):
     plan,stream = bytearray(),bytearray()
     for name,data in large_units():
         (tmp_path/(name+'.WAS')).write_bytes(data)
@@ -125,8 +129,12 @@ def test_dos(project,tmp_path):
 @linux
 @pytest.mark.linux
 def test_linux(project,tmp_path):
+    linux_project(project,tmp_path,units())
+
+
+def linux_project(project,tmp_path,sources):
     tools = project/'linux'
-    for name,src in units().items():
+    for name,src in sources.items():
         wasm = execute(tools/'awc64',src)
         assert wasm==(project/(name+'.WAS')).read_bytes()
         (tmp_path/(name+'.WAS')).write_bytes(wasm)

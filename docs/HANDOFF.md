@@ -1,6 +1,8 @@
-# Where things stand after E44
+# Where things stand after E45
 
-[E44](experiments/E44.md) packs function names and imports. Run `uv run --locked python tools/build44.py` for a 126-function library and the matching AWC and AWL tools. The 48 KiB DOS PC built it. The XT and Linux ran it. The next [roadmap](../ROADMAP.md#development-plan) step is E45, crossing index 127.
+[E45](experiments/E45.md) crosses function index 127 and supports 253 slots including imports. Run `uv run --locked python tools/build45.py`. The 48 KiB PC built the example, and the XT and Linux printed `A`. Keep the AWC loader paired with its BIN. Next on the [roadmap](../ROADMAP.md#development-plan) is E46, streaming Linux output past 64 KiB.
+
+[E44](experiments/E44.md) packs function names and imports. Run `uv run --locked python tools/build44.py` for a 126-function library and the matching AWC and AWL tools. The 48 KiB DOS PC built it. The XT and Linux ran it.
 
 [E43](experiments/E43.md) adds named library exports on DOS and Linux. Build with `uv run --locked python tools/build43.py`. Use AWL with dependencies first and a unary run export in the last unit. The 48 KiB DOS 2 PC still builds the example.
 

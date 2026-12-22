@@ -14,7 +14,7 @@ STACK = 1024
 
 
 def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False,
-           application_tools=False, objects=False, named=False, packed=False):
+           application_tools=False, objects=False, named=False, packed=False, wide=False):
     imports = application_tools and tool == 'C'
     if imports:
         if small_code or budget != 3:
@@ -32,10 +32,12 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
     if imports:
         base = 2800
         if packed:
-            base,slot = 2896,1168
+            base,slot = 2896,1296 if wide else 1168
     with TemporaryDirectory() as wd:
         opts = []
         data_bytes,code_bytes = budget*1024,capacity*1024
+        if wide:
+            opts.extend(['--defsym','wide=1'])
         if packed:
             opts.extend(['--defsym','packed=1'])
         if named or packed:

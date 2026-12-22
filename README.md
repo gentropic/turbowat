@@ -93,7 +93,7 @@ Run `uv run --locked python tools/build43.py` to stage the [three-unit example](
 
 ## Working on the compiler
 
-Run `uv run --locked python tools/build44.py` to stage a library of 126 functions in one unit. [E44](docs/experiments/E44.md) packs names according to available workspace and links the same objects on DOS and Linux.
+Run `uv run --locked python tools/build45.py` to stage a library that calls functions 127 and 128. [E45](docs/experiments/E45.md) supports 253 functions per unit including imports. The [E44 profile](docs/experiments/E44.md) retains a larger name pool for units of up to 126 functions.
 
 For multi-unit stress tests, run `uv run --locked python tools/build42.py` to stage the 65-function demo and a 1,029-function project. The [E42 linker](docs/experiments/E42.md) reads individual Wasm files on DOS and Linux. [E41](docs/experiments/E41.md) remains available for preassembled link streams.
 

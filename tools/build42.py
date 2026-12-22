@@ -32,14 +32,12 @@ def linux_image(folder,raw):
     return header+image
 
 
-def toolset(folder,named=False,packed=False):
-    named = named or packed
-    compiler(folder,named=named,packed=packed)
+def toolset(folder,profile='files42'):
+    named = profile!='files42'
+    compiler(folder,profile=profile if named else 'import38')
     application(folder,io='args')
     seed = ROOT/'bootstrap/module.wasm'
-    profile,fn = ('exports43','linker') if named else ('files42','files')
-    if packed:
-        profile = 'packed44'
+    fn = 'linker' if named else 'files'
     for name,key,src in [('AWL','L',source(fn+'()',profile)),('MKWAT','M',source('mkwat()'))]:
         wasm = stage('twc.js',src,seed)
         raw = stage('emit86.js',wasm,'-Oz')
@@ -49,7 +47,7 @@ def toolset(folder,named=False,packed=False):
             raise ValueError(name+' exceeds code allocation')
         for ext,data in [('TW',src),('WAS',wasm),('BIN',raw),('EXE',exe)]:
             (folder/(name+'.'+ext)).write_bytes(data)
-    linux_tools(folder,source(fn+'(true)',profile),named,packed)
+    linux_tools(folder,source(fn+'(true)',profile),profile)
 
 
 def build(folder):
@@ -77,10 +75,11 @@ def build(folder):
         (dest/(stem+'.TXT')).write_bytes(b'A')
 
 
-def linux_tools(folder,src,named,packed):
+def linux_tools(folder,src,profile):
     seed = ROOT/'bootstrap/module.wasm'
     linux = folder/'linux'
-    flags = ['--packed'] if packed else ['--exports'] if named else []
+    flags = {'files42':[], 'exports43':['--exports'], 'packed44':['--packed'],
+             'indices45':['--indices']}[profile]
     subprocess.run(['node',ROOT/'tools/build37.js',linux,folder,'--args','--tools',*flags],check=True)
     (linux/'awl64.tw').write_bytes(src)
     wasm = stage('twc.js',src,seed)

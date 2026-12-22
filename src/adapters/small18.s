@@ -31,7 +31,12 @@
 .ifdef packed
 // E44. Fixed sections, types, function vector, import framing,
 // packed pool and at most two extra bytes per function.
+.ifdef wide
+// E45 adds four possible count bytes and 125 wider export indices.
+.set prefix_limit,54+73+253+7+1552+2*253+4+125
+.else
 .set prefix_limit,54+73+126+7+1680+2*126
+.endif
 .else
 .set prefix_limit,348-6+48*34
 .endif

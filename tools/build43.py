@@ -5,8 +5,8 @@ from build18 import ROOT, stage
 from build42 import toolset
 
 
-def build(folder,units=None):
-    toolset(folder,named=True,packed=units is not None)
+def build(folder,units=None,profile='exports43'):
+    toolset(folder,profile)
     plan = b'LEFT\r\nRIGHT\r\nMAIN\r\n'
     (folder/'PROJECT.LST').write_bytes(plan)
     (folder/'BUILD.BAT').write_bytes(stage('mkwat.js',plan,folder/'MKWAT.WAS'))

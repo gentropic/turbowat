@@ -16,7 +16,7 @@ def units():
 
 
 def build(folder):
-    project(folder,units())
+    project(folder,units(),'packed44')
 
 
 if __name__=='__main__':

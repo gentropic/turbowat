@@ -63,7 +63,8 @@ function build(out, inputs) {
         fs.chmodSync(file,0o755);
         console.log(name,bytes.length);
     }
-    const profile = process.argv.includes('--packed') ? './packed44' :
+    const profile = process.argv.includes('--indices') ? './indices45' :
+                    process.argv.includes('--packed') ? './packed44' :
                     process.argv.includes('--exports') ? './exports43' : './import38';
     for (const [name,text] of [['awc64',require(profile).frontend()],
                                ['awe64',emitter()],['awp64',packager()]]) {
