@@ -1,43 +1,44 @@
-# TurboWAT E03 · Expression compiler
+# TurboWAT E04 · Function bodies
 
-Open **TurboWAT-E03.html** in a browser with WebAssembly. Edit the expression or its three inputs. The page compiles locally, shows the raw bytes and disassembly, and runs the result. It embeds the complete parser source and module. No network, server or installation is needed.
+Open **TurboWAT-E04.html** offline. The starting example sums the first n odd numbers. With n = 12 it returns 144. Change the body, select Run, then save the generated run.wasm. The file exports run(i32) returning i32 and memory. It has no imports.
 
-For a first test, try `a + b * (c - 42)` with 7, −9 and 45. The result is −20. The 11 bytes are `20 00 20 01 20 02 41 2a 6b 6c 6a`.
+The compiler inside the page is **body.tw** compiled by the C seed. It writes every byte of the function record. JavaScript contributes the module sections and a worker to execute the result. The compiler itself has no imports, and the native code path needs no JavaScript engine at runtime. The suite still depends on development tools for bootstrapping and testing.
 
-## Read the implementation
+## Reproduce
 
-- **expr.tw** contains the cursor, symbol lookup, integer encoder, operator stack and emitter.
-- **DESIGN.md** describes the ABI, diagnostics, precedence change, memory limits and recovery goals. **TurboWAT-0.3.md** is the longer language and toolchain draft.
-- **front.c**, **back.c** and **io.h** implement the extended C99 seed and native backend.
-- **expr.wasm** is the compiled parser. **expr.bin** is the compact raw 8086 parser, callable with the check.py harness. It has no DOS program header.
-- **results.txt**, **opcodes.txt**, **regress.log** and **ffi03.log** record the current tests. **HOST.md** and **E02.5.md** retain the previous host design and build instructions.
-
-## Rebuild the parser and demo
-
-Use GCC and Python 3 in this directory. The demo generator embeds expr.tw, expr.wasm and the wrapper from evaluate.js in demo.template.
+Use Linux x86-64, GCC, Python 3 and Node.js. Check the files before rebuilding. The parser, native images and page can be rebuilt with the following commands.
 
 ```sh
-gcc -std=c99 -Os front.c -o front
-gcc -std=c99 -Os back.c -o back
-./front expr.wasm < expr.tw
-./back 86c expr.bin < expr.wasm
-python3 demo.py
+sha256sum -c SHA256SUMS
+gcc -Os -std=c99 front.c -o front
+gcc -Os -std=c99 back.c -o back
+./front body.wasm < body.tw
+./back 86c body86.bin < body.wasm
+./back 86 body86plain.bin < body.wasm
+./back 64 body64.bin < body.wasm
+python3 demo04.py
+sha256sum -c SHA256SUMS
+```
+
+The .bin files are raw callable code for the check.py test harness. They have no executable loader header. To run the saved browser output separately, place run.wasm here and use Node.
+
+```sh
+node -e 'const m=new WebAssembly.Module(require("fs").readFileSync("run.wasm")); console.log(new WebAssembly.Instance(m).exports.run(12))'
 ```
 
 ## Verify
 
-Use x86-64 Linux with GCC, Python 3, Node.js and Unicorn 2.1.4. Test only trusted fixtures. The harness executes native code and the backend is a partial validator. Do not use it as a sandbox. Tests require Python assertions enabled.
+Use trusted fixtures only. The native test harness executes generated machine code. Its validator is partial. Keep Python assertions enabled. Install unicorn 2.1.4 for test04.py, test03.py and check.py. Add pefile 2024.8.26 and GNU binutils for testffi.py. The browser test uses Playwright and a local Chromium executable.
 
 ```sh
+python3 test04.py
 python3 test03.py
 python3 check.py
+python3 testffi.py
+CHROMIUM=/path/to/chromium python3 browser04.py
 ```
 
-The E03 suite rebuilds in a temporary directory, checks the distributed binaries, compares 128 KiB of memory per case, compares emitted instructions against the C seed, evaluates in fresh Wasm modules and runs the output on emulated 8086 via roundtrip.py. The random generator has a fixed seed. The E02 suite uses the historical scanner trace. Optional checks follow.
-
-- With pefile and GNU binutils installed, run `python3 testffi.py` for the host bindings.
-- With Playwright and Chromium, run `CHROMIUM=/path/to/chromium python3 browser03.py` for the offline editor.
-- With WABT 1.0.37, run `wasm-opcodecnt expr.wasm` to reproduce the instruction inventory.
-- From a clean extraction, run `sha256sum -c SHA256SUMS` for file integrity.
-
-E03 is a step toward self-hosting. The parser takes a resident source slice. Function and module construction still require host code.
+- **DESIGN.md** describes the calling convention, memory, error codes, tradeoffs and measurements.
+- **TurboWAT-0.4.md** updates the draft specification and records E05.
+- **body-results.txt** records compiler and generated-program tests. **body-ops.txt** contains the first summary from WABT 1.0.37 wasm-opcodecnt body.wasm. **browser-results.txt** records the offline UI tests.
+- **E03.md**, **E03-DESIGN.md**, **E02.5.md** and **HOST.md** preserve the previous experiments. The older editor and tests remain available. Their independent snapshots keep E04 reproducible without a project checkout.

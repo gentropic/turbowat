@@ -1,84 +1,101 @@
-# TurboWAT E03 · Design notes
+# TurboWAT E04 · Compiler design notes
 
-22 December 2026 · Expression compilation on small hosts
+22 December 2026
 
-## What runs where
+## Scope
 
-The seed front.c still compiles expr.tw. That module reads an expression on demand, resolves already bound locals and writes standard Wasm instructions. It uses no imports. The caller supplies the module envelope, local declarations and final end opcode. The editor uses a fresh three-argument function. The native round trip creates run(a), initializing the other locals from the test vector. Neither wrapper parses the expression.
+Given the opening brace through the closing brace of a function with one mutable i32 parameter named n, body.tw produces a complete length-prefixed Wasm function body. The source can have whitespace and double-slash comments before and after the braces. Include exactly one return at the end of the outer block.
 
-The same parser runs under V8 and as generated native code. The native backend reads Wasm directly. Its raw test images contain no Wasm interpreter. The development harness still uses a C compiler, Python, Node and Unicorn. The 8086 paths run in Unicorn's 16-bit x86 mode. This checks arithmetic, stack and segmented memory behavior. It cannot certify instruction availability or timings on original silicon.
+```js
+{
+    const limit: i32 = n
+    let i = 0
+    let total = 0
+    while i < limit {
+        if i & 1 { total = total + i }
+        else { total = total - 1 }
+        i = i + 1
+    }
+    return total
+}
+```
 
-## Parser contract
+Leading let and const declarations require initialization. The annotation is optional and supports only i32. No duplicate bindings, declaration after the first statement, nested declarations, or implicit variables. The compiler copies a new name into its slot, compiles the initializer with the old visible count and then publishes the slot. This rejects self-reference. Assignment consults a separate const flag. There is no shadowing.
 
-Call run(n) with the UTF-8 input length in bytes. Memory is two fixed 64 KiB pages. Fields are little-endian i32 values. The caller initializes the first four words and binding slots before each call.
+The expression subset follows E03-DESIGN.md. Variable names follow the seed's ASCII spelling and reserved word list. A statement can start immediately after an expression without a semicolon. Use braces around every branch, including an else containing another if. There are no early returns, calls, memory operations in input programs or multiple values in this experiment. The compiler implementation itself uses the seed's broader grammar.
 
-| Address | Role |
+## Lookahead and control flow
+
+Expression parsing stops at an identifier or a brace when a value is complete, without consuming that delimiter. If a value is still needed it reports an operand error. It preserves the precedence stack and integer encoding rules from E03. Source lives in a caller-owned slice and names may be inspected more than once within the current token. A pipe reader remains future work.
+
+The statement loop stores one tag per open block. The tags distinguish then, loop and else. Closing a then delays its end instruction by one token. An else consumes the pending branch and emits else. Any other token causes end to be emitted first. This also handles two adjacent closing braces. Closing a loop emits br 0 and two ends. Its header already emitted block, loop, the condition, eqz and br_if 1. Source nesting uses the explicit stack. No recursive descent through statement blocks is required.
+
+There are two output patches. Reserve the first 12 bytes, emit the instructions and final end, then fill in the following record.
+
+| Offset | Bytes | Meaning |
+|---:|---:|---|
+| 0 | 5 | Padded unsigned LEB size of everything after this field |
+| 5 | 1 | One local group |
+| 6 | 5 | Padded unsigned LEB count excluding n |
+| 11 | 1 | i32 value type 0x7f |
+| 12 | variable | Instructions through the final end |
+
+The five-byte slots match front.c. The largest permitted memory slice fits in three significant LEB groups. The parser needs a writable sink. A stream-only target can spool the encoded body to scratch. No source-sized token array, instruction list or syntax tree is constructed. The current C seed and backend are unchanged from the E03 archive.
+
+## Instance interface
+
+Memory contains two fixed 64 KiB pages. All fields below are little-endian i32 except the byte arrays. The caller initializes addresses 0, 4 and 8 and writes the source bytes before calling run(source_byte_count). Calls sharing an instance must be serialized.
+
+| Address | Meaning |
 |---|---|
-| 0 | Input address |
-| 4 | Output address |
-| 8 | Output capacity in bytes |
-| 12 | Number of bindings, 0 through 24 |
-| 16 | First positive error code or zero |
+| 0, 4, 8 | Source address, output address, output capacity |
+| 12 | Visible slots including n |
+| 16 | First positive error, zero on success |
 | 20 | Absolute next output byte |
-| 24 | Output limit while running, input cursor relative to start on return |
-| 28 | Absolute high-water address just beyond the operator stack, subtract 800 for bytes used |
-| 32–799 | 24 binding slots, one byte of length followed by up to 31 ASCII name bytes in each 32-byte slot |
-| 800–861 | 31 pending operators, two bytes each |
-| 862–863 | Alignment padding |
-| 864–131071 | Caller-owned, disjoint source and sink, either order |
+| 24 | Absolute output limit while compiling, relative source cursor on return |
+| 28 | Operator high-water address, subtract 800 for bytes |
+| 32–799 | 24 name slots with a length byte and 31 ASCII bytes each |
+| 800–861 | 31 pending expression operators, two bytes each |
+| 864–887 | Binding flags, one byte per slot |
+| 888–918 | Up to 31 open statement blocks |
+| 920 | Control high-water address, subtract 888 for bytes |
+| 928–131071 | Disjoint caller-owned source and output ranges, either order |
 
-Both addresses must be at least 864 and all ranges must fit. Keep empty ranges outside the other range. The caller binds unique legal identifiers in local-index order. E03 resolves by length and exact spelling, first match wins. It does not validate declarations. State is per instance and calls on one instance must be serialized.
+Unused gaps are reserved. Both buffers must start at or beyond 928 and fit in memory. The return value is the full record length on success or the negative error code. Discard partial writes on any error. The byte cursor describes the parser's position when it stopped. It may follow a scanned name or literal or point at a delimiter that caused reduction. It is not necessarily the first byte of the offending token.
 
-Success returns the byte count. On failure discard all bytes, including a partially written LEB. A sticky flag prevents subsequent emission. Error offsets are zero-based byte cursors. For a bad name or literal this points just past the scanned part, for a missing operand at EOF it equals n, and for output exhaustion it can be the later token that triggered reduction.
-
-| Return | Meaning |
+| Code | Diagnostic |
 |---:|---|
-| -1 | Expected operand |
-| -2 | Unexpected continuation or mismatched parenthesis |
-| -3 | Unknown or oversized name |
-| -4 | Malformed or out-of-range integer |
-| -5 | Operator stack exhausted |
-| -6 | Output exhausted |
-| -7 | Chained comparison |
-| -8 | Invalid memory layout or binding count |
+| 1–8 | E03 operand, continuation, name, integer, operator stack, output, comparison chain and layout errors respectively |
+| 9 | Missing delimiter or invalid type |
+| 10 | Duplicate, reserved or invalid declaration name |
+| 11 | Slot limit |
+| 12 | Assignment to const |
+| 13 | Unexpected statement, misplaced declaration, missing final return or early return |
+| 14 | Block stack exhausted |
+| 15 | Input after the function |
 
-## Why an explicit stack
+The C reference shares a depth budget across recursive expressions and statements. E04 bounds these stacks independently. The two implementations may reject different programs near those resource limits.
 
-Each pending operator has a byte of opcode and a byte of precedence. An opening parenthesis has rank zero. Prefixes accumulate until a value is available. On a binary operator, emit prior operators of equal or higher rank up to the nearest parenthesis. Two comparisons at equal rank are an error. A closing parenthesis flushes to its opener. EOF flushes the rest. Each operator is pushed and popped once. No recursive calls, source-sized token list, tree or intermediate instruction list are required.
+## Measurements
 
-The parser reads from a resident slice. It peeks ahead and revisits a just-scanned identifier to compare its spelling. The 512-byte and 64 KiB boundaries in the broader suite do not establish a refillable stream implementation. A future stream reader needs to retain up to 31 name bytes and preserve comment and lookahead state across refills. E03 itself exercises noncontiguous 64 KiB physical page mappings and bounds checks on the final byte.
+| Item | E03 | E04 |
+|---|---:|---:|
+| Source bytes | 6,896 | 13,634 |
+| Wasm bytes | 2,158 | 4,035 |
+| Static instruction occurrences | 1,063 | 1,989 |
+| Distinct Wasm opcodes | 28 | 28 |
+| Raw x86-64 bytes | 6,980 | 13,242 |
+| Raw 8086 bytes | 10,980 | 20,351 |
+| Compact 8086 bytes | 10,788 | 20,063 |
+| Fixed workspace before buffers | 864 | 928 |
+| Deepest observed stack write below entry SP | 152 | 280 |
 
-The C reference uses recursive precedence climbing. Its nesting budget includes recursive right operands. The E03 limit counts pending operators, including parentheses and prefixes. Near the resource ceiling, these are different budgets. Compare bytes for expressions accepted by both. The 24-binding test exceeds the three-argument reference fixture and uses independent evaluation.
+The 64 extra workspace bytes cover mutability, control state and padding. The native images exclude loaders, guest RAM and native stack. The harness reserves 128 KiB of guest memory separately. The stack numbers are sample measurements from different fixtures, not proven bounds. The 31 nested if example used 31 control bytes and 244 bytes of native stack. The 300-assignment example used no control bytes, two operator bytes and 280 native stack bytes. The two inventories have identical opcode names. An interpreter still needs module loading, call semantics and memory support.
 
-## Language and machine changes
+Of 120 cases, 63 valid records matched front.c exactly, including patches. The 57 negative cases included 15 short output capacities, invalid layouts, invalid syntax, mutability and resource checks. Each compiler result and all 131,072 guest bytes matched across V8, Linux x86-64, baseline and compact 16-bit x86. The independent body.js wrapper supplied the Wasm section envelope. Each successful record was executed with five inputs in V8 and again as compact native code under Unicorn. Expected values came from Python. Native execution used emulation, without physical 8086 timing or instruction certification.
 
-The E03 seed and expr.tw implement decimal 0 through 2147483647, hex 0x with one to eight digits, parentheses, ASCII names, whitespace and double-slash comments. The decimal token limit is 31 bytes. Prefix - ! ~ bind most tightly. Binary groups in descending order are multiplication, addition/subtraction, signed right shift, bitwise AND, XOR, OR, then six comparisons. This corrects the old seed's comparison precedence. Earlier code mixing unparenthesized comparisons and masks may change meaning. The historical lexer test explicitly selects --e02-tokens. The normal seed scanner recognizes hex literals and >>.
+The editor runs each generated function in a new browser worker and terminates it after two seconds. The downloaded module has no timeout of its own. Browser tests verified a saved module, diagnostics, runaway loop recovery and layout at 390 and 1280 pixels.
 
-The 8086 multiply keeps the full low-word product and adds the low halves of both cross products to its upper word. Higher terms vanish modulo 2^32. Arithmetic shift uses a masked count and a SAR/RCR pair. Logical negation yields i32.eqz. The backend keeps one byte of lookahead to distinguish that instruction from the existing fused loop exit. Complement emits constant -1 then xor. The parser emits xor but does not itself require xor to run.
+## E05 decision
 
-Division, remainder, other shifts, short-circuit operations, calls, loads, declarations and statement syntax are outside expr.tw. The seed additionally supports the earlier function, memory and statement subset. HOST.md preserves the E02.5 platform binding decisions.
-
-## Bootstrap ledger
-
-| Measurement | Result |
-|---|---:|
-| Source | 6,896 B |
-| Standard Wasm | 2,158 B |
-| Raw Linux x86-64 code | 6,980 B |
-| Raw baseline 8086 code | 10,980 B |
-| Raw compact 8086 code | 10,788 B |
-| Reserved guest memory | 131,072 B |
-| Fixed layout within guest memory before input and output | 864 B |
-| Measured 8086 stack below entry SP on four probes | 152 B |
-| Static Wasm instruction occurrences | 1,063 |
-| Distinct instructions in parser module | 28 |
-
-The raw images exclude loaders, the caller, reserved memory and native stack. The 864-byte layout includes the entire symbol table and two padding bytes. The stack measurement is the deepest observed write, not a proven maximum. See opcodes.txt for the exact instruction inventory, produced with WABT 1.0.37. A bootstrap interpreter must also implement the relevant module sections, memory initialization and call semantics.
-
-The 1,501-term sum used one two-byte pending operator and produced 4,502 bytes. The 31 nested parentheses used 62 bytes and produced two bytes. Compact mode saved 192 bytes. Future size work should measure frame setup and memory costs before adding more local peepholes.
-
-## E04 and the recovery manual
-
-E04 should let a statement parser take over at expression boundaries without losing lookahead. Add declarations, assignments and structured control, then measure a small compiled function against the seed. Keep the independent expression harness. Track compiler code size separately from target image size and reserved RAM.
-
-For the manual, keep distinct recovery paths from C, from a small interpreter and from a documented FPGA computer. Each path needs an inventory of external tools, hand-entered bytes and trusted inputs. Front-panel loading remains optional. Today's measurements describe the parser only. They do not establish self-hosting or a minimum complete machine.
+Move signature and section emission into TurboWAT. Start with one complete module and the current fixed profile. Then generalize to multiple functions, parameter tables, earlier-function calls and bounded argument parsing. Keep the expression and statement snapshots as regression fixtures. The growing native image makes code segment pressure worth measuring before adding another language feature. No complete self-build or minimum hardware claim follows from E04.

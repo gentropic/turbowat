@@ -1,0 +1,26 @@
+body functions=22 calls=120 locals=10 depth=14 spool=3934 seeks=89 in=13634 out=4035
+ wasm sha256 9ec8b255d63d6289694c0c17748ec33d30b15f4d3f8ce8fc18b9543e44346722
+  64 operands=5 depth=6 fused=0 calls=120 memory=76 prologue_bytes=1080 call_bytes=720 memory_bytes=2216 seeks=568 in=4035 out=13242
+  86 operands=5 depth=6 fused=0 calls=120 memory=76 prologue_bytes=1730 call_bytes=600 memory_bytes=3020 seeks=568 in=4035 out=20351
+  86c operands=5 depth=6 fused=12 calls=120 memory=76 prologue_bytes=1730 call_bytes=600 memory_bytes=3020 seeks=568 in=4035 out=20063
+sum input 129 body 59 operators 2 control 1 slots 3
+  86 sum stack bytes below entry SP 280
+  86c sum stack bytes below entry SP 280
+loop-if input 64 body 65 operators 2 control 2 slots 2
+  86 loop-if stack bytes below entry SP 280
+  86c loop-if stack bytes below entry SP 280
+full-locals input 255 body 114 operators 2 control 0 slots 24
+  86 full-locals stack bytes below entry SP 280
+  86c full-locals stack bytes below entry SP 280
+deep input 227 body 170 operators 0 control 31 slots 1
+  86 deep stack bytes below entry SP 244
+  86c deep stack bytes below entry SP 244
+parens input 72 body 15 operators 62 control 0 slots 1
+  86 parens stack bytes below entry SP 244
+  86c parens stack bytes below entry SP 244
+flat input 1810 body 2115 operators 2 control 0 slots 1
+  86 flat stack bytes below entry SP 280
+  86c flat stack bytes below entry SP 280
+PASS 120 compiler cases in V8, x86-64, 86, 86c with complete memory comparison
+63 valid, 63 matching body records, 57 negative cases
+315 generated calls each in V8 and compact 8086
