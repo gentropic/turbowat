@@ -62,13 +62,17 @@ function variant(binding, tool) {
     return binding+'\n'+text;
 }
 
+function compileSource(text) {
+    return execFileSync(process.execPath, [path.join(__dirname,'twc.js')], {input:text});
+}
+
 function compile(tool='emit86') {
-    return execFileSync(process.execPath, [path.join(__dirname,'twc.js')], {input:variant(stub,tool)});
+    return compileSource(variant(stub,tool));
 }
 
 // E05 writes five-byte length slots and one-byte counts. Turn the first
-// definition into an import of the same type. No call or export index moves.
-function bind(wasm) {
+// definitions into imports of the same types. No call or export index moves.
+function bind(wasm, names=['refill']) {
     let pos = 8;
     const chunks = [wasm.subarray(0,pos)];
     function length() {
@@ -89,14 +93,20 @@ function bind(wasm) {
         const n = length(), start = pos, end = start+n;
         const count = wasm[pos++];
         if (id===3) {
-            const type = wasm[pos++];
-            section(2, Buffer.concat([Buffer.from('\x01\x08platform\x06refill\x00'),Buffer.of(type)]));
+            const imports = [Buffer.of(names.length)];
+            for (const name of names) {
+                imports.push(Buffer.from('\x08platform'),Buffer.of(name.length),Buffer.from(name),
+                             Buffer.of(0,wasm[pos++]));
+            }
+            section(2, Buffer.concat(imports));
         } else if (id===10) {
-            const size = length();
-            pos += size;
+            for (const name of names) {
+                const size = length();
+                pos += size;
+            }
         }
         if (id===3 || id===10) {
-            section(id, Buffer.concat([Buffer.of(count-1),wasm.subarray(pos,end)]));
+            section(id, Buffer.concat([Buffer.of(count-names.length),wasm.subarray(pos,end)]));
         } else section(id,wasm.subarray(start,end));
         pos = end;
     }
@@ -104,7 +114,7 @@ function bind(wasm) {
     return Buffer.concat(chunks);
 }
 
-function create(read, wasm=bind(compile())) {
+function create(read, wasm=bind(compile()), write) {
     function refill(want) {
         const base = header.getUint32(0,true);
         try {
@@ -114,10 +124,10 @@ function create(read, wasm=bind(compile())) {
             return -1;
         }
     }
-    const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(wasm),{platform:{refill}}).exports;
+    const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(wasm),{platform:{refill,write}}).exports;
     const bytes = Buffer.from(memory.buffer);
     const header = new DataView(memory.buffer);
     return {bytes,run};
 }
 
-module.exports = {create, compile, bind, importSource:tool=>variant(service,tool)};
+module.exports = {create, compile, bind, variant, stub, service, compileSource, importSource:tool=>variant(service,tool)};

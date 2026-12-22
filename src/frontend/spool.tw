@@ -1,0 +1,18 @@
+// Reserve both five-byte LEB fields, then patch them at function close.
+fn beginBody(p:i32) -> i32 {
+    let i = 0
+    let z = 0
+    while i<12 {
+        z = write(p+i,(i==5)+127*(i==11))
+        i = i+1
+    }
+    return z
+}
+
+fn patchBody(p:i32,x:i32) -> i32 {
+    let z = write(p,x|128)
+    z = write(p+1,(x>>7)|128)
+    z = write(p+2,(x>>14)|128)
+    z = write(p+3,128)
+    return write(p+4,0)
+}

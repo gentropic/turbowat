@@ -40,6 +40,8 @@ For [E15 memory accounting](experiments/E15.md), run `uv run --locked python tes
 
 Run `uv run --locked pytest -q tests/backend/test_refill.py` for the [E16 input experiment](design/E16.md). The DOS pipeline uses GNU binutils and DOSBox. Linux also compares all three Wasm variants with the C seed.
 
+For [E17 output and fixups](experiments/E17.md), run `uv run --locked pytest -q -s tests/backend/test_spool.py` to compare the disk-backed and resident filters and print the byte counts. The tests use temporary files. The standalone `node tools/spool.js` commands require unused output paths.
+
 Use a POSIX shell on Linux x86-64 for the complete decoder build.
 
 ```sh

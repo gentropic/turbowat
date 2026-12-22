@@ -38,10 +38,13 @@ All three modes rebuilt and ran on the [emulated XT](docs/experiments/E14.md). D
 
 [Experimental Node and DOS filters](docs/design/E16.md) read known-length files through a fixed window. The frontend also retains 32 bytes of history. The three tools reproduce the resident compiler with a 31-byte input window. Output still needs a contiguous buffer.
 
-## Proposed next experiments
+## E17 · Output and fixups
 
-- **E17 · Output and fixups.** Compare a body spool, seekable output and a patch log. Measure disk space alongside RAM.
-- **E18 · Constrained rebuild.** Run the complete rebuild without assuming output sizes in advance. Include actual host and stack costs.
+The [file-backed Node experiment](docs/experiments/E17.md) spools frontend bodies, patches seekable machine code and packages executables sequentially. With 512-byte blocks the largest explicit workspace and buffers total 3,880 bytes. Direct patching required fewer writes to earlier positions than replaying a separate log.
+
+## Next experiment · E18
+
+Run successive rebuilds with an enforced data limit and no advance knowledge of output sizes. Include actual host, code, stack and scratch costs. Start with 64 and 32 KiB data budgets, then try 16 KiB. Keep the two-page Wasm bootstrap available for comparison.
 
 ## Workstation direction
 
@@ -55,6 +58,7 @@ The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2
 
 - **Native backend.** Explore segmented linking in TurboWAT.
 - **Cross-compilation.** Bring the x86-64 backend into TurboWAT. Explore ARM and RISC-V hosts and targets.
+- **8-bit hosts.** Explore a disk-equipped 8-bit machine in emulation. First map code, data, stack, OS and file buffers into its address space. Try compiling a small program to Wasm there before attempting a self-rebuild. Running the compiler on that CPU and generating code for it are separate milestones.
 - **Recovery.** Document the bootstrap chain in a printable manual and test reconstruction without network services.
 
 These are possible experiments. Their order depends on what the measurements tell us.

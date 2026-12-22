@@ -56,7 +56,7 @@ With Node and uv installed, run `uv run --locked pytest -q -rs` from the reposit
 | Question | Start here |
 |---|---|
 | Can I compile files larger than 64 KiB? | [Experimental refillable input and output limits](docs/design/E16.md) |
-| How much RAM do the tools use? | [Measured layouts](docs/experiments/E15.md) and [language resource model](docs/design/E15.md) |
+| How much RAM do the tools use? | [Measured layouts](docs/experiments/E15.md), [file-backed output](docs/experiments/E17.md) and [language resource model](docs/design/E15.md) |
 | How do I rebuild from source? | [Bootstrap](docs/bootstrap/BOOTSTRAP.md) |
 | What can I write today? | [Implemented language](docs/design/E05-DESIGN.md) and [design draft](docs/language/TurboWAT-0.7.md) |
 | How does the 8086 backend work? | [Native code and segmentation](docs/design/E06-DESIGN.md) |
