@@ -93,7 +93,9 @@ Run `uv run --locked python tools/build43.py` to stage the [three-unit example](
 
 ## Working on the compiler
 
-For projects larger than 48 functions, run `uv run --locked python tools/build42.py` to stage the 65-function demo and a 1,029-function stress test. The [E42 linker](docs/experiments/E42.md) reads individual Wasm files on DOS and Linux. [E41](docs/experiments/E41.md) remains available for preassembled link streams.
+Run `uv run --locked python tools/build44.py` to stage a library of 126 functions in one unit. [E44](docs/experiments/E44.md) packs names according to available workspace and links the same objects on DOS and Linux.
+
+For multi-unit stress tests, run `uv run --locked python tools/build42.py` to stage the 65-function demo and a 1,029-function project. The [E42 linker](docs/experiments/E42.md) reads individual Wasm files on DOS and Linux. [E41](docs/experiments/E41.md) remains available for preassembled link streams.
 
 Start at [module.tw](src/frontend/module.tw) for the frontend or [decode.tw](src/backend/decode.tw) for the decoder. The [C seed](seed/) and [bootstrap binaries](bootstrap/) give independent starting points. Platform adapters live in [src/adapters/](src/adapters/).
 

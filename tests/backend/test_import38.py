@@ -57,8 +57,9 @@ def test_resident_pool(tmp_path):
                 assert code==2**32-16 and after[out:out+4096]==before[out:out+4096]
             else:
                 assert after[out:out+code]==stage('twc.js',src)
-    stage('twc.js',(declarations(47)+RUN).encode())
-    p = subprocess.run(['node',ROOT/'tools/twc.js'],input=(declarations(48)+RUN).encode(),capture_output=True)
+    # This is the historical E38 limit. E44 accepts both through the default CLI.
+    stage('twc.js',(declarations(47)+RUN).encode(),wasm)
+    p = subprocess.run(['node',ROOT/'tools/twc.js',wasm],input=(declarations(48)+RUN).encode(),capture_output=True)
     assert p.returncode==16 and not p.stdout
 
 

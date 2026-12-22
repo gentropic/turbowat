@@ -17,14 +17,24 @@
 .ifdef imports
 // E38. 112-byte input and output buffers. The final Wasm prefix reuses
 // the expired local name table. Only the streamed body lives on disk.
+.ifdef packed
+.set block,64
+.else
 .set block,112
+.endif
 .set handle,base+block
 .set buffer,handle+32
 .set outbase,32
 // 181 original + 7 framing + 128 name bytes + at most 32 imports.
 .ifdef named
 // E43. Replace the six-byte run record with up to 48 public names.
+.ifdef packed
+// E44. Fixed sections, types, function vector, import framing,
+// packed pool and at most two extra bytes per function.
+.set prefix_limit,54+73+126+7+1680+2*126
+.else
 .set prefix_limit,348-6+48*34
+.endif
 .else
 .set prefix_limit,348
 .endif

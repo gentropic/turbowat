@@ -1,0 +1,22 @@
+// Imports contain module, field and alias. Definitions just have a name.
+fn after(p:i32) -> i32 { return p+1+(load8(p)&127) }
+fn alias(p:i32) -> i32 { return after(after(p)) }
+
+fn find(start:i32,p:i32,base:i32,count:i32) -> i32 {
+    let i = 0
+    let j = 0
+    let slot = base
+    let found = -1
+    while (i<count) & (found<0) & (p-start<=31) {
+        if base==32 { slot = base+i*32 }
+        else { if i<load32(1152) { slot = alias(slot) } }
+        if (load8(slot)&127)==p-start {
+            j = 0
+            while (j<p-start) & (peek(start+j,p)==load8(slot+1+j)) { j = j+1 }
+            if j==p-start { found = i }
+        }
+        slot = after(slot)
+        i = i+1
+    }
+    return found
+}

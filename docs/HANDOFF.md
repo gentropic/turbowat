@@ -1,6 +1,8 @@
-# Where things stand after E43
+# Where things stand after E44
 
-[E43](experiments/E43.md) adds named library exports on DOS and Linux. Build with `uv run --locked python tools/build43.py`. Use AWL with dependencies first and a unary run export in the last unit. The 48 KiB DOS 2 PC still builds the example. Next on the [roadmap](../ROADMAP.md#development-plan) is E44, packing compiler symbols and measuring capacity on different hosts.
+[E44](experiments/E44.md) packs function names and imports. Run `uv run --locked python tools/build44.py` for a 126-function library and the matching AWC and AWL tools. The 48 KiB DOS PC built it. The XT and Linux ran it. The next [roadmap](../ROADMAP.md#development-plan) step is E45, crossing index 127.
+
+[E43](experiments/E43.md) adds named library exports on DOS and Linux. Build with `uv run --locked python tools/build43.py`. Use AWL with dependencies first and a unary run export in the last unit. The 48 KiB DOS 2 PC still builds the example.
 
 [E42](experiments/E42.md) reads objects directly with AWL. Run `uv run --locked python tools/build42.py`. Use PROJECT.LST in the working directory with the matching MKWAT and AWL.
 
