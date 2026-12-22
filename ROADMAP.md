@@ -20,12 +20,15 @@ The [E11 packager](docs/design/E11.md) writes complete DOS executables. The comp
 
 ## E12 · Selectable compact emission
 
-The [E12 emitter](docs/design/E12.md) matches `86c` and saves 944 bytes across the current DOS executables. Both modes reproduce the tools under DOSBox.
+The [E12 emitter](docs/design/E12.md) matches `86c` and saves 944 bytes across the E12 DOS executables. Both modes reproduce the tools under DOSBox.
 
-## Proposed next experiments
+## E13 · Dense emission
 
-- **E13 · Dense emission.** Implement `-Oz` with shared arithmetic and checked memory routines, smaller frames and short literals. Compare against `86d`.
-- **E14 · XT measurements.** Repeat the complete bootstrap and measure time, disk use and stack depth across modes.
+The [dense build](docs/design/E13.md) matches `86d` and fits all three executables in 31,808 bytes. It shares arithmetic and memory routines across functions and keeps the single-pass reader.
+
+## Proposed next experiment · E14
+
+Repeat the complete bootstrap on the emulated XT and measure time, disk use and stack depth across modes.
 
 ## Beyond E14
 

@@ -1,4 +1,4 @@
-// E12. Import-free Wasm to raw 8086, matching back.c modes 86 and 86c.
+// E13. Import-free Wasm to raw 8086, matching back.c modes 86, 86c and 86d.
 // Standalone E07 reader: first error wins, subranges cannot cross their parent.
 fn fail(code:i32) -> i32 {
     if !load32(16) {
@@ -186,14 +186,25 @@ fn four(x:i32) -> i32 {
     return pair(x)
 }
 
-fn literal(x:i32) -> i32 {
-    let z = put(0xb8)
-    z = put(x)
-    z = put(x>>8)
-    z = put(0xba)
-    z = put(x>>16)
-    z = put(x>>24)
-    return pair(0x5250)
+fn word(x:i32) -> i32 {
+    const z = put(x)
+    return put(x>>8)
+}
+
+fn literal(x:i32,dense:i32) -> i32 {
+    let z = 0
+    if dense & (x==0) { z = four(0x31c05050) }
+    else {
+        z = put(0xb8)
+        z = word(x)
+        if dense & (x>=-32768) & (x<=32767) { z = put(0x99) } // CWD
+        else {
+            z = put(0xba)
+            z = word(x>>16)
+        }
+        z = pair(0x5250)
+    }
+    return z
 }
 
 fn getslot(d:i32) -> i32 {
@@ -203,28 +214,45 @@ fn getslot(d:i32) -> i32 {
     return put(d)
 }
 
-fn setslot(d:i32) -> i32 {
-    let z = four(0x585a8946)
-    z = put(d)
-    z = pair(0x8956)
+fn setslot(d:i32,dense:i32) -> i32 {
+    let z = 0
+    if dense {
+        z = pair(0x8f46)
+        z = put(d)
+        z = pair(0x8f46)
+    } else {
+        z = four(0x585a8946)
+        z = put(d)
+        z = pair(0x8956)
+    }
     return put(d+2)
 }
 
-fn frame(args:i32,slots:i32) -> i32 {
-    let z = four(0x5589e583)
+fn frame(args:i32,slots:i32,dense:i32) -> i32 {
+    let z = pair(0x5589)
     let i = 0
-    z = put(0xec)
-    z = put(4*slots)
-    // The last argument is nearest the return IP. Copy in declaration order.
-    while i<args {
-        z = getslot(4*(args-i))
-        z = setslot(-4*(i+1))
-        i = i+1
-    }
-    while i<slots {
-        z = literal(0)
-        z = setslot(-4*(i+1))
-        i = i+1
+    z = put(0xe5)
+    if dense {
+        // Arguments already occupy writable slots above BP.
+        if slots>args { z = pair(0x31c0) }
+        i = args
+        while i<slots {
+            z = pair(0x5050)
+            i = i+1
+        }
+    } else {
+        z = pair(0x83ec)
+        z = put(4*slots)
+        while i<args {
+            z = getslot(4*(args-i))
+            z = setslot(-4*(i+1),0)
+            i = i+1
+        }
+        while i<slots {
+            z = literal(0,0)
+            z = setslot(-4*(i+1),0)
+            i = i+1
+        }
     }
     return z
 }
@@ -274,11 +302,6 @@ fn binary(op:i32) -> i32 {
     return pair(0x5250)
 }
 
-fn word(x:i32) -> i32 {
-    const z = put(x)
-    return put(x>>8)
-}
-
 // INC BX carries a crossing access from DS into ES on wrap.
 fn nextbyte(mov:i32,reg:i32) -> i32 {
     let z = four(0x43750206)
@@ -287,9 +310,8 @@ fn nextbyte(mov:i32,reg:i32) -> i32 {
     return put(reg)
 }
 
-fn access(wide:i32,wr:i32) -> i32 {
-    let z = bounded(2*wide)
-    const offset = bounded(131071-3*wide)
+fn access(wide:i32,wr:i32,offset:i32) -> i32 {
+    let z = 0
     const mov = 0x8a-2*wr
     // Address DX:BX, value CX:AX. Catch carry before selecting a page.
     if wr { z = pair(0x5859) }
@@ -323,6 +345,49 @@ fn access(wide:i32,wr:i32) -> i32 {
     }
     z = put(0x1f)
     if !wr { z = pair(0x5150) }
+    return z
+}
+
+// One near offset per opcode 40..117. A first call jumps over EB len,
+// then POP SI saves its return IP outside the operand stack. These leaf
+// bodies must preserve SI. A later call needs just E8 and a displacement.
+fn operation(op:i32,dense:i32) -> i32 {
+    const wide = (op==40) | (op==54)
+    const slot = 436+2*(op-40)
+    const base = load32(4)
+    let offset = 0
+    let start = 0
+    let span = 0
+    let emit = 1
+    let z = 0
+    if op<70 {
+        z = bounded(2*wide)
+        offset = bounded(131071-3*wide)
+    }
+    if dense & !offset {
+        start = load8(slot)+256*load8(slot+1)
+        z = put(0xe8)
+        if start {
+            z = word(base+start-load32(20)-2)
+            emit = 0
+        } else {
+            z = four(0x0200eb00)
+            start = load32(20)-base
+            store8(slot,start)
+            store8(slot+1,start>>8)
+            z = put(0x5e)
+        }
+    }
+    if emit {
+        if op<70 { z = access(wide,op>=54,offset) }
+        else { z = binary(op) }
+        if dense & !offset {
+            z = pair(0xffe6)
+            span = load32(20)-base-start
+            if span>127 { z = fail(14) }
+            if !load32(16) { store8(base+start-1,span) }
+        }
+    }
     return z
 }
 
@@ -432,10 +497,10 @@ fn invoke(f:i32,sp:i32) -> i32 {
 
 // Delay at most get k / const 1 / add. The abstract stack has already
 // consumed these operations, so replaying a prefix only emits bytes.
-fn flush(state:i32,d:i32) -> i32 {
+fn flush(state:i32,d:i32,dense:i32) -> i32 {
     let z = getslot(d)
-    if state>=2 { z = literal(1) }
-    if state==3 { z = binary(106) }
+    if state>=2 { z = literal(1,dense) }
+    if state==3 { z = operation(106,dense) }
     return z
 }
 
@@ -449,7 +514,8 @@ fn increment(d:i32) -> i32 {
     return put(0)
 }
 
-fn body(f:i32,compact:i32) -> i32 {
+fn body(f:i32,mode:i32) -> i32 {
+    const dense = mode==2
     const parent = load32(24)
     const args = load8(292+f)
     const entry = load32(20)-load32(4)
@@ -473,14 +539,18 @@ fn body(f:i32,compact:i32) -> i32 {
     }
     store8(340+2*f,entry)
     store8(341+2*f,entry>>8)
-    z = frame(args,slots)
+    z = frame(args,slots,dense)
     while !done & !load32(16) {
         if pending<0 { op = read() }
         else {
             op = pending
             pending = -1
         }
-        if (op==32) | (op==33) { d = -4*(bounded(slots-1)+1) }
+        if (op==32) | (op==33) {
+            d = bounded(slots-1)-args*dense
+            if d<0 { d = -4*d }
+            else { d = -4*(d+1) }
+        }
         if op==65 { value = leb(1) }
         // On mismatch, emit the prefix and process this opcode normally.
         // All paths below keep exactly the original Wasm stack accounting.
@@ -488,7 +558,7 @@ fn body(f:i32,compact:i32) -> i32 {
             if !(((state==1) & (op==65) & (value==1)) |
                  ((state==2) & (op==106)) |
                  ((state==3) & (op==33) & (d==saved))) {
-                z = flush(state,saved)
+                z = flush(state,saved,dense)
                 state = 0
             }
         }
@@ -507,7 +577,7 @@ fn body(f:i32,compact:i32) -> i32 {
             if (op==32) | (op==33) {
                 if op==32 {
                     sp = sp+1
-                    if compact {
+                    if mode {
                         state = 1
                         saved = d
                     } else { z = getslot(d) }
@@ -517,19 +587,19 @@ fn body(f:i32,compact:i32) -> i32 {
                     if state {
                         z = increment(d)
                         state = 0
-                    } else { z = setslot(d) }
+                    } else { z = setslot(d,dense) }
                 }
             } else {
                 if (op==40) | (op==45) | (op==54) | (op==58) {
                     wr = (op==54) | (op==58)
                     if sp<1+wr { z = fail(9) }
                     sp = sp-2*wr
-                    z = access((op==40) | (op==54),wr)
+                    z = operation(op,dense)
                 } else {
                     if op==65 {
                         sp = sp+1
                         if state { state = 2 }
-                        else { z = literal(value) }
+                        else { z = literal(value,dense) }
                     } else {
                         if op==69 {
                             pending = read()
@@ -539,8 +609,8 @@ fn body(f:i32,compact:i32) -> i32 {
                                 sp = 0
                             } else {
                                 if !sp | (sp==64) { z = fail(9) }
-                                z = literal(0)
-                                z = binary(70)
+                                z = literal(0,dense)
+                                z = operation(70,dense)
                             }
                         } else {
                             if ((op>=70) & (op<=72)) | (op==74) | (op==76) | (op==78) |
@@ -548,7 +618,7 @@ fn body(f:i32,compact:i32) -> i32 {
                                 if sp<2 { z = fail(9) }
                                 sp = sp-1
                                 if state { state = 3 }
-                                else { z = binary(op) }
+                                else { z = operation(op,dense) }
                             } else { z = fail(8) }
                         }
                     }
@@ -580,7 +650,10 @@ fn options() -> i32 {
                 if (end-p<3) | (load8(p)!=45) | (load8(p+1)!=79) { mode = -1 }
                 else {
                     if load8(p+2)==115 { mode = 1 }
-                    else { if load8(p+2)!=48 { mode = -1 } }
+                    else {
+                        if load8(p+2)==122 { mode = 2 }
+                        else { if load8(p+2)!=48 { mode = -1 } }
+                    }
                 }
                 p = p+3
                 while (p<end) & ((load8(p)==32) | (load8(p)==9)) { p = p+1 }
@@ -597,6 +670,8 @@ export fn run(n:i32) -> i32 {
     const cap = load32(8)
     const end = src+n
     const mode = options()
+    const floor = 436+156*(mode==2)
+    let i = 436
     let count = 0
     let f = 0
     let z = 0
@@ -607,11 +682,15 @@ export fn run(n:i32) -> i32 {
     store32(24,end)
     store32(28,0)
     store32(32,0)
-    if (src<436) | (src>131072) | (n<0) | (n>131072-src) |
-       (out<436) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
+    if (src<floor) | (src>131072) | (n<0) | (n>131072-src) |
+       (out<floor) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
        ((src<out+cap) & (out<end)) { z = fail(1) }
     if mode<0 { z = fail(13) }
     if !load32(16) {
+        while i<floor {
+            store32(i,0)
+            i = i+4
+        }
         count = header(end)
         // Push DX:AX, call the final function, return to the host.
         z = four(0x5250e800)

@@ -41,7 +41,9 @@ The 243-byte result is a callable image for the [test harness](tests/native/chec
 
 Run `node tools/build11.js` to turn the saved Wasm frontend and the TurboWAT sources into three DOS filters in `build/e11/`. TWC compiles source to Wasm, TWE emits 8086 code and TWP wraps a callable filter in a DOS executable. The [E11 guide](docs/design/E11.md) shows how to repeat the build entirely on DOS.
 
-For [compact output](docs/design/E12.md), run `node tools/build11.js -Os` to build all three tools in `build/e12/`. For a single module use `node tools/emit86.js -Os` on the desktop or `TWE -Os` with either current DOS build. Omit the flag or use `-O0` for baseline output.
+For [dense output](docs/design/E13.md), run `node tools/build11.js -Oz`. The three DOS executables in `build/e13/` total **31,808 bytes**. For [compact output](docs/design/E12.md), use `-Os` and look in `build/e12/`. Omit the flag or use `-O0` for baseline output.
+
+To emit one dense module, use `node tools/emit86.js -Oz` on the desktop or `TWE -Oz` on DOS with redirected files. All three current builds support all three modes.
 
 ## Working on the compiler
 

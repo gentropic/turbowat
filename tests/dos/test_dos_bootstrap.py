@@ -10,7 +10,7 @@ from dosbox import dosbox
 
 
 @pytest.mark.dos
-@pytest.mark.parametrize("mode", ["-O0", "-Os"])
+@pytest.mark.parametrize("mode", ["-O0", "-Os", "-Oz"])
 def test_bootstrap(tmp_path, mode):
     if not shutil.which(dosbox()[0]):
         pytest.skip("set DOSBOX")
@@ -28,7 +28,7 @@ def test_bootstrap(tmp_path, mode):
     batch = [line.replace("TWE <", f"TWE {mode} <").replace("NEWE <", f"NEWE {mode} <")
              for line in batch]
     batch += [
-        "TWE -Oz <CALLS.WAS >BAD.BIN",
+        "TWE -Ox <CALLS.WAS >BAD.BIN",
         "if errorlevel 14 goto end",
         "if not errorlevel 13 goto end",
         "TWE <CALLS.WAS >DEFAULT.BIN",

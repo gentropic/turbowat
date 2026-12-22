@@ -39,7 +39,7 @@ def test_no_partial_output(data, status):
     assert p.returncode == status and not p.stdout
 
 
-@pytest.mark.parametrize("args", [["-Oz"], ["-Os", "-O0"], ["-O9"]])
+@pytest.mark.parametrize("args", [["-OZ"], ["-Os", "-O0"], ["-O9"]])
 def test_invalid_emitter_option(args):
     result = subprocess.run(["node", ROOT/"tools/emit86.js", *args],
                             input=(ROOT/"bootstrap/module.wasm").read_bytes(), capture_output=True)

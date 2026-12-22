@@ -30,7 +30,8 @@ function check(data, error, cap=65536, src=4096, out=65536, option=null) {
         assert.ok(word(20)>=out && word(20)<=out+cap);
         ram.copy(before,out,out,word(20));
     }
-    assert.ok(before.subarray(workspace).equals(ram.subarray(workspace)));
+    const floor = option?.trim()==='-Oz' && error!==1 ? workspace+156 : workspace;
+    assert.ok(before.subarray(floor).equals(ram.subarray(floor)));
     return n;
 }
 
@@ -134,7 +135,7 @@ assert.equal(word(32),2);
 assert.equal(run(inc.length),72); // No option survives reuse.
 assert.equal(compact(inc,0,72,'-O0'),72);
 assert.equal(compact(inc,0,48,'  -Os  '),48);
-for (const flag of ['-Oz','-Os -O0','-O','-OS','x'.repeat(128)]) compact(inc,13,65536,flag);
+for (const flag of ['-OZ','-Os -O0','-O','-OS','x'.repeat(128)]) compact(inc,13,65536,flag);
 for (let i=0; i<48; i++) compact(inc,12,i);
 for (let i=0; i<inc.length; i++) assert.ok(compactTruncated(i)<0);
 function compactTruncated(i) {
@@ -149,3 +150,32 @@ compact(wrap(hex('2000'.repeat(64)+'41016a2100'+'6a'.repeat(62))),9);
 compact(wrap(hex('2000 4101 6a 2101 2000')),5);
 assert.equal(compact(calls),386);
 assert.equal(compact(compile('src/frontend/module.tw')),30807);
+
+// Dense helpers are per module. Leave the old offsets in RAM between runs.
+function dense(bytes, error=0, cap=65536, src=4096, out=65536) {
+    return check(bytes,error,cap,src,out,'-Oz');
+}
+const denseFloor = workspace+156;
+dense(calls,1,285,denseFloor-1);
+dense(calls,1,285,4096,denseFloor-1);
+assert.equal(dense(calls,0,285,denseFloor,65532),285);
+for (let i=0; i<285; i++) dense(calls,12,i);
+dense(wrap(hex('2000 280300')),5);
+dense(wrap(hex('2000 2d00808008')),5);
+dense(wrap(hex('2000 4101 6a 2101 2000')),5);
+const frontendModule = compile('src/frontend/module.tw');
+assert.equal(dense(frontendModule),15401);
+const first = Buffer.from(ram.subarray(65536,65536+15401));
+ram.writeUInt32LE(0x4f540000,12);
+ram[36] = 3;
+ram.write('-Oz',37);
+assert.equal(run(frontendModule.length),first.length);
+assert.deepEqual(ram.subarray(65536,65536+first.length),first);
+assert.equal(run(frontendModule.length),31359);
+// Dense identity is 23 bytes. First ADD adds 15 bytes of helper overhead.
+// Each get/add costs 9 bytes. A zero literal saves two bytes over get.
+const denseFull = '2000'+'20006a'.repeat(7276)+'41006a'.repeat(2);
+assert.equal(dense(wrap(hex(denseFull))),65536);
+dense(wrap(hex(denseFull)),12,65535);
+dense(wrap(hex(denseFull+'20006a')),12);
+console.log('PASS dense helper reuse, exact segment fit and overflow');

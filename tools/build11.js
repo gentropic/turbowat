@@ -5,10 +5,11 @@ const {execFileSync} = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
 const mode = args[0]?.startsWith('-') ? args.shift() : '-O0';
-if (!['-O0','-Os'].includes(mode) || args.length>1 || args[0]?.startsWith('-')) {
-    throw Error('usage: build11.js [-O0|-Os] [directory]');
+const directories = {'-O0':'build/e11', '-Os':'build/e12', '-Oz':'build/e13'};
+if (!Object.hasOwn(directories, mode) || args.length>1 || args[0]?.startsWith('-')) {
+    throw Error('usage: build11.js [-O0|-Os|-Oz] [directory]');
 }
-const out = path.resolve(args[0] || path.join(root, mode==='-Os' ? 'build/e12' : 'build/e11'));
+const out = path.resolve(args[0] || path.join(root, directories[mode]));
 fs.mkdirSync(out, {recursive:true});
 
 function stage(tool, input, file) {
