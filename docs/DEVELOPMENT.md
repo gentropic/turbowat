@@ -28,6 +28,8 @@ The test runner supplies the import paths for the historical scripts. To run one
 
 ## Build and compare
 
+The [XT and 386 benchmark](experiments/E07.6.md) covers the optional 86Box setup and the two BIOS timing builds. The default DOS builds retain their original bytes.
+
 Use a POSIX shell on Linux x86-64 for the complete decoder build.
 
 ```sh

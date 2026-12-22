@@ -2,15 +2,22 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from build import binutil,cmd,mz,ROOT
-def image(raw):
+def image(raw, *, bench=False):
     with TemporaryDirectory() as tmp:
         wd=Path(tmp)
         (wd/'module86c.bin').write_bytes(raw)
-        cmd([binutil('as'),'--32','--divide',ROOT/'src/adapters/twc.s','-o','tw.o'],wd)
+        options=['--defsym','bench=1'] if bench else []
+        cmd([binutil('as'),'--32','--divide',*options,ROOT/'src/adapters/twc.s','-o','tw.o'],wd)
         cmd([binutil('ld'),'-m','elf_i386','--oformat','binary','-Ttext','0','-e','0','tw.o','-o','tw.bin'],wd)
         return mz((wd/'tw.bin').read_bytes())
 if __name__=='__main__':
-    exe=image((ROOT/'tests/fixtures/module86d.bin').read_bytes())
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--bench',action='store_true',help='build both BIOS-timed variants')
+    args=parser.parse_args()
     (ROOT/'build').mkdir(exist_ok=True)
-    (ROOT/'build/TWC.EXE').write_bytes(exe)
-    print('TWC.EXE',len(exe),'bytes')
+    targets={'c':'BENCHC.EXE','d':'BENCHD.EXE'} if args.bench else {'d':'TWC.EXE'}
+    for mode,name in targets.items():
+        exe=image((ROOT/f'tests/fixtures/module86{mode}.bin').read_bytes(),bench=args.bench)
+        (ROOT/'build'/name).write_bytes(exe)
+        print(name,len(exe),'bytes')

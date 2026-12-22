@@ -1,0 +1,118 @@
+// Local 86Box integration, following Auditable's StarStereo FreeDOS bench.
+// Only use trusted inputs. The temporary floppy contains private boot files.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {pathToFileURL} from 'node:url';
+import {setTimeout as sleep} from 'node:timers/promises';
+
+const [machine, order='CD', variant='timed'] = process.argv.slice(2);
+if (!['xt','386'].includes(machine) || !/^(CD|DC|C|D)$/.test(order) ||
+    !['timed','stock'].includes(variant)) {
+    throw Error('usage: node tools/bench86.mjs xt|386 [CD|DC|C|D] [timed|stock]');
+}
+const xt = machine === 'xt';
+const timed = variant === 'timed';
+const root = path.resolve(import.meta.dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file));
+if (!process.env.STARSTEREO || !process.env.BOX86) throw Error('Set STARSTEREO and BOX86 first');
+const ss = path.resolve(process.env.STARSTEREO);
+const load = file => fs.readFileSync(path.join(ss, file));
+const {makeFloppy} = await import(pathToFileURL(path.join(ss,'release/fat12.mjs')));
+
+// Read just one root file from the known FAT12 floppy layouts. Reject partial chains.
+function file(disk, name) {
+    const sector = disk.readUInt16LE(11), cluster = sector * disk[13];
+    const fat = sector * disk.readUInt16LE(14);
+    const directory = fat + disk[16] * disk.readUInt16LE(22) * sector;
+    const data = directory + disk.readUInt16LE(17) * 32;
+    const [base, ext=''] = name.split('.');
+    for (let p=directory; p<data && disk[p]; p+=32) {
+        if (disk.toString('latin1',p,p+11) !== base.padEnd(8)+ext.padEnd(3)) continue;
+        const size = disk.readUInt32LE(p+28);
+        if (size > disk.length) throw Error('invalid size');
+        let c = disk.readUInt16LE(p+26);
+        const out = Buffer.alloc(size);
+        for (let i=0; i<size; i+=cluster) {
+            const pos = data + (c-2)*cluster;
+            if (c<2 || pos+cluster>disk.length) throw Error('incomplete FAT chain');
+            disk.copy(out,i,pos,pos+cluster);
+            const pair = disk.readUInt16LE(fat+Math.floor(c*1.5));
+            c = (c & 1) ? pair>>4 : pair & 4095;
+        }
+        return out;
+    }
+}
+
+const boot = load('build/dist/starstereo-1440k-boot30.img');
+const files = ['KERNEL.SYS','COMMAND.COM'].map(name => ({name,data:file(boot,name)}));
+files.push({name:'TICK.COM',data:load('build/86box/TICK.COM')},
+           {name:'MODULE.TW',data:read('src/frontend/module.tw')});
+const batch = ['@echo off','TICK BOOT'];
+for (const mode of order) {
+    const exe = timed ? 'build/BENCH'+mode+'.EXE' :
+        (mode==='C' ? 'tests/fixtures/TWC05.EXE' : 'bootstrap/TWC.EXE');
+    files.push({name:mode+'.EXE',data:read(exe)});
+    batch.push('TICK '+mode+'0',mode+'.EXE <MODULE.TW >'+mode+'.WAS',
+               'if errorlevel 1 goto fail','TICK '+mode+'1');
+    if (timed) batch.push('ren CLOCK.BIN '+mode+'.BIN','if errorlevel 1 goto fail');
+}
+batch.push('TICK END','goto done',':fail','TICK FAIL',':done','');
+files.push({name:'AUTOEXEC.BAT',data:Buffer.from(batch.join('\r\n'))});
+const floppy = makeFloppy(xt?'360':'1440',files,{label:'TURBOWAT',boot:load('release/freedos/BOOTFD.BIN')});
+const vm = fs.mkdtempSync(path.join(os.tmpdir(),'tw86-'));
+const img = path.join(vm,'bench.img');
+const cfg = path.join(vm,'86box.cfg');
+fs.mkdirSync(path.join(vm,'nvr'));
+if (!xt) fs.writeFileSync(path.join(vm,'nvr/asus386.nvr'),load('test/86box/asus386.nvr'));
+fs.writeFileSync(img,floppy);
+fs.writeFileSync(cfg,[
+    '[General]','confirm_exit = 0','confirm_reset = 0','confirm_save = 0','vid_renderer = qt_software',
+    '[Machine]','machine = '+(xt?'ibmxt86':'asus386'),'cpu_family = '+(xt?'8088':'i386dx'),
+    'cpu_speed = '+(xt?4772728:33333333),'cpu_multi = 1','cpu_use_dynarec = 0',
+    'mem_size = '+(xt?640:4096),'[Video]','gfxcard = '+(xt?'cga':'vga'),
+    '[Floppy and CD-ROM drives]','fdd_01_type = '+(xt?'525_2dd':'35_2hd'),
+    'fdd_01_fn = '+img,'fdd_02_type = none',''
+].join('\n'));
+const box = spawn(process.env.BOX86, ['-P',vm,'-L',path.join(vm,'log.txt')],{stdio:'ignore'});
+console.log(machine,variant,order,vm,'PID',box.pid);
+const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
+process.once('SIGINT',stop);
+const deadline = Date.now() + (xt ? 100000+190000*order.length : 30000+35000*order.length);
+let times = '';
+let result;
+try {
+    while (Date.now()<deadline && box.exitCode===null && !box.killed) {
+        await sleep(1000);
+        let text;
+        try { text = file(fs.readFileSync(img),'TIMES.TXT')?.toString('ascii') || ''; }
+        catch { continue; } // The guest may be updating the FAT.
+        if (text.includes('\0') || !text.endsWith('\n')) continue;
+        if (text!==times) console.log(text.trim().replaceAll(/\s+/g,' '));
+        times=text;
+        if (/^(END|FAIL) /m.test(times)) break;
+    }
+    if (!/^END /m.test(times)) throw Error('incomplete guest run');
+    result = fs.readFileSync(img);
+} finally {
+    if (box.exitCode===null && box.signalCode===null) {
+        const exited = once(box,'exit');
+        stop();
+        await exited;
+    }
+    fs.unlinkSync(img);
+}
+const ticks = Object.fromEntries(times.trim().split(/\r?\n/).map(line=>line.split(' ')));
+const expected = read('bootstrap/module.wasm');
+for (const mode of order) {
+    const output = file(result,mode+'.WAS');
+    if (!output?.equals(expected)) throw Error(mode+' output mismatch');
+    const total = ticks[mode+'1']-ticks[mode+'0'];
+    const clock = timed && file(result,mode+'.BIN');
+    const core = timed ? clock.readUInt32LE(4)-clock.readUInt32LE(0) : null;
+    if (!(total>0) || (timed && !(clock.length===8 && core>0 && core<=total))) throw Error('invalid clock');
+    const fmt = n => n+' ticks ('+(n/18.2065).toFixed(2)+' s)';
+    console.log(mode,output.length,'bytes verified, batch',fmt(total),timed?'core '+fmt(core):'');
+}

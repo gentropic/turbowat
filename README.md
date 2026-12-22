@@ -4,7 +4,7 @@ Could an IBM XT compile software for a modern workstation?
 
 TurboWAT is an experimental systems language and compiler suite built around that question. The frontend translates a small, statically typed language into standard WebAssembly. A separate backend translates Wasm into native machine code.
 
-**The frontend can rebuild itself.** Under DOSBox, the 15,600-byte DOS compiler produces the same 6,132-byte Wasm frontend as the desktop seed. The native generator is still written in C. [What works today](docs/HANDOFF.md) · [Where this is going](ROADMAP.md)
+**The frontend can rebuild itself.** On an [emulated IBM XT](docs/experiments/E07.6.md), the 15,600-byte DOS compiler produces the same 6,132-byte Wasm frontend as the desktop seed. The native generator is still written in C. [What works today](docs/HANDOFF.md) · [Where this is going](ROADMAP.md)
 
 ## Try it offline
 
