@@ -110,14 +110,9 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 The [48 KiB DOS workstation](docs/experiments/E34.md) keeps the system and seed tools on A: and rebuilds on B:. All nine outputs matched and the system disk stayed unchanged.
 
-## Proposed E35 · Print from a precompiled Wasm program
+## E35 · Print from a precompiled Wasm program
 
-Teach the self-hosted 8086 backend to bind one existing import, `platform.write`.
-Start with a trusted Wasm fixture built independently of the self-hosted frontend.
-Use the two-drive DOS workstation to turn it into an EXE without its source.
-Compare stdout and exit status with a Wasm host, including a write across the
-64 KiB boundary. Reject unknown imports and wrong signatures. Measure the RAM
-needed to run the program separately from the 48 KiB compiler rebuild.
+The [application emitter and packager](docs/experiments/E35.md) bind `platform.write` on DOS. The 48 KiB PC compiled a WABT-built module without its source. The resulting EXE printed across the 64 KiB boundary on a 176 KiB XT.
 
 ## Workstation direction
 

@@ -17,7 +17,8 @@ const study = order==='speed-calls';
 const speed = bounds || order==='speed' || reverse || study;
 const bench = bounds ? 'build/e33/timing/' : study ? 'build/e26/calls/' : 'build/e26/';
 const cross = order==='linux64';
-const dual = order==='dual';
+const app = order==='write' || order==='write-run';
+const dual = app || order==='dual';
 const tight = dual || cross || order==='dos2-17';
 const dos2 = speed || tight || order==='dos2' || order==='probe2';
 const probe = order==='probe' || order==='probe2';
@@ -31,7 +32,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -129,6 +130,18 @@ if (small) {
             outputs.push([guest+'.WAS',base+'.wasm'],[guest+'.RAW',base+'.bin'],
                          [guest+'.ELF','build/e24/'+exe]);
             batch.push('TICK '+guest);
+        }
+    } else if (app) {
+        const dir = 'build/e35/';
+        for (const name of ['AWE.EXE','AWE.BIN','AWP.EXE','AWP.BIN'])
+            files.push({name,data:read(dir+name)});
+        work.push({name:'HELLO.WAS',data:read(dir+'HELLO.WAS')});
+        batch.push('B:', 'A:AWE <HELLO.WAS >HELLO.BIN','if errorlevel 1 goto fail',
+                   'A:AWP <HELLO.BIN >HELLO.EXE','if errorlevel 1 goto fail');
+        outputs.push(['HELLO.BIN',dir+'HELLO.BIN'],['HELLO.EXE',dir+'HELLO.EXE']);
+        if (order==='write-run') {
+            batch.push('HELLO >HELLO.TXT','if errorlevel 1 goto fail');
+            outputs.push(['HELLO.TXT',dir+'HELLO.TXT']);
         }
     } else if (dual) {
         const stage = (disk,drive,name) => disk.push({name,data:read('build/e34/'+drive+'/'+name)});
@@ -262,7 +275,7 @@ const box = spawn(process.env.BOX86, ['-P',vm,'-L',path.join(vm,'log.txt')],{std
 console.log(machine,variant,order,vm,'PID',box.pid);
 const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
 process.once('SIGINT',stop);
-const runs = small ? (probe?0:8) : bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
+const runs = app ? 2 : small ? (probe?0:8) : bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
 const deadline = Date.now() + (xt ? 100000+190000*runs : 30000+35000*runs);
 if (bootstrap || small) console.log('Initial data bytes',allocation(floppy));
 let times = '';
@@ -344,7 +357,7 @@ if (speed) {
     }
     fs.writeFileSync(path.join(root,bench,machine+(reverse?'-reverse':'')+'.json'),JSON.stringify(cases,null,2)+'\n');
 } else if (bootstrap || (small && !probe)) {
-    const points = cross ? ['READY','NEWE','NEWP','UPPER','TWC','TWE64','TWP64','END']
+    const points = app ? ['READY','END'] : cross ? ['READY','NEWE','NEWP','UPPER','TWC','TWE64','TWP64','END']
                          : [small?'READY':'BOOT','NEWC','NEWE','NEWP','END'];
     for (const [i,point] of points.entries()) {
         if (!i) continue;
@@ -360,7 +373,7 @@ if (speed) {
         console.log('Verified guest files',dir);
     }
     const total = ticks.END-ticks[points[0]];
-    if (small) console.log(cross?'Cross-tool build seconds':'Raw tool rebuild seconds', ((ticks.NEWP-ticks.READY)/18.2065).toFixed(2));
+    if (small && !app) console.log(cross?'Cross-tool build seconds':'Raw tool rebuild seconds', ((ticks.NEWP-ticks.READY)/18.2065).toFixed(2));
     console.log(variant,'batch',total,'ticks', (total/18.2065).toFixed(2),'s');
 }
 const expected = read('bootstrap/module.wasm');

@@ -1,4 +1,4 @@
-# Where things stand after E34
+# Where things stand after E35
 
 The frontend in [module.tw](../src/frontend/module.tw) can compile its own source. The decoder in [decode.tw](../src/backend/decode.tw) can inspect the resulting module and its own binary. Both use the same 28 Wasm opcodes.
 
@@ -39,6 +39,8 @@ The [E20 compiler loader](experiments/E20.md) selects scratch storage from the r
 [E33](experiments/E33.md) measured unchecked 8086 emission. Keep normal builds checked. The optional TWU emitter requires `-O2 --unchecked` and assumes every effective address is valid. Use `node tools/build33.js` to build it separately.
 
 [E34](experiments/E34.md) stages a two-drive DOS workstation with `uv run --locked python tools/build34.py`. Keep B: current for scratch files. The TW loaders use seed binaries on A: and the NEW loaders run rebuilt binaries from the current directory. The 48 KiB PC reproduced all nine files with 184 KiB free on B:.
+
+[E35](experiments/E35.md) adds a separate DOS application path for precompiled Wasm with one `platform.write` import. The streaming AWE and AWP tools fit the E34 memory budget. The produced EXE reserves both Wasm pages and a 16 KiB stack. The standard self-hosted frontend and filter tools still use the import-free profile.
 
 The earlier timing work measured a different workload. In the [86Box benchmark](experiments/E07.6.md), the dense frontend took about 2.5% longer than compact to compile itself on an emulated XT, excluding disk I/O. Its DOS executable is about half the size. Physical hardware timing is still an open question.
 

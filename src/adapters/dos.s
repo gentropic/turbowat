@@ -18,11 +18,19 @@ start:
     xor ax,ax
     mov cx,32768
     rep stosw
+    .ifdef write_only
+    xor dx,dx
+    call application
+    .else
     push ax
     push ax
     call tw_run
+    .endif
     mov ah,0x4c
     int 0x21
+    .ifdef write_only
+    .org 48
+    .else
 host_trap:
     mov ax,0x4c02
     int 0x21
@@ -34,6 +42,7 @@ host_visit:
     call tw_callback
     pop bp
     ret 4
+    .endif
 
 // A 255-byte bounce buffer provides a contiguous DOS DS:DX range even
 // when guest bytes span two pages. Validate all bytes before the interrupt.
@@ -95,8 +104,14 @@ done:
     pop ds
     pop bp
     ret 8
+    .ifdef write_only
+    .org 160
+buffer: .zero 256
+application:
+    .else
 .include "guest.inc"
 buffer: .zero 255
 .balign 16,0
+    .endif
 image_end:
 .set paragraphs_count,(image_end-start)/16
