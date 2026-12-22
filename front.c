@@ -1,4 +1,4 @@
-// E02.5 seed compiler. Scan one input stream, spool only encoded bodies.
+// E03 seed compiler. Scan one input stream, spool only encoded bodies.
 #include "io.h"
 #include <ctype.h>
 #define NF 48
@@ -31,10 +31,12 @@ static void next(void) {
     else if(isalpha(c)||c=='_') {
         kind=1; while(isalnum(c)||c=='_') eat();
     } else if(isdigit(c)) {
-        kind=2; while(isdigit(c)) eat();
+        kind=2; eat();
+        if(trace!=2&&tok[0]=='0' && c=='x'){ eat(); while(isxdigit(c)) eat(); }
+        else while(isdigit(c)) eat();
     } else {
         int first=c; kind=3; eat();
-        if((first=='-'&&c=='>') ||
+        if((trace!=2&&first=='>'&&c=='>') || (first=='-'&&c=='>') ||
            ((first=='='||first=='!'||first=='<'||first=='>')&&c=='=')) eat();
     }
     if(!trace && (length>=ID || (kind && !tok[0]))) fail("token length or NUL");
@@ -79,22 +81,35 @@ static void arguments(int n) {
 }
 typedef struct { const char *name; int prec,op; } Op;
 static const Op ops[]={
-    {"|",1,0x72},{"&",2,0x71},{"==",3,0x46},{"!=",3,0x47},{"<",3,0x48},
-    {">",3,0x4a},{"<=",3,0x4c},{">=",3,0x4e},{"+",4,0x6a},{"-",4,0x6b},{NULL,0,0}
+    {"|",2,0x72},{"^",3,0x73},{"&",4,0x71},{"==",1,0x46},{"!=",1,0x47},{"<",1,0x48},
+    {">",1,0x4a},{"<=",1,0x4c},{">=",1,0x4e},{">>",5,0x75},
+    {"+",6,0x6a},{"-",6,0x6b},{"*",7,0x6c},{NULL,0,0}
 };
 static void expr(int min) {
     enter();
     if(is("(")) arguments(1);
-    else if(kind==2) {
+    else if(is("-")||is("!")||is("~")){
+        int op=tok[0]; next();
+        if(op=='-') EMIT(0x41,0);
+        expr(8);
+        if(op=='~') EMIT(0x41,127,0x73);
+        else byte(op=='-'?0x6b:0x45);
+    } else if(kind==2) {
         uint32_t x=0;
-        for(char *p=tok;*p;p++) {
+        if(tok[1]=='x'){
+            if(length<3||length>10) fail("hex width");
+            x=(uint32_t)strtoul(tok+2,NULL,16);
+        } else for(char *p=tok;*p;p++) {
             if(x>(2147483647u-(*p-'0'))/10u) fail("positive i32 literal");
             x=x*10+(*p-'0');
         }
         if(isalpha(c)||c=='_') fail("numeric suffix");
         byte(0x41);
-        while(x>=64){ byte((x&127)|128); x>>=7; }
-        byte(x); next();
+        while(x>=64 && x<0xffffffc0u){
+            byte((x&127)|128);
+            x=(x>>7)|((x&0x80000000u)?0xfe000000u:0);
+        }
+        byte(x&127); next();
     } else if(is("load8")||is("load32")) {
         unsigned op=is("load8")?0x2d:0x28;
         next(); arguments(1); EMIT(op,0,0);
@@ -109,8 +124,8 @@ static void expr(int min) {
         const Op *op=ops;
         while(op->name && !is(op->name)) op++;
         if(op->prec<min) break;
-        if(op->prec==3 && compared++) fail("comparison chain");
-        if(op->prec<3) compared=0;
+        if(op->prec==1 && compared++) fail("comparison chain");
+
         next(); expr(op->prec+1); byte(op->op);
     }
     depth--;
@@ -224,7 +239,7 @@ static void module(FILE *spool,long n) {
 int main(int argc,char **argv) {
     if(argc!=2) fail("front output.wasm | --tokens");
     static char input[512]; if(setvbuf(stdin,input,_IOFBF,sizeof input)) fail("buffer");
-    trace=!strcmp(argv[1],"--tokens"); c=read1(); next();
+    trace=!strcmp(argv[1],"--e02-tokens")?2:!strcmp(argv[1],"--tokens"); c=read1(); next();
     if(trace) {
         while(kind) { printf("%d %ld %ld\n",kind,offset,length); next(); }
         return 0;

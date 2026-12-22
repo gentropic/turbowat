@@ -1,12 +1,14 @@
 # TurboWAT
 
-**Language and compiler suite · Design draft 0.2 · 22 December 2026**
+**Language and compiler suite · Design draft 0.3 · 22 December 2026**
 
 Geoscientific Chaos Union · Proposed independent project · Review draft for Arthur Endlein Correia
 
 **The portability test.** Compile the same source on a small host and a workstation. Compare the Wasm files byte for byte. Feed either file to the same target backend on either host. Compare the native images byte for byte. Repeat with the compiler's own source.
 
-This document defines a proposed bootstrap language, a portable module profile, a compilation contract and tests for those claims. “Must” denotes a requirement on a future conforming implementation. Experiments E01 through E02.5 run on deliberately smaller subsets. Results are recorded in §8. No platform has qualified yet.
+This document defines a proposed bootstrap language, a portable module profile, a compilation contract and tests for those claims. “Must” denotes a requirement on a future conforming implementation. Experiments E01 through E03 run on deliberately smaller subsets. Results are recorded in §8. No platform has qualified yet.
+
+**Revision 0.3.** E03 adds the first TurboWAT-written expression compiler and its bootstrap inventory. See §8.5 and DESIGN.md for the implemented subset and memory contract.
 
 **Revision 0.2.** This revision records mutable let and immutable const, the Wasm32 address model, actual E02 scanner measurements and the first application host contract. It supersedes draft 0.1 for planning. The E01 archive remains a historical snapshot. Native annotations and general C linkage remain proposals.
 
@@ -312,11 +314,17 @@ One 374-byte module produced a browser application, a Linux ELF, a 1,632-byte DO
 
 Twelve programs ran on four execution paths using V8, native Linux and two emulated x86 environments. Two injected host failures and sixteen binding rejection checks passed. Browser integration and redirected DOSBox output were checked separately. The PE file ran against simulated MessageBoxW and ExitProcess imports. Verification under a Windows loader is outstanding. Fixed-base PE32, GNU assembler and linker dependencies, externally supplied adapters and no general native structure marshaller are explicit limitations.
 
-### 8.5 Next experiment — E03
+### 8.5 E03 — expression compilation completed
 
-Replace the scanner's full output table with a cursor. Parse a bounded expression language in TurboWAT. Emit standard Wasm into a caller-supplied region or a narrow stream binding. Compare expression bytes with the C seed and evaluate the generated expressions independently. Include signed boundaries, nested parentheses, operator precedence, invalid syntax, exhausted output space and an input crossing a buffer boundary. Keep the expression parser independent of native API details.
+The 6,896-byte expr.tw compiles to 2,158 bytes of standard Wasm. The C seed still builds the parser. The parser emits raw expression instructions into caller-owned memory. A separate wrapper defines the function and module. It resolves existing i32 locals and handles decimal and hexadecimal literals, parentheses, all three prefix operators, multiplication, addition, subtraction, signed right shift, bitwise AND, XOR and OR, and six comparisons in §3.1 precedence order. Its explicit bounded stack holds 31 pending operators. The E03 seed corrects the earlier comparison precedence. No statement parser or complete module writer has been ported to TurboWAT yet.
 
-Gate advancement on byte identity for the chosen canonical subset, exact input offsets on errors and measured resource use. Report frontend and runtime overhead separately. In parallel with future language milestones, the first practical Windows GUI gate is class registration, creation, painting, message delivery and clean shutdown on a real Windows installation.
+All 264 fixtures matched in return value and complete memory across V8, native Linux x86-64 and both emulated 8086 modes. Of these, 27 checked errors, 236 matched seed expression bytes and one used a separate 24-local fixture. All 237 valid outputs were evaluated in fresh Wasm modules and recompiled and run as compact 8086 code. See results.txt for evidence and DESIGN.md for offset semantics and limits.
+
+The raw compact 8086 parser occupied 10,788 bytes. In four probes, including 31 nested parentheses and a 1,501-term flat sum, the measured native stack reached 152 bytes below entry SP. The harness reserves two guest pages. Its 864-byte header, names and operator area are separate from source and output. Crossing a guest page has been tested. Pipe refills and compilation on physical hardware remain untested.
+
+### 8.6 Next experiment — E04
+
+Carry lookahead into a statement parser. Add leading let and const declarations, assignment, if/else, while and a final return. Enforce mutability and local limits. Compare complete function instructions with the C seed and run generated fixtures through independent Wasm and native execution. Measure code, operator storage, native stack and input buffering separately. Keep the application adapter work independent. The next Windows gate remains a real registered window and message loop.
 
 ## 9. Scientific edition and open decisions
 

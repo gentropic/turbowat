@@ -1,0 +1,32 @@
+Total opcodes: 1063
+
+Opcode counts:
+local.get: 221
+i32.const: 218
+local.set: 131
+end: 87
+if: 54
+call: 49
+i32.eq: 44
+i32.add: 28
+i32.or: 27
+i32.and: 25
+i32.eqz: 24
+i32.load: 20
+i32.sub: 18
+i32.lt_s: 14
+else: 13
+block: 10
+loop: 10
+br: 10
+br_if: 10
+i32.gt_s: 10
+i32.store: 8
+i32.ge_s: 7
+i32.load8_u: 6
+i32.le_s: 6
+i32.ne: 4
+i32.store8: 3
+i32.mul: 3
+i32.shr_s: 3
+

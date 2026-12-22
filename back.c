@@ -1,4 +1,4 @@
-// E02 accepts only the Wasm grammar in README.md. Emit raw callable code.
+// E03 restricted Wasm backend. Emit raw callable code.
 #include "io.h"
 static int compact, fused, app, win, ni, callback=-1;
 static const char *bindings[48];
@@ -64,6 +64,16 @@ static void binary(unsigned op) {
     if(xt) {
         EMIT(0x5b,0x59,0x58,0x5a); // CX:BX rhs, DX:AX lhs
         if(op==0x6a) { EMIT(0x01,0xd8,0x11,0xca); }
+        else if(op==0x6c) {
+            // Low product plus the low words of both cross products.
+            EMIT(0x50,0x52,0xf7,0xe1,0x89,0xc1,0x58,0xf7,0xe3,
+                 0x01,0xc1,0x58,0xf7,0xe3,0x01,0xca);
+        }
+        else if(op==0x75) {
+            // CL = count mod 32, JCXZ skips the SAR/RCR loop.
+            EMIT(0x89,0xd9,0x83,0xe1,31,0xe3,6,0xd1,0xfa,0xd1,0xd8,0xe2,0xfa);
+        }
+        else if(op==0x73) { EMIT(0x31,0xd8,0x31,0xca); }
         else if(op==0x71) { EMIT(0x21,0xd8,0x21,0xca); }
         else if(op==0x72) { EMIT(0x09,0xd8,0x09,0xca); }
         else if(op==0x46 || op==0x47) {
@@ -81,6 +91,9 @@ static void binary(unsigned op) {
         EMIT(0x59,0x58);
         if(op==0x6a) { EMIT(0x01,0xc8); }
         else if(op==0x6b) { EMIT(0x29,0xc8); }
+        else if(op==0x6c) { EMIT(0x0f,0xaf,0xc1); }
+        else if(op==0x75) { EMIT(0xd3,0xf8); }
+        else if(op==0x73) { EMIT(0x31,0xc8); }
         else if(op==0x71) { EMIT(0x21,0xc8); }
         else if(op==0x72) { EMIT(0x09,0xc8); }
         else { EMIT(0x39,0xc8,0x0f,0x90+cc,0xc0,0x0f,0xb6,0xc0); }
@@ -172,8 +185,8 @@ static void loop(void) {
     deeper(); if(sp) fail("loop stack");
     expect(0x40); expect(3); expect(0x40);
     long top=pos();
-    if(sequence()!=0x45) fail("condition");
-    expect(0x0d); expect(1);
+    if(sequence()!=0x10d) fail("condition");
+    expect(1);
     long exit_patch=false_branch();
     if(sequence()!=0x0c || sp) fail("loop body");
     expect(0); expect(11); expect(11);
@@ -184,9 +197,9 @@ static void loop(void) {
 // At the first mismatch, issue that prefix before processing the new op.
 // The recognition path never reads past a block boundary.
 static unsigned sequence(void) {
-    int state=0, k=0;
+    int state=0, k=0, pending=-1;
     for(;;) {
-        unsigned op=get();
+        unsigned op=pending<0?get():(unsigned)pending; pending=-1;
         uint32_t arg=0;
         if(op==0x20 || op==0x21) {
             arg=leb(0);
@@ -225,8 +238,13 @@ static unsigned sequence(void) {
         }
         case 4: conditional(); break;
         case 0x28: case 0x2d: case 0x36: case 0x3a: memory(op); break;
+        case 0x45:
+            // Keep eqz/br_if fused for loop exits. Other eqz yields an i32.
+            pending=get();
+            if(pending==0x0d) return 0x10d;
+            push(); literal(0); binary(0x46); break;
         case 0x46: case 0x47: case 0x4a: case 0x4c: case 0x4e:
-        case 0x71: case 0x72: case 0x48: case 0x6a: case 0x6b: binary(op); break;
+        case 0x6c: case 0x73: case 0x75: case 0x71: case 0x72: case 0x48: case 0x6a: case 0x6b: binary(op); break;
         case 2: loop(); break;
         default: return op;
         }

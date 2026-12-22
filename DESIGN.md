@@ -1,50 +1,84 @@
-# TurboWAT design notes · E02.5
+# TurboWAT E03 · Design notes
 
-22 December 2026 · Decisions for this experiment and constraints on the next one
+22 December 2026 · Expression compilation on small hosts
 
-## 01 · Put the boundary in the Wasm
+## What runs where
 
-One program should be able to call a service on four systems without learning any of their native calling conventions. We tested two services. Both are synchronous. An instance is single-threaded.
+The seed front.c still compiles expr.tw. That module reads an expression on demand, resolves already bound locals and writes standard Wasm instructions. It uses no imports. The caller supplies the module envelope, local declarations and final end opcode. The editor uses a fresh three-argument function. The native round trip creates run(a), initializing the other locals from the test vector. Neither wrapper parses the expression.
 
-| Direction | Type | Contract |
-|---|---|---|
-| Host → guest | run(i32) → i32 | Launcher supplies zero. Low byte of the result is application status. |
-| Guest → host | platform.visit(i32) → i32 | Immediately call the same instance's exported on_visit once. Forward argument and result unchanged. |
-| Host → guest | on_visit(i32) → i32 | May make another host call while the first is active. Required if visit is imported. |
-| Guest → host | platform.write(i32, i32) → i32 | Borrow a byte range for this call. Show all bytes and return count on success, or −1. |
+The same parser runs under V8 and as generated native code. The native backend reads Wasm directly. Its raw test images contain no Wasm interpreter. The development harness still uses a C compiler, Python, Node and Unicorn. The 8086 paths run in Unicorn's 16-bit x86 mode. This checks arithmetic, stack and segmented memory behavior. It cannot certify instruction availability or timings on original silicon.
 
-The frontend records imports in the standard import section. A source-level alias has no significance outside the module. A backend resolves module, field and complete signature, independent of declaration order. The native binder has an explicit allowlist. An unknown import cannot accidentally name an assembler symbol. Reordering both declarations and changing the final punctuation are test fixtures.
+## Parser contract
 
-## 02 · Test a real callback
+Call run(n) with the UTF-8 input length in bytes. Memory is two fixed 64 KiB pages. Fields are little-endian i32 values. The caller initializes the first four words and binding slots before each call.
 
-The input string is constructed by the **guest**. Sixteen bytes are written by run, then visit receives 33. The guest callback writes the exclamation mark and calls write before visit returns. The host has no copy of the greeting in its adapter. Returning 17 from visit without calling back fails the output test.
+| Address | Role |
+|---|---|
+| 0 | Input address |
+| 4 | Output address |
+| 8 | Output capacity in bytes |
+| 12 | Number of bindings, 0 through 24 |
+| 16 | First positive error code or zero |
+| 20 | Absolute next output byte |
+| 24 | Output limit while running, input cursor relative to start on return |
+| 28 | Absolute high-water address just beyond the operator stack, subtract 800 for bytes used |
+| 32–799 | 24 binding slots, one byte of length followed by up to 31 ASCII name bytes in each 32-byte slot |
+| 800–861 | 31 pending operators, two bytes each |
+| 862–863 | Alignment padding |
+| 864–131071 | Caller-owned, disjoint source and sink, either order |
 
-On Linux a System V AMD64 assembly shim saves the guest memory base, aligns the stack and passes an actual function pointer to c_visit. The callback stub restores the instance's memory base and enters the private ABI. DOS and Win32 use direct assembly trampolines for this fixed callback. JavaScript closes over the Wasm instance. On Win32 this tests guest re-entry and a real stdcall call site separately. The operating system never receives a window procedure.
+Both addresses must be at least 864 and all ranges must fit. Keep empty ranges outside the other range. The caller binds unique legal identifiers in local-index order. E03 resolves by length and exact spelling, first match wins. It does not validate declarations. State is per instance and calls on one instance must be serialized.
 
-## 03 · Borrow bytes, never reinterpret offsets as addresses
+Success returns the byte count. On failure discard all bytes, including a partially written LEB. A sticky flag prevents subsequent emission. Error offsets are zero-based byte cursors. For a bad name or literal this points just past the scanned part, for a missing operand at EOF it equals n, and for output exhaustion it can be the later token that triggered reduction.
 
-The 17 bytes start at guest offset 65532. Four live on page 0, thirteen on page 1. Both guest pages are allocated and initially zero. A request must satisfy 1 ≤ length ≤ 255 and unsigned offset ≤ 131072 − length. Reject bytes outside printable ASCII before output. Partial writes can have side effects and produce −1. The service adds no newline. Slices are borrowed only until the call returns.
+| Return | Meaning |
+|---:|---|
+| -1 | Expected operand |
+| -2 | Unexpected continuation or mismatched parenthesis |
+| -3 | Unknown or oversized name |
+| -4 | Malformed or out-of-range integer |
+| -5 | Operator stack exhausted |
+| -6 | Output exhausted |
+| -7 | Chained comparison |
+| -8 | Invalid memory layout or binding count |
 
-- DOS copies bytes into a contiguous buffer in its code segment, swapping the guest segment on 16-bit index wrap. It uses INT 21h AH=40h with BX=1, CX=count and DS:DX set to the copy. Carry and short writes are errors. AH=4Ch terminates. The adapter restores DS and ES.
-- Windows widens the validated ASCII subset to UTF-16LE and appends a terminator. It pushes four arguments in reverse order, calls MessageBoxW through the import address table and uses ExitProcess. The one scratch buffer is unsuitable for overlapping conversions.
-- Linux uses the instance memory directly during a synchronous libc write. The browser decodes a copy and writes DOM text. Neither interprets guest input as markup.
+## Why an explicit stack
 
-This is a small test contract. A general API will need bytes, encoding and lifetime specified separately. Native addresses, handles and Wasm offsets must be distinct even on machines where all occupy 32 bits.
+Each pending operator has a byte of opcode and a byte of precedence. An opening parenthesis has rank zero. Prefixes accumulate until a value is available. On a binary operator, emit prior operators of equal or higher rank up to the nearest parenthesis. Two comparisons at equal rank are an error. A closing parenthesis flushes to its opener. EOF flushes the rest. Each operator is pushed and popped once. No recursive calls, source-sized token list, tree or intermediate instruction list are required.
 
-## 04 · Keep the internal convention private
+The parser reads from a resident slice. It peeks ahead and revisits a just-scanned identifier to compare its spelling. The 512-byte and 64 KiB boundaries in the broader suite do not establish a refillable stream implementation. A future stream reader needs to retain up to 31 name bytes and preserve comment and lookahead state across refills. E03 itself exercises noncontiguous 64 KiB physical page mappings and bounds checks on the final byte.
 
-Operands and arguments are pushed left to right. Each value uses four bytes on i386 or 8086, eight on AMD64. The callee removes arguments. Results use EAX or DX:AX. The guest memory base is RSI on AMD64, ESI on i386 and DS/ES on 8086. Public ABI adapters own register preservation and stack alignment. The internal convention may change independently of the portable module.
+The C reference uses recursive precedence climbing. Its nesting budget includes recursive right operands. The E03 limit counts pending operators, including parentheses and prefixes. Near the resource ceiling, these are different budgets. Compare bytes for expressions accepted by both. The 24-binding test exceeds the three-argument reference fixture and uses independent evaluation.
 
-Guest address traps go to a target termination stub and end the test process with code 2. Invalid platform.write arguments return −1 without trapping. The launcher maps a returned value to its low byte. Testing found that a native Windows exit originally preserved 0xffffffff where DOS and Linux reported 255. The boundary now normalizes status explicitly. Code 2 is not a unique trap identifier. A production host needs a distinct trap channel, especially for embeddable libraries. Arbitrary callback cycles, concurrent re-entry and unbounded guest stacks are outside the experiment.
+## Language and machine changes
 
-## 05 · Keep an assembler temporarily
+The E03 seed and expr.tw implement decimal 0 through 2147483647, hex 0x with one to eight digits, parentheses, ASCII names, whitespace and double-slash comments. The decimal token limit is 31 bytes. Prefix - ! ~ bind most tightly. Binary groups in descending order are multiplication, addition/subtraction, signed right shift, bitwise AND, XOR, OR, then six comparisons. This corrects the old seed's comparison precedence. Earlier code mixing unparenthesized comparisons and masks may change meaning. The historical lexer test explicitly selects --e02-tokens. The normal seed scanner recognizes hex literals and >>.
 
-The native generator produces body.bin and guest.inc. It reserves a fixed jump slot for traps and each import, emits calls to those slots, then writes a tiny assembly description with validated binding labels, body offsets and entry aliases. GNU as copies the pre-encoded body using .incbin and assembles the target adapter. The frontend and backend consume each primary input once. The external assembler and linker have their own passes. This is a bootstrap dependency.
+The 8086 multiply keeps the full low-word product and adds the low halves of both cross products to its upper word. Higher terms vanish modulo 2^32. Arithmetic shift uses a masked count and a SAR/RCR pair. Logical negation yields i32.eqz. The backend keeps one byte of lookahead to distinguish that instruction from the existing fused loop exit. Complement emits constant -1 then xor. The parser emits xor but does not itself require xor to run.
 
-The DOS writer emits an MZ header, no relocation entries and a CS-relative program. The loader allocates two additional 64 KiB pages and a 16 KiB stack. The image generator restricts text to 32,767 bytes including padding and scratch. The Windows writer builds a fixed-base PE32 GUI image at 00400000h with .text, .idata and zero-initialized .bss. It reserves up to 64 KiB of text. The import table, absolute addresses in win.s and fixed data layout are coupled. No relocation directory or ASLR yet. Tiny images contain a lot of zero padding. The structural test accounts for pefile's zero-density heuristic and rejects other parser warnings.
+Division, remainder, other shifts, short-circuit operations, calls, loads, declarations and statement syntax are outside expr.tw. The seed additionally supports the earlier function, memory and statement subset. HOST.md preserves the E02.5 platform binding decisions.
 
-## 06 · Evidence and next decision
+## Bootstrap ledger
 
-The checked-in outputs and logs describe one Linux host. DOSBox ran the MZ via DOS services. The PE test mapped the image by RVA, read its import descriptors, replaced only MessageBoxW and ExitProcess with instrumented stubs, executed i386 code, and verified wide strings, parameters, stack balance and exit behavior. A real Windows loader and USER32 remain untested.
+| Measurement | Result |
+|---|---:|
+| Source | 6,896 B |
+| Standard Wasm | 2,158 B |
+| Raw Linux x86-64 code | 6,980 B |
+| Raw baseline 8086 code | 10,980 B |
+| Raw compact 8086 code | 10,788 B |
+| Reserved guest memory | 131,072 B |
+| Fixed layout within guest memory before input and output | 864 B |
+| Measured 8086 stack below entry SP on four probes | 152 B |
+| Static Wasm instruction occurrences | 1,063 |
+| Distinct instructions in parser module | 28 |
 
-E03 should use the same ordinary import machinery for a cursor-based parser. The first task is a TurboWAT parser that consumes tokens on demand and emits expression instructions into a bounded sink. Compare the resulting bytes against the C seed. Keep platform adapters out of the parser. A separate native milestone should register a real Win32 window class and test nested WndProc messages under Windows before defining general callback annotations.
+The raw images exclude loaders, the caller, reserved memory and native stack. The 864-byte layout includes the entire symbol table and two padding bytes. The stack measurement is the deepest observed write, not a proven maximum. See opcodes.txt for the exact instruction inventory, produced with WABT 1.0.37. A bootstrap interpreter must also implement the relevant module sections, memory initialization and call semantics.
+
+The 1,501-term sum used one two-byte pending operator and produced 4,502 bytes. The 31 nested parentheses used 62 bytes and produced two bytes. Compact mode saved 192 bytes. Future size work should measure frame setup and memory costs before adding more local peepholes.
+
+## E04 and the recovery manual
+
+E04 should let a statement parser take over at expression boundaries without losing lookahead. Add declarations, assignments and structured control, then measure a small compiled function against the seed. Keep the independent expression harness. Track compiler code size separately from target image size and reserved RAM.
+
+For the manual, keep distinct recovery paths from C, from a small interpreter and from a documented FPGA computer. Each path needs an inventory of external tools, hand-entered bytes and trusted inputs. Front-panel loading remains optional. Today's measurements describe the parser only. They do not establish self-hosting or a minimum complete machine.

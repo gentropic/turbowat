@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TurboWAT · E03 expression compiler</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f1e7;color:#152d2b;margin:0;font:16px/1.5 system-ui,sans-serif}
+main{max-width:870px;margin:auto;padding:4vw 5vw}header,section{border-top:2px solid;padding:18px 0}
+header{display:flex;justify-content:space-between;letter-spacing:.08em;font:bold 14px monospace}
+h1{font-size:clamp(29px,5vw,52px);letter-spacing:-.05em;margin:14px 0 24px;line-height:1.05}
+label,summary,b,small{font-weight:650}input,textarea,pre,button,output{font:16px/1.45 monospace}
+input,textarea{background:#fffcf4;color:inherit;border:1px solid #758781;padding:9px;width:100%}
+textarea{font-size:20px;margin-top:6px;resize:vertical}button{cursor:pointer;background:none;border:1px solid;padding:5px 10px;margin:4px 4px 8px 0;color:#185951}
+button:hover{background:#daeadc}.row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.row label{min-width:0}section{margin-top:20px}output{font-size:34px;font-weight:bold;display:block}
+#panel{background:#103a35;color:#e6f4df;padding:18px 22px}#hex{color:#ffce81;overflow-wrap:anywhere;white-space:pre-wrap}
+pre{margin:8px 0;max-height:380px;overflow:auto}summary{cursor:pointer}#stats{font-size:14px}details{margin:18px 0}
+</style>
+<main>
+<header><strong>GCU / TurboWAT</strong><span>E03 &nbsp; 03 / 09</span></header>
+<h1>Expression compiler</h1>
+<label for="src">TurboWAT source</label>
+<textarea id="src" rows="2" spellcheck="false">a + b * (c - 42)</textarea>
+<div id="examples"><button>Arithmetic</button><button>Wraparound</button><button>Signed shift</button><button>Chain error</button></div>
+<div class="row">
+<label>a<input type="number" value="7"></label><label>b<input type="number" value="-9"></label><label>c<input type="number" value="45"></label>
+</div>
+<section id="panel" aria-live="polite">
+<b id="status">Signed i32 result</b><output id="result"></output><pre id="hex"></pre><div id="stats"></div>
+</section>
+<section><b>Emitted instructions</b><pre id="listing"></pre></section>
+<details><summary>What runs here?</summary>
+<p>The embedded compiler is written in TurboWAT. It emits expression bytes into Wasm memory. JavaScript wraps those bytes in a fresh module with three i32 parameters and invokes the browser’s WebAssembly engine. Everything runs locally.</p>
+<p>Use decimal integers through 2147483647 or up to eight hex digits after 0x. Prefix operators are - ! ~. Binary precedence from tight to loose is * then + - then &gt;&gt; then &amp; then ^ then | then comparisons. Parenthesize chained comparisons. A double slash starts a line comment.</p>
+<p>The three inputs accept signed i32 values. This demo reserves 32 KiB for output. Error offsets count UTF-8 bytes from zero. Source and output lengths exclude the surrounding module.</p></details>
+<details><summary>Read the compiler · expr.tw</summary><pre>@SOURCE@</pre></details>
+</main>
+<script>
+@EVAL@
+const wasm = Uint8Array.from(atob('@WASM@'),c=>c.charCodeAt(0));
+const {memory,run}=new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
+const ram=new Uint8Array(memory.buffer),header=new DataView(memory.buffer);
+const get=id=>document.getElementById(id);
+const show=(id,v)=>get(id).textContent=v;
+const hex=b=>b.toString(16).padStart(2,'0');
+const ops={32:'local.get',65:'i32.const',69:'i32.eqz',70:'i32.eq',71:'i32.ne',72:'i32.lt_s',74:'i32.gt_s',76:'i32.le_s',78:'i32.ge_s',106:'i32.add',107:'i32.sub',108:'i32.mul',113:'i32.and',114:'i32.or',115:'i32.xor',117:'i32.shr_s'};
+function listing(code){
+    let p=0,lines=[];
+    while(p<code.length){
+        const start=p,op=code[p++];
+        let arg='';
+        if(op===32) arg=' '+code[p++];
+        if(op===65){
+            let x=0,s=0,b;
+            do { b=code[p++]; x|=(b&127)<<s; s+=7; } while(b&128);
+            if(s<32 && (b&64)) x|=-1<<s;
+            arg=' '+x;
+        }
+        lines.push(start.toString(16).padStart(4,'0')+'   '+ops[op]+arg);
+    }
+    return lines.join('\n');
+}
+function compile(){
+    for(const id of ['hex','stats','listing','result'])show(id,'');
+    try {
+        const args=Array.from(document.querySelectorAll('input'),el=>el.valueAsNumber);
+        if(args.some(v=>v!==(v|0)))throw Error('Enter three signed i32 integers');
+        const src=new TextEncoder().encode(get('src').value);
+        if(src.length>98304-1024)throw Error('Source exceeds the demo buffer');
+        [1024,98304,32768,3].forEach((x,i)=>header.setUint32(i*4,x,true));
+        args.forEach((_,i)=>ram.set([1,97+i],32+i*32));
+        ram.set(src,1024);
+        const n=run(src.length);
+        if(n<0)throw Error(['','Expected operand','Expected operator or matching parenthesis','Unknown local','Invalid integer','Operator stack full','Output full','Parenthesize comparisons','Invalid buffers'][-n]+' at byte '+header.getUint32(24,true));
+        const bytes=ram.slice(98304,98304+n);
+        show('status','Signed i32 result');
+        show('result',evaluate(bytes,args));
+        show('hex',Array.from(bytes,hex).join(' '));
+        show('stats',src.length+' source bytes · '+n+' output bytes · '+(header.getUint32(28,true)-800)+' peak operator bytes');
+        show('listing',listing(bytes));
+    } catch(e) {show('status','Diagnostic');show('hex',e.message);}
+}
+document.querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>{
+    get('src').value=['a + b * (c - 42)','0x7fffffff + 1','0x80000000 >> a','a < b < c'][i];compile();
+});
+document.addEventListener('input',compile);compile();
+</script></html>

@@ -1,6 +1,6 @@
 x86_64 Linux GCC 14.2.0 Node v24.24.0 Unicorn 2.1.4
 text	   data	    bss	    dec	    hex	filename
-   9823	   1024	   6584	  17431	   4417	front
+  10336	   1080	   6584	  18000	   4650	front
 GCC stack frames (bytes, not cumulative)
   is	16	static
   lookup	32	static
@@ -21,12 +21,12 @@ GCC stack frames (bytes, not cumulative)
   definition	96	static
   main	224	dynamic,bounded
 text	   data	    bss	    dec	    hex	filename
-  11346	    684	   1168	  13198	   338e	back
+  11621	    684	   1168	  13473	   34a1	back
 GCC stack frames (bytes, not cumulative)
   local	32	static
   pop	16	static
-  push	16	static
   deeper	16	static
+  push	16	static
   endat	16	static
   get	16	static
   leb	32	static
@@ -48,8 +48,8 @@ lexer functions=6 calls=11 locals=12 depth=9 spool=659 seeks=25 in=2724 out=737
   64 operands=4 depth=6 fused=0 calls=11 memory=9 prologue_bytes=247 call_bytes=66 memory_bytes=263 seeks=68 in=737 out=2161
   86 operands=4 depth=6 fused=0 calls=11 memory=9 prologue_bytes=388 call_bytes=55 memory_bytes=384 seeks=68 in=737 out=3409
   86c operands=4 depth=6 fused=6 calls=11 memory=9 prologue_bytes=388 call_bytes=55 memory_bytes=384 seeks=68 in=737 out=3265
-  86 stack bytes below entry SP on lexer.tw 96
-  86c stack bytes below entry SP on lexer.tw 96
+  86 stack bytes below entry SP 96
+  86c stack bytes below entry SP 96
   self 2724 bytes 581 tokens 219 62 status 0
   sum 211 bytes 42 tokens 21 4 status 0
   empty 0 bytes 0 tokens 0 0 status 0

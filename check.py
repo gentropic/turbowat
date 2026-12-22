@@ -53,7 +53,7 @@ def xt(blob,n,mem,measure=None):
         assert m.reg_read(reg.UC_X86_REG_ES)==b>>4
         r=m.reg_read(reg.UC_X86_REG_AX)+(m.reg_read(reg.UC_X86_REG_DX)<<16)
     if measure:
-        print(' ',measure,'stack bytes below entry SP on lexer.tw',stack+0xfffc-low[0])
+        print(' ',measure,'stack bytes below entry SP',stack+0xfffc-low[0])
     return r,bytes(m.mem_read(a,PAGE)+m.mem_read(b,PAGE))
 
 def build(label,source=None,wasm=None,report=False):
@@ -100,7 +100,7 @@ def lex_tests():
     src=(ROOT/'lexer.tw').read_bytes()
     run=build('lexer',src,report=True)
     def check(name,data):
-        seq=call(['./front','--tokens'],data)[0].splitlines()
+        seq=call(['./front','--e02-tokens'],data)[0].splitlines()
         records=[tuple(map(int,line.split())) for line in seq]
         status=int(len(records)>2729)*2
         records=records[:2729]
