@@ -1,0 +1,20 @@
+// Emit only the ELF and adapter. The host streams n raw bytes after it.
+export fn run(n:i32) -> i32 {
+    const out = load32(4)
+    const size = n+552
+    let ram = 0x420000
+    let result = -1
+    if (out>=12) & (out<=130520) & (load32(8)>=552) & (n>0) {
+        result = -2
+        if n<=0x7fb00000 {
+            if size>131072 { ram = 0x400000+((size+4095)&-4096) }
+            result = header(out,size)-out
+            // Keep both ELF addresses and the adapter's mov esi,imm32
+            // in sync. Service offsets remain relative to the raw code.
+            store32(out+136,ram)
+            store32(out+144,ram)
+            store32(out+275,ram)
+        }
+    }
+    return result
+}

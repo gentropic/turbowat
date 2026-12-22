@@ -41,7 +41,7 @@ function emitter(args=process.argv[4]==='--args') {
         'if target<12 { target = target-'+(args?240:128)+' }\n        z = immediate(load32(4)+target-load32(20)-4)');
 }
 
-function packager() {
+function packager(args=process.argv[4]==='--args') {
     const base = source('pack64');
     const start = base.indexOf('fn header(');
     if (start<0) throw Error('Missing ELF header');
@@ -87,4 +87,4 @@ if (require.main===module) {
     build(path.resolve(process.argv[2] || path.join(root,'build/e37')),
           path.resolve(process.argv[3] || path.join(root,'build/e36')));
 }
-module.exports = {emitter};
+module.exports = {emitter,packager};

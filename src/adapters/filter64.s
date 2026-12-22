@@ -10,6 +10,9 @@
 .endif
 .set output, ram+65536
 _start:
+    .ifdef large
+    .include "large46.inc"
+    .else
     mov esi,ram
     mov dword ptr [rsi],input-ram
     mov dword ptr [rsi+4],65536
@@ -63,6 +66,7 @@ check:
     jnz write_more
     xor edi,edi
     jmp exit
+    .endif
 failed:
     neg edx
     cmp edx,252
@@ -80,6 +84,12 @@ refill:
     mov edx,[rsp+8]
     push rsi
     push r11
+    .ifdef large
+    cmp edx,-3
+    je append_block
+    cmp edx,-4
+    je patch_word
+    .endif
     cmp edx,-1
     je list_byte
     cmp edx,-2

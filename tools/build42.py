@@ -16,16 +16,22 @@ def source(tool,profile='files42'):
         "process.stdout.write(require('./tools/"+profile+"')."+tool+")"],cwd=ROOT)
 
 
-def linux_image(folder,raw):
+def linux_image(folder,raw,*,large=False,objects=True):
     # Bind only the first private function. Keep the E24 ELF layout.
-    if raw[12:17]!=bytes.fromhex('554889e548'):
+    if objects and raw[12:17]!=bytes.fromhex('554889e548'):
         raise ValueError('unexpected Linux refill entry')
     with TemporaryDirectory() as wd:
-        cmd([binutil('as'),'--64','--defsym','objects=1',ROOT/'src/adapters/filter64.s','-o','host.o'],wd)
+        flags = ['--defsym','objects=1'] if objects else []
+        if large:
+            flags.extend(['--defsym','large=1','-I',ROOT/'src/adapters'])
+        cmd([binutil('as'),'--64',*flags,ROOT/'src/adapters/filter64.s','-o','host.o'],wd)
         cmd([binutil('ld'),'-m','elf_x86_64','--oformat','binary','-Ttext','0','host.o','-o','host.bin'],wd)
         host = (Path(wd)/'host.bin').read_bytes()
-    adapter, displacement = host[:-4],host[-4:]
-    image = adapter+raw[:12]+b'\xe9'+displacement+raw[17:]
+    if objects:
+        adapter, displacement = host[:-4],host[-4:]
+        image = adapter+raw[:12]+b'\xe9'+displacement+raw[17:]
+    else:
+        image = host+raw
     # Ask the standard packager for ELF headers for this total size.
     header = stage('pack64.js',image[172:],folder/'filters/pack64.wasm')[:232]
     assert struct.unpack_from('<Q',header,96)[0]==len(image)+232

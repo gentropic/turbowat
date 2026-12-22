@@ -91,6 +91,10 @@ With Node and GNU ELF binutils configured, run `uv run --locked python tools/bui
 
 Run `uv run --locked python tools/build43.py` to stage the [three-unit example](examples/exports/). The [E43 guide](docs/experiments/E43.md) shows how to call named functions across units on DOS and Linux and interpret linker errors.
 
+## Build a large Linux application
+
+Run `uv run --locked python tools/build46.py` to stage [E46](docs/experiments/E46.md). On Linux x86-64, the streaming linker and packager produce a 162,914-byte executable that prints `A`. The linker uses an unnamed scratch file in `/tmp`.
+
 ## Working on the compiler
 
 Run `uv run --locked python tools/build45.py` to stage a library that calls functions 127 and 128. [E45](docs/experiments/E45.md) supports 253 functions per unit including imports. The [E44 profile](docs/experiments/E44.md) retains a larger name pool for units of up to 126 functions.
