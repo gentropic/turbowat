@@ -46,6 +46,8 @@ Run `uv run --locked pytest -q tests/backend/test_small.py` for the [E18 guarded
 
 The [E19 XT runs](experiments/E19.md) require private boot media and 86Box. Run `uv run --locked python tools/build19.py` to prepare the public inputs. The probe and timer tests in `tests/dos/test_benchmark.py` use DOSBox without that media.
 
+For [E20 runtime detection](experiments/E20.md), the same small-loader tests exercise reported DOS 2 and later versions. Use `uv run --locked python tests/native/measure18.py --check --dos 2 4 4` to repeat the guarded DOS 2 path with two 4 KiB generations.
+
 Use a POSIX shell on Linux x86-64 for the complete decoder build.
 
 ```sh

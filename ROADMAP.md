@@ -50,6 +50,10 @@ The [file-backed Node experiment](docs/experiments/E17.md) spools frontend bodie
 
 The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 256 KiB. The 160 KiB guest stopped in FreeCOM before the batch. Rebuilding the tools took about ten guest minutes and the complete run left 12 KiB on the floppy.
 
+## E20 · DOS runtime detection
+
+[One compiler loader](docs/experiments/E20.md) uses a fresh scratch directory on DOS 2 and exclusive file creation on DOS 3 and later. Verify the complete rebuild on a period DOS boot disk before claiming a lower whole-machine RAM requirement.
+
 ## Workstation direction
 
 We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.

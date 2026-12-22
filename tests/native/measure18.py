@@ -18,7 +18,8 @@ SS = 0x50000
 PAGE = 4096
 
 
-def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trace=False):
+def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trace=False,
+           dos=6, fail_create=False):
     """The DOS shim supplies files only. The 8086 adapter does all buffering."""
     header = struct.unpack_from('<14H', exe)
     host = exe[32:]
@@ -43,7 +44,10 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     low = STACK
     scratch = raw = status = 0
     exited = False
-    spool = folder/'TW18.$$$'
+    directory = folder/'TW18'
+    spool = (directory if dos==2 else folder)/'TW18.$$$'
+    version_queries = 0
+    made_dir = False
     files = {}
 
     def stack_write(cpu, access, addr, size, value, unused):
@@ -53,7 +57,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
         low = min(low, addr-SS)
 
     def interrupt(cpu, number, unused):
-        nonlocal raw, low, scratch, status, exited
+        nonlocal raw, low, scratch, status, exited, version_queries, made_dir
         if number != 0x21:
             raise ValueError(f'unexpected interrupt {number}')
         # Unicorn callbacks omit the CPU-pushed FLAGS, CS and IP.
@@ -77,13 +81,36 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             assert bytes(cpu.mem_read(p,8)) == f'TW{key}.BIN'.encode()+b'\0'
             files[5] = opened.enter_context((folder/f'TW{key}.BIN').open('rb', buffering=0))
             result = 5
-        elif op in (0x5b,0x41):
-            assert bytes(cpu.mem_read(p,9)) == b'TW18.$$$\0'
-            if op == 0x5b:
-                files[6] = opened.enter_context(spool.open('x+b', buffering=0))
-                result = 6
+        elif op == 0x30:
+            version_queries += 1
+            result = dos | (11<<8)
+            cpu.reg_write(reg.UC_X86_REG_BX, 0xff00)
+        elif op in (0x39, 0x3a):
+            assert dos == 2 and bytes(cpu.mem_read(p,5)) == b'TW18\0'
+            if op == 0x39:
+                try:
+                    directory.mkdir()
+                    made_dir = True
+                except FileExistsError:
+                    result, error = 5, True
             else:
+                assert made_dir
+                directory.rmdir()
+                made_dir = False
+        elif op in (0x5b, 0x3c, 0x41):
+            name = (b'TW18\\' if dos==2 else b'') + b'TW18.$$$\0'
+            assert bytes(cpu.mem_read(p,len(name))) == name
+            assert made_dir == (dos==2)
+            if op == 0x41:
+                assert 6 not in files
                 spool.unlink()
+            else:
+                assert op == (0x3c if dos==2 else 0x5b) and cx == 0
+                if fail_create or spool.exists():
+                    result, error = 5, True
+                else:
+                    files[6] = opened.enter_context(spool.open('x+b', buffering=0))
+                    result = 6
         elif op == 0x3e:
             files.pop(bx).close()
         elif op == 0x42:
@@ -128,12 +155,13 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
         m.emu_start(code, DATA, timeout=60_000_000)
         if not exited:
             raise RuntimeError('DOS filter did not exit')
+    assert version_queries == int(key=='C') and not made_dir
     return dict(tool=key, status=status, data=budget, stack=STACK, stack_used=STACK-low if trace else None,
                 loader=len(host), code=raw, slot=capacity, psp=256,
                 total=256+len(host)+reserve, scratch=scratch, output=dest.stat().st_size)
 
 
-def rebuild(work, budgets, trace=False):
+def rebuild(work, budgets, trace=False, dos=6):
     initial = work/'seed'
     seed(initial)
     current = initial
@@ -144,7 +172,7 @@ def rebuild(work, budgets, trace=False):
 
         def run(key, src, name, expected):
             output = next_dir/name
-            row = invoke(key, hosts[key], current, src, output, trace=trace and number==len(budgets))
+            row = invoke(key, hosts[key], current, src, output, dos=dos, trace=trace and number==len(budgets))
             if row['status'] or output.read_bytes()!=expected.read_bytes():
                 raise ValueError(f'{budget} KiB {name} mismatch: {row}')
             print(json.dumps(dict(generation=number, file=name, **row)),flush=True)
@@ -185,12 +213,52 @@ def faults(work):
         source = output
 
 
+def version_checks(work):
+    folder = work/'seed'
+    exe = (folder/'TWC.EXE').read_bytes()
+    source = ROOT/'examples/calls.tw'
+    expected = stage('twc.js', source.read_bytes())
+    directory = folder/'TW18'
+    spool = folder/'TW18.$$$'
+    for dos in (2, 3, 6):
+        def compile_case(label, **options):
+            output = folder/f'{dos}-{label}'
+            row = invoke('C', exe, folder, source, output, dos=dos, **options)
+            return row['status'], output.read_bytes()
+
+        assert compile_case('create', fail_create=True) == (254, b'')
+        assert compile_case('full', disk_limit=8) == (255, b'')
+        assert not spool.exists() and not directory.exists()
+        directory.mkdir()
+        sentinel = directory/'TW18.$$$'
+        sentinel.write_bytes(b'keep')
+        spool.write_bytes(b'keep')
+        assert compile_case('collision') == (254, b'')
+        assert sentinel.read_bytes() == spool.read_bytes() == b'keep'
+        # Leave the other version's pathname occupied during success.
+        if dos==2:
+            sentinel.unlink()
+            directory.rmdir()
+        else:
+            spool.unlink()
+        assert compile_case('ok', short=True) == (0, expected)
+        if dos==2:
+            assert not directory.exists() and spool.read_bytes()==b'keep'
+            spool.unlink()
+        else:
+            assert not spool.exists() and sentinel.read_bytes()==b'keep'
+            sentinel.unlink()
+            directory.rmdir()
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--dos',type=int,choices=(2,3,6),default=6)
     parser.add_argument('--check',action='store_true',help='test I/O faults and omit slow stack tracing')
     parser.add_argument('budgets',type=int,nargs='*',default=[64,32,16,8,4,4])
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
-        rebuild(Path(tmp), args.budgets, trace=not args.check)
+        rebuild(Path(tmp), args.budgets, trace=not args.check, dos=args.dos)
         if args.check:
             faults(Path(tmp))
+            version_checks(Path(tmp))

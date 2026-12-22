@@ -10,6 +10,7 @@
 .set used,3370
 .set patchbyte,3372
 .set scratch,3374
+.set spool,scratch+5
 .set buffer,3392
 .set block,512
 .set outbase,base+block
@@ -87,16 +88,41 @@ loaded:
     mov word ptr [38],0x7a4f
     .endif
     .if tool==67
-    // DOS create-new. Never truncate a preexisting spool.
-    mov word ptr [scratch],0x5754
-    mov word ptr [scratch+2],0x3831
-    mov word ptr [scratch+4],0x242e
-    mov word ptr [scratch+6],0x2424
-    mov dx,scratch
+    // E20. The zeroed workspace holds "TW18\TW18.$$$". Only DOS 2
+    // uses the directory. Its separator doubles as the ownership flag.
+    mov word ptr [spool],0x5754
+    mov word ptr [spool+2],0x3831
+    mov word ptr [spool+4],0x242e
+    mov word ptr [spool+6],0x2424
+    mov ax,0x3000
+    int 0x21
+    cmp al,2
+    jb bad_load
+    je dos2
+    mov dx,spool
     xor cx,cx
     mov ah,0x5b
     int 0x21
     jc bad_load
+    jmp opened
+dos2:
+    // AH=3Ch can truncate. Use it only inside a new directory.
+    mov word ptr [scratch],0x5754
+    mov word ptr [scratch+2],0x3831
+    mov dx,scratch
+    mov ah,0x39
+    int 0x21
+    jc bad_load
+    mov byte ptr [scratch+4],0x5c
+    mov dx,scratch
+    xor cx,cx
+    mov ah,0x3c
+    int 0x21
+    jnc opened
+    mov al,254
+    push ax
+    jmp remove_dir
+opened:
     mov [handle],ax
     .endif
     xor bx,bx
@@ -159,11 +185,24 @@ done:
     mov ah,0x3e
     int 0x21
     jc bad_exit
+    mov dx,spool
+    cmp byte ptr [scratch+4],0
+    je erase
     mov dx,scratch
+erase:
     mov ah,0x41
     int 0x21
-    pop ax
     jc bad_exit
+    cmp byte ptr [scratch+4],0
+    je cleaned
+remove_dir:
+    mov byte ptr [scratch+4],0
+    mov dx,scratch
+    mov ah,0x3a
+    int 0x21
+    jc bad_exit
+cleaned:
+    pop ax
     .endif
     mov ah,0x4c
     int 0x21
