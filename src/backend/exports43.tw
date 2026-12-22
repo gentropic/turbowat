@@ -1,0 +1,105 @@
+// Scratch [612,644). Directory [644,2656). Both kinds of record
+// store a word of metadata followed by a length-prefixed name.
+// Unit metadata points past its members. Member metadata holds a
+// function index until the end of the object, then arity and address.
+fn name(n:i32) -> i32 {
+    let i = 0
+    let z = check(!n,17)
+    store8(612,n)
+    while (i<n) & ok() {
+        store8(613+i,read())
+        i = i+1
+    }
+    return n
+}
+
+fn find(p:i32,end:i32,units:i32) -> i32 {
+    const n = load8(612)
+    let hit = 0
+    let i = 0
+    while (p<end) & !hit & ok() {
+        i = 0
+        if load8(p+4)==n {
+            while (i<n) & (load8(613+i)==load8(p+5+i)) { i = i+1 }
+            if i==n { hit = p }
+        }
+        if units { p = load32(p) }
+        else { p = p+5+load8(p+4) }
+    }
+    return hit
+}
+
+fn append(p:i32,x:i32) -> i32 {
+    let i = load8(612)+1
+    let z = check(p+4+i>2656,17)
+    if ok() {
+        store32(p,x)
+        p = p+4+i
+        while i {
+            store8(p-i,load8(613+load8(612)-i))
+            i = i-1
+        }
+    }
+    return p
+}
+
+fn resolve(limit:i32) -> i32 {
+    const legacy = (load8(612)==4) & (load32(613)==0x74696e75)
+    let p = 0
+    let z = 0
+    let entry = 0
+    if legacy { z = name(bounded(8)) }
+    p = find(644,limit,1)
+    z = check(!p,21)
+    if legacy { store32(612,0x6e757203) }
+    else { z = name(bounded(31)) }
+    if ok() {
+        p = find(p+5+load8(p+4),load32(p),0)
+        z = check(!p,22)
+        if p { entry = load32(p) }
+    }
+    return entry
+}
+
+fn exports(count:i32,imports:i32,base:i32) -> i32 {
+    let n = bounded(49)
+    let p = base
+    let seen = 0
+    let k = 0
+    let z = 0
+    while (n>0) & ok() {
+        z = name(bounded(31))
+        if (load32(612)==0x6d656d06) & ((load32(616)&0xffffff)==0x79726f) {
+            z = check(seen,23)
+            z = expect(2)
+            z = bounded(0)
+            seen = 1
+        } else {
+            z = check(find(base,p,0),23)
+            z = expect(0)
+            k = bounded(count-1)
+            z = check(k<imports,7)
+            p = append(p,k)
+        }
+        n = n-1
+    }
+    z = check(!seen,7)
+    return p
+}
+
+fn publish(p:i32) -> i32 {
+    const end = load32(p)
+    let entry = 0
+    let k = 0
+    let a = 0
+    p = p+5+load8(p+4)
+    while p<end {
+        k = load32(p)
+        a = load8(340+2*k)+256*load8(341+2*k)
+        store32(p,a+65536*load8(292+k))
+        if (load32(p+4)==0x6e757203) & (load8(292+k)==1) { entry = a }
+        p = p+5+load8(p+4)
+    }
+    store32(608,end)
+    return entry
+}

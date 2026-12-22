@@ -63,7 +63,8 @@ function build(out, inputs) {
         fs.chmodSync(file,0o755);
         console.log(name,bytes.length);
     }
-    for (const [name,text] of [['awc64',require('./import38').frontend()],
+    const profile = process.argv.includes('--exports') ? './exports43' : './import38';
+    for (const [name,text] of [['awc64',require(profile).frontend()],
                                ['awe64',emitter()],['awp64',packager()]]) {
         const base = path.join(out,name);
         fs.writeFileSync(base+'.tw',text);

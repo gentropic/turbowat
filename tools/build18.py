@@ -14,7 +14,7 @@ STACK = 1024
 
 
 def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False,
-           application_tools=False, objects=False):
+           application_tools=False, objects=False, named=False):
     imports = application_tools and tool == 'C'
     if imports:
         if small_code or budget != 3:
@@ -34,6 +34,8 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
     with TemporaryDirectory() as wd:
         opts = []
         data_bytes,code_bytes = budget*1024,capacity*1024
+        if named:
+            opts.extend(['--defsym','named=1'])
         if objects:
             if tool!='L' or budget!=4:
                 raise ValueError('E42 layout is specific to AWL')

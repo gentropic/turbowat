@@ -1,6 +1,8 @@
-# Where things stand after E42
+# Where things stand after E43
 
-[E42](experiments/E42.md) reads objects directly with AWL. Run `uv run --locked python tools/build42.py`. Use PROJECT.LST in the working directory with the matching MKWAT and AWL. The [roadmap](../ROADMAP.md#development-plan) records the proposed E43–E50 branches and their dependencies. E43 starts with named exports and general signatures.
+[E43](experiments/E43.md) adds named library exports on DOS and Linux. Build with `uv run --locked python tools/build43.py`. Use AWL with dependencies first and a unary run export in the last unit. The 48 KiB DOS 2 PC still builds the example. Next on the [roadmap](../ROADMAP.md#development-plan) is E44, packing compiler symbols and measuring capacity on different hosts.
+
+[E42](experiments/E42.md) reads objects directly with AWL. Run `uv run --locked python tools/build42.py`. Use PROJECT.LST in the working directory with the matching MKWAT and AWL.
 
 [E41](experiments/E41.md) adds MKWAT and AWL. Run `uv run --locked python tools/build41.py` to stage a multi-unit DOS and Linux build. The compiler still sees up to 48 functions and imports at once. AWL resolves earlier units and reuses that space. Use the E40 single-file path for ordinary applications.
 

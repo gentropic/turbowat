@@ -4,7 +4,7 @@ const fs=require('fs'),path=require('path');
 function defaultCompiler() {
     const seed=fs.readFileSync(path.join(__dirname,'../bootstrap/module.wasm'));
     const {memory,run}=new WebAssembly.Instance(new WebAssembly.Module(seed)).exports;
-    const text=Buffer.from(require('./import38').frontend());
+    const text=Buffer.from(require('./exports43').frontend());
     if (text.length>61440) throw Error('Frontend exceeds seed input buffer');
     const bytes=new Uint8Array(memory.buffer);
     const header=new DataView(memory.buffer);

@@ -21,7 +21,8 @@ const args = order==='args' || order==='args-run';
 const tag = order==='tag' || order==='tag-run';
 const imports = tag || args || order==='imports' || order==='imports-run';
 const input = imports || ['read','read-run','keys','menu'].includes(order);
-const direct = ['files','files-run','files-big'].includes(order);
+const named = ['exports','exports-run'].includes(order);
+const direct = named || ['files','files-run','files-big'].includes(order);
 const link = direct || order==='link' || order==='link-run' || order==='link-big';
 const app = link || input || order==='write' || order==='write-run';
 const dual = app || order==='dual';
@@ -38,7 +39,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -153,7 +154,7 @@ if (small) {
                    'A:AWP <BIG.BIN >BIG.EXE','if errorlevel 1 goto fail');
         for (const name of ['BIG.BIN','BIG.EXE']) outputs.push([name,dir+(direct?'big/':'')+name]);
     } else if (link) {
-        const dir = direct?'build/e42/':'build/e41/';
+        const dir = named?'build/e43/':direct?'build/e42/':'build/e41/';
         const plan = direct?'PROJECT.LST':'DEMO.LST';
         for (const tool of ['MKWAT','AWC','AWL','AWP'])
             for (const ext of ['.EXE','.BIN'])

@@ -1,0 +1,4 @@
+import "LEFT" "square" fn squared(x:i32) -> i32
+import "LEFT" "one" fn one() -> i32
+
+export fn add(x:i32) -> i32 { return squared(x)+one() }

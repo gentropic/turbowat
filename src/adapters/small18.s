@@ -22,7 +22,12 @@
 .set buffer,handle+32
 .set outbase,32
 // 181 original + 7 framing + 128 name bytes + at most 32 imports.
+.ifdef named
+// E43. Replace the six-byte run record with up to 48 public names.
+.set prefix_limit,348-6+48*34
+.else
 .set prefix_limit,348
+.endif
 .else
 .set handle,3366
 .set buffer,3392
@@ -182,7 +187,14 @@ opened:
     .endif
     call raw
     or dx,dx
+    .ifdef named
+    jz 1f
+    neg ax
+    jmp done
+1:
+    .else
     jnz failed
+    .endif
     push ax
     call flush
     pop cx

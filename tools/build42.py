@@ -11,9 +11,9 @@ from build38 import compiler
 from build41 import demo_units, large_units, linker
 
 
-def source(tool):
+def source(tool,profile='files42'):
     return subprocess.check_output(['node','-e',
-        "process.stdout.write(require('./tools/files42')."+tool+")"],cwd=ROOT)
+        "process.stdout.write(require('./tools/"+profile+"')."+tool+")"],cwd=ROOT)
 
 
 def linux_image(folder,raw):
@@ -32,18 +32,25 @@ def linux_image(folder,raw):
     return header+image
 
 
-def build(folder):
-    compiler(folder)
+def toolset(folder,named=False):
+    compiler(folder,named=named)
     application(folder,io='args')
     seed = ROOT/'bootstrap/module.wasm'
-    for name,key,src in [('AWL','L',source('files()')),('MKWAT','M',source('mkwat()'))]:
+    profile,fn = ('exports43','linker') if named else ('files42','files')
+    for name,key,src in [('AWL','L',source(fn+'()',profile)),('MKWAT','M',source('mkwat()'))]:
         wasm = stage('twc.js',src,seed)
         raw = stage('emit86.js',wasm,'-Oz')
-        exe = loader(key,4,system_drive=True,application_tools=True,objects=key=='L')
+        exe = loader(key,4,system_drive=True,application_tools=True,objects=key=='L',
+                     named=named and key=='L')
         if len(raw)>=(18240 if key=='L' else 4096):
             raise ValueError(name+' exceeds code allocation')
         for ext,data in [('TW',src),('WAS',wasm),('BIN',raw),('EXE',exe)]:
             (folder/(name+'.'+ext)).write_bytes(data)
+    linux_tools(folder,source(fn+'(true)',profile),named)
+
+
+def build(folder):
+    toolset(folder)
     plan,units = demo_units()
     (folder/'PROJECT.LST').write_bytes(plan)
     (folder/'BUILD.BAT').write_bytes(stage('mkwat.js',plan,folder/'MKWAT.WAS'))
@@ -51,7 +58,7 @@ def build(folder):
         (folder/(name+'.TW')).write_bytes(src)
     # Compare both workloads against the E41 in-memory link stream.
     ref = folder/'reference.wasm'
-    ref.write_bytes(stage('twc.js',linker(),seed))
+    ref.write_bytes(stage('twc.js',linker(),ROOT/'bootstrap/module.wasm'))
     for dest,stem,objects in [(folder,'APP',[(k,stage('twc.js',v)) for k,v in units.items()]),
                               (folder/'big','BIG',list(large_units()))]:
         dest.mkdir(exist_ok=True)
@@ -65,9 +72,13 @@ def build(folder):
         (dest/(stem+'.BIN')).write_bytes(raw)
         (dest/(stem+'.EXE')).write_bytes(stage('pack86.js',raw,folder/'AWP.wasm'))
         (dest/(stem+'.TXT')).write_bytes(b'A')
+
+
+def linux_tools(folder,src,named):
+    seed = ROOT/'bootstrap/module.wasm'
     linux = folder/'linux'
-    subprocess.run(['node',ROOT/'tools/build37.js',linux,folder,'--args','--tools'],check=True)
-    src = source('files(true)')
+    flags = ['--exports'] if named else []
+    subprocess.run(['node',ROOT/'tools/build37.js',linux,folder,'--args','--tools',*flags],check=True)
     (linux/'awl64.tw').write_bytes(src)
     wasm = stage('twc.js',src,seed)
     (linux/'awl64.wasm').write_bytes(wasm)

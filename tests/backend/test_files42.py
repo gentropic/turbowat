@@ -99,6 +99,10 @@ def test_linux(project):
 
 @pytest.mark.dos
 def test_dos(project,tmp_path):
+    dos_project(project,tmp_path)
+
+
+def dos_project(project,tmp_path,missing=None):
     prefix = dosbox()
     if not shutil.which(prefix[0]):
         pytest.skip('set DOSBOX')
@@ -117,9 +121,11 @@ def test_dos(project,tmp_path):
                   'COPY /B BUILD.BAT+TAIL.BAT GO.BAT','GO.BAT',':fail','exit',''])
     (system/'RUN.BAT').write_bytes('\r\n'.join(batch).encode('ascii'))
     (disk/'REUSE.LST').write_bytes(b'=LEFT\n=RIGHT\nMAIN')
-    (disk/'BAD.LST').write_bytes(b'LEFT\r\nMISSING\r\n')
+    (disk/'BAD.LST').write_bytes(b'LEFT\r\nMISSING\r\n' if missing is None else b'MAIN\r\n')
+    guard = (b'if not errorlevel 1 goto end\r\n' if missing is None else
+             f'if errorlevel {missing+1} goto end\r\nif not errorlevel {missing} goto end\r\n'.encode())
     (disk/'TAIL.BAT').write_bytes(b'APP >APP.TXT\r\nA:AWL <BAD.LST >BAD.BIN\r\n'
-                                 b'if not errorlevel 1 goto end\r\n'
+                                 +guard+
                                  b'A:AWL <REUSE.LST >AGAIN.BIN\r\n:end\r\nexit\r\n')
     if '-time-limit' in prefix:
         prefix[prefix.index('-time-limit')+1]='240'

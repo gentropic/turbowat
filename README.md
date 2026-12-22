@@ -87,6 +87,10 @@ With Node and GNU ELF binutils configured, run `uv run --locked python tools/bui
 
 [TAG](examples/tag.tw) uses all three native services. Run `uv run --locked python tools/build40.py` to build the DOS and Linux versions. On Linux, try `printf 'hello\n' | build/e40/linux/tag "Build log"` to print `Build log> hello`. See [E40](docs/experiments/E40.md) for the DOS commands and import limits.
 
+## Link a library
+
+Run `uv run --locked python tools/build43.py` to stage the [three-unit example](examples/exports/). The [E43 guide](docs/experiments/E43.md) shows how to call named functions across units on DOS and Linux and interpret linker errors.
+
 ## Working on the compiler
 
 For projects larger than 48 functions, run `uv run --locked python tools/build42.py` to stage the 65-function demo and a 1,029-function stress test. The [E42 linker](docs/experiments/E42.md) reads individual Wasm files on DOS and Linux. [E41](docs/experiments/E41.md) remains available for preassembled link streams.
