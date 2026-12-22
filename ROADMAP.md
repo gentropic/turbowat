@@ -92,7 +92,11 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 ## E30 · Literal byte stores
 
-[Direct immediate stores](docs/experiments/E30.md) remove 48,480 bytes of stack traffic per sieve run. The next candidate is a comparison consumed by a branch. Measure the effect on ordinary loops alongside compiler size and rebuild cost.
+[Direct immediate stores](docs/experiments/E30.md) remove 48,480 bytes of stack traffic per sieve run.
+
+## E31 · Direct conditional branches
+
+[Branching on comparison flags](docs/experiments/E31.md) saves 15 bytes per fused test. The next candidate is arithmetic involving locals. Measure stack traffic, code size and execution time alongside the cost of rebuilding the compiler.
 
 ## Workstation direction
 

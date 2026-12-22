@@ -1,4 +1,4 @@
-// E30. Wasm to 8086. Modes 0..2 match back.c. Mode 3 optimizes for speed.
+// E31. Wasm to 8086. Modes 0..2 match back.c. Mode 3 optimizes for speed.
 // Standalone E07 reader: first error wins, subranges cannot cross their parent.
 fn ok() -> i32 { return !load32(16) }
 
@@ -271,7 +271,7 @@ fn frame(args:i32,slots:i32,dense:i32) -> i32 {
 }
 
 fn math(op:i32) -> i32 {
-    let cc = 0
+    let cc = 1
     // Right in CX:BX, left and result in DX:AX.
     let z = 0
     if op==106 { z = four(0x01d811ca) } // ADD, ADC
@@ -306,18 +306,25 @@ fn math(op:i32) -> i32 {
             else { z = four(0x29d819ca) }
             cc = 12+(op>=76)
         }
-        // MOV preserves flags. Skip INC AX when the comparison is false.
+    }
+    return cc
+}
+
+// 0: stacked, 1: DX:AX, otherwise a live x86 condition code.
+fn materialize(cc:i32) -> i32 {
+    let z = 0
+    if cc>1 {
         z = four(0xb80000ba)
         z = pair(0)
         z = put(0x70+(cc^1))
         z = pair(0x0140)
     }
-    return z
+    return 1
 }
 
 fn binary(op:i32) -> i32 {
     let z = four(0x5b59585a)
-    z = math(op)
+    z = materialize(math(op))
     return pair(0x5250)
 }
 
@@ -442,15 +449,18 @@ fn operation(op:i32,dense:i32) -> i32 {
 // Reserve the displacement of a near JMP. Patch only complete words.
 fn branch(test:i32) -> i32 {
     let z = 0
-    let p = 0
-    if test {
-        z = four(0x585a09d0)
-        z = pair(0x7503)
+    if test>=0 {
+        if !test { z = pair(0x585a) }
+        if test<2 {
+            z = pair(0x09d0)
+            test = 5
+        }
+        z = put(0x70+test)
+        z = put(3)
     }
     z = put(0xe9)
-    p = cursor()
     z = word(0)
-    return p
+    return cursor()-2
 }
 
 fn patch(p:i32,target:i32) -> i32 {
@@ -463,14 +473,12 @@ fn patch(p:i32,target:i32) -> i32 {
 }
 
 fn checkStack(invalid:i32) -> i32 {
-    let z = 0
-    if invalid { z = fail(9) }
-    return z
+    return check(invalid,9)
 }
 
 // Frame: 1 for then, 2 for else, or the absolute loop head (always >=36).
 // The second field is the exit patch, zero while reading a loop test.
-fn control(op:i32,level:i32,sp:i32) -> i32 {
+fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
     const p = 36+8*level
     let tag = 0
     let exit = 0
@@ -494,17 +502,17 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
                 store32(p+4,0)
             } else {
                 store32(p,1)
-                store32(p+4,branch(1))
+                store32(p+4,branch(hot))
             }
             next = level+1
         }
     } else {
-        if op==13 {
+        if op==69 {
             // Only the fused eqz / br_if 1 path can reach here.
             if (tag<=2) | exit | (sp!=1) { z = fail(10) }
             else {
                 z = expect(1)
-                store32(p-4,branch(1))
+                store32(p-4,branch(hot))
             }
         } else {
             z = checkStack(sp)
@@ -512,7 +520,7 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
                 if tag!=1 { z = fail(10) }
                 else {
                     store32(p-8,2)
-                    store32(p-4,branch(0))
+                    store32(p-4,branch(-1))
                     z = patch(exit,cursor())
                 }
             } else {
@@ -521,7 +529,7 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
                     z = expect(0)
                     z = expect(11)
                     z = expect(11)
-                    z = patch(branch(0),tag)
+                    z = patch(branch(-1),tag)
                 } else {
                     z = check((op!=11) | !tag | (tag>2),10)
                 }
@@ -611,7 +619,6 @@ fn body(f:i32,mode:i32) -> i32 {
     let op = 0
     let d = 0
     let level = 0
-    let done = 0
     let pending = -1
     let wr = 0
     let state = 0
@@ -629,12 +636,10 @@ fn body(f:i32,mode:i32) -> i32 {
     store8(340+2*f,entry)
     store8(341+2*f,entry>>8)
     z = frame(args,slots,mode>=2)
-    while !done & ok() {
-        if pending<0 { op = read() }
-        else {
-            op = pending
-            pending = -1
-        }
+    while (level>=0) & ok() {
+        op = pending
+        if op<0 { op = read() }
+        pending = -1
         if (op&-2)==32 {
             d = bounded(slots-1)-args*(mode>=2)
             d = -4*(d+(d>=0))
@@ -681,24 +686,27 @@ fn body(f:i32,mode:i32) -> i32 {
                 }
             }
         }
-        // Calls, wide accesses and control flow use the stack. Returns keep DX:AX.
-        if hot & ((op<=16) | isWide(op) | (op==69)) {
-            if (op!=11) | level {
+        if op==69 { pending = read() }
+        if (op!=4) & (pending!=13) {
+            if hot>1 { hot = materialize(hot) }
+            if hot & ((op==16) | isWide(op) | (op==69)) {
                 z = pair(0x5250)
                 hot = 0
             }
         }
-        if op<=16 {
+        if (op<=16) | (pending==13) {
             if op==16 {
                 sp = invoke(f,sp,fast)
                 hot = fast
             }
             else {
-                if (op==11) & !level { done = 1 }
+                if (op==11) & !level { level = -1 }
                 else {
-                    // Bits 2,4,5,11,12 in the low opcode group.
-                    if (0x1834>>op)&1 {
-                        level = control(op,level,sp)
+                    // Blocks, if, else, end, back edge, or eqz/br_if.
+                    if ((0x1834>>op)&1) | (pending==13) {
+                        level = control(op,level,sp,hot)
+                        hot = 0
+                        pending = -1
                         sp = 0
                     } else { z = fail(8) }
                 }
@@ -751,16 +759,9 @@ fn body(f:i32,mode:i32) -> i32 {
                         }
                     } else {
                         if op==69 {
-                            pending = read()
-                            if pending==13 {
-                                pending = -1
-                                level = control(13,level,sp)
-                                sp = 0
-                            } else {
-                                z = checkStack(!sp | (sp==64))
-                                z = literal(0,dense)
-                                z = operation(70,dense)
-                            }
+                            z = checkStack(!sp | (sp==64))
+                            z = literal(0,dense)
+                            z = operation(70,dense)
                         } else {
                             // Wasm shifts mask the count to five bits. Match the group too.
                             // Comparisons 70,71,72,74,76,78 and math 106..108,113..115,117.
@@ -774,14 +775,14 @@ fn body(f:i32,mode:i32) -> i32 {
                                         if held {
                                             if !hot { z = pair(0x585a) }
                                             z = immediate(op,right)
+                                            hot = 1
                                             held = 0
                                         } else {
                                             if hot { z = four(0x89c389d1) }
                                             else { z = pair(0x5b59) }
                                             z = pair(0x585a)
-                                            z = math(op)
+                                            hot = math(op)
                                         }
-                                        hot = 1
                                     } else { z = operation(op,dense) }
                                 }
                             } else { z = fail(8) }
@@ -820,11 +821,8 @@ fn options() -> i32 {
             if p<end {
                 // Three little-endian bytes: -O0, -Os, -Oz or -O2.
                 flag = load32(p)&0xffffff
-                mode = -1
-                if flag==0x304f2d { mode = 0 }
-                if flag==0x734f2d { mode = 1 }
-                if flag==0x7a4f2d { mode = 2 }
-                if flag==0x324f2d { mode = 3 }
+                mode = (flag==0x734f2d)+2*(flag==0x7a4f2d)+3*(flag==0x324f2d)
+                if !mode & (flag!=0x304f2d) { mode = -1 }
                 p = skipSpace(p+3,end)
                 if p!=end { mode = -1 }
             }
@@ -844,7 +842,6 @@ export fn run(n:i32) -> i32 {
     let count = 0
     let f = 0
     let z = 0
-    let result = 0
     store32(12,src)
     store32(16,0)
     store32(20,out)
@@ -874,8 +871,9 @@ export fn run(n:i32) -> i32 {
     }
     z = leave(end)
     z = check(load32(12)!=end,6)
-    result = cursor()-out
-    if load32(16) { result = -load32(16) }
-    else { store32(28,n) }
-    return result
+    if ok() {
+        store32(28,n)
+        z = cursor()-out
+    } else { z = -load32(16) }
+    return z
 }

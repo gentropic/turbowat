@@ -63,6 +63,22 @@ def cases():
             arg = bytes([0])+leb(offset)
             code = get+const(x)+bytes([58])+arg+get+bytes([45])+arg
             yield f'store8 {x}+{offset}', wrap(code), [0, 65535, 65536, 131071, 131072, -1]
+    # One iteration at most. Test a branch, a loop and a Boolean value
+    # with the same comparison, including signed subtraction overflow.
+    for op, stop in [('==', 0), ('!=', 1), ('<', 1), ('>', 1), ('<=', 2), ('>=', 0)]:
+        yield 'direct '+op, node('twc.js', f"""
+            export fn run(n:i32)->i32 {{
+                let x = n
+                let v = 0
+                if n {op} 1 {{ v = 8 }} else {{ v = 16 }}
+                while x {op} 1 {{ v = v+4 x = {stop} }}
+                if n {op} -1 {{ v = v+2 }}
+                return v+!(n {op} 1)
+            }}
+        """.encode()), EDGES+[2, -2, 65537, -65535]
+    # A direct condition still needs a near jump past a large body.
+    far = '02400340 2000 4100 4a 450d01 '+'20002100'*2800+'41002100 0c00 0b0b 2000'
+    yield 'direct far loop', wrap(bytes.fromhex(far)), [-1, 0, 1]
     yield from memory_cases()
     for name, wasm in calls():
         yield name, wasm, [0, 12, -1]

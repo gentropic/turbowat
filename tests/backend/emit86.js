@@ -214,3 +214,20 @@ assert.equal(word(32),64);
 const doubleSize = fast('2000 4102 6c');
 assert.ok(ram.subarray(65536,65536+doubleSize).includes(hex('8b46048b560601c011d289ec')));
 for (let i=0; i<doubleSize; i++) fast('2000 4102 6c',12,i);
+
+// The short true branch skips the three-byte near jump on false.
+for (const [op,flags] of [['46','09d074'], ['47','09d075'], ['48','19ca7c'],
+                          ['4a','19d17c'], ['4c','19d17d'], ['4e','19ca7d']]) {
+    for (const form of ['2000 4101 '+op+' 0440 0b 2000',
+                        '0240 0340 2000 4101 '+op+' 450d01 0c00 0b0b 2000']) {
+        const n = fast(form);
+        assert.ok(ram.subarray(65536,65536+n).includes(hex(flags+'03e9')));
+        assert.equal(word(32),2);
+    }
+}
+const conditional = '2000 4101 48 0440 4101 2100 05 4102 2100 0b 2000';
+const branchSize = fast(conditional);
+for (let i=0; i<branchSize; i++) fast(conditional,12,i);
+fast('2000 4101 48 450d01',10);
+fast('2000 4101 48 0d01',8);
+fast('2000 4101 48 0441 0b 2000',3);
