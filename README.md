@@ -4,7 +4,7 @@ Could an IBM XT compile software for a modern workstation?
 
 TurboWAT is an experimental systems language and compiler suite built around that question. The frontend translates a small, statically typed language into standard WebAssembly. A separate backend translates Wasm into native machine code.
 
-**The frontend can rebuild itself.** On an [emulated IBM XT](docs/experiments/E07.6.md), the 15,600-byte DOS compiler produces the same 6,132-byte Wasm frontend as the desktop seed. The [native emitter written in TurboWAT](docs/design/E10.md) supports direct calls and reproduced its own 20,844-byte 8086 image on the emulated XT. Building the DOS executables still uses a host assembler, linker and Python. [What works today](docs/HANDOFF.md) · [Where this is going](ROADMAP.md)
+**The baseline DOS toolchain can rebuild itself.** On an emulated IBM XT with a single 360 KiB floppy, TurboWAT rebuilt its compiler, 8086 emitter and DOS packager from source. All three executables matched byte for byte. The rebuilt tools then packaged the packager again and compiled a working program. [E11 results](docs/design/E11.md) · [What works today](docs/HANDOFF.md) · [Where this is going](ROADMAP.md)
 
 ## Try it offline
 
@@ -35,7 +35,11 @@ mkdir -p build
 node tools/twc.js < examples/sum.tw | node tools/emit86.js > build/sum.bin
 ```
 
-The 243-byte result is a callable image for the [test harness](tests/native/check.py). It needs a caller to supply the argument in DX:AX. For a multi-function example, try [calls.tw](examples/calls.tw). The [E10 guide](docs/design/E10.md) explains how to build the baseline DOS tools without C and verify the native rebuild.
+The 243-byte result is a callable image for the [test harness](tests/native/check.py). It needs a caller to supply the argument in DX:AX. For a multi-function example, try [calls.tw](examples/calls.tw). The [E10 guide](docs/design/E10.md) explains the calling convention.
+
+## Build the DOS toolchain
+
+Run `node tools/build11.js` to turn the saved Wasm frontend and the TurboWAT sources into three DOS filters in `build/e11/`. TWC compiles source to Wasm, TWE emits 8086 code and TWP wraps a callable filter in a DOS executable. The [E11 guide](docs/design/E11.md) shows how to repeat the build entirely on DOS.
 
 ## Working on the compiler
 

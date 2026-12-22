@@ -28,7 +28,9 @@ The test runner supplies the import paths for the historical scripts. To run one
 
 ## Build and compare
 
-For the TurboWAT-written native emitter, see [E10](design/E10.md). Run `uv run --locked python tools/build10.py` to build baseline DOS tools without C in `build/e10/`. Run `uv run --locked pytest -k 'emitter or emitted or test08 or test09 or test10'` for the portable boundary and execution tests plus the Linux C comparison.
+Run `node tools/build11.js` to build the three [E11 DOS tools](design/E11.md) in `build/e11/` from the saved Wasm frontend. Run `uv run --locked pytest -k "packager or dos_bootstrap"` for layout, GNU comparison and DOS rebuild tests. The DOS test uses a fresh directory and needs no assembler.
+
+The [E10 emitter](design/E10.md) also has a reference build using GNU binutils in `uv run --locked python tools/build10.py`. Run `uv run --locked pytest -k 'emitter or emitted or test08 or test09 or test10'` for the portable boundary and execution tests plus the Linux C comparison.
 
 The [XT and 386 benchmark](experiments/E07.6.md) covers the optional 86Box setup and the two BIOS timing builds. The default DOS builds retain their original bytes.
 

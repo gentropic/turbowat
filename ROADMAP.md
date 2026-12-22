@@ -14,14 +14,17 @@ The [E09 emitter](docs/design/E09.md) compiled and ran the sum loop on an emulat
 
 The [E10 emitter](docs/design/E10.md) translates the frontend, decoder and itself. The emulated XT reproduced the native emitter body. The baseline build uses no C backend.
 
-## Proposed next experiment · E11
+## E11 · Rebuild the baseline DOS tools
 
-Package the baseline raw images into DOS executables on the target. Start with the existing adapter, account for paragraph alignment and memory limits, then compare the complete EXEs and run a second generation on DOS.
+The [E11 packager](docs/design/E11.md) writes complete DOS executables. The compiler, emitter and packager can rebuild all three tools from source on DOS and run the second generation.
 
-## Beyond E10
+## Proposed next experiment · E12
 
-- **Native backend.** Investigate compact and dense emission in TurboWAT. Measure code size and stack use along the way.
-- **Independent builds.** Bring the runtime, fixups and executable writer into the rebuild. Demonstrate a complete rebuild on the target machine.
+Try compact 8086 emission in TurboWAT. Compare the output against the C backend's `86c` mode, measure the size and stack cost for each tool, and repeat the DOS rebuild.
+
+## Beyond E11
+
+- **Native backend.** Investigate dense emission and segmented linking in TurboWAT.
 - **Smaller hosts.** Explore refillable input and scratch storage. Measure a physical PC and a microcontroller with their actual I/O costs.
 - **Cross-compilation.** Add ARM and RISC-V targets. Try rebuilding the same target on different hosts and comparing the binaries.
 - **Recovery.** Publish enough of the bootstrap chain in the manual for a reader to reproduce it independently.

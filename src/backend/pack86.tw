@@ -1,0 +1,92 @@
+// Wrap one trusted near-call filter in the stock DOS adapter (src/adapters/twc.s).
+// Little-endian instruction bytes. Only ADD AX,pages depends on image size.
+fn adapter(p:i32,pages:i32) -> i32 {
+    // Clear the two linear memory pages following the loaded text.
+    store32(p+0,0x05c88cfc)
+    store32(p+4,0xd88e0000 | pages)
+    store32(p+8,0xc031c08e)
+    store32(p+12,0x00b9ff31)
+    store32(p+16,0x8cabf380)
+    store32(p+20,0x100005d8)
+    store32(p+24,0xc031c08e)
+    store32(p+28,0xf38000b9)
+    // Initialize the filter descriptor and input pointer.
+    store32(p+32,0x0006c7ab)
+    store32(p+36,0xc7100000)
+    store32(p+40,0x01000606)
+    store32(p+44,0x0806c700)
+    store32(p+48,0xbaffff00)
+    // Read stdin in chunks up to 8192 bytes. Reject offset wrap.
+    store32(p+52,0xdb311000)
+    store32(p+56,0xd129c931)
+    store32(p+60,0x2000f981)
+    store32(p+64,0x00b90376)
+    store32(p+68,0xcd3fb420)
+    store32(p+72,0x094a7221)
+    store32(p+76,0x010974c0)
+    store32(p+80,0xb8e373c2)
+    store32(p+84,0x21cd4cfe)
+    // Pass the length in DX:AX, call offset 154 and check status.
+    store32(p+88,0x002dd089)
+    store32(p+92,0xe8d23110)
+    store32(p+96,0xd2090038)
+    store32(p+100,0xd8f70674)
+    store32(p+104,0x21cd4cb4)
+    // Write the result from the second page, handling short writes.
+    store32(p+108,0xc6891f06)
+    store32(p+112,0xf189d231)
+    store32(p+116,0x2000f981)
+    store32(p+120,0x00b90376)
+    store32(p+124,0x0001bb20)
+    store32(p+128,0x21cd40b4)
+    store32(p+132,0xc0090f72)
+    store32(p+136,0xc2010b74)
+    store32(p+140,0xe275c629)
+    // Exit with success or I/O failure.
+    store32(p+144,0xcd4c00b8)
+    store32(p+148,0x4cffb821)
+    store8(p+152,0xcd)
+    store8(p+153,0x21)
+    return p+154
+}
+
+export fn run(n:i32) -> i32 {
+    const src = load32(0)
+    const out = load32(4)
+    const cap = load32(8)
+    const size = (186+n+15) & -16
+    const pages = (size-32) >> 4
+    let p = 0
+    let i = 0
+    let result = size
+    if (src<12) | (src>131072) | (n<1) | (n>131072-src) |
+       (out<12) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
+       ((src<out+cap) & (out<src+n)) {
+        result = -1
+    } else {
+        if size>cap { result = -2 }
+        else {
+            // MZ, final page bytes, file pages, no relocations.
+            store32(out,0x5a4d | ((size & 511)*65536))
+            store32(out+4,(size+511) >> 9)
+            // Two header paragraphs. Reserve exactly 128 KiB + 16 KiB.
+            store32(out+8,0x24000002)
+            store32(out+12,0x2400 | ((pages+0x2000)*65536))
+            store32(out+16,0x4000)
+            store32(out+20,0)
+            store32(out+24,28)
+            store32(out+28,0)
+            p = adapter(out+32,pages)
+            while i<n {
+                store8(p,load8(src+i))
+                p = p+1
+                i = i+1
+            }
+            while p<out+size {
+                store8(p,0)
+                p = p+1
+            }
+        }
+    }
+    return result
+}

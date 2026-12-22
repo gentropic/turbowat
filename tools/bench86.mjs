@@ -8,12 +8,13 @@ import {once} from 'node:events';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 
-const [machine, order='CD', variant=['emit','calls'].includes(order)?'emit':'timed'] = process.argv.slice(2);
+const [machine, order='CD', variant=['emit','calls','bootstrap'].includes(order)?'emit':'timed'] = process.argv.slice(2);
 const calls = order==='calls';
-const emit = order==='emit' || calls;
+const bootstrap = order==='bootstrap';
+const emit = order==='emit' || calls || bootstrap;
 if (!['xt','386'].includes(machine) || !(emit ? variant==='emit' :
     /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant))) {
-    throw Error('usage: node tools/bench86.mjs xt|386 [calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386 [bootstrap | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine === 'xt';
 const timed = variant === 'timed';
@@ -52,16 +53,31 @@ const boot = load('build/dist/starstereo-1440k-boot30.img');
 const files = ['KERNEL.SYS','COMMAND.COM'].map(name => ({name,data:file(boot,name)}));
 files.push({name:'TICK.COM',data:load('build/86box/TICK.COM')});
 const batch = ['@echo off','TICK BOOT'];
-const examples = calls ? [['CALLS',132]] : [['AFFINE',43],['SUM',144]];
-const outputs = [['EMIT86.WAS','emit86.wasm']];
-if (emit) {
+const examples = calls || bootstrap ? [['CALLS',132]] : [['AFFINE',43],['SUM',144]];
+const outputs = [];
+const stub = Buffer.from('31d2b80c00e80400b44ccd21','hex');
+if (bootstrap) {
+    for (const name of ['TWC.EXE','TWE.EXE','TWP.EXE']) {
+        files.push({name,data:read('build/e11/'+name)});
+        outputs.push(['NEW'+name.slice(2),name]);
+    }
+    for (const [name,src] of Object.entries({
+        'MODULE.TW':'src/frontend/module.tw', 'EMIT86.TW':'src/backend/emit86.tw',
+        'PACK86.TW':'src/backend/pack86.tw', 'CALLS.TW':'examples/calls.tw',
+    })) files.push({name,data:read(src)});
+    files.push({name:'STUB.BIN',data:stub});
+    outputs.push(['AGAIN.EXE','TWP.EXE'],['CALLS.WAS','calls.wasm'],['CALLS.BIN','calls.bin']);
+    batch.push(...read('tests/dos/bootstrap.bat').toString('ascii').trim().split(/\r?\n/),
+               'if not exist OK.TXT goto failed');
+} else if (emit) {
+    outputs.push(['EMIT86.WAS','emit86.wasm']);
     for (const [name,src] of Object.entries({
         'TWC.EXE':calls?'build/e10/TWC.EXE':'bootstrap/TWC.EXE',
         'TWE.EXE':calls?'build/e10/TWE.EXE':'build/TWE.EXE',
         'EMIT86.TW':'src/backend/emit86.tw',
     })) files.push({name,data:read(src)});
     // DOS .COM prefix: DX:AX = 12, CALL the appended image, exit with AL.
-    files.push({name:'STUB.BIN',data:Buffer.from('31d2b80c00e80400b44ccd21','hex')});
+    files.push({name:'STUB.BIN',data:stub});
     batch.push('TWC <EMIT86.TW >EMIT86.WAS','if errorlevel 1 goto fail','TICK REBUILT');
     if (calls) {
         batch.push('TWE <EMIT86.WAS >SELF.BIN','if errorlevel 1 goto fail','TICK SELF');
@@ -88,7 +104,7 @@ for (const mode of emit ? '' : order) {
                'if errorlevel 1 goto fail','TICK '+mode+'1');
     if (timed) batch.push('ren CLOCK.BIN '+mode+'.BIN','if errorlevel 1 goto fail');
 }
-batch.push('TICK END','goto done',':fail','TICK FAIL',':done','');
+batch.push('TICK END','goto finished',bootstrap?':failed':':fail','TICK FAIL',':finished','');
 files.push({name:'AUTOEXEC.BAT',data:Buffer.from(batch.join('\r\n'))});
 const floppy = makeFloppy(xt?'360':'1440',files,{label:'TURBOWAT',boot:load('release/freedos/BOOTFD.BIN')});
 const vm = fs.mkdtempSync(path.join(os.tmpdir(),'tw86-'));
@@ -109,7 +125,7 @@ const box = spawn(process.env.BOX86, ['-P',vm,'-L',path.join(vm,'log.txt')],{std
 console.log(machine,variant,order,vm,'PID',box.pid);
 const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
 process.once('SIGINT',stop);
-const runs = calls ? 2 : emit ? 1 : order.length;
+const runs = bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
 const deadline = Date.now() + (xt ? 100000+190000*runs : 30000+35000*runs);
 let times = '';
 let result;
@@ -138,7 +154,7 @@ const ticks = Object.fromEntries(times.trim().split(/\r?\n/).map(line=>line.spli
 if (emit) {
     for (const [guest,host] of outputs) {
         const bytes = file(result,guest);
-        if (!bytes?.equals(read((calls?'build/e10/':'build/')+host))) throw Error(guest+' mismatch');
+        if (!bytes?.equals(read((bootstrap?'build/e11/':calls?'build/e10/':'build/')+host))) throw Error(guest+' mismatch');
         console.log(guest,bytes.length,'bytes verified');
     }
     for (const [name,want] of examples) console.log('PASS guest ran',name,'with 12, exit status',want);

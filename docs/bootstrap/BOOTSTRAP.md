@@ -31,7 +31,7 @@ Successful comparisons are silent. They establish a fixed point for this source.
 
 Copy `bootstrap/TWC.EXE`, `src/frontend/module.tw` and `bootstrap/module.wasm` in binary mode. Use the DOS names `MODULE.TW` and `MODULE.WAS` for the latter two files. In a writable directory, run `TWC < MODULE.TW > NEW.WAS`. On exit status zero, compare the files with `FC /B MODULE.WAS NEW.WAS` if available.
 
-This recovers the portable frontend. The original dense executable uses the C backend. The [E10 baseline build](../design/E10.md) packages a larger DOS compiler without compiling any C. The DOS result has been tested under DOSBox.
+This recovers the portable frontend. The original dense executable uses the C backend. The [E11 baseline build](../design/E11.md) can recover all three executables on DOS from a previous generation and the three TurboWAT sources. To create the first generation on a desktop, run `node tools/build11.js` from the repository root.
 
 ## Recovery paths for the manual
 
