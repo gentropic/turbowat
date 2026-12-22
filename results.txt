@@ -1,106 +1,67 @@
-x86_64 Linux 14.2.0 Node v24.24.0 Unicorn 2.1.4
+x86_64 Linux GCC 14.2.0 Node v24.24.0 Unicorn 2.1.4
 text	   data	    bss	    dec	    hex	filename
-   5672	    680	    912	   7264	   1c60	front
-stack report (compiler functions only)
+   8698	   1016	   3288	  13002	   32ca	front
+GCC stack frames (bytes, not cumulative)
   is	16	static
   lookup	32	static
-  enter	16	static
+  function	32	static
+  eat	16	static
   next	32	static
-  declare	16	static
+  enter	16	static
   need	32	static
+  ident	32	static
+  bind	16	static
   slot	32	static
-  patch	48	static
-  expr	64	static
+  expr	48	static
+  arguments	32	static
   statements	48	static
-  main	80	static
+  block	16	static
+  definition	96	static
+  main	192	dynamic,bounded
 text	   data	    bss	    dec	    hex	filename
-   6107	    664	     96	   6867	   1ad3	back
-stack report (compiler functions only)
+   9145	    664	    760	  10569	   2949	back
+GCC stack frames (bytes, not cumulative)
   local	32	static
   pop	16	static
   push	16	static
+  deeper	16	static
+  endat	16	static
   get	16	static
   leb	32	static
+  limit	16	static
   expect	16	static
+  section	16	static
   little	32	static
+  false_branch	48	static
   jump	48	static
   literal	32	static
-  binary	48	static
-  sequence	64	static
-  main	112	static
-sum of odds
-  m.wasm locals=3 parse_depth=4 in=211 out=95
-  amd.bin operands=2 loops=1 in=95 out=143
-  xt.bin operands=2 loops=1 in=95 out=231
-  xtc.bin operands=2 loops=1 fused=1 in=95 out=207
-  46 agreement checks, wasm sha256 2c89fda5247af6bf9305d2cab61661585bf01986498d71474177b88dd8931879
-carry, borrow, wrap
-  m.wasm locals=1 parse_depth=4 in=68 out=66
-  amd.bin operands=3 loops=0 in=66 out=49
-  xt.bin operands=3 loops=0 in=66 out=80
-  xtc.bin operands=3 loops=0 fused=0 in=66 out=80
-  112 agreement checks, wasm sha256 ab9be2235d13a34f09b270008ead6aad98b481a712960adadd3b720a1ac6a08c
-signed comparison
-  m.wasm locals=1 parse_depth=4 in=55 out=60
-  amd.bin operands=3 loops=0 in=60 out=55
-  xt.bin operands=3 loops=0 in=60 out=89
-  xtc.bin operands=3 loops=0 fused=0 in=60 out=89
-  112 agreement checks, wasm sha256 5a26bd400261b8cbfd4a254f70b45a344b0d11b1b2cc6fd73cf138218f22f71a
-overflow in signed compare
-  m.wasm locals=1 parse_depth=2 in=54 out=58
-  amd.bin operands=2 loops=0 in=58 out=36
-  xt.bin operands=2 loops=0 in=58 out=55
-  xtc.bin operands=2 loops=0 fused=0 in=58 out=55
-  112 agreement checks, wasm sha256 f881e7770f79e52ca1c56722b47ea99200225eb138f8d2082d61c29f1cfd159e
-nested loops
-  m.wasm locals=4 parse_depth=5 in=115 out=120
-  amd.bin operands=2 loops=2 in=120 out=203
-  xt.bin operands=2 loops=2 in=120 out=322
-  xtc.bin operands=2 loops=2 fused=3 in=120 out=250
-  32 agreement checks, wasm sha256 a5511f059b4e1437530d3e57c5c4d9f31a8dccfaced85897bf66daddc1f69779
-long forward branch
-  m.wasm locals=2 parse_depth=4 in=3067 out=3575
-  amd.bin operands=2 loops=1 in=3575 out=9081
-  xt.bin operands=2 loops=1 in=3575 out=16121
-  xtc.bin operands=2 loops=1 fused=500 in=3575 out=4121
-  12 agreement checks, wasm sha256 9a60e2b04f374726142897c72a72773f66c0921e0af1b6a668aa5a3de6aa4c6a
-increment, carry and wrap
-  m.wasm locals=1 parse_depth=3 in=47 out=58
-  amd.bin operands=2 loops=0 in=58 out=38
-  xt.bin operands=2 loops=0 in=58 out=60
-  xtc.bin operands=2 loops=0 fused=1 in=58 out=36
-  112 agreement checks, wasm sha256 4a9427b465b319e9221184a37af72acfe4af33f298ba75018cb0fd05093131c8
-different destination, pending add and live value
-  m.wasm locals=2 parse_depth=4 in=61 out=68
-  amd.bin operands=3 loops=0 in=68 out=75
-  xt.bin operands=3 loops=0 in=68 out=126
-  xtc.bin operands=3 loops=0 fused=0 in=68 out=126
-  112 agreement checks, wasm sha256 cff8186436eb31296b15239ed34c28baacc7d3b69518491cef2e6a647be666ad
-constant in wrong order
-  m.wasm locals=1 parse_depth=3 in=47 out=58
-  amd.bin operands=2 loops=0 in=58 out=38
-  xt.bin operands=2 loops=0 in=58 out=60
-  xtc.bin operands=2 loops=0 fused=0 in=58 out=60
-  12 agreement checks, wasm sha256 2cd5febb3b8a806d11d243c8d082480f00ea9f05382618627f71e6b69fc9ef73
-total cases 662
-scaling one straight-line function
-  1 locals=1 parse_depth=3 in=47 out=58
-  x64 operands=2 loops=0 in=58 out=38
-  8086 operands=2 loops=0 in=58 out=60
-  8086c operands=2 loops=0 fused=1 in=58 out=36
-  compact executed on 12 boundary inputs
-  1000 locals=1 parse_depth=3 in=6041 out=7051
-  x64 operands=2 loops=0 in=7051 out=18020
-  8086 operands=2 loops=0 in=7051 out=32028
-  8086c operands=2 loops=0 fused=1000 in=7051 out=8028
-  compact executed on 12 boundary inputs
-  2048 locals=1 parse_depth=3 in=12329 out=14387
-  x64 operands=2 loops=0 in=14387 out=36884
-  8086 at input byte 14387: code segment limit
-  8086c operands=2 loops=0 fused=2048 in=14387 out=16412
-  compact executed on 12 boundary inputs
-  200000 locals=1 parse_depth=3 in=1200041 out=1400051
-  x64 operands=2 loops=0 in=1400051 out=3600020
-  8086 at input byte 1400051: code segment limit
-  8086c at input byte 1400051: code segment limit
-5 source rejection cases, 5 binary rejection cases per backend. PASS
+  binary	64	static
+  sequence	112	static
+  main	352	dynamic,bounded
+lexer functions=6 calls=11 locals=12 depth=9 spool=659 seeks=25 in=2724 out=737
+ wasm sha256 35ea3a83538bd8f066f4bcf5b0e08209d23227dbe9d91d1d7a1371b49602ae3e
+  64 operands=4 depth=6 fused=0 calls=11 memory=9 prologue_bytes=247 call_bytes=66 memory_bytes=263 seeks=68 in=737 out=2161
+  86 operands=4 depth=6 fused=0 calls=11 memory=9 prologue_bytes=388 call_bytes=55 memory_bytes=384 seeks=68 in=737 out=3409
+  86c operands=4 depth=6 fused=6 calls=11 memory=9 prologue_bytes=388 call_bytes=55 memory_bytes=384 seeks=68 in=737 out=3265
+  86 stack bytes below entry SP on lexer.tw 96
+  86c stack bytes below entry SP on lexer.tw 96
+  self 2724 bytes 581 tokens 219 62 status 0
+  sum 211 bytes 42 tokens 21 4 status 0
+  empty 0 bytes 0 tokens 0 0 status 0
+  edges 17 bytes 3 tokens 1 1 status 0
+  operators 30 bytes 10 tokens 0 0 status 0
+  every byte 256 bytes 192 tokens 3 1 status 0
+  boundary 512 524 bytes 2 tokens 1 1 status 0
+  boundary 65536 65548 bytes 2 tokens 1 1 status 0
+  max input 98304 bytes 0 tokens 0 0 status 0
+  full table 2729 bytes 2729 tokens 0 0 status 0
+  overflow 2730 bytes 2729 tokens 0 0 status 2
+ lexer cases 27
+ wasm sha256 bf5bfb04afa923edc60456f0fc840f8b14ab3aaf854d7ac05dcb177050aa2e63
+  64 operands=2 depth=0 fused=0 calls=1 memory=2 prologue_bytes=32 call_bytes=6 memory_bytes=68 seeks=4 in=74 out=149
+  86 operands=2 depth=0 fused=0 calls=1 memory=2 prologue_bytes=40 call_bytes=5 memory_bytes=122 seeks=4 in=74 out=215
+  86c operands=2 depth=0 fused=0 calls=1 memory=2 prologue_bytes=40 call_bytes=5 memory_bytes=122 seeks=4 in=74 out=215
+ memory cases 85
+ arithmetic and control cases 56
+ rejected 10 source cases and 78 binary cases per target mode
+PASS 168 cases checked against V8, x86-64, 8086 and compact 8086

@@ -1,0 +1,105 @@
+// TurboWAT E02. Intervals are byte offsets in the original stream.
+// Class 1 includes keywords. The parser resolves those by spelling.
+// Class 2 is a decimal run. Class 3 is punctuation or an unknown byte.
+fn digit(c: i32) -> i32 {
+    return (c >= 48) & (c <= 57)
+}
+
+fn letter(c: i32) -> i32 {
+    const lower = (c >= 97) & (c <= 122)
+    const upper = (c >= 65) & (c <= 90)
+    return lower | upper | (c == 95)
+}
+
+fn space(c: i32) -> i32 {
+    return (c == 32) | (c == 9) | (c == 10) | (c == 13)
+}
+
+fn pair(a: i32, b: i32) -> i32 {
+    const compare = (a == 33) | (a == 60) | (a == 61) | (a == 62)
+    return (compare & (b == 61)) | ((a == 45) & (b == 62))
+}
+
+// A sentinel outside the byte domain, including embedded zero.
+fn peek(p: i32, end: i32) -> i32 {
+    let result = 256
+    if p < end {
+        result = load8(p)
+    }
+    return result
+}
+
+export fn run(n: i32) -> i32 {
+    const header: i32 = 98304
+    let p = 0
+    let out = header + 16
+    let names = 0
+    let numbers = 0
+    let count = 0
+    let status = 0
+    let start = 0
+    let c = 0
+    let b = 0
+    let kind = 0
+
+    if (n < 0) | (n > header) {
+        status = 1
+    }
+    while (p < n) & (status == 0) {
+        start = p
+        c = load8(p)
+        p = p + 1
+        b = peek(p, n)
+        kind = 0
+        if (c == 47) & (b == 47) {
+            while (b != 256) & (b != 10) & (b != 13) {
+                p = p + 1
+                b = peek(p, n)
+            }
+        } else {
+            if letter(c) {
+                kind = 1
+                while letter(b) | digit(b) {
+                    p = p + 1
+                    b = peek(p, n)
+                }
+            } else {
+                if digit(c) {
+                    kind = 2
+                    while digit(b) {
+                        p = p + 1
+                        b = peek(p, n)
+                    }
+                } else {
+                    if space(c) == 0 {
+                        kind = 3
+                        if pair(c, b) {
+                            p = p + 1
+                        }
+                    }
+                }
+            }
+        }
+        if kind != 0 {
+            if out > 131060 {
+                status = 2
+            } else {
+                store32(out, kind)
+                store32(out + 4, start)
+                store32(out + 8, p - start)
+                out = out + 12
+                count = count + 1
+                names = names + (kind == 1)
+                numbers = numbers + (kind == 2)
+            }
+        }
+    }
+    store32(header, names)
+    store32(header + 4, numbers)
+    store32(header + 8, count)
+    store32(header + 12, status)
+    if status != 0 {
+        count = 0 - status
+    }
+    return count
+}

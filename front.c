@@ -1,51 +1,67 @@
-// Minimal TurboWAT source -> a standard Wasm binary. No AST or code buffer.
+// E02 seed compiler. Scan one input stream, spool only encoded bodies.
 #include "io.h"
 #include <ctype.h>
-#define NSYM 24
+#define NF 48
+#define NL 24
 #define ID 32
-#define MAXDEPTH 32
-static char names[NSYM][ID], tok[ID];
-static int c, count, depth, peak;
-static int is(const char *s) { return !strcmp(tok,s); }
-static void next(void) {
-    for (;;) {
-        while (isspace(c)) c=read1();
-        if(c!='/') break;
-        if(read1()!='/') fail("only // comments");
-        while(c!='\n' && c!=EOF) c=read1();
-    }
-    unsigned k=0;
-    if(isalnum(c)||c=='_') {
-        do {
-            if(k==ID-1) fail("token too long");
-            tok[k++]=(char)c;
-            c=read1();
-        } while(isalnum(c)||c=='_');
-    } else if(c!=EOF) {
-        if(!c || c>127) fail("unexpected byte");
-        tok[k++]=(char)c;
-        c=read1();
-        if(tok[0]=='-' && c=='>') {tok[k++]='>'; c=read1();}
-    }
-    tok[k]=0;
+#define DEPTH 32
+typedef struct { char name[ID]; int arity; } Func;
+static Func funcs[NF];
+static char names[NL][ID], tok[ID];
+static int ro[NL], nf, nl, c, kind, depth, peak, locals_peak, trace;
+static long offset, length, sites;
+static int is(const char *s) { return !strcmp(s,tok); }
+static void eat(void) {
+    if(length<ID-1) tok[length]=(char)c;
+    length++; c=read1();
 }
-static void need(const char *s) { if(!is(s)) fail(s); next(); }
+static void next(void) {
+    for(;;) {
+        while(c==' '||c==9||c==13||c==10) c=read1();
+        offset=consumed-(c!=EOF); length=0;
+        if(c!='/') break;
+        eat();
+        if(c!='/') break;
+        while(c!=EOF && c!=13 && c!=10) c=read1();
+    }
+    if(length) kind=3;
+    else if(c==EOF) kind=0;
+    else if(isalpha(c)||c=='_') {
+        kind=1; while(isalnum(c)||c=='_') eat();
+    } else if(isdigit(c)) {
+        kind=2; while(isdigit(c)) eat();
+    } else {
+        int first=c; kind=3; eat();
+        if((first=='-'&&c=='>') ||
+           ((first=='='||first=='!'||first=='<'||first=='>')&&c=='=')) eat();
+    }
+    if(!trace && (length>=ID || (kind && !tok[0]))) fail("token length or NUL");
+    tok[length<ID?length:ID-1]=0;
+}
+static void need(const char *s) { if(!is(s)) fail(*s?s:"end of input"); next(); }
 static int lookup(void) {
-    for(int i=0;i<count;i++) if(is(names[i])) return i;
+    for(int i=0;i<nl;i++) if(is(names[i])) return i;
     return -1;
 }
-static void declare(void) {
-    if(count==NSYM || !(isalpha((unsigned char)*tok)||*tok=='_') ||
-       lookup()>=0 || is("while")||is("let")||is("return")||is("fn")||
-       is("export")||is("i32")) fail("local name or limit");
-    strcpy(names[count],tok);
-    next();
+static int function(void) {
+    for(int i=0;i<nf;i++) if(is(funcs[i].name)) return i;
+    return -1;
+}
+static void ident(char *to) {
+    static const char *reserved[]={"if","else","while","fn","let","const","return",
+        "export","i32","load8","load32","store8","store32","import","declare",NULL};
+    if(kind!=1 || lookup()>=0 || function()>=0) fail("invalid or duplicate name");
+    for(int i=0;reserved[i];i++) if(is(reserved[i])) fail("reserved name");
+    strcpy(to,tok); next();
+}
+static void bind(int fixed) {
+    if(nl>=NL) fail("local limit");
+    ident(names[nl]); ro[nl]=fixed;
 }
 static void enter(void) {
-    if(++depth>MAXDEPTH) fail("nesting limit");
+    if(++depth>DEPTH) fail("nesting limit");
     if(depth>peak) peak=depth;
 }
-// Fixed-width legal u32 LEB slots avoid moving later bytes.
 static void slot(uint32_t v) {
     for(int i=0;i<4;i++,v>>=7) byte((v&127)|128);
     byte(v);
@@ -53,66 +69,134 @@ static void slot(uint32_t v) {
 static void patch(long p,uint32_t v) {
     long end=pos(); seek(p); slot(v); seek(end);
 }
+static void expr(int min);
+static void arguments(int n) {
+    need("(");
+    for(int j=0;j<n;j++){ if(j) need(","); expr(1); }
+    need(")");
+}
+typedef struct { const char *name; int prec,op; } Op;
+static const Op ops[]={
+    {"|",1,0x72},{"&",2,0x71},{"==",3,0x46},{"!=",3,0x47},{"<",3,0x48},
+    {">",3,0x4a},{"<=",3,0x4c},{">=",3,0x4e},{"+",4,0x6a},{"-",4,0x6b},{NULL,0,0}
+};
 static void expr(int min) {
     enter();
-    if(is("(")) { next(); expr(1); need(")"); }
-    else if(isdigit((unsigned char)*tok)) {
+    if(is("(")) arguments(1);
+    else if(kind==2) {
         uint32_t x=0;
         for(char *p=tok;*p;p++) {
-            if(!isdigit((unsigned char)*p)||x>(2147483647u-(*p-'0'))/10u)
-                fail("positive i32 literal");
+            if(x>(2147483647u-(*p-'0'))/10u) fail("positive i32 literal");
             x=x*10+(*p-'0');
         }
+        if(isalpha(c)||c=='_') fail("numeric suffix");
         byte(0x41);
-        while(x>=64) { byte((x&127)|128); x>>=7; }
+        while(x>=64){ byte((x&127)|128); x>>=7; }
         byte(x); next();
+    } else if(is("load8")||is("load32")) {
+        unsigned op=is("load8")?0x2d:0x28;
+        next(); arguments(1); EMIT(op,0,0);
     } else {
-        int id=lookup();
-        if(id<0) fail("unknown local");
-        EMIT(0x20,id); next();
+        int id=lookup(), f=function();
+        if(id>=0) { EMIT(0x20,id); next(); }
+        else if(f>=0) { next(); arguments(funcs[f].arity); EMIT(0x10,f); sites++; }
+        else fail("unknown name or missing expression");
     }
+    int compared=0;
     for(;;) {
-        int prec=is("<")?1:is("+")||is("-")?2:0;
-        if(prec<min) break;
-        int op=is("<")?0x48:is("+")?0x6a:0x6b;
-        next(); expr(prec+1); byte(op);
+        const Op *op=ops;
+        while(op->name && !is(op->name)) op++;
+        if(op->prec<min) break;
+        if(op->prec==3 && compared++) fail("comparison chain");
+        if(op->prec<3) compared=0;
+        next(); expr(op->prec+1); byte(op->op);
     }
     depth--;
 }
+static void statements(void);
+static void block(void) { need("{"); statements(); need("}"); }
 static void statements(void) {
     enter();
     while(!is("}")&&!is("return")) {
         if(is("while")) {
-            next(); EMIT(0x02,0x40,0x03,0x40);
-            expr(1); EMIT(0x45,0x0d,1);
-            need("{"); statements(); need("}");
-            EMIT(0x0c,0,0x0b,0x0b);
+            next(); EMIT(2,64,3,64);
+            expr(1); EMIT(0x45,0x0d,1); block(); EMIT(0x0c,0,11,11);
+        } else if(is("if")) {
+            next(); expr(1); EMIT(4,64); block();
+            if(is("else")) { next(); byte(5); block(); }
+            byte(11);
+        } else if(is("store8")||is("store32")) {
+            unsigned op=is("store8")?0x3a:0x36;
+            next(); arguments(2); EMIT(op,0,0);
         } else {
             int id=lookup();
-            if(id<0) fail("assignment target");
+            if(id<0||ro[id]) fail("unknown or const assignment");
             next(); need("="); expr(1); EMIT(0x21,id);
         }
     }
     depth--;
 }
-int main(int argc,char **argv) {
-    if(argc!=2) fail("usage: front output.wasm < source.tw");
-    start(argv[1]); c=read1(); next();
-    need("export"); need("fn"); need("run"); need("(");
-    declare(); count++; need(":"); need("i32"); need(")");
-    need("->"); need("i32"); need("{");
-    EMIT(0,97,115,109,1,0,0,0, 1,6,1,0x60,1,127,1,127,
-         3,2,1,0, 7,7,1,3,'r','u','n',0,0, 10);
-    long section=pos(); slot(0); byte(1);
+static void definition(int last) {
+    if(nf>=NF) fail("function limit");
+    nl=0; need("fn");
+    if(last && !is("run")) fail("export run required");
+    ident(funcs[nf].name); need("(");
+    if(!is(")")) for(;;) {
+        bind(0); nl++; need(":"); need("i32");
+        if(!is(",")) break;
+        next();
+    }
+    int args=nl;
+    if(args>8 || (last && args!=1)) fail("arity");
+    funcs[nf].arity=args;
+    need(")"); need("->"); need("i32"); need("{");
     long body=pos(); slot(0); byte(1);
     long locals=pos(); slot(0); byte(127);
-    while(is("let")) {
-        next(); declare(); need("="); expr(1);
-        EMIT(0x21,count); count++;
+    while(is("let")||is("const")) {
+        int fixed=is("const"); next(); bind(fixed);
+        if(is(":")){ next(); need("i32"); }
+        need("="); expr(1); EMIT(0x21,nl); nl++;
     }
-    statements(); need("return"); expr(1); need("}"); need("");
-    byte(0x0b);
-    patch(locals,count-1); patch(body,pos()-body-5); patch(section,pos()-section-5);
-    fprintf(stderr,"locals=%d parse_depth=%d ",count,peak);
+    statements(); need("return"); expr(1); need("}"); byte(11);
+    patch(locals,nl-args); patch(body,pos()-body-5);
+    if(nl>locals_peak) locals_peak=nl;
+    nf++;
+}
+// Signatures deduplicated by arity. Emit complete sections before the spool.
+static void module(FILE *spool,long n) {
+    int sig[9], order[9], nt=0, len=1;
+    for(int i=0;i<9;i++) sig[i]=-1;
+    for(int i=0;i<nf;i++) {
+        int a=funcs[i].arity;
+        if(sig[a]<0) { sig[a]=nt; order[nt++]=a; len+=4+a; }
+    }
+    EMIT(0,97,115,109,1,0,0,0,1); slot(len); byte(nt);
+    for(int i=0;i<nt;i++){
+        EMIT(96,order[i]);
+        for(int j=0;j<order[i];j++) byte(127);
+        EMIT(1,127);
+    }
+    byte(3); slot(nf+1); byte(nf);
+    for(int i=0;i<nf;i++) byte(sig[funcs[i].arity]);
+    byte(5); slot(4); EMIT(1,1,2,2);
+    byte(7); slot(16); EMIT(2,6,'m','e','m','o','r','y',2,0,3,'r','u','n',0,nf-1);
+    byte(10); slot(n+1); byte(nf);
+    while(n-->0){ int x=getc(spool); if(x==EOF) fail("spool read"); byte(x); }
+}
+int main(int argc,char **argv) {
+    if(argc!=2) fail("front output.wasm | --tokens");
+    static char input[512]; if(setvbuf(stdin,input,_IOFBF,sizeof input)) fail("buffer");
+    trace=!strcmp(argv[1],"--tokens"); c=read1(); next();
+    if(trace) {
+        while(kind) { printf("%d %ld %ld\n",kind,offset,length); next(); }
+        return 0;
+    }
+    FILE *spool=tmpfile(); if(!spool) fail("scratch");
+    out=spool;
+    while(is("fn")) definition(0);
+    need("export"); definition(1); need("");
+    long n=pos(); seek(0);
+    start(argv[1]); module(spool,n); fclose(spool);
+    fprintf(stderr,"functions=%d calls=%ld locals=%d depth=%d spool=%ld ",nf,sites,locals_peak,peak,n);
     finish();
 }

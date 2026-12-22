@@ -1,4 +1,4 @@
-// E01 accepts only the Wasm grammar in README.md. Emit raw callable code.
+// E02 accepts only the Wasm grammar in README.md. Emit raw callable code.
 #include "io.h"
 static int compact, fused;
 static int xt, nlocals, sp, peak, level, deepest;
@@ -52,37 +52,123 @@ static void literal(uint32_t x) {
         EMIT(0x52,0x50);
     } else { byte(0x68); little(x,4); }
 }
+static int arity[48], current;
+static long entry[48];
+static int memops, calls;
+static long memb,callb,frameb;
 static void binary(unsigned op) {
     pop(); pop(); push();
+    // x86 condition nibble for eq ne lt gt le ge, respectively.
+    int cc=op==0x46?4:op==0x47?5:op==0x48?12:op==0x4a?15:op==0x4c?14:13;
     if(xt) {
         EMIT(0x5b,0x59,0x58,0x5a); // CX:BX rhs, DX:AX lhs
         if(op==0x6a) { EMIT(0x01,0xd8,0x11,0xca); }
-        else {
-            EMIT(0x29,0xd8,0x19,0xca);
-            // Keep signed flags from SBB until JGE.
-            if(op==0x48) { EMIT(0xb8,0,0,0xba,0,0,0x7d,1,0x40); }
+        else if(op==0x71) { EMIT(0x21,0xd8,0x21,0xca); }
+        else if(op==0x72) { EMIT(0x09,0xd8,0x09,0xca); }
+        else if(op==0x46 || op==0x47) {
+            EMIT(0x31,0xd8,0x31,0xca,0x09,0xd0); // OR both XORs for whole-value ZF
+            EMIT(0xb8,0,0,0xba,0,0,0x70+(cc^1),1,0x40);
+        } else {
+            // For > and <= reverse the subtraction: high-word ZF alone is insufficient.
+            if(op==0x4a||op==0x4c) {
+                EMIT(0x29,0xc3,0x19,0xd1); cc=op==0x4a?12:13;
+            } else { EMIT(0x29,0xd8,0x19,0xca); }
+            if(op!=0x6b) { EMIT(0xb8,0,0,0xba,0,0,0x70+(cc^1),1,0x40); }
         }
         EMIT(0x52,0x50);
     } else {
         EMIT(0x59,0x58);
         if(op==0x6a) { EMIT(0x01,0xc8); }
         else if(op==0x6b) { EMIT(0x29,0xc8); }
-        else { EMIT(0x39,0xc8,0x0f,0x9c,0xc0,0x0f,0xb6,0xc0); }
+        else if(op==0x71) { EMIT(0x21,0xc8); }
+        else if(op==0x72) { EMIT(0x09,0xc8); }
+        else { EMIT(0x39,0xc8,0x0f,0x90+cc,0xc0,0x0f,0xb6,0xc0); }
         byte(0x50);
     }
 }
+// DS and ES point to two independent physical pages. Preserve DS.
+// Address DX:BX, store value CX:AX, load result CX:AX. INT3 signals a trap.
+// Check the entire effective range *before* the first access.
+static void memory(unsigned op) {
+    long start_at=pos();
+    int store=op==0x36||op==0x3a, wide=op==0x36||op==0x28;
+    if(leb(0)>(wide?2u:0u)) fail("alignment");
+    uint32_t offset=leb(0), max=131072u-(wide?4:1);
+    if(offset>max) fail("static offset outside profile");
+    memops++;
+    if(store) pop();
+    pop(); if(!store) push();
+    if(xt) {
+        if(store) { EMIT(0x58,0x59); }
+        EMIT(0x5b,0x5a);
+        if(offset) {
+            byte(0x81); byte(0xc3); little(offset,2); // add bx,lo
+            EMIT(0x81,0xd2); little(offset>>16,2); // adc dx,hi
+            EMIT(0x73,1,0xcc); // carry traps
+        }
+        EMIT(0x1e,0x09,0xd2,0x74,wide?15:8); // push ds, test dx, skip page1 path
+        EMIT(0x83,0xfa,1,0x74,1,0xcc); // only page 1 is legal here
+        if(wide) { EMIT(0x81,0xfb,0xfc,0xff,0x76,1,0xcc); }
+        EMIT(0x06,0x1f); // push es / pop ds
+        if(!store) { EMIT(0x31,0xc0,0x31,0xc9); }
+        const unsigned reg[]={0,4,1,5}; // AL AH CL CH
+        for(int i=0;i<(wide?4:1);i++) {
+            if(i) { EMIT(0x43,0x75,2,0x06,0x1f); } // BX wraps into page 1
+            EMIT(store?0x88:0x8a,7+8*reg[i]);
+        }
+        byte(0x1f);
+        if(!store) { EMIT(0x51,0x50); }
+    } else {
+        if(store) byte(0x59); // ecx
+        EMIT(0x58,0x89,0xc0,0x3d); little(max-offset,4);
+        // jbe success, else restore entry stack and return sentinel 2^32.
+        EMIT(0x76,15,0x4c,0x89,0xdc,0x48,0xb8);
+        little(0,4); little(1,4); EMIT(0x5d,0xc3);
+        if(offset){ byte(0x05); little(offset,4); }
+        if(store) { EMIT(wide?0x89:0x88,0x0c,0x06); }
+        else if(wide) { EMIT(0x8b,0x04,0x06,0x50); }
+        else { EMIT(0x0f,0xb6,0x04,0x06,0x50); }
+    }
+    memb+=pos()-start_at;
+}
+static void callfn(int f) {
+    calls++; long start_at=pos();
+    byte(0xe8); long p=pos(); little(0,xt?2:4); jump(p,entry[f]);
+    if(xt) { EMIT(0x52,0x50); } else byte(0x50);
+    callb+=pos()-start_at;
+}
 static unsigned sequence(void);
-static void loop(void) {
-    if(++level>32 || sp) fail("loop depth or stack");
-    if(level>deepest) deepest=level;
-    expect(0x40); expect(3); expect(0x40);
-    long top=pos();
-    if(sequence()!=0x45 || sp!=1) fail("condition");
-    pop(); expect(0x0d); expect(1);
-    // 8086 conditional jumps are short. Invert and skip a near jump.
+static long false_branch(void) {
+    if(sp!=1) fail("branch condition");
+    pop();
     if(xt) { EMIT(0x58,0x5a,0x09,0xd0,0x75,3,0xe9); }
     else { EMIT(0x58,0x85,0xc0,0x0f,0x84); }
-    long exit_patch=pos(); little(0,xt?2:4);
+    long patch=pos(); little(0,xt?2:4); return patch;
+}
+static void deeper(void) {
+    if(++level>32) fail("control limit");
+    if(level>deepest) deepest=level;
+}
+static void conditional(void) {
+    deeper(); expect(64);
+    long p=false_branch();
+    unsigned end=sequence();
+    if(sp) fail("if result");
+    if(end==5) {
+        byte(0xe9); long q=pos(); little(0,xt?2:4);
+        jump(p,pos()); p=q;
+        end=sequence();
+    }
+    if(end!=11||sp) fail("bad if");
+    jump(p,pos()); level--;
+}
+static void loop(void) {
+    deeper(); if(sp) fail("loop stack");
+    expect(0x40); expect(3); expect(0x40);
+    long top=pos();
+    if(sequence()!=0x45) fail("condition");
+    expect(0x0d); expect(1);
+    long exit_patch=false_branch();
     if(sequence()!=0x0c || sp) fail("loop body");
     expect(0); expect(11); expect(11);
     byte(0xe9); long back=pos(); little(0,xt?2:4);
@@ -125,36 +211,96 @@ static unsigned sequence(void) {
             break;
         case 0x21: pop(); local((int)arg,1); break;
         case 0x41: push(); literal(arg); break;
-        case 0x48: case 0x6a: case 0x6b: binary(op); break;
+        case 0x10: {
+            uint32_t f=leb(0);
+            if(f>=(unsigned)current) fail("only earlier callees");
+            for(int i=0;i<arity[f];i++) pop();
+            callfn((int)f); push(); break;
+        }
+        case 4: conditional(); break;
+        case 0x28: case 0x2d: case 0x36: case 0x3a: memory(op); break;
+        case 0x46: case 0x47: case 0x4a: case 0x4c: case 0x4e:
+        case 0x71: case 0x72: case 0x48: case 0x6a: case 0x6b: binary(op); break;
         case 2: loop(); break;
         default: return op;
         }
     }
 }
+static long section(int id) {
+    expect(id); uint32_t n=leb(0);
+    if(n>0x3fffffff || consumed>0x3fffffffL-n) fail("length limit");
+    return consumed+n;
+}
+static void endat(long limit) { if(consumed!=limit) fail("length mismatch"); }
+static int limit(int max) {
+    uint32_t x=leb(0); if(x>(unsigned)max) fail("count limit");
+    return (int)x;
+}
+static int header(void) {
+    const unsigned char magic[]={0,97,115,109,1,0,0,0};
+    for(int i=0;i<8;i++) expect(magic[i]);
+    int types[48];
+    long end=section(1);
+    int nt=limit(48); if(!nt) fail("empty type list");
+    for(int i=0;i<nt;i++) {
+        expect(96); types[i]=limit(8);
+        for(int j=0;j<types[i];j++) expect(127);
+        expect(1); expect(127);
+    }
+    endat(end); end=section(3);
+    int nf=limit(48); if(!nf) fail("missing run");
+    for(int i=0;i<nf;i++) arity[i]=types[limit(nt-1)];
+    if(arity[nf-1]!=1) fail("entry arity");
+    endat(end); end=section(5);
+    expect(1); expect(1); expect(2); expect(2); endat(end);
+    end=section(7);
+    const unsigned char exports[]={2,6,'m','e','m','o','r','y',2,0,3,'r','u','n',0};
+    for(size_t i=0;i<sizeof exports;i++) expect(exports[i]);
+    expect(nf-1); endat(end); return nf;
+}
+static void function(int nargs,long end) {
+    uint32_t size=leb(0);
+    if(consumed>end || size>(uint32_t)(end-consumed)) fail("body size");
+    long stop=consumed+size;
+    nlocals=nargs;
+    int groups=limit(24);
+    for(int i=0;i<groups;i++){ nlocals+=limit(24-nlocals); expect(127); }
+    entry[current]=pos();
+    if(xt) { EMIT(0x55,0x89,0xe5,0x83,0xec,4*nlocals); }
+    else { EMIT(0x55,0x48,0x89,0xe5,0x48,0x83,0xec,4*nlocals); }
+    for(int i=0;i<nargs;i++) {
+        int d=(xt?4:16)+(xt?4:8)*(nargs-1-i);
+        if(xt) { EMIT(0xff,0x76,d+2,0xff,0x76,d); }
+        else { EMIT(0x8b,0x45,d,0x50); }
+        local(i,1);
+    }
+    for(int i=nargs;i<nlocals;i++){literal(0);local(i,1);}
+    frameb+=pos()-entry[current];
+    sp=0;
+    if(sequence()!=11 || sp!=1) fail("result count");
+    endat(stop);
+    if(xt) { EMIT(0x58,0x5a,0x89,0xec,0x5d); }
+    else { EMIT(0x58,0x89,0xc0,0xc9); }
+    EMIT(0xc2,(xt?4:8)*nargs,0);
+}
 int main(int argc,char **argv) {
     if(argc!=3 || (strcmp(argv[1],"86") && strcmp(argv[1],"86c") && strcmp(argv[1],"64")))
-        fail("usage: back 86|86c|64 output.bin < input.wasm");
-    compact=!strcmp(argv[1],"86c");
-    xt=compact || !strcmp(argv[1],"86");
+        fail("back 86|86c|64 output.bin");
+    compact=!strcmp(argv[1],"86c"); xt=compact || !strcmp(argv[1],"86");
+    int nf=header();
+    long end=section(10); expect(nf);
     start(argv[2]);
-    const unsigned char head[]={0,97,115,109,1,0,0,0,1,6,1,96,1,127,1,127,
-                                3,2,1,0,7,7,1,3,'r','u','n',0,0,10};
-    for(size_t i=0;i<sizeof head;i++) expect(head[i]);
-    uint32_t len=leb(0); long section=consumed;
-    expect(1); uint32_t size=leb(0); long body=consumed;
-    expect(1); uint32_t extra=leb(0);
-    if(extra>=24) fail("local limit");
-    nlocals=1+(int)extra; expect(127);
-    if(xt) { EMIT(0x55,0x89,0xe5,0x83,0xec,4*nlocals,0x52,0x50); }
-    else { EMIT(0x55,0x48,0x89,0xe5,0x48,0x83,0xec,4*nlocals,0x57); }
-    local(0,1);
-    for(int i=1;i<nlocals;i++) { literal(0); local(i,1); }
-    if(sequence()!=11 || sp!=1) fail("expected one result");
-    if(consumed-section!=len || consumed-body!=size || read1()!=EOF) fail("size or trailing bytes");
-    if(xt) { EMIT(0x58,0x5a,0x89,0xec,0x5d,0xc3); }
-    else { EMIT(0x58,0xc9,0xc3); }
+    // Public wrapper. Internal calls use a private stack, callee pops args.
+    if(xt){ EMIT(0x52,0x50,0xe8); }
+    else { EMIT(0x55,0x49,0x89,0xe3,0x57,0xe8); } // r11 points at saved rbp
+    long p=pos(); little(0,xt?2:4);
+    if(!xt) byte(0x5d);
+    byte(0xc3);
+    for(current=0;current<nf;current++) function(arity[current],end);
+    endat(end); if(read1()!=EOF) fail("trailing bytes");
     if(xt && pos()>65535) fail("code segment limit");
-    fprintf(stderr,"operands=%d loops=%d ",peak,deepest);
-    if(compact) fprintf(stderr,"fused=%d ",fused);
+    jump(p,entry[nf-1]);
+    fprintf(stderr,"operands=%d depth=%d fused=%d calls=%d memory=%d ",peak,deepest,fused,calls,memops);
+    fprintf(stderr,"prologue_bytes=%ld call_bytes=%ld memory_bytes=%ld ",frameb,callb,memb);
     finish();
 }

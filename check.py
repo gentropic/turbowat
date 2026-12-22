@@ -1,116 +1,220 @@
-"""E01. Run only the fixed test corpus, which we generate locally."""
-import os, platform, random, subprocess as sp, tempfile, json, hashlib
+"""TurboWAT E02. No user-supplied binaries. Test only trusted local fixtures."""
 from pathlib import Path
-import unicorn as u
-from unicorn import x86_const as xr
+import os, platform, random, subprocess as sp, tempfile, hashlib, struct
+import unicorn as uc
+from unicorn import x86_const as reg
 
-root = Path(__file__).resolve().parent
-def call(args, data=b'', ok=True):
+ROOT=Path(__file__).resolve().parent
+PAGE=65536
+BASE=98304
+TRAP=1<<32
+ZERO=bytes(2*PAGE)
+MASK=TRAP-1
+nchecks=0
+
+def call(args,data=b'',ok=True):
     p=sp.run(args,input=data,capture_output=True,timeout=30)
-    if (p.returncode==0)!=ok:
+    if (p.returncode==0)!=ok or p.returncode<0:
         raise RuntimeError((args,p.stderr[:500],p.returncode))
-    return p.stdout.decode(),p.stderr.decode().strip()
+    return p.stdout,p.stderr.decode().strip()
 
-def xt(blob,n):
-    # Real-mode 16-bit execution, 8086 instruction subset. Near return to 0xf000.
-    m=u.Uc(u.UC_ARCH_X86,u.UC_MODE_16)
-    m.mem_map(0,0x30000)
-    m.mem_write(0x100,blob)
-    m.reg_write(xr.UC_X86_REG_SS,0x2000)
-    m.reg_write(xr.UC_X86_REG_SP,0xfffc)
-    m.mem_write(0x2fffc,b'\0\xf0')
-    m.reg_write(xr.UC_X86_REG_AX,n&65535)
-    m.reg_write(xr.UC_X86_REG_DX,(n>>16)&65535)
-    m.emu_start(0x100,0xf000,count=2000000)
-    assert m.reg_read(xr.UC_X86_REG_IP)==0xf000
-    assert m.reg_read(xr.UC_X86_REG_SP)==0xfffe
-    return m.reg_read(xr.UC_X86_REG_AX)+(m.reg_read(xr.UC_X86_REG_DX)<<16)
+def xt(blob,n,mem,measure=None):
+    # Nonadjacent page mappings. The gap has no valid physical memory.
+    m=uc.Uc(uc.UC_ARCH_X86,uc.UC_MODE_16)
+    code,stack,a,b=0x10000,0x20000,0x40000,0x70000
+    for page in (code,stack,a,b): m.mem_map(page,PAGE)
+    assert len(blob)<0xf000
+    m.mem_write(code,blob)
+    m.mem_write(a,mem[:PAGE]); m.mem_write(b,mem[PAGE:])
+    m.mem_write(stack+0xfffc,b'\x00\xf0')
+    for r,v in [(reg.UC_X86_REG_CS,code>>4),(reg.UC_X86_REG_SS,stack>>4),
+                (reg.UC_X86_REG_SP,0xfffc),(reg.UC_X86_REG_DS,a>>4),
+                (reg.UC_X86_REG_ES,b>>4),(reg.UC_X86_REG_AX,n&65535),
+                (reg.UC_X86_REG_DX,n>>16)]:
+        m.reg_write(r,v)
+    low=[stack+0xfffc]
+    if measure:
+        def observe(m,access,address,size,value,user):
+            low[0]=min(low[0],address)
+        m.hook_add(uc.UC_HOOK_MEM_WRITE,observe,begin=stack,end=stack+65535)
+    interrupts=[]
+    def on_int(em,num,unused):
+        interrupts.append(num)
+        em.emu_stop()
+    m.hook_add(uc.UC_HOOK_INTR,on_int)
+    m.emu_start(code,code+0xf000,count=80000000)
+    if interrupts:
+        assert interrupts==[3]
+        r=TRAP
+    else:
+        assert m.reg_read(reg.UC_X86_REG_IP)==0xf000
+        assert m.reg_read(reg.UC_X86_REG_SP)==0xfffe
+        assert m.reg_read(reg.UC_X86_REG_DS)==a>>4
+        assert m.reg_read(reg.UC_X86_REG_ES)==b>>4
+        r=m.reg_read(reg.UC_X86_REG_AX)+(m.reg_read(reg.UC_X86_REG_DX)<<16)
+    if measure:
+        print(' ',measure,'stack bytes below entry SP on lexer.tw',stack+0xfffc-low[0])
+    return r,bytes(m.mem_read(a,PAGE)+m.mem_read(b,PAGE))
 
-def trial(label,src,args,ref):
-    print(label)
-    for cmd,data,file in [(['./front','m.wasm'],src,'m.wasm'),
-                          (['./back','64','amd.bin'],None,'amd.bin'),
-                          (['./back','86','xt.bin'],None,'xt.bin'),
-                          (['./back','86c','xtc.bin'],None,'xtc.bin')]:
-        data=data if data is not None else Path('m.wasm').read_bytes()
-        print(' ',file,call(cmd,data)[1])
-        b=Path(file).read_bytes()
-        call(cmd,data)
-        assert b==Path(file).read_bytes()
-    raw=Path('xt.bin').read_bytes()
-    assert len(raw)<0xef00
-    expected=[ref(n)&0xffffffff for n in args]
-    wasm=json.loads(call(['node','-e',"""
-    const f=new WebAssembly.Instance(new WebAssembly.Module(
-       require('fs').readFileSync('m.wasm'))).exports.run;
-    console.log(JSON.stringify(JSON.parse(process.argv[1]).map(n=>f(n)>>>0)));
-    """,json.dumps(args)])[0])
-    call(['gcc','driver.c','wrap.S','-o','native'])
-    native=list(map(int,call(['./native',*map(str,args)])[0].split()))
-    emu=[xt(raw,n) for n in args]
-    compact=[xt(Path('xtc.bin').read_bytes(),n) for n in args]
-    for i,n in enumerate(args):
-        assert expected[i]==wasm[i]==native[i]==emu[i]==compact[i],(label,n,expected[i],wasm[i],native[i],emu[i])
-    print(' ',len(args),'agreement checks, wasm sha256',hashlib.sha256(Path('m.wasm').read_bytes()).hexdigest())
-    return len(args)
+def build(label,source=None,wasm=None,report=False):
+    if source is not None:
+        msg=call(['./front','m.wasm'],source)[1]
+        wasm=Path('m.wasm').read_bytes()
+        call(['./front','r.wasm'],source)
+        assert Path('r.wasm').read_bytes()==wasm
+        if report: print(label,msg)
+    else:
+        Path('m.wasm').write_bytes(wasm)
+    if label=='lexer': assert wasm==(ROOT/'lexer.wasm').read_bytes()
+    if report: print(' wasm sha256',hashlib.sha256(wasm).hexdigest())
+    images={}
+    for mode in ['64','86','86c']:
+        file=mode+'.bin'
+        log=call(['./back',mode,file],wasm)[1]
+        images[mode]=Path(file).read_bytes()
+        call(['./back',mode,file],wasm)
+        assert images[mode]==Path(file).read_bytes()
+        if report: print(' ',mode,log)
+    Path('wrap.S').write_text('.text\n.globl tw_run\ntw_run:\n.incbin "64.bin"\n.section .note.GNU-stack,"",@progbits\n')
+    call(['gcc',str(ROOT/'driver.c'),'wrap.S','-o','native'])
+    def run(n,result,mem=ZERO,after=None):
+        global nchecks
+        n&=MASK
+        if after is None: after=mem
+        assert len(mem)==len(after)==2*PAGE
+        for mode in ['V8','64','86','86c']:
+            if mode in images and mode!='64':
+                got,buf=xt(images[mode],n,mem,mode if label=='lexer' and nchecks==0 else None)
+            else:
+                args=['./native'] if mode=='64' else ['node',str(ROOT/'runner.js'),'m.wasm']
+                packet=call(args+[str(n)],mem)[0]
+                got=struct.unpack_from('<Q',packet)[0]
+                buf=packet[8:]
+            if got!=result or buf!=after:
+                at=next((i for i,(x,y) in enumerate(zip(buf,after)) if x!=y),None)
+                raise AssertionError((mode,label,n,got,result,'first memory difference',at))
+        nchecks+=1
+    return run
 
-def program(body):
-    return ('export fn run(n: i32) -> i32 { '+body+' }').encode()
+def lex_tests():
+    src=(ROOT/'lexer.tw').read_bytes()
+    run=build('lexer',src,report=True)
+    def check(name,data):
+        seq=call(['./front','--tokens'],data)[0].splitlines()
+        records=[tuple(map(int,line.split())) for line in seq]
+        status=int(len(records)>2729)*2
+        records=records[:2729]
+        mem=data.ljust(2*PAGE,b'\0')
+        expected=bytearray(mem)
+        counts=[sum(k==i for k,_,_ in records) for i in [1,2]]
+        struct.pack_into('<4I',expected,BASE,*counts,len(records),status)
+        for i,record in enumerate(records):
+            struct.pack_into('<3I',expected,BASE+16+12*i,*record)
+        run(len(data),(-status if status else len(records))&MASK,mem,bytes(expected))
+        if name: print(' ',name,len(data),'bytes',len(records),'tokens',*counts,'status',status)
+        return records
+    check('self',src)
+    check('sum',(ROOT/'sum.tw').read_bytes())
+    check('empty',b'')
+    assert check('edges',b'// skip\r\na_1 42->')==[(1,9,3),(2,13,2),(3,15,2)]
+    check('operators',b'<= >= != == = ! -> / + -\n//eof')
+    check('every byte',bytes(range(256)))
+    # The C trace runs with fixed 512-byte input buffering.
+    for i in [512,65536]:
+        got=check('boundary '+str(i),b' '*(i-3)+b'ore_grade123 77')
+        assert got==[(1,i-3,12),(2,i+10,2)]
+    check('max input',b'//'+b'x'*(BASE-3)+b'\n')
+    check('full table',b'+'*2729)
+    check('overflow',b'+'*2730)
+    for n in [BASE+1,MASK]:
+        bad=bytearray(ZERO); bad[BASE+12]=1
+        run(n,MASK,ZERO,bytes(bad))
+    rng=random.Random(2040)
+    for _ in range(14):
+        alphabet=b'AZ_es12 730-=>!/\r\t\n<=(){}:|&+'
+        check('',bytes(rng.choices(alphabet,k=rng.randrange(1,350))))
+    print(' lexer cases',nchecks)
 
-def tests():
-    print(platform.machine(),platform.system(),call(['gcc','-dumpfullversion'])[0].strip(),
-          'Node',call(['node','-v'])[0].strip(),'Unicorn',u.__version__)
+def memory_tests():
+    before=nchecks
+    mem=bytes((i*19+3)&255 for i in range(2*PAGE))
+    addresses=[0,1,65532,65533,65534,65535,65536,65537,131067,131068,131069,131070,131071,131072,0x80000000,0xfffffffe,MASK]
+    for width in (1,4):
+        suffix=width*8
+        for write in (False,True):
+            body=f'store{suffix}(p, 305419896) ' if write else ''
+            src=f'export fn run(p:i32) -> i32 {{ {body}return load{suffix}(p) }}'
+            run=build('access '+str((width,write)),src.encode())
+            for p in addresses:
+                if p+width>2*PAGE:
+                    run(p,TRAP,mem)
+                else:
+                    out=bytearray(mem)
+                    if write: out[p:p+width]=bytes.fromhex('78563412')[:width]
+                    run(p,int.from_bytes(out[p:p+width],'little'),mem,bytes(out))
+    run=build('WABT fixture',wasm=(ROOT/'boundary.wasm').read_bytes(),report=True)
+    for n in addresses:
+        p=n+1
+        if p+4>2*PAGE:
+            run(n,TRAP,mem)
+        else:
+            out=bytearray(mem)
+            struct.pack_into('<I',out,p,0x89abcdef)
+            run(n,0x89abcdef,mem,bytes(out))
+    print(' memory cases',nchecks-before)
+def regressions():
+    before=nchecks
+    edges=[-2147483648,-2147483647,-65536,-1,0,1,63,64,65535,65536,2147483646,2147483647]
+    run=build('sum',(ROOT/'sum.tw').read_bytes())
+    for n in range(-2,20): run(n,max(n,0)**2)
+    run=build('calls',b'''fn add(a:i32,b:i32)->i32 {return a+b}
+        fn answer()->i32 {return 42}
+        fn combine(x:i32,y:i32,z:i32)->i32 {return x-y+z}
+        export fn run(n:i32)->i32 {const cap:i32=answer() let x=n
+            x=x+1 return n+combine(x,add(n,cap),cap)}''')
+    for n in edges: run(n,(n+1)&MASK)
+    run=build('compare',b'''export fn run(n:i32)->i32 {
+        let v=0 const b=0-1-n
+        if n==b {v=v+1} if n!=b {v=v+2}
+        if n<=b {v=v+4} if n>=b {v=v+8}
+        if n<b {v=v+16} if n>b {v=v+32}
+        return v}''')
+    for n in edges: run(n,22 if n<0 else 42)
+    run=build('nested',b'''export fn run(n:i32)->i32 { let i=0 let j=0 let x=0
+       while i<n {j=0 while j<i {x=x+1 j=j+1} i=i+1} return x}''')
+    for n in range(10): run(n,n*(n-1)//2)
+    print(' arithmetic and control cases',nchecks-before)
+def negative():
+    cases=['const x=0 x=3 return x','return unknown','return n < n < n',
+           'return 12xyz','return 2147483648','return run(n)','return load32()',
+           'return '+'('*40+'1'+')'*40,'let x=x return x','return 1 return 2']
+    for body in cases:
+        call(['./front','bad'],('export fn run(n:i32)->i32 {'+body+'}').encode(),False)
+    b=(ROOT/'boundary.wasm').read_bytes()
+    failures=[b[:k] for k in range(len(b))]+[b+b'x',b.replace(b'\x20\0',b'\x20\x09',1),
+              b.replace(b'\x36\x00\x01',b'\x36\x03\x01'),
+              b.replace(b'\x10\x00',b'\x10\x01',1)]
+    for arch in ('64','86','86c'):
+        for bad in failures: call(['./back',arch,'bad'],bad,False)
+    print(' rejected',len(cases),'source cases and',len(failures),'binary cases per target mode')
+
+def main():
+    print(platform.machine(),platform.system(),'GCC',call(['gcc','-dumpfullversion'])[0].decode().strip(),
+          'Node',call(['node','-v'])[0].decode().strip(),'Unicorn',uc.__version__)
     for name in ('front','back'):
-        call(['gcc','-std=c99','-Os','-Wall','-Wextra','-Werror','-fstack-usage',str(root/(name+'.c')),'-o',name])
-        print(call(['size',name])[0].strip())
-        print('stack report (compiler functions only)')
+        call(['gcc','-std=c99','-Os','-Wall','-Wextra','-Werror','-fstack-usage',str(ROOT/(name+'.c')),'-o',name])
+        print(call(['size',name])[0].decode().strip())
+        print('GCC stack frames (bytes, not cumulative)')
         for line in Path(name+'.su').read_text().splitlines():
             if name+'.c:' in line: print(' ',line.split(':')[-1])
-    Path('wrap.S').write_text('.text\n.globl tw_run\ntw_run:\n.incbin "amd.bin"\n.section .note.GNU-stack,"",@progbits\n')
-    Path('driver.c').write_text(r"""#include <stdio.h>
-#include <stdint.h>
-#include <stdlib.h>
-extern uint32_t tw_run(uint32_t);
-int main(int argc,char **argv) {
-  for(int i=1;i<argc;i++) printf("%u\n",(unsigned)tw_run((uint32_t)strtoll(argv[i],0,10)));
-}
-""")
-    rng=random.Random(2350)
-    edges=[-2147483648,-2147483647,-65536,-1,0,1,63,64,65535,65536,2147483646,2147483647]
-    full=edges+[rng.randrange(-2**31,2**31) for _ in range(100)]
-    count=trial('sum of odds',(root/'sum.tw').read_bytes(),list(range(-2,41))+[255,256,1024],lambda n:max(0,n)**2)
-    count+=trial('carry, borrow, wrap',program('return n + 2147483647 - (65536 - n)'),full,lambda n:2*n+2147483647-65536)
-    count+=trial('signed comparison',program('return n < (0 - 1 - n)'),full,lambda n:n < -1-n)
-    count+=trial('overflow in signed compare',program('return n < 2147483647'),full,lambda n:n<2147483647)
-    count+=trial('nested loops',program('let i=0 let j=0 let s=0 while i<n { j=0 while j<i { s=s+1 j=j+1 } i=i+1 } return s'),list(range(32)),lambda n:n*(n-1)//2)
-    count+=trial('long forward branch',program('let s=0 while n<1 { '+'s=s+1 '*500+'n=1 } return s'),edges,lambda n:500 if n<1 else 0)
-    count+=trial('increment, carry and wrap',program('n=n+1 return n'),full,lambda n:n+1)
-    count+=trial('different destination, pending add and live value',program('let x=0 x=n+1 return n+(x+1)'),full,lambda n:2*n+2)
-    count+=trial('constant in wrong order',program('n=1+n return n'),edges,lambda n:n+1)
-    print('total cases',count)
-    print('scaling one straight-line function')
-    for k in [1,1000,2048,200000]:
-        src=program('n=n+1 '*k+'return n')
-        print(' ',k,call(['./front','big.wasm'],src)[1])
-        b=Path('big.wasm').read_bytes()
-        print('  x64',call(['./back','64','big.bin'],b)[1])
-        print('  8086',call(['./back','86','big86.bin'],b,k<2048)[1])
-        print('  8086c',call(['./back','86c','small86.bin'],b,k<200000)[1])
-        if k<200000:
-            compact=Path('small86.bin').read_bytes()
-            assert len(compact)==28+8*k
-            for n in edges: assert xt(compact,n)==(n+k)&0xffffffff
-            print('  compact executed on',len(edges),'boundary inputs')
-        assert call(['node','-e',"console.log(WebAssembly.validate(require('fs').readFileSync('big.wasm')))"])[0].strip()=='true'
-    for bad in ['return unknown','let n=1 return n','return 2147483648',
-                'return '+'('*40+'1'+')'*40,'let x=x return x']:
-        call(['./front','bad'],program(bad),False)
-    b=Path('m.wasm').read_bytes()
-    for bad in [b[:-1],b+b'!',b[:1]+b'x'+b[2:],b[:-1]+b'\x6a\x0b',b.replace(b'\x20\x00',b'\x20\x7f',1)]:
-        for arch in ['64','86','86c']:call(['./back',arch,'bad'],bad,False)
-    print('5 source rejection cases, 5 binary rejection cases per backend. PASS')
+    lex_tests()
+    memory_tests()
+    regressions()
+    negative()
+    print('PASS',nchecks,'cases checked against V8, x86-64, 8086 and compact 8086')
+
 if __name__=='__main__':
-    if not __debug__: raise RuntimeError('enable Python assertions')
+    if not __debug__: raise RuntimeError('enable assertions')
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
-        tests()
+        main()
