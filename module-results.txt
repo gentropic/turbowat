@@ -1,0 +1,23 @@
+E05 functions=31 calls=194 locals=14 depth=14 spool=6014 seeks=125 in=20666 out=6132
+ wasm sha256 f43a1d3a4b0d171be75a84fd417505b4ca61602713db44b40eb6f508b1c07f41
+  64 operands=5 depth=8 fused=0 calls=194 memory=143 prologue_bytes=1595 call_bytes=1164 memory_bytes=4169 seeks=856 in=6132 out=20660
+  86 operands=5 depth=8 fused=0 calls=194 memory=143 prologue_bytes=2566 call_bytes=970 memory_bytes=5512 seeks=856 in=6132 out=31359
+  86c operands=5 depth=8 fused=23 calls=194 memory=143 prologue_bytes=2566 call_bytes=970 memory_bytes=5512 seeks=856 in=6132 out=30807
+F2 6132 f43a1d3a4b0d171be75a84fd417505b4ca61602713db44b40eb6f508b1c07f41
+F3 6132 f43a1d3a4b0d171be75a84fd417505b4ca61602713db44b40eb6f508b1c07f41
+PASS rebuilt native images using C backend
+PASS altered frontend 6135 bytes reproduced the original compiler
+module source 20666 output 6132 op bytes 14 control bytes 8
+  module 86c stack bytes below entry SP 404
+lexer source 2724 output 737 op bytes 10 control bytes 6
+  lexer 86c stack bytes below entry SP 404
+expr source 6896 output 2158 op bytes 14 control bytes 6
+  expr 86c stack bytes below entry SP 404
+body source 13634 output 4035 op bytes 14 control bytes 6
+  body 86c stack bytes below entry SP 404
+sum source 211 output 126 op bytes 2 control bytes 1
+  sum 86c stack bytes below entry SP 384
+48 functions source 1150 output 841 op bytes 2 control bytes 0
+  48 functions 86c stack bytes below entry SP 348
+PASS 37 complete modules matching seed, 35 errors, F1/F2/F3 + native Linux + two emulated 8086 paths
+PASS 155 generated calls each in V8 and emulated compact 8086

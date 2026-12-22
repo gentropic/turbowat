@@ -1,44 +1,62 @@
-# TurboWAT E04 · Function bodies
+# TurboWAT E05 · A frontend that rebuilds itself
 
-Open **TurboWAT-E04.html** offline. The starting example sums the first n odd numbers. With n = 12 it returns 144. Change the body, select Run, then save the generated run.wasm. The file exports run(i32) returning i32 and memory. It has no imports.
+Open **TurboWAT-E05.html** offline. Try the function-call example with n = 12. It subtracts the squares of consecutive integers and returns 23. Click **Rebuild compiler**. The page compiles its embedded source with F1, instantiates F2, builds F3, checks both outputs against every seed byte and activates F3. Run the same program again. Save either the generated module or the active compiler.
 
-The compiler inside the page is **body.tw** compiled by the C seed. It writes every byte of the function record. JavaScript contributes the module sections and a worker to execute the result. The compiler itself has no imports, and the native code path needs no JavaScript engine at runtime. The suite still depends on development tools for bootstrapping and testing.
+The frontend emits a complete, import-free Wasm module with run and memory exports. The grammar in **DESIGN.md** covers this experiment. **TurboWAT-0.5.md** gives the broader draft and the updated milestones. The C backend still generates native code. A DOS-hosted frontend and its source can be copied to a retro computer separately.
 
-## Reproduce
+## Rebuild without C using Node
 
-Use Linux x86-64, GCC, Python 3 and Node.js. Check the files before rebuilding. The parser, native images and page can be rebuilt with the following commands.
+From the extracted directory, use a shell with binary redirection. Keep the output filenames distinct from the inputs.
+
+```sh
+node twc.js < module.tw > f2.wasm
+node twc.js f2.wasm < module.tw > f3.wasm
+cmp module.wasm f2.wasm
+cmp f2.wasm f3.wasm
+node twc.js f3.wasm < sum.tw > sum.wasm
+node -e 'const b=require("fs").readFileSync("sum.wasm");console.log(new WebAssembly.Instance(new WebAssembly.Module(b)).exports.run(12))'
+```
+
+The final command prints 144. The tiny host reads stdin, supplies memory, invokes the compiler, validates its output and writes stdout. It never constructs a Wasm section. Exit codes 1 through 18 are compiler diagnostics. See DESIGN.md for the input limits.
+
+## On DOS
+
+Copy TWC.EXE and MODULE.TW in binary mode or use the separate 8.3 archive. Redirect ordinary files from the DOS shell.
+
+```bat
+TWC < MODULE.TW > NEW.WAS
+TWC < SUM.TW > SUM.WAS
+```
+
+NEW.WAS should match the reference MODULE.WAS byte for byte. WAS is the DOS suffix for ordinary Wasm. Use FC /B if available or compare the bytes on another machine. On an error, inspect ERRORLEVEL and discard the redirected output. Do not send binary output to the screen. The DOS filter generates Wasm. Rebuilding TWC.EXE still requires the external native backend and packaging tools.
+
+## Rebuild the seed, native images and editor
+
+On Linux x86-64 with GCC, Python 3, Node.js and GNU binutils, run these commands from a clean extraction.
 
 ```sh
 sha256sum -c SHA256SUMS
 gcc -Os -std=c99 front.c -o front
 gcc -Os -std=c99 back.c -o back
-./front body.wasm < body.tw
-./back 86c body86.bin < body.wasm
-./back 86 body86plain.bin < body.wasm
-./back 64 body64.bin < body.wasm
-python3 demo04.py
+./front module.wasm < module.tw
+./back 86c module86c.bin < module.wasm
+./back 86 module86.bin < module.wasm
+./back 64 module64.bin < module.wasm
+python3 dos05.py
+python3 demo05.py
 sha256sum -c SHA256SUMS
 ```
 
-The .bin files are raw callable code for the check.py test harness. They have no executable loader header. To run the saved browser output separately, place run.wasm here and use Node.
+The .bin images use the private calling convention in check.py. Only TWC.EXE has a DOS header. To recover the Wasm instruction inventory run WABT 1.0.37 wasm-opcodecnt on module.wasm.
+
+## Tests
+
+Run only trusted fixtures. The backend is a restricted decoder and the harness executes native code. Keep Python assertions enabled. The compiler and native test suite uses unicorn 2.1.4. Browser tests need Playwright and Chromium. DOS tests need DOSBox. Override DOSBOX and CHROMIUM with executable paths if needed.
 
 ```sh
-node -e 'const m=new WebAssembly.Module(require("fs").readFileSync("run.wasm")); console.log(new WebAssembly.Instance(m).exports.run(12))'
+python3 test05.py
+python3 testdos05.py
+CHROMIUM=/path/to/chromium python3 browser05.py
 ```
 
-## Verify
-
-Use trusted fixtures only. The native test harness executes generated machine code. Its validator is partial. Keep Python assertions enabled. Install unicorn 2.1.4 for test04.py, test03.py and check.py. Add pefile 2024.8.26 and GNU binutils for testffi.py. The browser test uses Playwright and a local Chromium executable.
-
-```sh
-python3 test04.py
-python3 test03.py
-python3 check.py
-python3 testffi.py
-CHROMIUM=/path/to/chromium python3 browser04.py
-```
-
-- **DESIGN.md** describes the calling convention, memory, error codes, tradeoffs and measurements.
-- **TurboWAT-0.4.md** updates the draft specification and records E05.
-- **body-results.txt** records compiler and generated-program tests. **body-ops.txt** contains the first summary from WABT 1.0.37 wasm-opcodecnt body.wasm. **browser-results.txt** records the offline UI tests.
-- **E03.md**, **E03-DESIGN.md**, **E02.5.md** and **HOST.md** preserve the previous experiments. The older editor and tests remain available. Their independent snapshots keep E04 reproducible without a project checkout.
+See module-results.txt, browser-test.txt, dos-results.txt and module-ops.txt for the recorded evidence. E04.md, E03.md and E02.5.md describe the included historical snapshots. Their reports belong to those milestones. The C seed, backend and historical compiler sources are unchanged in E05.

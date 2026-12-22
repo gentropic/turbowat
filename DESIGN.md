@@ -1,101 +1,94 @@
-# TurboWAT E04 · Compiler design notes
+# TurboWAT E05 · Whole modules and the frontend fixed point
 
 22 December 2026
 
-## Scope
+## Source accepted by module.tw
 
-Given the opening brace through the closing brace of a function with one mutable i32 parameter named n, body.tw produces a complete length-prefixed Wasm function body. The source can have whitespace and double-slash comments before and after the braces. Include exactly one return at the end of the outer block.
+Write zero or more unexported helpers followed by exactly one exported run with one parameter. Each function takes zero to eight i32 parameters, returns one i32, and has at most 24 local slots including parameters. Names are ASCII identifiers up to 31 bytes. Parameters are mutable. Use at most 48 definitions. Resolve calls to earlier definitions only. No forward declarations, direct recursion, imports or other exports are implemented in this frontend.
 
 ```js
-{
-    const limit: i32 = n
-    let i = 0
-    let total = 0
-    while i < limit {
-        if i & 1 { total = total + i }
-        else { total = total - 1 }
-        i = i + 1
-    }
-    return total
+fn square(x: i32) -> i32 {
+    return x * x
+}
+
+export fn run(n: i32) -> i32 {
+    let previous = n - 1
+    const difference = square(n) - square(previous)
+    return difference
 }
 ```
 
-Leading let and const declarations require initialization. The annotation is optional and supports only i32. No duplicate bindings, declaration after the first statement, nested declarations, or implicit variables. The compiler copies a new name into its slot, compiles the initializer with the old visible count and then publishes the slot. This rejects self-reference. Assignment consults a separate const flag. There is no shadowing.
+The E04 body grammar remains. Declare initialized let or const bindings before other statements. Optional binding annotations are i32. Use assignment, braced if with optional braced else, while, and exactly one final outer return. No semicolons. A double slash starts a line comment. See E04-DESIGN.md for control flow.
 
-The expression subset follows E03-DESIGN.md. Variable names follow the seed's ASCII spelling and reserved word list. A statement can start immediately after an expression without a semicolon. Use braces around every branch, including an else containing another if. There are no early returns, calls, memory operations in input programs or multiple values in this experiment. The compiler implementation itself uses the seed's broader grammar.
+Read decimal literals through 2147483647 or hex bit patterns with 1–8 digits after 0x. Prefix operators are - ! ~. Binary groups from tight to loose are *, then + and -, signed >>, &, ^, |, then the six comparisons. Use parentheses for comparison chains. Arithmetic wraps as i32. Arguments evaluate left to right. load8 and load32 read linear memory. store8 and store32 are statements with address then value. Loads use zero offset and byte alignment. load8 zero-extends. There is no allocator.
 
-## Lookahead and control flow
+## What changed
 
-Expression parsing stops at an identifier or a brace when a value is complete, without consuming that delimiter. If a value is still needed it reports an operand error. It preserves the precedence stack and integer encoding rules from E03. Source lives in a caller-owned slice and names may be inspected more than once within the current token. A pipe reader remains future work.
+E04 stopped after the length-prefixed body record. E05 recognizes function names, parameter names, arities and the public entry point. A function becomes visible only after its body succeeds. A call marker has precedence zero and a payload of function index plus one. A zero payload remains an ordinary parenthesis. IDs 48 and 49 select the load intrinsics. Each pending call tracks remaining arguments beside the existing operator stack. A comma reduces operators only up to the nearest marker. Zero-argument calls are completed immediately. Store statements parse one expression up to the separating comma and another up to the closing parenthesis.
 
-The statement loop stores one tag per open block. The tags distinguish then, loop and else. Closing a then delays its end instruction by one token. An else consumes the pending branch and emits else. Any other token causes end to be emitted first. This also handles two adjacent closing braces. Closing a loop emits br 0 and two ends. Its header already emitted block, loop, the condition, eqz and br_if 1. Source nesting uses the explicit stack. No recursive descent through statement blocks is required.
+The compiler scans source in order, with local lookahead and repeated inspection of the current token. It retains a resident source slice, bounded tables and the encoded output. It builds no tree or complete token list. It writes each body into the output buffer, patching the five-byte padded length and local count. Once the last body closes, signatures are interned by arity in encounter order. Every type has only i32 inputs and one i32 result.
 
-There are two output patches. Reserve the first 12 bytes, emit the instructions and final end, then fill in the following record.
+The prefix length in bytes is 60 plus type payload length plus function count. Type payload length is one plus the sum of 4 + arity over distinct signatures. The compiler checks capacity, shifts the body records backward from the last byte to make space, then fills the prefix. This single overlapping move costs linear time without a second body buffer. There are five sections in order, type, function, memory, export and code. The two exports are memory and run. Lengths use the seed's five-byte patch slots. The output is valid standard Wasm. The browser and command-line hosts contribute no module bytes.
 
-| Offset | Bytes | Meaning |
-|---:|---:|---|
-| 0 | 5 | Padded unsigned LEB size of everything after this field |
-| 5 | 1 | One local group |
-| 6 | 5 | Padded unsigned LEB count excluding n |
-| 11 | 1 | i32 value type 0x7f |
-| 12 | variable | Instructions through the final end |
+## Compiler instance contract
 
-The five-byte slots match front.c. The largest permitted memory slice fits in three significant LEB groups. The parser needs a writable sink. A stream-only target can spool the encoded body to scratch. No source-sized token array, instruction list or syntax tree is constructed. The current C seed and backend are unchanged from the E03 archive.
+The compiler itself exports memory and run(sourceLength). Set the first three little-endian i32 words and copy the source into memory. Call run with the number of input bytes. A positive result gives the number of complete output bytes. A negative result identifies the first reported error. Discard any partial writes on failure. Reuse an instance serially.
 
-## Instance interface
-
-Memory contains two fixed 64 KiB pages. All fields below are little-endian i32 except the byte arrays. The caller initializes addresses 0, 4 and 8 and writes the source bytes before calling run(source_byte_count). Calls sharing an instance must be serialized.
-
-| Address | Meaning |
+| Address | Role |
 |---|---|
 | 0, 4, 8 | Source address, output address, output capacity |
-| 12 | Visible slots including n |
-| 16 | First positive error, zero on success |
-| 20 | Absolute next output byte |
-| 24 | Absolute output limit while compiling, relative source cursor on return |
-| 28 | Operator high-water address, subtract 800 for bytes |
-| 32–799 | 24 name slots with a length byte and 31 ASCII bytes each |
-| 800–861 | 31 pending expression operators, two bytes each |
-| 864–887 | Binding flags, one byte per slot |
-| 888–918 | Up to 31 open statement blocks |
-| 920 | Control high-water address, subtract 888 for bytes |
-| 928–131071 | Disjoint caller-owned source and output ranges, either order |
+| 12, 16, 20, 24 | Current local count, positive error code, next output address, relative source cursor on return |
+| 28 | Peak operator address, subtract 800 |
+| 32–799 | 24 local names, length byte and up to 31 bytes of spelling |
+| 800–861 | 31 two-byte operator or call markers |
+| 864–887 | Const flags |
+| 888–918 | 31 control frames |
+| 920, 924 | Peak control address relative to base 888, completed function count. Subtract 888 from the first word |
+| 928–936, 940–948 | Type index by arity and inverse map |
+| 960–2495 | 48 function names in 32-byte slots |
+| 2496–2543 | Per-function arity |
+| 2544–2605 | Pending argument counts indexed by two-byte operator offset |
+| 2624–131071 | Caller-defined disjoint input and output buffers |
 
-Unused gaps are reserved. Both buffers must start at or beyond 928 and fit in memory. The return value is the full record length on success or the negative error code. Discard partial writes on any error. The byte cursor describes the parser's position when it stopped. It may follow a scanned name or literal or point at a delimiter that caused reduction. It is not necessarily the first byte of the offending token.
+Gaps are reserved. The common Node and browser layout places source at 4096 and output at 65536. It permits 61,440 input bytes and 65,536 output bytes. DOS reserves the final input byte for overflow detection and caps output at 65,535 bytes. The compiler reads neither paths nor clocks. The runtime still reserves two 64 KiB pages even for tiny inputs. Stream refills and disk spooling remain future work.
 
-| Code | Diagnostic |
+| Error | Meaning |
 |---:|---|
-| 1–8 | E03 operand, continuation, name, integer, operator stack, output, comparison chain and layout errors respectively |
-| 9 | Missing delimiter or invalid type |
-| 10 | Duplicate, reserved or invalid declaration name |
-| 11 | Slot limit |
-| 12 | Assignment to const |
-| 13 | Unexpected statement, misplaced declaration, missing final return or early return |
-| 14 | Block stack exhausted |
-| 15 | Input after the function |
+| 1, 2, 3 | Missing operand, invalid continuation or grouping, unknown name |
+| 4, 5, 6 | Bad integer, operator stack full, output full |
+| 7, 8, 9 | Comparison chain, invalid buffer layout, missing delimiter or type |
+| 10, 11, 12 | Bad or duplicate name, too many local slots, assignment to const |
+| 13, 14, 15 | Invalid statement or return, block stack full, trailing input |
+| 16, 17, 18 | Function or parameter limit, argument mismatch, invalid or absent final export |
 
-The C reference shares a depth budget across recursive expressions and statements. E04 bounds these stacks independently. The two implementations may reject different programs near those resource limits.
+The cursor is a byte position, sometimes after the token that caused the error. A missing argument can produce an operand or delimiter diagnostic first. The native backend also limits its operand stack to 64 values. Pathological nested calls can exceed that target limit even for valid Wasm.
 
-## Measurements
+## Evidence
 
-| Item | E03 | E04 |
+| Measurement | E04 | E05 |
 |---|---:|---:|
-| Source bytes | 6,896 | 13,634 |
-| Wasm bytes | 2,158 | 4,035 |
-| Static instruction occurrences | 1,063 | 1,989 |
-| Distinct Wasm opcodes | 28 | 28 |
-| Raw x86-64 bytes | 6,980 | 13,242 |
-| Raw 8086 bytes | 10,980 | 20,351 |
-| Compact 8086 bytes | 10,788 | 20,063 |
-| Fixed workspace before buffers | 864 | 928 |
-| Deepest observed stack write below entry SP | 152 | 280 |
+| Source bytes | 13,634 | 20,666 |
+| Wasm bytes | 4,035 | 6,132 |
+| Static instruction occurrences | 1,989 | 3,046 |
+| Distinct instructions | 28 | 28 |
+| Raw x86-64 bytes | 13,242 | 20,660 |
+| Raw 8086 bytes | 20,351 | 31,359 |
+| Compact 8086 bytes | 20,063 | 30,807 |
+| Fixed workspace before buffers | 928 | 2,624 |
+| Deepest observed native stack write below entry SP | 280 | 404 |
 
-The 64 extra workspace bytes cover mutability, control state and padding. The native images exclude loaders, guest RAM and native stack. The harness reserves 128 KiB of guest memory separately. The stack numbers are sample measurements from different fixtures, not proven bounds. The 31 nested if example used 31 control bytes and 244 bytes of native stack. The 300-assignment example used no control bytes, two operator bytes and 280 native stack bytes. The two inventories have identical opcode names. An interpreter still needs module loading, call semantics and memory support.
+The compact parser rebuilding itself used 14 operator bytes and eight control bytes. The measured 404 bytes come from the raw 16-bit Unicorn harness. This excludes DOS, the adapter and guest memory. It is an observed low point rather than a proof of maximum stack usage. The unchanged opcode set helps bound an interpreter effort. Its module loader, validation, calls and memory model still need separate accounting.
 
-Of 120 cases, 63 valid records matched front.c exactly, including patches. The 57 negative cases included 15 short output capacities, invalid layouts, invalid syntax, mutability and resource checks. Each compiler result and all 131,072 guest bytes matched across V8, Linux x86-64, baseline and compact 16-bit x86. The independent body.js wrapper supplied the Wasm section envelope. Each successful record was executed with five inputs in V8 and again as compact native code under Unicorn. Expected values came from Python. Native execution used emulation, without physical 8086 timing or instruction certification.
+F1 is front.c applied to module.tw. F2 is F1 applied to the same source. F3 is F2 applied to it again. All three matched byte for byte. A modified 6,135-byte frontend also reproduced the original from the original source. The C backend regenerated all three raw native images from F2. The 37 positive fixtures matched full seed modules. All 72 compiler cases including 35 failures matched return values and 128 KiB of memory across F1, F2, F3, native Linux and two emulated 8086 modes. For 155 generated calls, V8 and compact 8086 agreed on results and memory, with a Python result oracle.
 
-The editor runs each generated function in a new browser worker and terminates it after two seconds. The downloaded module has no timeout of its own. Browser tests verified a saved module, diagnostics, runaway loop recovery and layout at 390 and 1280 pixels.
+## DOS host and limits
 
-## E05 decision
+The DOS filter uses INT 21h handle reads and writes in chunks of up to 8192 bytes. Use redirected files. It loops on short transfers, rejects a full 61,440-byte input and exits before writing on compiler error. Success is exit 0. Compiler errors use the positive diagnostic. Oversize input exits 254 and I/O failure exits 255. A failed write can leave a partial file. The DOS shell truncates the destination before invocation.
 
-Move signature and section emission into TurboWAT. Start with one complete module and the current fixed profile. Then generalize to multiple functions, parameter tables, earlier-function calls and bounded argument parsing. Keep the expression and statement snapshots as regression fixtures. The growing native image makes code segment pressure worth measuring before adding another language feature. No complete self-build or minimum hardware claim follows from E04.
+The 31,008-byte MZ contains a 32-byte header and 30,976 aligned load bytes. The loader requests 128 KiB for guest memory and 16 KiB for stack beyond the load image. This totals 178,432 bytes before the PSP, DOS and shell. The current writer permits 32,767 text bytes, leaving 1,776 additional aligned bytes. This is a tool limit. A full 64 KiB real-mode code segment has a larger address space. Test branch fixups and image layout before depending on that space.
+
+DOSBox 0.74-3 with cycles max ran TWC.EXE on the module, lexer, expression and body compiler sources. It reproduced each reference module plus the expected errors for unknown name and oversized input. The elapsed time includes emulator startup. It says nothing about original XT performance. Physical hardware, minimum DOS version and a 256 KiB configuration remain unverified.
+
+## Next gate
+
+The frontend subset reached a fixed point early. The suite as a whole still needs a TurboWAT-written native backend, runtime and image writer. Keep a separate gate for a refillable Tool interface. The next practical experiment should measure the per-function cost of checked memory and frames, test the near-branch limit and preserve the 28-opcode inventory where practical. A compiler that generates itself as Wasm on DOS cannot yet regenerate its own DOS executable there.
