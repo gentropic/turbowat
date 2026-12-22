@@ -34,7 +34,7 @@ Use `node tools/build11.js -Os` for the [compact build](design/E12.md) in `build
 
 The [E10 emitter](design/E10.md) also has a reference build using GNU binutils in `uv run --locked python tools/build10.py`. Run `uv run --locked pytest -k 'emitter or emitted or test08 or test09 or test10'` for the portable boundary and execution tests plus the Linux C comparison.
 
-The [XT and 386 benchmark](experiments/E07.6.md) covers the optional 86Box setup and the two BIOS timing builds. The default DOS builds retain their original bytes.
+The [XT and 386 benchmark](experiments/E07.6.md) covers the optional 86Box setup and the two BIOS timing builds. The [E14 comparison](experiments/E14.md) uses ordinary DOS builds and a separate stack probe. Run `uv run --locked python tests/native/measure14.py` for the probe alone.
 
 Use a POSIX shell on Linux x86-64 for the complete decoder build.
 

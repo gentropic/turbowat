@@ -4,7 +4,7 @@ Could an IBM XT compile software for a modern workstation?
 
 TurboWAT is an experimental systems language and compiler suite built around that question. The frontend translates a small, statically typed language into standard WebAssembly. A separate backend translates Wasm into native machine code.
 
-**The baseline DOS toolchain can rebuild itself.** On an emulated IBM XT with a single 360 KiB floppy, TurboWAT rebuilt its compiler, 8086 emitter and DOS packager from source. All three executables matched byte for byte. The rebuilt tools then packaged the packager again and compiled a working program. [E11 results](docs/design/E11.md) · [What works today](docs/HANDOFF.md) · [Where this is going](ROADMAP.md)
+**The baseline DOS toolchain can rebuild itself.** On an emulated IBM XT with a single 360 KiB floppy, TurboWAT rebuilt its compiler, 8086 emitter and DOS packager from source. All three executables matched byte for byte. The rebuilt tools then packaged the packager again and compiled a working program. [Three-mode XT comparison](docs/experiments/E14.md) · [What works today](docs/HANDOFF.md) · [Where this is going](ROADMAP.md)
 
 ## Try it offline
 

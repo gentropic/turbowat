@@ -8,13 +8,15 @@ import {once} from 'node:events';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 
-const [machine, order='CD', variant=['emit','calls','bootstrap'].includes(order)?'emit':'timed'] = process.argv.slice(2);
+const [machine, order='CD', argument, ...extra] = process.argv.slice(2);
 const calls = order==='calls';
 const bootstrap = order==='bootstrap';
 const emit = order==='emit' || calls || bootstrap;
-if (!['xt','386'].includes(machine) || !(emit ? variant==='emit' :
+const variant = argument ?? (bootstrap ? '-O0' : emit ? 'emit' : 'timed');
+const builds = {'-O0':'build/e11/', '-Os':'build/e12/', '-Oz':'build/e13/'};
+if (extra.length || !['xt','386'].includes(machine) || !(bootstrap ? Object.hasOwn(builds,variant) : emit ? variant==='emit' :
     /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant))) {
-    throw Error('usage: node tools/bench86.mjs xt|386 [bootstrap | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386 [bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine === 'xt';
 const timed = variant === 'timed';
@@ -49,6 +51,20 @@ function file(disk, name) {
     }
 }
 
+// The private boot images use FAT12 and a single flat root directory.
+function allocation(disk) {
+    const sector = disk.readUInt16LE(11), cluster = sector * disk[13];
+    const fat = sector * disk.readUInt16LE(14);
+    const data = fat + disk[16]*disk.readUInt16LE(22)*sector + disk.readUInt16LE(17)*32;
+    const total = Math.floor((disk.length-data)/cluster);
+    let used = 0;
+    for (let c=2; c<total+2; c++) {
+        const pair = disk.readUInt16LE(fat+Math.floor(c*1.5));
+        if ((c & 1) ? pair>>4 : pair & 4095) used++;
+    }
+    return {used:used*cluster, free:(total-used)*cluster};
+}
+
 const boot = load('build/dist/starstereo-1440k-boot30.img');
 const files = ['KERNEL.SYS','COMMAND.COM'].map(name => ({name,data:file(boot,name)}));
 files.push({name:'TICK.COM',data:load('build/86box/TICK.COM')});
@@ -58,7 +74,7 @@ const outputs = [];
 const stub = Buffer.from('31d2b80c00e80400b44ccd21','hex');
 if (bootstrap) {
     for (const name of ['TWC.EXE','TWE.EXE','TWP.EXE']) {
-        files.push({name,data:read('build/e11/'+name)});
+        files.push({name,data:read(builds[variant]+name)});
         outputs.push(['NEW'+name.slice(2),name]);
     }
     for (const [name,src] of Object.entries({
@@ -67,7 +83,8 @@ if (bootstrap) {
     })) files.push({name,data:read(src)});
     files.push({name:'STUB.BIN',data:stub});
     outputs.push(['AGAIN.EXE','TWP.EXE'],['CALLS.WAS','calls.wasm'],['CALLS.BIN','calls.bin']);
-    batch.push(...read('tests/dos/bootstrap.bat').toString('ascii').trim().split(/\r?\n/),
+    batch.push(...read('tests/dos/bootstrap.bat').toString('ascii').trim().split(/\r?\n/)
+                   .map(line => line.replace(/^(TWE|NEWE) </, '$1 '+variant+' <')),
                'if not exist OK.TXT goto failed');
 } else if (emit) {
     outputs.push(['EMIT86.WAS','emit86.wasm']);
@@ -127,16 +144,21 @@ const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
 process.once('SIGINT',stop);
 const runs = bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
 const deadline = Date.now() + (xt ? 100000+190000*runs : 30000+35000*runs);
+if (bootstrap) console.log('Initial data bytes',allocation(floppy));
 let times = '';
 let result;
 try {
     while (Date.now()<deadline && box.exitCode===null && !box.killed) {
         await sleep(1000);
-        let text;
-        try { text = file(fs.readFileSync(img),'TIMES.TXT')?.toString('ascii') || ''; }
+        let text, disk;
+        try {
+            disk = fs.readFileSync(img);
+            text = file(disk,'TIMES.TXT')?.toString('ascii') || '';
+        }
         catch { continue; } // The guest may be updating the FAT.
         if (text.includes('\0') || !text.endsWith('\n')) continue;
         if (text!==times) console.log(text.trim().replaceAll(/\s+/g,' '));
+        if (bootstrap && text!==times) console.log('Data bytes',allocation(disk));
         times=text;
         if (/^(END|FAIL) /m.test(times)) break;
     }
@@ -154,10 +176,21 @@ const ticks = Object.fromEntries(times.trim().split(/\r?\n/).map(line=>line.spli
 if (emit) {
     for (const [guest,host] of outputs) {
         const bytes = file(result,guest);
-        if (!bytes?.equals(read((bootstrap?'build/e11/':calls?'build/e10/':'build/')+host))) throw Error(guest+' mismatch');
+        if (!bytes?.equals(read((bootstrap?builds[variant]:calls?'build/e10/':'build/')+host))) throw Error(guest+' mismatch');
         console.log(guest,bytes.length,'bytes verified');
     }
     for (const [name,want] of examples) console.log('PASS guest ran',name,'with 12, exit status',want);
+}
+if (bootstrap) {
+    const points = ['BOOT','NEWC','NEWE','NEWP','END'];
+    for (const [i,point] of points.entries()) {
+        if (!i) continue;
+        const elapsed = ticks[point]-ticks[points[i-1]];
+        if (!(elapsed>0)) throw Error('invalid timestamp for '+point);
+        console.log(point,elapsed,'ticks');
+    }
+    const total = ticks.END-ticks.BOOT;
+    console.log(variant,'batch',total,'ticks', (total/18.2065).toFixed(2),'s');
 }
 const expected = read('bootstrap/module.wasm');
 for (const mode of emit ? '' : order) {

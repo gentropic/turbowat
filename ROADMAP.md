@@ -26,15 +26,26 @@ The [E12 emitter](docs/design/E12.md) matches `86c` and saves 944 bytes across t
 
 The [dense build](docs/design/E13.md) matches `86d` and fits all three executables in 31,808 bytes. It shares arithmetic and memory routines across functions and keeps the single-pass reader.
 
-## Proposed next experiment · E14
+## E14 · Compare the complete XT bootstrap
 
-Repeat the complete bootstrap on the emulated XT and measure time, disk use and stack depth across modes.
+All three modes rebuilt and ran on the [emulated XT](docs/experiments/E14.md). Dense used the least disk space and stack and finished in about 307 guest seconds. These are single-run observations.
 
-## Beyond E14
+## Proposed next experiment · E15
+
+Measure the memory used by each stage on the current fixtures. Identify which input and output ranges must stay live and where the tools need to patch earlier bytes. Use those results to choose the first streaming experiment.
+
+## Workstation direction
+
+We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.
+
+Keep using emulated PCs for the next experiments. Measure how much input, output and scratch space each stage actually needs. Try refillable input and file-backed output on a small host before committing to a microcontroller runtime. Another early test is to produce a modern desktop executable on the XT and compare it with the same build on a workstation.
+
+The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2350)**. The **RP2350-PiZero** is a possible desktop counterpart. Defer board-specific implementation until hardware is available. Start with a shared text editor and shell design that can adapt to different screen sizes, keyboard drivers and storage. Keep optional external RAM out of the minimum requirements. Validate the real peripherals and memory budget on each board before claiming support.
+
+## Longer-term experiments
 
 - **Native backend.** Explore segmented linking in TurboWAT.
-- **Smaller hosts.** Explore refillable input and scratch storage. Measure a physical PC and a microcontroller with their actual I/O costs.
-- **Cross-compilation.** Add ARM and RISC-V targets. Try rebuilding the same target on different hosts and comparing the binaries.
-- **Recovery.** Publish enough of the bootstrap chain in the manual for a reader to reproduce it independently.
+- **Cross-compilation.** Bring the x86-64 backend into TurboWAT. Explore ARM and RISC-V hosts and targets.
+- **Recovery.** Document the bootstrap chain in a printable manual and test reconstruction without network services.
 
 These are possible experiments. Their order depends on what the measurements tell us.
