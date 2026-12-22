@@ -19,7 +19,7 @@ PAGE = 4096
 
 
 def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trace=False,
-           dos=6, fail_create=False):
+           dos=6, fail_create=False, application=False):
     """The DOS shim supplies files only. The 8086 adapter does all buffering."""
     header = struct.unpack_from('<14H', exe)
     host = exe[32:]
@@ -28,13 +28,18 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     assert header[7]*16+STACK == len(host)+reserve
     capacity = TOOLS[key][3]*1024
     budget = reserve-capacity-STACK
-    assert budget in (4096,8192,16384,32768,65536)
+    assert budget in ((3072,) if application else (4096,8192,16384,32768,65536))
     code = DATA-capacity-len(host)
     m = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_16)
     start = code//PAGE*PAGE
     m.mem_map(start, DATA-start)
     m.mem_write(code, host)
-    m.mem_map(DATA, budget, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+    m.mem_map(DATA, max(PAGE,budget), uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+    if budget < PAGE:
+        def guard(cpu, access, address, size, value, user):
+            assert address+size <= DATA+budget
+        m.hook_add(uc.UC_HOOK_MEM_READ | uc.UC_HOOK_MEM_WRITE, guard,
+                   begin=DATA+budget-3, end=DATA+PAGE-1)
     # Move SS away from DS so that an overrun faults instead of entering
     # the stack. An underflow of the 1 KiB SP wraps into an unmapped page.
     m.mem_map(SS, PAGE, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
@@ -78,8 +83,9 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             cpu.emu_stop()
             return
         if op == 0x3d:
-            assert bytes(cpu.mem_read(p,8)) == f'TW{key}.BIN'.encode()+b'\0'
-            files[5] = opened.enter_context((folder/f'TW{key}.BIN').open('rb', buffering=0))
+            name = ('AW' if application else 'TW')+key+'.BIN'
+            assert bytes(cpu.mem_read(p,8)) == name.encode()+b'\0'
+            files[5] = opened.enter_context((folder/name).open('rb', buffering=0))
             result = 5
         elif op == 0x30:
             version_queries += 1

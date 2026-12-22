@@ -23,19 +23,15 @@ def greet(folder):
 
 
 def menu(folder):
-    # Use the existing E16 binding step until the frontend parses imports.
     source = (ROOT/'examples/menu.tw').read_bytes()
-    wasm = subprocess.check_output(['node', '-e',
-        "process.stdout.write(require('./tools/refill').bind(require('fs').readFileSync(0),['read','write']))"],
-        cwd=ROOT, input=stage('twc.js', source))
+    wasm = stage('twc.js', source)
     (folder/'MENU.WAS').write_bytes(wasm)
     native(folder, 'MENU')
     data = b'1\r\n2\r\nq\r\n'
     (folder/'MENU.TXT').write_bytes(stage('write35.js', data, folder/'MENU.WAS'))
 
 
-if __name__ == '__main__':
-    out = ROOT/'build/e36'
+def programs(out):
     application(out, io=True)
     greet(out)
     menu(out)
@@ -43,3 +39,7 @@ if __name__ == '__main__':
         cmd([binutil('as'), '--32', *opts, ROOT/'tests/dos/keys36.s', '-o', 'keys.o'], out)
         cmd([binutil('ld'), '-m', 'elf_i386', '--oformat', 'binary', '-Ttext', '0x100',
              '-e', '0x100', 'keys.o', '-o', name+'.COM'], out)
+
+
+if __name__ == '__main__':
+    programs(ROOT/'build/e36')

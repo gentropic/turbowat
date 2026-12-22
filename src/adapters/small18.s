@@ -5,15 +5,26 @@
 // E18. Trusted dense filter in the current directory, stdin/stdout files.
 // DS is the data allocation, SS is separate. ES points outside the guest.
 // The E17 reader and the largest possible prefix end at 3365.
+.ifdef imports
+// E38. 112-byte input and output buffers. The final Wasm prefix reuses
+// the expired local name table. Only the streamed body lives on disk.
+.set block,112
+.set handle,base+block
+.set buffer,handle+32
+.set outbase,32
+.set prefix_limit,318
+.else
 .set handle,3366
-.set written,3368
-.set used,3370
-.set patchbyte,3372
-.set scratch,3374
-.set spool,scratch+5
 .set buffer,3392
 .set block,512
 .set outbase,base+block
+.set prefix_limit,181
+.endif
+.set written,handle+2
+.set used,handle+4
+.set patchbyte,handle+6
+.set scratch,handle+8
+.set spool,scratch+5
 
 start:
     cld
@@ -80,7 +91,7 @@ loaded:
     mov es,ax
     xor di,di
     xor ax,ax
-    mov cx,1952
+    mov cx,(buffer+block)/2
     rep stosw
     mov ax,0x7000
     mov es,ax
@@ -157,7 +168,7 @@ opened:
     sub cx,[written]
     .if tool==67
     // Write the final prefix, then copy the body spool sequentially.
-    cmp cx,181
+    cmp cx,prefix_limit
     ja failed
     mov dx,outbase
     mov bx,1

@@ -71,8 +71,10 @@ def translate(app, wasm):
 @linux
 @pytest.mark.linux
 def test_native_rebuild(app):
-    for tool in ['awe64','awp64']:
+    for tool in ['awc64','awe64','awp64']:
         assert build(app/'filters', (app/(tool+'.tw')).read_bytes()) == (app/tool).read_bytes()
+        assert execute(app/'awc64', (app/(tool+'.tw')).read_bytes()) == (app/(tool+'.wasm')).read_bytes()
+    assert execute(app/'awc64', (ROOT/'examples/menu.tw').read_bytes()) == (app/'dos/MENU.WAS').read_bytes()
     for program in ['GREET','MENU']:
         wasm = (app/'dos'/(program+'.WAS')).read_bytes()
         assert translate(app,wasm) == (app/program.lower()).read_bytes()

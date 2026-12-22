@@ -15,13 +15,21 @@ STACK = 1024
 
 def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False,
            application_tools=False):
-    if budget not in (4, 8, 16, 32, 64):
+    imports = application_tools and tool == 'C'
+    if imports:
+        if small_code or budget != 3:
+            raise ValueError('AWC has a fixed code and data layout')
+    elif budget not in (4, 8, 16, 32, 64):
         raise ValueError('unsupported data budget in KiB')
     _, base, slot, capacity = TOOLS[tool]
     if small_code and tool == 'C':
         capacity = 17
+    if imports:
+        base = 2800
     with TemporaryDirectory() as wd:
         opts = []
+        if imports:
+            opts.extend(['--defsym', 'imports=1'])
         if application_tools:
             opts.extend(['--defsym', 'application_tools=1'])
         if system_drive:

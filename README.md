@@ -14,6 +14,8 @@ Open [the inspector](web/TurboWAT-E07.html) to explore that file, the frontend o
 
 ## Compile a program
 
+The Node frontend accepts [direct import declarations](docs/experiments/E38.md) like those in the [interactive menu](examples/menu.tw). It builds the extended compiler in memory from the saved seed. Pass `bootstrap/module.wasm` explicitly to `tools/twc.js` to run the original import-free frontend.
+
 With Node.js and a shell that supports binary redirection, run these commands from the repository root.
 
 ```sh

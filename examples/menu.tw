@@ -1,6 +1,5 @@
-// Build36 replaces these two stubs with platform imports in the Wasm.
-fn read(p:i32,n:i32) -> i32 { return -1 }
-fn write(p:i32,n:i32) -> i32 { return -1 }
+import "platform" "read" fn read(p:i32,n:i32) -> i32
+import "platform" "write" fn write(p:i32,n:i32) -> i32
 
 // A one-digit counter. Display the last decimal digit after each choice.
 fn prompt(value:i32) -> i32 {

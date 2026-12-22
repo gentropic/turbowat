@@ -122,11 +122,17 @@ The [input experiment](docs/experiments/E36.md) adds `platform.read` for console
 
 The [Linux application tools](docs/experiments/E37.md) translate unchanged E36 GREET.WAS and MENU.WAS into standalone x86-64 executables. The menu responds over an open pipe. The native Linux filters rebuild both tools byte for byte.
 
+## E38 · Compile applications from source
+
+The [application frontend](docs/experiments/E38.md) compiles the menu directly on DOS and Linux. The 48 KiB PC rebuilt the compiler and used the new copy to build the menu.
+
 ## Workstation direction
 
 We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.
 
-Teach the self-hosted frontend to declare imports directly. Keep redirected input and output usable for scripts and tests. Start [libwat, the optional standard library](docs/design/WORKSTATION.md#small-libraries), with portable command-line arguments.
+Keep redirected input and output usable for scripts and tests. Start [libwat, the optional standard library](docs/design/WORKSTATION.md#small-libraries), with portable command-line arguments. Plan for programs that need arguments, input and output together, beyond E38's two imports.
+
+Lift the 31-byte limit on individual external names. First try sharing the existing 128-byte pool across module and field names, with a diagnostic when the whole pool fills. Test long names across input blocks and preserve duplicate detection, short local aliases and the 48 KiB rebuild. Revisit storage for larger profiles separately.
 
 Explore [bootable workstations](docs/design/WORKSTATION.md#bootable-workstations) as a UEFI application under QEMU/OVMF and as a minimal Linux userspace.
 

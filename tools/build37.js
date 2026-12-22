@@ -56,7 +56,8 @@ function build(out, inputs) {
         fs.chmodSync(file,0o755);
         console.log(name,bytes.length);
     }
-    for (const [name,text] of [['awe64',emitter()],['awp64',packager()]]) {
+    for (const [name,text] of [['awc64',require('./import38').frontend()],
+                               ['awe64',emitter()],['awp64',packager()]]) {
         const base = path.join(out,name);
         fs.writeFileSync(base+'.tw',text);
         const wasm = stage('twc',Buffer.from(text),path.join(seed,'module.wasm'));

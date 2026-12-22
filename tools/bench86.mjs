@@ -17,7 +17,8 @@ const study = order==='speed-calls';
 const speed = bounds || order==='speed' || reverse || study;
 const bench = bounds ? 'build/e33/timing/' : study ? 'build/e26/calls/' : 'build/e26/';
 const cross = order==='linux64';
-const input = ['read','read-run','keys','menu'].includes(order);
+const imports = order==='imports' || order==='imports-run';
+const input = imports || ['read','read-run','keys','menu'].includes(order);
 const app = input || order==='write' || order==='write-run';
 const dual = app || order==='dual';
 const tight = dual || cross || order==='dos2-17';
@@ -33,7 +34,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -133,15 +134,31 @@ if (small) {
             batch.push('TICK '+guest);
         }
     } else if (app) {
-        const dir = input?'build/e36/':'build/e35/';
-        const program = order==='menu'?'MENU':input?'GREET':'HELLO';
+        const dir = imports?'build/e38/':input?'build/e36/':'build/e35/';
+        const program = imports || order==='menu'?'MENU':input?'GREET':'HELLO';
         for (const name of ['AWE.EXE','AWE.BIN','AWP.EXE','AWP.BIN'])
             files.push({name,data:read(dir+name)});
-        work.push({name:program+'.WAS',data:read(dir+program+'.WAS')});
-        batch.push('B:', `A:AWE <${program}.WAS >${program}.BIN`,'if errorlevel 1 goto fail',
+        batch.push('B:');
+        if (imports) {
+            for (const name of ['AWC.EXE','AWC.BIN'])
+                files.push({name,data:read(dir+name)});
+            work.push({name:'MENU.TW',data:read('examples/menu.tw')});
+            if (order==='imports') {
+                files.push({name:'NEXT.EXE',data:read(dir+'NEXT.EXE')});
+                for (const name of ['TWE.EXE','TWE.BIN'])
+                    files.push({name,data:read('build/e34/A/'+name)});
+                work.push({name:'AWC.TW',data:read(dir+'AWC.TW')});
+                batch.push('A:AWC <AWC.TW >AWC.WAS','if errorlevel 1 goto fail',
+                           'A:TWE <AWC.WAS >AWC.BIN','if errorlevel 1 goto fail',
+                           'A:NEXT <MENU.TW >MENU.WAS','if errorlevel 1 goto fail');
+                outputs.push(['AWC.WAS',dir+'AWC.WAS'],['AWC.BIN',dir+'AWC.BIN']);
+            } else batch.push('A:AWC <MENU.TW >MENU.WAS','if errorlevel 1 goto fail');
+            outputs.push(['MENU.WAS',dir+'MENU.WAS']);
+        } else work.push({name:program+'.WAS',data:read(dir+program+'.WAS')});
+        batch.push(`A:AWE <${program}.WAS >${program}.BIN`,'if errorlevel 1 goto fail',
                    `A:AWP <${program}.BIN >${program}.EXE`,'if errorlevel 1 goto fail');
         for (const ext of ['.BIN','.EXE']) outputs.push([program+ext,dir+program+ext]);
-        if (order==='menu') {
+        if (order==='menu' || order==='imports-run') {
             files.push({name:'CHOICES.COM',data:read(dir+'CHOICES.COM')});
             batch.push('A:CHOICES','if errorlevel 1 goto fail','MENU >MENU.TXT','if errorlevel 1 goto fail');
             outputs.push(['MENU.TXT',dir+'MENU.TXT']);
@@ -285,7 +302,7 @@ const box = spawn(process.env.BOX86, ['-P',vm,'-L',path.join(vm,'log.txt')],{std
 console.log(machine,variant,order,vm,'PID',box.pid);
 const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
 process.once('SIGINT',stop);
-const runs = app ? 2 : small ? (probe?0:8) : bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
+const runs = imports ? 5 : app ? 2 : small ? (probe?0:8) : bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
 const deadline = Date.now() + (xt ? 100000+190000*runs : 30000+35000*runs);
 if (bootstrap || small) console.log('Initial data bytes',allocation(floppy));
 let times = '';
