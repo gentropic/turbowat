@@ -2,11 +2,12 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from build import binutil,cmd,mz,ROOT
-def image(raw, *, bench=False):
+def image(raw, *, bench=False, command_tail=False):
     with TemporaryDirectory() as tmp:
         wd=Path(tmp)
         (wd/'module86c.bin').write_bytes(raw)
         options=['--defsym','bench=1'] if bench else []
+        if command_tail: options += ['--defsym','command_tail=1']
         cmd([binutil('as'),'--32','--divide',*options,ROOT/'src/adapters/twc.s','-o','tw.o'],wd)
         cmd([binutil('ld'),'-m','elf_i386','--oformat','binary','-Ttext','0','-e','0','tw.o','-o','tw.bin'],wd)
         return mz((wd/'tw.bin').read_bytes())

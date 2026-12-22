@@ -33,6 +33,8 @@ Copy `bootstrap/TWC.EXE`, `src/frontend/module.tw` and `bootstrap/module.wasm` i
 
 This recovers the portable frontend. The original dense executable uses the C backend. The [E11 baseline build](../design/E11.md) can recover all three executables on DOS from a previous generation and the three TurboWAT sources. To create the first generation on a desktop, run `node tools/build11.js` from the repository root.
 
+For the [compact build](../design/E12.md), pass `-Os` to the build script and every DOS emission step. Use the current TWP to preserve command-line support in the rebuilt tools.
+
 ## Recovery paths for the manual
 
 A future reader starting with an assembler could build a small interpreter for the instructions used by the bootstrap compiler. Its first job would be to run the compiler long enough to produce native tools. The [opcode inventory](module-ops.txt) is a starting point. Module loading, memory, calls and I/O also need implementations.

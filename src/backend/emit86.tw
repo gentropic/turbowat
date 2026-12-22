@@ -1,4 +1,4 @@
-// E10. Import-free Wasm to raw 8086, matching back.c mode 86.
+// E12. Import-free Wasm to raw 8086, matching back.c modes 86 and 86c.
 // Standalone E07 reader: first error wins, subranges cannot cross their parent.
 fn fail(code:i32) -> i32 {
     if !load32(16) {
@@ -430,7 +430,26 @@ fn invoke(f:i32,sp:i32) -> i32 {
     return sp-args+1
 }
 
-fn body(f:i32) -> i32 {
+// Delay at most get k / const 1 / add. The abstract stack has already
+// consumed these operations, so replaying a prefix only emits bytes.
+fn flush(state:i32,d:i32) -> i32 {
+    let z = getslot(d)
+    if state>=2 { z = literal(1) }
+    if state==3 { z = binary(106) }
+    return z
+}
+
+fn increment(d:i32) -> i32 {
+    // ADD word [bp+d],1 then ADC word [bp+d+2],0.
+    let z = pair(0x8346)
+    z = put(d)
+    z = put(1)
+    z = pair(0x8356)
+    z = put(d+2)
+    return put(0)
+}
+
+fn body(f:i32,compact:i32) -> i32 {
     const parent = load32(24)
     const args = load8(292+f)
     const entry = load32(20)-load32(4)
@@ -444,6 +463,9 @@ fn body(f:i32) -> i32 {
     let done = 0
     let pending = -1
     let wr = 0
+    let state = 0
+    let saved = 0
+    let value = 0
     while (groups>0) & !load32(16) {
         slots = slots+bounded(24-slots)
         z = expect(127)
@@ -458,6 +480,18 @@ fn body(f:i32) -> i32 {
             op = pending
             pending = -1
         }
+        if (op==32) | (op==33) { d = -4*(bounded(slots-1)+1) }
+        if op==65 { value = leb(1) }
+        // On mismatch, emit the prefix and process this opcode normally.
+        // All paths below keep exactly the original Wasm stack accounting.
+        if state {
+            if !(((state==1) & (op==65) & (value==1)) |
+                 ((state==2) & (op==106)) |
+                 ((state==3) & (op==33) & (d==saved))) {
+                z = flush(state,saved)
+                state = 0
+            }
+        }
         if op<=16 {
             if op==16 { sp = invoke(f,sp) }
             else {
@@ -471,14 +505,19 @@ fn body(f:i32) -> i32 {
             }
         } else {
             if (op==32) | (op==33) {
-                d = -4*(bounded(slots-1)+1)
                 if op==32 {
                     sp = sp+1
-                    z = getslot(d)
+                    if compact {
+                        state = 1
+                        saved = d
+                    } else { z = getslot(d) }
                 } else {
                     if !sp { z = fail(9) }
                     sp = sp-1
-                    z = setslot(d)
+                    if state {
+                        z = increment(d)
+                        state = 0
+                    } else { z = setslot(d) }
                 }
             } else {
                 if (op==40) | (op==45) | (op==54) | (op==58) {
@@ -489,7 +528,8 @@ fn body(f:i32) -> i32 {
                 } else {
                     if op==65 {
                         sp = sp+1
-                        z = literal(leb(1))
+                        if state { state = 2 }
+                        else { z = literal(value) }
                     } else {
                         if op==69 {
                             pending = read()
@@ -507,7 +547,8 @@ fn body(f:i32) -> i32 {
                                ((op>=106) & (op<=108)) | ((op>=113) & (op<=115)) | (op==117) {
                                 if sp<2 { z = fail(9) }
                                 sp = sp-1
-                                z = binary(op)
+                                if state { state = 3 }
+                                else { z = binary(op) }
                             } else { z = fail(8) }
                         }
                     }
@@ -525,11 +566,37 @@ fn body(f:i32) -> i32 {
     return word(4*args)
 }
 
+// A host may supply a length-prefixed DOS command tail at 36, tagged
+// with 0x4f540000 at 12. Consume it before header() reuses the workspace.
+fn options() -> i32 {
+    let p = 37
+    const end = p+load8(36)
+    let mode = 0
+    if load32(12)==0x4f540000 {
+        if end>164 { mode = -1 }
+        else {
+            while (p<end) & ((load8(p)==32) | (load8(p)==9)) { p = p+1 }
+            if p<end {
+                if (end-p<3) | (load8(p)!=45) | (load8(p+1)!=79) { mode = -1 }
+                else {
+                    if load8(p+2)==115 { mode = 1 }
+                    else { if load8(p+2)!=48 { mode = -1 } }
+                }
+                p = p+3
+                while (p<end) & ((load8(p)==32) | (load8(p)==9)) { p = p+1 }
+                if p!=end { mode = -1 }
+            }
+        }
+    }
+    return mode
+}
+
 export fn run(n:i32) -> i32 {
     const src = load32(0)
     const out = load32(4)
     const cap = load32(8)
     const end = src+n
+    const mode = options()
     let count = 0
     let f = 0
     let z = 0
@@ -543,6 +610,7 @@ export fn run(n:i32) -> i32 {
     if (src<436) | (src>131072) | (n<0) | (n>131072-src) |
        (out<436) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
        ((src<out+cap) & (out<end)) { z = fail(1) }
+    if mode<0 { z = fail(13) }
     if !load32(16) {
         count = header(end)
         // Push DX:AX, call the final function, return to the host.
@@ -551,7 +619,7 @@ export fn run(n:i32) -> i32 {
     }
     while (f<count) & !load32(16) {
         if f==count-1 { z = patch(out+3,load32(20)) }
-        z = body(f)
+        z = body(f,mode)
         f = f+1
     }
     z = leave(end)

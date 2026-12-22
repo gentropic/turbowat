@@ -10,10 +10,15 @@ const ram = Buffer.from(memory.buffer);
 const word = p => ram.readUInt32LE(p);
 const workspace = 36 + 32*8 + 48*3;
 
-function check(data, error, cap=65536, src=4096, out=65536) {
+function check(data, error, cap=65536, src=4096, out=65536, option=null) {
     ram.fill(0xa5);
     if (src>=workspace && src+data.length<=ram.length) data.copy(ram,src);
     [src,out,cap].forEach((x,i)=>ram.writeInt32LE(x,i*4));
+    if (option!==null) {
+        ram.writeUInt32LE(0x4f540000,12);
+        ram[36] = option.length;
+        ram.write(option,37);
+    }
     const before = Buffer.from(ram);
     const n = run(data.length);
     assert.equal(word(16),error);
@@ -119,3 +124,28 @@ assert.equal(check(wrap(hex(full)),0),65536);
 check(wrap(hex(full+'20006a')),12);
 assert.equal(check(affine,0),88);
 console.log('PASS emitter truncation, malformed modules, layout, control, operand and segment limits');
+
+// Compact mode still sees every abstract stack transition, even for fused adds.
+const compact = (bytes, error=0, cap=65536, flag='-Os') => check(bytes,error,cap,4096,65536,flag);
+const inc = wrap(hex('2000 4101 6a 2100 2000'));
+assert.equal(compact(inc),48);
+assert.ok(ram.subarray(65536,65536+48).includes(hex('8346fc01 8356fe00')));
+assert.equal(word(32),2);
+assert.equal(run(inc.length),72); // No option survives reuse.
+assert.equal(compact(inc,0,72,'-O0'),72);
+assert.equal(compact(inc,0,48,'  -Os  '),48);
+for (const flag of ['-Oz','-Os -O0','-O','-OS','x'.repeat(128)]) compact(inc,13,65536,flag);
+for (let i=0; i<48; i++) compact(inc,12,i);
+for (let i=0; i<inc.length; i++) assert.ok(compactTruncated(i)<0);
+function compactTruncated(i) {
+    inc.copy(ram,4096);
+    ram.writeUInt32LE(0x4f540000,12);
+    ram[36] = 3;
+    ram.write('-Os',37);
+    ram.writeUInt32LE(65536,8);
+    return run(i);
+}
+compact(wrap(hex('2000'.repeat(64)+'41016a2100'+'6a'.repeat(62))),9);
+compact(wrap(hex('2000 4101 6a 2101 2000')),5);
+assert.equal(compact(calls),386);
+assert.equal(compact(compile('src/frontend/module.tw')),30807);

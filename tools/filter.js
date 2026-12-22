@@ -12,8 +12,8 @@ function compile(name) {
     }
 }
 
-module.exports = function filter(name, report) {
-    const tool = process.argv[2] ? fs.readFileSync(process.argv[2]) : compile(name);
+module.exports = function filter(name, report, pathArg=process.argv[2], option) {
+    const tool = pathArg ? fs.readFileSync(pathArg) : compile(name);
     const {memory, run} = new WebAssembly.Instance(new WebAssembly.Module(tool)).exports;
     const bytes = new Uint8Array(memory.buffer);
     const header = new DataView(memory.buffer);
@@ -30,6 +30,11 @@ module.exports = function filter(name, report) {
         process.exit(254);
     }
     [base, out, out].forEach((v, i) => header.setUint32(i * 4, v, true));
+    if (option) {
+        header.setUint32(12, 0x4f540000, true);
+        bytes[36] = option.length;
+        bytes.set(Buffer.from(option), 37);
+    }
     const length = run(size);
     if (length < 0) {
         report(-length, header);

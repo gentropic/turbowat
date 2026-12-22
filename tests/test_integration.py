@@ -52,7 +52,7 @@ def test_dos(stage):
 
 @pytest.mark.linux
 @pytest.mark.skipif(sys.platform != "linux" or platform.machine() != "x86_64", reason="Linux x86-64")
-@pytest.mark.parametrize("suite", ["check", "testffi", "test03", "test04", "test05", "test06", "test07", "test08", "test09", "test10"])
+@pytest.mark.parametrize("suite", ["check", "testffi", "test03", "test04", "test05", "test06", "test07", "test08", "test09", "test10", "test12"])
 def test_native(suite):
     if suite == "test06" and not shutil.which(os.getenv("DOSBOX", "dosbox")):
         pytest.skip("set DOSBOX")

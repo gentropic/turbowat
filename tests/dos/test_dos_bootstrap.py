@@ -10,11 +10,12 @@ from dosbox import dosbox
 
 
 @pytest.mark.dos
-def test_bootstrap(tmp_path):
+@pytest.mark.parametrize("mode", ["-O0", "-Os"])
+def test_bootstrap(tmp_path, mode):
     if not shutil.which(dosbox()[0]):
         pytest.skip("set DOSBOX")
     build = tmp_path / "host"
-    subprocess.run(["node", ROOT/"tools/build11.js", build], check=True)
+    subprocess.run(["node", ROOT/"tools/build11.js", mode, build], check=True)
     guest = tmp_path / "guest"
     guest.mkdir()
     for exe in ("TWC.EXE", "TWE.EXE", "TWP.EXE"):
@@ -24,6 +25,17 @@ def test_bootstrap(tmp_path):
         shutil.copyfile(ROOT/src, guest/src.split("/")[-1].upper())
     (guest/"STUB.BIN").write_bytes(bytes.fromhex("31d2b80c00e80400b44ccd21"))
     batch = (ROOT/"tests/dos/bootstrap.bat").read_text().splitlines()
+    batch = [line.replace("TWE <", f"TWE {mode} <").replace("NEWE <", f"NEWE {mode} <")
+             for line in batch]
+    batch += [
+        "TWE -Oz <CALLS.WAS >BAD.BIN",
+        "if errorlevel 14 goto end",
+        "if not errorlevel 13 goto end",
+        "TWE <CALLS.WAS >DEFAULT.BIN",
+        "if errorlevel 1 goto end",
+        "echo OK>FLAGS.TXT",
+        ":end",
+    ]
     (guest/"TEST.BAT").write_bytes(("\r\n".join(batch + ["exit", ""])).encode("ascii"))
     env = dict(os.environ, HOME=str(tmp_path), SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
     subprocess.run(
@@ -36,3 +48,8 @@ def test_bootstrap(tmp_path):
     ]:
         assert (guest/name).read_bytes() == (build/expected).read_bytes(), name
     assert (guest/"OK.TXT").read_text().strip() == "OK"
+    assert (guest/"FLAGS.TXT").read_text().strip() == "OK"
+    assert not (guest/"BAD.BIN").read_bytes()
+    baseline = subprocess.check_output(["node", ROOT/"tools/emit86.js", build/"emit86.wasm"],
+                                       input=(build/"calls.wasm").read_bytes())
+    assert (guest/"DEFAULT.BIN").read_bytes() == baseline

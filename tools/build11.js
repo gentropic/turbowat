@@ -1,13 +1,19 @@
-// Build the complete baseline DOS toolchain from bootstrap/module.wasm.
+// Build the complete DOS toolchain from bootstrap/module.wasm.
 const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const root = path.resolve(__dirname, '..');
-const out = path.resolve(process.argv[2] || path.join(root, 'build/e11'));
+const args = process.argv.slice(2);
+const mode = args[0]?.startsWith('-') ? args.shift() : '-O0';
+if (!['-O0','-Os'].includes(mode) || args.length>1 || args[0]?.startsWith('-')) {
+    throw Error('usage: build11.js [-O0|-Os] [directory]');
+}
+const out = path.resolve(args[0] || path.join(root, mode==='-Os' ? 'build/e12' : 'build/e11'));
 fs.mkdirSync(out, {recursive:true});
 
 function stage(tool, input, file) {
     const args = [path.join(__dirname, tool+'.js')];
+    if (tool === 'emit86') args.push(mode);
     if (tool !== 'twc') args.push(path.join(out, tool+'.wasm'));
     const bytes = execFileSync(process.execPath, args, {input});
     fs.writeFileSync(path.join(out, file), bytes);

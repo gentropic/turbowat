@@ -1,4 +1,4 @@
-// Wrap one trusted near-call filter in the stock DOS adapter (src/adapters/twc.s).
+// Wrap one trusted near-call filter in the command-tail DOS adapter (src/adapters/twc.s).
 // Little-endian instruction bytes. Only ADD AX,pages depends on image size.
 fn adapter(p:i32,pages:i32) -> i32 {
     // Clear the two linear memory pages following the loaded text.
@@ -47,14 +47,25 @@ fn adapter(p:i32,pages:i32) -> i32 {
     store32(p+148,0x4cffb821)
     store8(p+152,0xcd)
     store8(p+153,0x21)
-    return p+154
+    // At the old entry point, copy PSP:80h to the filter workspace.
+    // Save AX, ES and DS. PSP = CS-16. DX stays zero.
+    store32(p+154,0x1e1e0650)
+    store32(p+158,0x83c88c07)
+    store32(p+162,0xd88e10e8)
+    store32(p+166,0xbf0080be)
+    store32(p+170,0x40b90024)
+    store32(p+174,0x1fa5f300)
+    // Restore registers and tag the tail before falling into the image.
+    store32(p+178,0x06c75807)
+    store32(p+182,0x4f54000e)
+    return p+186
 }
 
 export fn run(n:i32) -> i32 {
     const src = load32(0)
     const out = load32(4)
     const cap = load32(8)
-    const size = (186+n+15) & -16
+    const size = (218+n+15) & -16
     const pages = (size-32) >> 4
     let p = 0
     let i = 0

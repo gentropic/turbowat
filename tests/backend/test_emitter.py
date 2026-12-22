@@ -28,7 +28,7 @@ def test_emitter_bootstrap(tmp_path):
         assert raw in (tmp_path/exe).read_bytes()
 
 
-@pytest.mark.parametrize("suite", ["test08", "test09", "test10"])
+@pytest.mark.parametrize("suite", ["test08", "test09", "test10", "test12"])
 def test_emitted_code(suite):
     subprocess.run([sys.executable, ROOT/f'tests/native/{suite}.py', '--portable'], check=True)
 
@@ -37,3 +37,10 @@ def test_emitted_code(suite):
 def test_no_partial_output(data, status):
     p = subprocess.run(['node', ROOT/'tools/emit86.js'], input=data, capture_output=True)
     assert p.returncode == status and not p.stdout
+
+
+@pytest.mark.parametrize("args", [["-Oz"], ["-Os", "-O0"], ["-O9"]])
+def test_invalid_emitter_option(args):
+    result = subprocess.run(["node", ROOT/"tools/emit86.js", *args],
+                            input=(ROOT/"bootstrap/module.wasm").read_bytes(), capture_output=True)
+    assert result.returncode == 13 and not result.stdout

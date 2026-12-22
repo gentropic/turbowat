@@ -41,6 +41,8 @@ The 243-byte result is a callable image for the [test harness](tests/native/chec
 
 Run `node tools/build11.js` to turn the saved Wasm frontend and the TurboWAT sources into three DOS filters in `build/e11/`. TWC compiles source to Wasm, TWE emits 8086 code and TWP wraps a callable filter in a DOS executable. The [E11 guide](docs/design/E11.md) shows how to repeat the build entirely on DOS.
 
+For [compact output](docs/design/E12.md), run `node tools/build11.js -Os` to build all three tools in `build/e12/`. For a single module use `node tools/emit86.js -Os` on the desktop or `TWE -Os` with either current DOS build. Omit the flag or use `-O0` for baseline output.
+
 ## Working on the compiler
 
 Start at [module.tw](src/frontend/module.tw) for the frontend or [decode.tw](src/backend/decode.tw) for the decoder. The [C seed](seed/) and [bootstrap binaries](bootstrap/) give independent starting points. Platform adapters live in [src/adapters/](src/adapters/).

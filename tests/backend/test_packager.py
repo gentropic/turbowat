@@ -1,4 +1,4 @@
-"""E11 DOS packaging, including exact file-page and memory boundaries."""
+"""E12 DOS packaging, including exact file-page and memory boundaries."""
 import os
 import shutil
 import struct
@@ -27,13 +27,13 @@ def test_packager_reference(tools):
             pytest.skip(f"set {tool}")
     for name, exe in [("module", "TWC"), ("emit86", "TWE"), ("pack86", "TWP")]:
         raw = (tools/f"{name}.bin").read_bytes()
-        assert (tools/f"{exe}.EXE").read_bytes() == image(raw)
+        assert (tools/f"{exe}.EXE").read_bytes() == image(raw, command_tail=True)
 
 
-@pytest.mark.parametrize("n", [1, 6, 7, 310, 311, 326, 327, 65350])
+@pytest.mark.parametrize("n", [1, 6, 7, 278, 279, 294, 295, 65318])
 def test_packager_boundaries(tools, n):
     raw = bytes(i % 251 for i in range(n))
-    size = (186+n+15) & -16
+    size = (218+n+15) & -16
     # Put output first to also exercise a nonstandard layout.
     mem = input_memory(raw, base=65548, out=12, cap=size)
     status, after = host(js(tools/"pack86.wasm"), n, mem)
@@ -46,12 +46,12 @@ def test_packager_boundaries(tools, n):
         pages+0x2000, 0x4000, 0, 0, 0, 28, 0, 0, 0,
     )
     assert int.from_bytes(exe[36:38], "little") == pages
-    assert exe[186:] == raw + bytes(size-186-n)
+    assert exe[218:] == raw + bytes(size-218-n)
 
 
 @pytest.mark.parametrize("src,n,out,cap,error", [
     (12, 0, 65536, 65536, 1), (12, -1, 65536, 65536, 1),
-    (12, 1, 65536, 191, 2), (12, 65351, 65536, 65536, 2),
+    (12, 1, 65536, 223, 2), (12, 65319, 65536, 65536, 2),
     (11, 1, 65536, 65536, 1), (4096, 1, 11, 192, 1),
     (4096, 2, 4097, 192, 1), (4096, 1, 3905, 192, 1),
     (12, 1, 65537, 65536, 1), (131071, 2, 12, 192, 1),

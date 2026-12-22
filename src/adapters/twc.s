@@ -144,6 +144,26 @@ ticks: .space 8
     .endif
     .ifndef segmented
 frontend:
+    .ifdef command_tail
+    // E12 MZ entry CS is the load segment, 16 paragraphs after the PSP.
+    // Copy the command tail into temporary workspace before running the filter.
+    push ax
+    push es
+    push ds
+    push ds
+    pop es
+    mov ax,cs
+    sub ax,16
+    mov ds,ax
+    mov si,0x80
+    mov di,36
+    mov cx,64
+    rep movsw
+    pop ds
+    pop es
+    pop ax
+    mov word ptr [14],0x4f54
+    .endif
     .incbin "module86c.bin"
     .balign 16,0
     .set pages,(.-start)/16
