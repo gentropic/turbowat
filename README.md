@@ -4,7 +4,7 @@ Could an IBM XT compile software for a modern workstation?
 
 TurboWAT is an experimental systems language and compiler suite built around that question. The frontend translates a small, statically typed language into standard WebAssembly. A separate backend translates Wasm into native machine code.
 
-**The frontend can rebuild itself.** On an [emulated IBM XT](docs/experiments/E07.6.md), the 15,600-byte DOS compiler produces the same 6,132-byte Wasm frontend as the desktop seed. The native generator is still written in C. [What works today](docs/HANDOFF.md) · [Where this is going](ROADMAP.md)
+**The frontend can rebuild itself.** On an [emulated IBM XT](docs/experiments/E07.6.md), the 15,600-byte DOS compiler produces the same 6,132-byte Wasm frontend as the desktop seed. The [first native emitter written in TurboWAT](docs/design/E08.md) translates straight-line arithmetic to 8086 code. The full backend still uses C. [What works today](docs/HANDOFF.md) · [Where this is going](ROADMAP.md)
 
 ## Try it offline
 
@@ -25,6 +25,17 @@ node -e 'const m = new WebAssembly.Module(require("fs").readFileSync("build/sum.
 [sum.tw](examples/sum.tw) adds the first 12 odd numbers and prints `144` through the host. No package installation is needed.
 
 On Windows, use `cmd /c "if not exist build mkdir build"` followed by `cmd /c "node tools/twc.js < examples/sum.tw > build/sum.wasm"` in PowerShell. The same Node command above runs the result.
+
+## Emit a native function
+
+From the repository root in a POSIX shell, compile [affine.tw](examples/affine.tw) and translate it to 8086 machine code.
+
+```sh
+mkdir -p build
+node tools/twc.js < examples/affine.tw | node tools/emit86.js > build/affine.bin
+```
+
+The 88-byte result is a callable image for the [test harness](tests/native/check.py). It needs a caller to supply the argument in DX:AX. The [E08 guide](docs/design/E08.md) explains the DOS and emulated XT paths.
 
 ## Working on the compiler
 

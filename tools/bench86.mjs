@@ -8,10 +8,11 @@ import {once} from 'node:events';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 
-const [machine, order='CD', variant='timed'] = process.argv.slice(2);
-if (!['xt','386'].includes(machine) || !/^(CD|DC|C|D)$/.test(order) ||
-    !['timed','stock'].includes(variant)) {
-    throw Error('usage: node tools/bench86.mjs xt|386 [CD|DC|C|D] [timed|stock]');
+const [machine, order='CD', variant=order==='emit'?'emit':'timed'] = process.argv.slice(2);
+const emit = order==='emit';
+if (!['xt','386'].includes(machine) || !(emit ? variant==='emit' :
+    /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant))) {
+    throw Error('usage: node tools/bench86.mjs xt|386 [emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine === 'xt';
 const timed = variant === 'timed';
@@ -48,10 +49,24 @@ function file(disk, name) {
 
 const boot = load('build/dist/starstereo-1440k-boot30.img');
 const files = ['KERNEL.SYS','COMMAND.COM'].map(name => ({name,data:file(boot,name)}));
-files.push({name:'TICK.COM',data:load('build/86box/TICK.COM')},
-           {name:'MODULE.TW',data:read('src/frontend/module.tw')});
+files.push({name:'TICK.COM',data:load('build/86box/TICK.COM')});
 const batch = ['@echo off','TICK BOOT'];
-for (const mode of order) {
+if (emit) {
+    for (const [name,src] of Object.entries({
+        'TWC.EXE':'bootstrap/TWC.EXE', 'TWE.EXE':'build/TWE.EXE',
+        'EMIT86.TW':'src/backend/emit86.tw', 'AFFINE.TW':'examples/affine.tw',
+    })) files.push({name,data:read(src)});
+    // DOS .COM prefix: DX:AX = 12, CALL the appended image, exit with AL.
+    files.push({name:'STUB.BIN',data:Buffer.from('31d2b80c00e80400b44ccd21','hex')});
+    batch.push('TWC <EMIT86.TW >EMIT86.WAS','if errorlevel 1 goto fail','TICK REBUILT',
+               'TWC <AFFINE.TW >AFFINE.WAS','if errorlevel 1 goto fail','TICK COMPILED',
+               'TWE <AFFINE.WAS >OUT.BIN','if errorlevel 1 goto fail','TICK EMITTED',
+               'copy /b STUB.BIN+OUT.BIN RUN.COM','if errorlevel 1 goto fail',
+               'RUN.COM','if errorlevel 44 goto fail','if not errorlevel 43 goto fail');
+} else {
+    files.push({name:'MODULE.TW',data:read('src/frontend/module.tw')});
+}
+for (const mode of emit ? '' : order) {
     const exe = timed ? 'build/BENCH'+mode+'.EXE' :
         (mode==='C' ? 'tests/fixtures/TWC05.EXE' : 'bootstrap/TWC.EXE');
     files.push({name:mode+'.EXE',data:read(exe)});
@@ -80,7 +95,8 @@ const box = spawn(process.env.BOX86, ['-P',vm,'-L',path.join(vm,'log.txt')],{std
 console.log(machine,variant,order,vm,'PID',box.pid);
 const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
 process.once('SIGINT',stop);
-const deadline = Date.now() + (xt ? 100000+190000*order.length : 30000+35000*order.length);
+const runs = emit ? 1 : order.length;
+const deadline = Date.now() + (xt ? 100000+190000*runs : 30000+35000*runs);
 let times = '';
 let result;
 try {
@@ -105,8 +121,16 @@ try {
     fs.unlinkSync(img);
 }
 const ticks = Object.fromEntries(times.trim().split(/\r?\n/).map(line=>line.split(' ')));
+if (emit) {
+    for (const [guest,host] of [['EMIT86.WAS','emit86.wasm'],['AFFINE.WAS','affine.wasm'],['OUT.BIN','affine.bin']]) {
+        const bytes = file(result,guest);
+        if (!bytes?.equals(read('build/'+host))) throw Error(guest+' mismatch');
+        console.log(guest,bytes.length,'bytes verified');
+    }
+    console.log('PASS guest ran emitted code: run(12) returned exit status 43');
+}
 const expected = read('bootstrap/module.wasm');
-for (const mode of order) {
+for (const mode of emit ? '' : order) {
     const output = file(result,mode+'.WAS');
     if (!output?.equals(expected)) throw Error(mode+' output mismatch');
     const total = ticks[mode+'1']-ticks[mode+'0'];

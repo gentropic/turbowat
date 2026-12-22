@@ -1,0 +1,302 @@
+// E08. Single-function Wasm to raw 8086, matching back.c mode 86.
+// Standalone E07 reader: first error wins, subranges cannot cross their parent.
+fn fail(code:i32) -> i32 {
+    if !load32(16) {
+        store32(16,code)
+        store32(28,load32(12)-load32(0))
+    }
+    return 0
+}
+
+fn read() -> i32 {
+    const p = load32(12)
+    let x = 0
+    if !load32(16) {
+        if p>=load32(24) { x = fail(2) }
+        else {
+            x = load8(p)
+            store32(12,p+1)
+        }
+    }
+    return x
+}
+
+fn expect(b:i32) -> i32 {
+    let z = 0
+    if read()!=b { z = fail(3) }
+    return z
+}
+
+// Multipliers replace variable left shifts. The fifth byte has only
+// four payload bits. Signed padding must replicate bit 31.
+fn leb(signed:i32) -> i32 {
+    let x = 0
+    let scale = 1
+    let b = 0
+    let i = 0
+    let more = 1
+    let high = 0
+    while more & !load32(16) {
+        b = read()
+        i = i+1
+        more = b>=128
+        x = x+(b&127)*scale
+        if i==5 {
+            high = b&120
+            if more | (!signed & (b>15)) |
+               (signed & (high!=0) & (high!=120)) { x = fail(4) }
+        }
+        scale = scale*128
+    }
+    if signed & ((b&64)!=0) & (i<5) { x = x-scale }
+    return x
+}
+
+fn bounded(limit:i32) -> i32 {
+    let x = leb(0)
+    if (x<0) | (x>limit) { x = fail(5) }
+    if load32(16) { x = 0 }
+    return x
+}
+
+// Enter a subrange only after validating it against its parent.
+fn region() -> i32 {
+    const size = leb(0)
+    const p = load32(12)
+    let z = 0
+    if (size<0) | (size>load32(24)-p) { z = fail(6) }
+    if !load32(16) { store32(24,p+size) }
+    return z
+}
+
+fn leave(parent:i32) -> i32 {
+    let z = 0
+    if load32(12)!=load32(24) { z = fail(6) }
+    store32(24,parent)
+    return z
+}
+
+fn section(id:i32) -> i32 {
+    const z = expect(id)
+    return region()
+}
+
+fn header(end:i32) -> i32 {
+    let z = expect(0)
+    let i = 0
+    let a = 0
+    let seen = 0
+    z = expect(97)
+    z = expect(115)
+    z = expect(109)
+    z = expect(1)
+    z = expect(0)
+    z = expect(0)
+    z = expect(0)
+    z = section(1)
+    z = expect(1)
+    z = expect(96)
+    z = expect(1)
+    z = expect(127)
+    z = expect(1)
+    z = expect(127)
+    z = leave(end)
+    z = section(3)
+    z = expect(1)
+    z = bounded(0)
+    z = leave(end)
+    z = section(5)
+    if bounded(1)!=1 { z = fail(7) }
+    z = expect(1)
+    if bounded(2)!=2 { z = fail(7) }
+    if bounded(2)!=2 { z = fail(7) }
+    z = leave(end)
+    z = section(7)
+    if bounded(2)!=2 { z = fail(7) }
+    i = 0
+    while (i<2) & !load32(16) {
+        a = bounded(6)
+        if (a==6) & !(seen&1) {
+            z = expect(109)
+            z = expect(101)
+            z = expect(109)
+            z = expect(111)
+            z = expect(114)
+            z = expect(121)
+            z = expect(2)
+            z = bounded(0)
+            seen = seen+1
+        } else {
+            if (a!=3) | ((seen&2)!=0) { z = fail(7) }
+            z = expect(114)
+            z = expect(117)
+            z = expect(110)
+            z = expect(0)
+            z = bounded(0)
+            seen = seen+2
+        }
+        i = i+1
+    }
+    z = leave(end)
+    z = section(10)
+    z = expect(1)
+    return z
+}
+
+fn put(b:i32) -> i32 {
+    const p = load32(20)
+    let z = 0
+    if !load32(16) {
+        if p>=load32(4)+load32(8) { z = fail(12) }
+        else {
+            store8(p,b)
+            store32(20,p+1)
+        }
+    }
+    return z
+}
+
+// Instruction bytes are written in listing order. Immediates are little endian.
+fn pair(x:i32) -> i32 {
+    const z = put(x>>8)
+    return put(x)
+}
+
+fn four(x:i32) -> i32 {
+    const z = pair(x>>16)
+    return pair(x)
+}
+
+fn literal(x:i32) -> i32 {
+    let z = put(0xb8)
+    z = put(x)
+    z = put(x>>8)
+    z = put(0xba)
+    z = put(x>>16)
+    z = put(x>>24)
+    return pair(0x5250)
+}
+
+fn getslot(d:i32) -> i32 {
+    let z = pair(0xff76)
+    z = put(d+2)
+    z = pair(0xff76)
+    return put(d)
+}
+
+fn setslot(d:i32) -> i32 {
+    let z = four(0x585a8946)
+    z = put(d)
+    z = pair(0x8956)
+    return put(d+2)
+}
+
+fn frame(slots:i32) -> i32 {
+    // Push DX:AX, call over RET. Reserve slots and copy the argument.
+    let z = four(0x5250e801)
+    let i = 1
+    z = pair(0x00c3)
+    z = four(0x5589e583)
+    z = put(0xec)
+    z = put(4*slots)
+    z = getslot(4)
+    z = setslot(-4)
+    while i<slots {
+        z = literal(0)
+        z = setslot(-4*(i+1))
+        i = i+1
+    }
+    return z
+}
+
+fn binary(op:i32) -> i32 {
+    // Pop right into CX:BX and left into DX:AX.
+    let z = four(0x5b59585a)
+    if op==106 { z = four(0x01d811ca) } // ADD, ADC
+    if op==107 { z = four(0x29d819ca) } // SUB, SBB
+    if op==108 {
+        // Preserve both left words. Add the two low cross products
+        // to the high word of the low product, modulo 2^32.
+        z = four(0x5052f7e1)
+        z = four(0x89c158f7)
+        z = four(0xe301c158)
+        z = four(0xf7e301ca)
+    }
+    return pair(0x5250)
+}
+
+fn body() -> i32 {
+    const parent = load32(24)
+    let z = region()
+    let groups = bounded(24)
+    let slots = 1
+    let sp = 0
+    let op = 0
+    let d = 0
+    while (groups>0) & !load32(16) {
+        slots = slots+bounded(24-slots)
+        z = expect(127)
+        groups = groups-1
+    }
+    z = frame(slots)
+    while (op!=11) & !load32(16) {
+        op = read()
+        if (op==32) | (op==33) {
+            d = -4*(bounded(slots-1)+1)
+            if op==32 {
+                sp = sp+1
+                z = getslot(d)
+            } else {
+                if !sp { z = fail(9) }
+                sp = sp-1
+                z = setslot(d)
+            }
+        } else {
+            if op==65 {
+                sp = sp+1
+                z = literal(leb(1))
+            } else {
+                if (op>=106) & (op<=108) {
+                    if sp<2 { z = fail(9) }
+                    sp = sp-1
+                    z = binary(op)
+                } else {
+                    if op!=11 { z = fail(8) }
+                }
+            }
+        }
+        if sp>64 { z = fail(9) }
+        if sp>load32(32) { store32(32,sp) }
+    }
+    if sp!=1 { z = fail(9) }
+    z = leave(parent)
+    // Pop DX:AX, restore SP and BP, return and discard four argument bytes.
+    z = four(0x585a89ec)
+    return four(0x5dc20400)
+}
+
+export fn run(n:i32) -> i32 {
+    const src = load32(0)
+    const out = load32(4)
+    const cap = load32(8)
+    const end = src+n
+    let z = 0
+    let result = 0
+    store32(12,src)
+    store32(16,0)
+    store32(20,out)
+    store32(24,end)
+    store32(28,0)
+    store32(32,0)
+    if (src<36) | (src>131072) | (n<0) | (n>131072-src) |
+       (out<36) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
+       ((src<out+cap) & (out<end)) { z = fail(1) }
+    if !load32(16) { z = header(end) }
+    if !load32(16) { z = body() }
+    z = leave(end)
+    if load32(12)!=end { z = fail(6) }
+    result = load32(20)-out
+    if load32(16) { result = -load32(16) }
+    else { store32(28,n) }
+    return result
+}

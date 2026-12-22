@@ -2,9 +2,13 @@
 
 The [first seven experiments](docs/HISTORY.md) established a self-reproducing frontend, native x86 targets and a Wasm decoder written in TurboWAT. The next question is how much of the native backend we can move into TurboWAT without losing the small-host properties.
 
-## Next experiment · E08
+## E08 · First native emitter
 
-Generate an 8086 function from Wasm using an emitter written in TurboWAT. A straight-line integer function is enough to demonstrate the path. Compare the bytes with a known backend mode and check that the result agrees with Wasm execution.
+The [8086 emitter](src/backend/emit86.tw) handles one straight-line i32 function. The [E08 results](docs/design/E08.md) include byte comparisons with the C backend and an emulated XT run.
+
+## Proposed next experiment · E09
+
+Extend the single-function emitter to checked memory access and structured control flow. Exercise both sides of the 64 KiB page boundary and compare loop results against V8. Track the storage cost of branch fixups before adding multiple functions.
 
 ## Beyond E08
 
