@@ -31,6 +31,13 @@ def cross(tmp_path):
     target = run('C', 'A.TW', 'A.WAS')
     assert target == stage('twc.js', affine)
     assert run('E', 'A.WAS', 'A.BIN') == stage('emit64.js', target)
+    # Force backwards patching across many output blocks and input refills.
+    for name, src in [('MOD', 'src/frontend/module.tw'), ('SELF', 'src/backend/emit64.tw')]:
+        source = (ROOT/src).read_bytes()
+        (tmp_path/f'{name}.TW').write_bytes(source)
+        target = run('C', f'{name}.TW', f'{name}.WAS')
+        assert target == stage('twc.js', source)
+        assert run('E', f'{name}.WAS', f'{name}.BIN') == stage('emit64.js', target)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-# Where things stand after E22
+# Where things stand after E23
 
 The frontend in [module.tw](../src/frontend/module.tw) can compile its own source. The decoder in [decode.tw](../src/backend/decode.tw) can inspect the resulting module and its own binary. Both use the same 28 Wasm opcodes.
 
@@ -20,7 +20,7 @@ The [E20 compiler loader](experiments/E20.md) selects scratch storage from the r
 
 [The E21 trials](experiments/E21.md) booted MS-DOS 2.00 in 86Box. The standard loader passed on a 64 KiB XT. A 17 KiB code slot reduced TWC to 23,408 bytes and allowed the full rebuild on a 48 KiB IBM PC. Check the 590 bytes of remaining code space when changing the compiler.
 
-[E22](design/E22.md) adds a single-function x86-64 emitter in TurboWAT. Its streaming variant runs under the guarded 8086 DOS loader. Use the C seed's `64` mode for byte comparisons and V8 for execution checks as the profile grows. The first outputs need a System V caller.
+[E23](design/E23.md) extends the [x86-64 emitter](../src/backend/emit64.tw) to the bootstrap profile. The native frontend and emitter reproduce five tools on Linux. The guarded DOS cross-build produces the same 20,660-byte frontend and 12,994-byte emitter. The raw images require a System V caller. Standalone Linux packaging is next.
 
 The earlier timing work measured a different workload. In the [86Box benchmark](experiments/E07.6.md), the dense frontend took about 2.5% longer than compact to compile itself on an emulated XT, excluding disk I/O. Its DOS executable is about half the size. Physical hardware timing is still an open question.
 

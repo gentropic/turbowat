@@ -62,9 +62,12 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 [The TurboWAT emitter](docs/design/E22.md) produces raw x86-64 arithmetic functions. The 8086 cross-build fits the guarded 4 KiB data budget. Native Linux calls match Wasm.
 
+## E23 · Rebuild the tools on x86-64
+
+[The native frontend and emitter](docs/design/E23.md) reproduce five x86-64 tool images. The guarded 8086 cross-build generates identical frontend and emitter images with 4 KiB of data.
+
 ## Next experiments
 
-- **E23.** Extend the emitter to structured control flow, checked memory and direct calls.
 - **E24.** Package code as a standalone Linux ELF executable.
 - **E25.** Build it on the 48 KiB PC and run it on the Linux lab.
 - **E26.** Compare program execution speed across compilers separately from build time.

@@ -37,10 +37,11 @@ node tools/twc.js < examples/sum.tw | node tools/emit86.js > build/sum.bin
 
 The 243-byte result is a callable image for the [test harness](tests/native/check.py). It needs a caller to supply the argument in DX:AX. For a multi-function example, try [calls.tw](examples/calls.tw). The [E10 guide](docs/design/E10.md) explains the calling convention.
 
-For a first [x86-64 example](docs/design/E22.md), try a single arithmetic function. The result is a 60-byte System V callable image and needs a caller.
+The [x86-64 emitter](docs/design/E23.md) handles the same bootstrap programs, including its own source. It produces raw code for a System V caller. Try the 60-byte arithmetic example or the 284-byte example with calls and a loop.
 
 ```sh
 node tools/twc.js < examples/affine.tw | node tools/emit64.js > build/affine64.bin
+node tools/twc.js < examples/calls.tw | node tools/emit64.js > build/calls64.bin
 ```
 
 ## Build the DOS toolchain

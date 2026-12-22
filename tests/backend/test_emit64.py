@@ -1,4 +1,4 @@
-"""E22. Only execute code produced from trusted arithmetic fixtures."""
+"""E22–23. Only execute code produced from trusted local fixtures."""
 import os
 import platform
 import shutil
@@ -8,7 +8,12 @@ import sys
 import pytest
 
 from build18 import ROOT, stage
-from check import ZERO
+from check import TRAP, ZERO
+from test05 import host, input_memory
+from test07 import wrap
+import test08
+import test09
+import test10
 
 pytestmark = pytest.mark.backend
 AFFINE = (ROOT/'examples/affine.tw').read_bytes()
@@ -30,28 +35,101 @@ def test_small_cross_build():
     subprocess.run([sys.executable, ROOT/'tests/native/cross22.py'], check=True)
 
 
-@pytest.mark.linux
-@pytest.mark.skipif(platform.system() != 'Linux' or platform.machine() != 'x86_64',
-                    reason='requires native Linux x86-64')
-@pytest.mark.parametrize('source', [
-    AFFINE,
-    b'export fn run(n:i32) -> i32 { let t = 7-n n = t*n return n-3 }',
-    b'export fn run(n:i32) -> i32 { return -1 }',
-])
-def test_native(tmp_path, source):
-    def call(*args, data=b''):
-        return subprocess.check_output(args, cwd=tmp_path, input=data, timeout=30)
+@pytest.fixture
+def native(tmp_path):
+    if platform.system() != 'Linux' or platform.machine() != 'x86_64':
+        pytest.skip('requires native Linux x86-64')
+    emitter = tmp_path/'emit64.wasm'
+    emitter.write_bytes(stage('twc.js', (ROOT/'src/backend/emit64.tw').read_bytes()))
 
-    wasm = stage('twc.js', source)
-    (tmp_path/'test.wasm').write_bytes(wasm)
-    image = stage('emit64.js', wasm)
+    def call(*args, data=b''):
+        subprocess.run(args, cwd=tmp_path, input=data, capture_output=True, check=True, timeout=30)
+
     call('gcc', '-std=c99', ROOT/'seed/back.c', '-o', 'back')
-    call('./back', '64', 'reference.bin', data=wasm)
-    assert image == (tmp_path/'reference.bin').read_bytes()
-    (tmp_path/'image.bin').write_bytes(image)
+    call('gcc', '-c', ROOT/'tests/native/driver.c', '-o', 'driver.o')
     (tmp_path/'wrap.S').write_text(
         '.text\n.globl tw_run\ntw_run:\n.incbin "image.bin"\n.section .note.GNU-stack,"",@progbits\n')
-    call('gcc', ROOT/'tests/native/driver.c', 'wrap.S', '-o', 'native')
-    for n in (0, 1, 12, 0x7fffffff, 0x80000000, 0xffffffff):
-        expected = call('node', ROOT/'tools/runner.js', 'test.wasm', str(n), data=ZERO)
-        assert call('./native', str(n), data=ZERO) == expected
+
+    def translate(label, wasm, *, stem='case'):
+        image = stage('emit64.js', wasm, emitter)
+        call('./back', '64', 'reference.bin', data=wasm)
+        assert image == (tmp_path/'reference.bin').read_bytes(), label
+        (tmp_path/'image.bin').write_bytes(image)
+        module = tmp_path/(stem+'.wasm')
+        module.write_bytes(wasm)
+        binary = tmp_path/(stem+'.native')
+        call('gcc', 'driver.o', 'wrap.S', '-o', binary)
+
+        def run(n, memory):
+            expected = host(['node', ROOT/'tools/runner.js', module], n, memory)
+            actual = host([binary], n, memory)
+            assert actual == expected, (label, n)
+            return actual
+
+        return image, run
+    return translate
+
+
+@pytest.mark.linux
+def test_native(native):
+    programs = cases = traps = 0
+
+    def fixtures():
+        for source in (b'export fn run(n:i32) -> i32 { let t = 7-n n = t*n return n-3 }',
+                       b'export fn run(n:i32) -> i32 { return -1 }'):
+            yield source.decode(), stage('twc.js', source), test08.VALUES, ZERO
+        # Both displacements exceed 16 bits signed on x86-64.
+        loop = '02400340 2000 450d01 ' + '20002100'*5000 + '41002100 0c00 0b0b 2000'
+        yield 'long branches', wrap(bytes.fromhex(loop)), [0, 1], ZERO
+        for label, wasm in test08.fixtures():
+            yield label, wasm, test08.VALUES, ZERO
+        for label, wasm, inputs in test09.fixtures():
+            yield label, wasm, inputs, test09.MEM
+        for label, wasm in test10.fixtures():
+            inputs = [0, 1, 12, 300, -1] if label == 'calls' else test09.EDGES
+            yield label, wasm, inputs, ZERO
+
+    for label, wasm, inputs, memory in fixtures():
+        _, run = native(label, wasm)
+        programs += 1
+        for n in inputs:
+            result, after = run(n, memory)
+            cases += 1
+            if result == TRAP:
+                traps += 1
+                # In the nested call fixture the first store precedes a failing one.
+                if label != 'memory':
+                    assert after == memory, (label, n)
+            if label == 'calls' and n == 12:
+                assert result == 132
+    assert traps > 0
+    print(programs, 'programs,', cases, 'calls,', traps, 'traps')
+
+
+@pytest.mark.linux
+def test_native_bootstrap(native):
+    sources = {'module': 'frontend', 'emit64': 'backend', 'emit86': 'backend',
+               'pack86': 'backend', 'decode': 'backend'}
+    tools = {}
+    for name, folder in sources.items():
+        source = (ROOT/f'src/{folder}/{name}.tw').read_bytes()
+        wasm = stage('twc.js', source)
+        image, run = native(name, wasm, stem=name)
+        tools[name] = (source, wasm, image, run)
+    assert tools['module'][1] == (ROOT/'bootstrap/module.wasm').read_bytes()
+
+    def apply(name, data):
+        size, after = tools[name][3](len(data), input_memory(data))
+        assert 0 < size <= 65536
+        return after[65536:65536+size]
+
+    for name, (source, wasm, image, _) in tools.items():
+        rebuilt = apply('module', source)
+        assert rebuilt == wasm, name
+        assert apply('emit64', rebuilt) == image, name
+        print(name, len(image), 'bytes')
+    assert apply('decode', tools['emit64'][1]) == stage('decode.js', tools['emit64'][1])
+    example = apply('module', AFFINE)
+    assert apply('emit86', example) == stage('emit86.js', example)
+    raw = apply('emit86', tools['module'][1])
+    assert apply('pack86', raw) == stage('pack86.js', raw)
