@@ -13,6 +13,6 @@ The first eight commits reconstruct the published experiment snapshots from thei
 | E06 | Shrink 8086 code and link multiple DOS code segments | 104 |
 | E07 | Decode the Wasm bootstrap profile in TurboWAT | 130 |
 
-The historical snapshots include their shipped binaries, reports and demos. An earlier file missing from a later release can be recovered from the corresponding tag. For example, use `git show E02:viewer.py`. Use `git diff E05 E06 -- back.c` to inspect the new 8086 code generation. The latest release's SHA256SUMS covers the released files only.
+The historical snapshots include their shipped binaries, reports and demos. An earlier file missing from a later release can be recovered from the corresponding tag. For example, use `git show E02:viewer.py`. Use `git diff E05 E06 -- back.c` to inspect the new 8086 code generation. On main, the E07 release README is now E07.md. Its filename in SHA256SUMS changed accordingly. The manifest covers the release files only.
 
-A full Git bundle can be restored with `git clone TurboWAT-E07.bundle turbowat`. The bundle is a point-in-time backup. The repository has no hosted upstream.
+The release tags are immutable snapshots. The handoff bundle also includes the repository documentation on main.

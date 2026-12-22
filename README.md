@@ -1,57 +1,38 @@
-# TurboWAT E07 · A Wasm decoder written in TurboWAT
+# TurboWAT
 
-Open **TurboWAT-E07.html** offline. The initial module is the compiler frontend. Select **E07 · Decoder** to inspect the decoder itself. Select a function or a caller to follow the call graph. Save report writes the same hexadecimal text format as the DOS filter. Open .wasm accepts the E05 import-free subset, including the output of the E05 editor. Only the embedded decoder is executed.
+Could an IBM XT compile software for a modern workstation?
 
-**decode.tw** is the implementation. It reads the input once, checks the supported structure, tracks the i32 operand stack and control frames, and emits call sites, function records, opcode counts and module totals. **DESIGN.md** documents the profile, layout, report and evidence. **TurboWAT-0.7.md** is the broader design draft. E06.md and E06-DESIGN.md cover the existing C backend. The E07 decoder emits analysis records. Native instruction generation remains in back.c.
+TurboWAT is an experimental systems language and compiler suite built around that question. The frontend translates a small, statically typed language into standard WebAssembly. A separate backend translates Wasm into native machine code.
 
-## Use the decoder with Node
+**The frontend can rebuild itself.** Under DOSBox, the 15,600-byte DOS compiler produces the same 6,132-byte Wasm frontend as the desktop seed. The native generator is still written in C. [What works today](HANDOFF.md) · [Where this is going](ROADMAP.md)
 
-No installation beyond Node is required for this path. Run from the extracted directory.
+## Try it offline
 
-```sh
-node decode.js < module.wasm > frontend.txt
-node decode.js < decode.wasm > self.txt
-cmp frontend.txt frontend.rpt
-cmp self.txt decoder.rpt
-```
+Open [the compiler](TurboWAT-E05.html) from a local checkout. Choose **Rebuild compiler** to compile the embedded source twice and compare each generation with the original. Edit a program, run it and save the resulting Wasm.
 
-The last frontend line is `M 4 1F BE6 C2 8F 5 8`. In decimal that is four types, 31 functions, 3,046 instructions, 194 direct calls, 143 memory operations, five operand slots and eight control frames at peak.
+Open [the inspector](TurboWAT-E07.html) to explore that file, the frontend or the decoder itself. The inspector reads the selected module as data.
 
-## Use the DOS distribution
+## Compile a program
 
-Extract TW07DOS.zip into a writable directory and use binary transfers. Redirect ordinary files. Choose fresh destinations as the shell truncates them before execution.
-
-```bat
-TWC < DECODE.TW > NEW.WAS
-TWD < NEW.WAS > SELF.TXT
-TWD < MODULE.WAS > FRONT.TXT
-```
-
-NEW.WAS matches DECODE.WAS. SELF.TXT and FRONT.TXT should match DECODER.RPT and FRONTEND.RPT in binary mode. Discard output on nonzero exit. Names ending in WAS contain standard Wasm. TWC.EXE compiles to Wasm and TWD.EXE reads Wasm. Producing a new DOS executable still needs the host backend.
-
-## Rebuild
-
-On Linux x86-64 use GCC, GNU binutils, Python 3 and Node. The release includes the frontend module. No package manager is needed to rebuild these outputs.
+With Node.js and a shell that supports binary redirection, run these commands from the repository root.
 
 ```sh
-sha256sum -c SHA256SUMS
-gcc -Os -std=c99 back.c -o back
-python3 build07.py
-python3 demo07.py
-sha256sum -c SHA256SUMS
+node twc.js < sum.tw > sum.wasm
+node -e 'const m = new WebAssembly.Module(require("fs").readFileSync("sum.wasm")); console.log(new WebAssembly.Instance(m).exports.run(12))'
 ```
 
-build07.py invokes the TurboWAT frontend through twc.js, generates four raw native images, builds TWD.EXE and refreshes the reference reports. The .bin images use check.py's private harness ABI.
+[sum.tw](sum.tw) adds the first 12 odd numbers and prints `144` through the host. No package installation is needed.
 
-## Tests
+## Find your way around
 
-Use trusted fixtures for the native harness. The E07 differential suite needs unicorn 2.1.4 and WABT 1.0.37 wasm-objdump. Override OBJDUMP_WASM if needed. The DOS test uses DOSBox 0.74-3 and Unicorn's Python bindings through check.py. Browser tests use Playwright and a local Chromium. Set DOSBOX and CHROMIUM to executable paths as needed. Keep Python assertions enabled.
+| Question | Start here |
+|---|---|
+| How do I rebuild from source? | [Bootstrap](BOOTSTRAP.md) |
+| What can I write today? | [Implemented language](E05-DESIGN.md) and [design draft](TurboWAT-0.7.md) |
+| How does the 8086 backend work? | [Native code and segmentation](E06-DESIGN.md) |
+| How do I build and test the decoder? | [E07 guide](E07.md) and [decoder design](DESIGN.md) |
+| How did we get here? | [Release history](HISTORY.md) |
 
-```sh
-python3 test07.py
-python3 testdos07.py
-node mutate07.js
-CHROMIUM=/path/to/chromium python3 browser07.py
-```
+The native test harness executes machine code. Use trusted fixtures. The decoder accepts a restricted Wasm profile.
 
-The corresponding logs are tests07.txt, dos07.txt, mutations07.txt and browser07.txt. Existing compiler and backend releases are included as historical snapshots. Use the E07 build commands above to reproduce this release.
+A Geoscientific Chaos Union project. The license is still undecided.
