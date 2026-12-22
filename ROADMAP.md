@@ -88,7 +88,11 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 ## E29 · Checked byte accesses
 
-[Byte loads and stores](docs/experiments/E29.md) avoid saving DS and reuse DX:AX in `-O2`. Next, investigate stores of literal values in sieve. Keep the offset carry trap, both page checks and the dense rebuild budget.
+[Byte loads and stores](docs/experiments/E29.md) avoid saving DS and reuse DX:AX in `-O2`.
+
+## E30 · Literal byte stores
+
+[Direct immediate stores](docs/experiments/E30.md) remove 48,480 bytes of stack traffic per sieve run. The next candidate is a comparison consumed by a branch. Measure the effect on ordinary loops alongside compiler size and rebuild cost.
 
 ## Workstation direction
 

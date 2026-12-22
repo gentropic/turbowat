@@ -189,6 +189,14 @@ const supported = new Set([2,4,5,11,12,16,32,33,40,45,54,58,65,69,
 for (let op=0; op<256; op++) {
     if (!supported.has(op)) compact(wrap([op]),8,65536,'-O2');
 }
+// The immediate follows the checked MOV, including the page-one prefix.
+const store = '2000 417f 3a0000 2000';
+const storeSize = fast(store);
+assert.equal(word(32),2);
+assert.ok(ram.subarray(65536,65536+storeSize).includes(hex('93 09d2 7405 4a 7401 cc 26 c607 ff')));
+for (let i=0; i<storeSize; i++) fast(store,12,i);
+fast('4100 3a0000',9);
+fast('2000 4100 3a0100',5);
 fast('2000 2d0100',5);
 fast('2000 4101 3a00808008',5);
 const loadSize = fast('2000 2d0000');

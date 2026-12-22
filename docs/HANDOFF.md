@@ -1,8 +1,8 @@
-# Where things stand after E29
+# Where things stand after E30
 
 The frontend in [module.tw](../src/frontend/module.tw) can compile its own source. The decoder in [decode.tw](../src/backend/decode.tw) can inspect the resulting module and its own binary. Both use the same 28 Wasm opcodes.
 
-[emit86.tw](../src/backend/emit86.tw) emits baseline, compact, dense and optimized 8086 images. [pack86.tw](../src/backend/pack86.tw) wraps a trusted filter in a DOS executable. Run `node tools/build11.js -Oz` to build the [dense toolchain](design/E13.md) from the saved Wasm frontend. Its three executables total 32,768 bytes.
+[emit86.tw](../src/backend/emit86.tw) emits baseline, compact, dense and optimized 8086 images. [pack86.tw](../src/backend/pack86.tw) wraps a trusted filter in a DOS executable. Run `node tools/build11.js -Oz` to build the [dense toolchain](design/E13.md) from the saved Wasm frontend. Its three executables total 32,720 bytes.
 
 The original three modes reproduced the toolchain and ran the rebuilt tools on the [emulated XT](experiments/E14.md). The dense run finished in 306.59 guest seconds including disk I/O. [back.c](../seed/back.c) remains the independent reference and supplies the segmented mode.
 
@@ -28,7 +28,9 @@ The [E20 compiler loader](experiments/E20.md) selects scratch storage from the r
 
 [E28](experiments/E28.md) keeps one operand in DX:AX and addresses arguments in place. All four kernels took 11–35% less time than E27 on the emulated XT.
 
-[E29](experiments/E29.md) uses an ES prefix for page-one byte accesses in `-O2`. Sort took 19.1% less time and sieve 5.2% less than E28. The streaming emitter has 886 bytes free in its 16 KiB code slot. Keep the small rebuild on `-Oz`. Use the additional TWE2.EXE loader for optimized output from that same dense emitter.
+[E29](experiments/E29.md) uses an ES prefix for page-one byte accesses in `-O2`. Sort took 19.1% less time and sieve 5.2% less than E28.
+
+[E30](experiments/E30.md) emits literal byte stores directly and reduced sieve time by 10.9%. The streaming emitter has 940 bytes free in its 16 KiB code slot. Compiling the resident emitter source in the E15 packed replay leaves 215 data bytes free. Keep the small rebuild on `-Oz`. Use the additional TWE2.EXE loader for optimized output from that same dense emitter.
 
 The earlier timing work measured a different workload. In the [86Box benchmark](experiments/E07.6.md), the dense frontend took about 2.5% longer than compact to compile itself on an emulated XT, excluding disk I/O. Its DOS executable is about half the size. Physical hardware timing is still an open question.
 

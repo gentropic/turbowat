@@ -53,6 +53,16 @@ def cases():
             return load8(n)*256+load8(n^65536)
         }
     """), [0, 65535, 65536, 131071, 131072, -1]
+    # Preserve an older result under a literal address and a folded value.
+    yield 'literal pair over live top', wrap(bytes.fromhex(
+        '2000 4104 41ff01 4102 6a 3a0000 4104 2d0000 6a')), EDGES
+    yield 'stack address', wrap(bytes.fromhex(
+        '2000 4100 2100 4101 3a0000 2000')), EDGES
+    for x in (-1, 0, 1, 256, 0x12345678):
+        for offset in (0, 1, 65536, 131071):
+            arg = bytes([0])+leb(offset)
+            code = get+const(x)+bytes([58])+arg+get+bytes([45])+arg
+            yield f'store8 {x}+{offset}', wrap(code), [0, 65535, 65536, 131071, 131072, -1]
     yield from memory_cases()
     for name, wasm in calls():
         yield name, wasm, [0, 12, -1]
