@@ -10,5 +10,16 @@ __pycache__/
 /.venv/
 .pytest_cache/
 
+# Local coding assistant instructions and settings, including nested copies.
 [Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
 [Pp][Hh][Ii][Ll][Oo][Ss][Oo][Pp][Hh][Yy].[Mm][Dd]
+[Cc][Ll][Aa][Uu][Dd][Ee].[Mm][Dd]
+AGENTS.override.md
+CLAUDE.local.md
+GEMINI.md
+.agents/
+.claude/
+.codex/
+.cursor/
+.cursorrules
+.github/copilot-instructions.md
