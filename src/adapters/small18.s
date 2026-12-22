@@ -64,6 +64,9 @@ bad_load:
     mov ax,0x4cfe
     int 0x21
 filename:
+    .ifdef system_drive
+    .ascii "A:\\"
+    .endif
     .ascii "TW"
     .byte tool,46,66,73,78,0
 loaded:

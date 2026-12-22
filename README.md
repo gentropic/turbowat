@@ -69,6 +69,8 @@ All standard modes check memory bounds. The [E33 experiment](docs/experiments/E3
 
 The [experimental small DOS build](docs/experiments/E18.md) rebuilt its three dense filters with **4 KiB of data RAM**. With [DOS version detection](docs/experiments/E20.md), its largest process reserves **24,432 bytes** including code space, loader, stack and program prefix. DOS and its environment need additional memory. These loaders use separate BIN files and require a trusted working directory. On one 360 KiB floppy the rebuild passed with [176 KiB on FreeDOS](docs/experiments/E19.md) and [64 KiB on MS-DOS 2.00](docs/experiments/E21.md) in an emulated XT. A smaller compiler code reservation brought the MS-DOS 2.00 rebuild down to **48 KiB total** on an emulated IBM PC.
 
+With [two 360 KiB drives](docs/experiments/E34.md), the same 48 KiB PC rebuilt all three tools on B: and used them to produce a DOS compiler. The system disk in A: stayed byte-identical. The work disk had **184 KiB free** after the rebuild.
+
 ## Working on the compiler
 
 Start at [module.tw](src/frontend/module.tw) for the frontend or [decode.tw](src/backend/decode.tw) for the decoder. The [C seed](seed/) and [bootstrap binaries](bootstrap/) give independent starting points. Platform adapters live in [src/adapters/](src/adapters/).

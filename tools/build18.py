@@ -13,7 +13,7 @@ TOOLS = {'C': ('twc', 2672, 2624, 18), 'E': ('emit86', 608, 592, 16),
 STACK = 1024
 
 
-def loader(tool, budget, *, small_code=False, speed_output=False):
+def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False):
     if budget not in (4, 8, 16, 32, 64):
         raise ValueError('unsupported data budget in KiB')
     _, base, slot, capacity = TOOLS[tool]
@@ -21,6 +21,8 @@ def loader(tool, budget, *, small_code=False, speed_output=False):
         capacity = 17
     with TemporaryDirectory() as wd:
         opts = []
+        if system_drive:
+            opts.extend(['--defsym', 'system_drive=1'])
         if speed_output:
             if tool != 'E':
                 raise ValueError('only the emitter selects output mode')

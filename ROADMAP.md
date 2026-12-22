@@ -104,7 +104,11 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 ## E33 · Bounds check costs
 
-[Paired XT measurements](docs/experiments/E33.md) found a small speedup for upper-page scratch buffers and none on the original kernels. Keep the checked emitter as the default. The next proposed experiment is a dual-floppy development environment with a separate work disk.
+[Paired XT measurements](docs/experiments/E33.md) found a small speedup for upper-page scratch buffers and none on the original kernels. Keep the checked emitter as the default.
+
+## E34 · Two floppy drives
+
+The [48 KiB DOS workstation](docs/experiments/E34.md) keeps the system and seed tools on A: and rebuilds on B:. All nine outputs matched and the system disk stayed unchanged.
 
 ## Workstation direction
 

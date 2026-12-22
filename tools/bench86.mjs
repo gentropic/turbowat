@@ -17,7 +17,8 @@ const study = order==='speed-calls';
 const speed = bounds || order==='speed' || reverse || study;
 const bench = bounds ? 'build/e33/timing/' : study ? 'build/e26/calls/' : 'build/e26/';
 const cross = order==='linux64';
-const tight = cross || order==='dos2-17';
+const dual = order==='dual';
+const tight = dual || cross || order==='dos2-17';
 const dos2 = speed || tight || order==='dos2' || order==='probe2';
 const probe = order==='probe' || order==='probe2';
 const small = order==='small' || probe || dos2;
@@ -30,7 +31,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -88,11 +89,12 @@ files.push({name:'TICK.COM',data:dos2?Buffer.from('30e4cd1a89168000890e8200ba800
 const batch = dos2 ? ['TICK BOOT'] : ['@echo off','TICK BOOT'];
 const examples = small ? [] : calls || bootstrap ? [['CALLS',132]] : [['AFFINE',43],['SUM',144]];
 const outputs = [];
+const work = [];
 const cases = speed ? JSON.parse(read(bench+'cases.json')) : [];
 const stub = Buffer.from('31d2b80c00e80400b44ccd21','hex');
 if (small) {
     files.push({name:'MEM.COM',data:read(dos2?'build/MEM2.COM':'build/e18/MEM.COM')});
-    batch.push('MEM >RAM.BIN','if errorlevel 1 goto fail','TICK READY');
+    batch.push(dual?'MEM >B:RAM.BIN':'MEM >RAM.BIN','if errorlevel 1 goto fail','TICK READY');
     if (speed) {
         if (!cases.length) throw Error('No benchmarks');
         for (const {stem} of reverse ? [...cases].reverse() : cases) {
@@ -128,6 +130,23 @@ if (small) {
                          [guest+'.ELF','build/e24/'+exe]);
             batch.push('TICK '+guest);
         }
+    } else if (dual) {
+        const stage = (disk,drive,name) => disk.push({name,data:read('build/e34/'+drive+'/'+name)});
+        for (const key of 'CEP') {
+            const tool = 'TW'+key;
+            for (const name of [tool+'.EXE',tool+'.BIN','NEW'+key+'.EXE']) stage(files,'A',name);
+            stage(work,'B',tool+'.TW');
+            outputs.push([tool+'.WAS','build/e18/'+tool+'.WAS'],[tool+'.BIN','build/e18/'+tool+'.BIN']);
+        }
+        stage(work,'B','MOD.TW');
+        stage(files,'A','REBUILD.BAT');
+        const lines = read('build/e34/A/REBUILD.BAT').toString('ascii').split('\r\n');
+        for (const line of lines) {
+            if (line==='echo Rebuild complete') break;
+            batch.push(line.replace(/^rem NEW/, 'TICK NEW'));
+        }
+        outputs.push(['MOD.WAS','bootstrap/module.wasm'],['MOD.BIN','tests/fixtures/module86d.bin'],
+                     ['MOD.EXE','build/e13/TWC.EXE']);
     } else if (!probe) {
         for (const key of 'CEP') {
             const tool = 'TW'+key;
@@ -207,7 +226,7 @@ if (dos2) {
         if (!batch[i].startsWith('TICK ')) continue;
         const stamp = batch[i].slice(5);
         stamps.push(stamp);
-        batch[i] = 'TICK >'+stamp+'.TIM';
+        batch[i] = (dual?'A:TICK >B:':'TICK >')+stamp+'.TIM';
     }
 }
 files.push({name:'AUTOEXEC.BAT',data:Buffer.from(batch.join('\r\n'))});
@@ -220,6 +239,12 @@ if (dos2) {
 }
 const vm = fs.mkdtempSync(path.join(os.tmpdir(),'tw86-'));
 const img = path.join(vm,'bench.img');
+const outputImage = dual ? path.join(vm,'work.img') : img;
+if (dual) {
+    const disk = makeFloppy('360',work,{label:'TWWORK'});
+    fs.writeFileSync(outputImage,disk);
+    console.log('Initial B: bytes',allocation(disk));
+}
 const cfg = path.join(vm,'86box.cfg');
 fs.mkdirSync(path.join(vm,'nvr'));
 if (!xt) fs.writeFileSync(path.join(vm,'nvr/asus386.nvr'),load('test/86box/asus386.nvr'));
@@ -230,7 +255,7 @@ fs.writeFileSync(cfg,[
     'cpu_speed = '+(xt?4772728:33333333),'cpu_multi = 1','cpu_use_dynarec = 0',
     'mem_size = '+(xt?ram:4096),'[Video]','gfxcard = '+(xt?'cga':'vga'),
     '[Floppy and CD-ROM drives]','fdd_01_type = '+(xt?'525_2dd':'35_2hd'),
-    'fdd_01_fn = '+img,'fdd_02_type = none',''
+    'fdd_01_fn = '+img,...(dual?['fdd_02_type = 525_2dd','fdd_02_fn = '+outputImage]:['fdd_02_type = none']),''
 ].join('\n'));
 const started = Date.now();
 const box = spawn(process.env.BOX86, ['-P',vm,'-L',path.join(vm,'log.txt')],{stdio:'ignore'});
@@ -247,7 +272,7 @@ try {
         await sleep(1000);
         let text, disk;
         try {
-            disk = fs.readFileSync(img);
+            disk = fs.readFileSync(outputImage);
             if (dos2) {
                 text = '';
                 for (const stamp of stamps) {
@@ -273,14 +298,20 @@ try {
         if (/^(END|FAIL) /m.test(times)) break;
     }
     if (!/^END /m.test(times)) throw Error('incomplete guest run');
-    result = fs.readFileSync(img);
+    result = fs.readFileSync(outputImage);
 } finally {
     if (box.exitCode===null && box.signalCode===null) {
         const exited = once(box,'exit');
         stop();
         await exited;
     }
+    const unchanged = !dual || fs.readFileSync(img).equals(floppy);
     fs.unlinkSync(img);
+    if (dual) {
+        fs.unlinkSync(outputImage);
+        if (!unchanged) throw Error('System disk changed');
+        console.log('A: unchanged');
+    }
 }
 const ticks = Object.fromEntries(times.trim().split(/\r?\n/).map(line=>line.split(' ')));
 if (emit) {
