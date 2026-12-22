@@ -17,7 +17,8 @@ CASES = {'sum': 1024, 'calls': 1024, 'sieve': 1024, 'sort': 64}
 
 
 def answer(case, n):
-    if case == 'sum':
+    case = case.removesuffix('-high')
+    if case in ('sum', 'words'):
         return n*n
     if case == 'calls':
         return n*(n-1)
@@ -60,6 +61,21 @@ def kernels(folder, case, wasm, include_c):
     yield 'ASM', assemble(folder, 'hand.s', **{case.upper(): 1}), 0
 
 
+def bounds_variants(case):
+    # Same byte kernels on each page. Move only the three scratch bases.
+    base = case.removesuffix('-high')
+    if base == 'words':
+        text = (SRC/'words.tw').read_bytes()
+    else:
+        src = ROOT/'examples' if base in ('sum', 'calls') else SRC
+        text = (src/(base+'.tw')).read_bytes()
+    if case.endswith('-high'):
+        text = re.sub(rb'\b(255|256|257)\b', lambda m: str(65536+int(m[0])).encode(), text)
+    wasm = node('twc.js', text)
+    for options in [('-O2',), ('-O2', '--unchecked')]:
+        yield ' '.join(options), wasm, node('emit86.js', wasm, *options), 0
+
+
 def variants(folder, case, include_c, study):
     src = ROOT/'examples' if case in ('sum', 'calls') else SRC
     text = (src/(case+'.tw')).read_bytes()
@@ -82,15 +98,21 @@ def variants(folder, case, include_c, study):
             yield label, wasm, node('emit86.js', wasm, '-Os'), 0
 
 
-def build(out, include_c=True, study=False):
+def build(out, include_c=True, study=False, bounds=False):
     out.mkdir(exist_ok=True, parents=True)
     records = []
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        for case, n in CASES.items():
+        cases = dict(CASES)
+        if bounds:
+            cases['words'] = 256
+            for name in ('sieve', 'sort', 'words'):
+                cases[name+'-high'] = cases[name]
+        for case, n in cases.items():
             if study and case != 'calls':
                 continue
-            for mode, wasm, raw, entry in variants(folder, case, include_c, study):
+            rows = bounds_variants(case) if bounds else variants(folder, case, include_c, study)
+            for mode, wasm, raw, entry in rows:
                 module = folder/'case.wasm'
                 module.write_bytes(wasm)
                 inputs = [1, 2, 13, n]
@@ -157,8 +179,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='portable correctness tests only')
     parser.add_argument('--calls', action='store_true', help='isolate multiplication and call costs')
+    parser.add_argument('--bounds', action='store_true', help='E33 checked and unchecked pairs')
     args = parser.parse_args()
-    if args.calls:
+    if args.bounds:
+        build(ROOT/'build/e33/timing', bounds=True)
+    elif args.calls:
         build(ROOT/'build/e26/calls', study=True)
     elif args.check:
         with TemporaryDirectory() as folder:

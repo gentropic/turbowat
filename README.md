@@ -65,6 +65,8 @@ For [dense output](docs/design/E13.md), run `node tools/build11.js -Oz`. The thr
 
 To emit one dense module, use `node tools/emit86.js -Oz` on the desktop or `TWE -Oz` on DOS with redirected files. For optimized output, use `-O2` with either emitter. See [local arithmetic](docs/experiments/E32.md), [direct branches](docs/experiments/E31.md) and [literal stores](docs/experiments/E30.md). All four standard builds support all four modes.
 
+All standard modes check memory bounds. The [E33 experiment](docs/experiments/E33.md) adds `node tools/emit86.js -O2 --unchecked` and a separate DOS emitter for trusted programs with proven in-bounds accesses. Invalid addresses can silently corrupt memory. The original XT benchmarks showed no measurable speedup.
+
 The [experimental small DOS build](docs/experiments/E18.md) rebuilt its three dense filters with **4 KiB of data RAM**. With [DOS version detection](docs/experiments/E20.md), its largest process reserves **24,432 bytes** including code space, loader, stack and program prefix. DOS and its environment need additional memory. These loaders use separate BIN files and require a trusted working directory. On one 360 KiB floppy the rebuild passed with [176 KiB on FreeDOS](docs/experiments/E19.md) and [64 KiB on MS-DOS 2.00](docs/experiments/E21.md) in an emulated XT. A smaller compiler code reservation brought the MS-DOS 2.00 rebuild down to **48 KiB total** on an emulated IBM PC.
 
 ## Working on the compiler

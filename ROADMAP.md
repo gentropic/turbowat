@@ -100,7 +100,11 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 ## E32 · Arithmetic with locals
 
-[Direct local operands](docs/experiments/E32.md) reduce code size in all four XT kernels. The next proposed experiment is to isolate the cost of memory bounds checks. Keep the checked modes and the small DOS rebuild as controls.
+[Direct local operands](docs/experiments/E32.md) reduce code size in all four XT kernels.
+
+## E33 · Bounds check costs
+
+[Paired XT measurements](docs/experiments/E33.md) found a small speedup for upper-page scratch buffers and none on the original kernels. Keep the checked emitter as the default. The next proposed experiment is a dual-floppy development environment with a separate work disk.
 
 ## Workstation direction
 

@@ -13,7 +13,7 @@ function compile(name) {
 }
 
 module.exports = function filter(name, report, pathArg=process.argv[2], option) {
-    const tool = pathArg ? fs.readFileSync(pathArg) : compile(name);
+    const tool = Buffer.isBuffer(pathArg) ? pathArg : pathArg ? fs.readFileSync(pathArg) : compile(name);
     const {memory, run} = new WebAssembly.Instance(new WebAssembly.Module(tool)).exports;
     const bytes = new Uint8Array(memory.buffer);
     const header = new DataView(memory.buffer);

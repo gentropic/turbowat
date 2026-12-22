@@ -11,10 +11,11 @@ import {setTimeout as sleep} from 'node:timers/promises';
 const [machine, order='CD', argument, ...extra] = process.argv.slice(2);
 const calls = order==='calls';
 const bootstrap = order==='bootstrap';
-const reverse = order==='speed-reverse';
+const bounds = order==='bounds' || order==='bounds-reverse';
+const reverse = order==='speed-reverse' || order==='bounds-reverse';
 const study = order==='speed-calls';
-const speed = order==='speed' || reverse || study;
-const bench = study ? 'build/e26/calls/' : 'build/e26/';
+const speed = bounds || order==='speed' || reverse || study;
+const bench = bounds ? 'build/e33/timing/' : study ? 'build/e26/calls/' : 'build/e26/';
 const cross = order==='linux64';
 const tight = cross || order==='dos2-17';
 const dos2 = speed || tight || order==='dos2' || order==='probe2';
@@ -29,7 +30,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | linux64 KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
