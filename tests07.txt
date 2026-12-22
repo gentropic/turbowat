@@ -1,0 +1,38 @@
+decoder functions=17 calls=133 locals=21 depth=16 spool=3063 seeks=69 in=10603 out=3157
+ wasm sha256 1ec65b86efb33737c55c7c543f7937dc1d448196d5f844c22943ef6fcfb8af8f
+  64 local_bytes=1884 literal_bytes=1905 math_bytes=2027 inc_bytes=0 exit_bytes=119 control_bytes=852 wraps=0 shared=0 locals=471 constants=381 maths=254 operands=4 depth=8 fused=0 calls=133 memory=82 prologue_bytes=822 call_bytes=798 memory_bytes=2385 seeks=484 in=3157 out=10792
+  86 local_bytes=3282 literal_bytes=3048 math_bytes=3916 inc_bytes=0 exit_bytes=136 control_bytes=780 wraps=0 shared=0 locals=471 constants=381 maths=254 operands=4 depth=8 fused=0 calls=133 memory=82 prologue_bytes=1318 call_bytes=665 memory_bytes=3736 seeks=484 in=3157 out=16881
+  86c local_bytes=3156 literal_bytes=2976 math_bytes=3826 inc_bytes=72 exit_bytes=136 control_bytes=780 wraps=0 shared=0 locals=453 constants=372 maths=245 operands=4 depth=8 fused=9 calls=133 memory=82 prologue_bytes=1318 call_bytes=665 memory_bytes=3736 seeks=484 in=3157 out=16665
+  86d local_bytes=2718 literal_bytes=2048 math_bytes=994 inc_bytes=72 exit_bytes=136 control_bytes=780 wraps=0 shared=311 locals=453 constants=372 maths=245 operands=4 depth=8 fused=9 calls=133 memory=82 prologue_bytes=207 call_bytes=665 memory_bytes=410 seeks=516 in=3157 out=8030
+  module stack bytes below entry SP 198
+PASS module 6132 bytes M 4 1F BE6 C2 8F 5 8 WABT + C
+  decode stack bytes below entry SP 198
+PASS decode 3157 bytes M 3 11 60C 85 52 4 8 WABT + C
+PASS lexer 737 bytes M 2 6 14F B 9 4 6 WABT + C
+PASS expr 2158 bytes M 2 D 427 31 25 5 6 WABT + C
+PASS body 4035 bytes M 3 16 7C5 78 4C 5 6 WABT + C
+PASS boundary 74 bytes M 1 2 9 1 2 2 0 WABT + C
+PASS CROSS 37987 bytes M 2 5 5477 5 2 2 0 WABT + C
+PASS minimal 52 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS last input byte 52 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS input page split 52 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS output page split 52 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS exact end 52 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed -2147483648 56 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed -1048577 55 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed -8193 54 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed -8192 53 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed -65 53 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed -64 52 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed -1 52 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed 0 52 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed 63 52 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed 64 53 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed 8191 53 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed 8192 54 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS signed 2147483647 56 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS padded negative 56 bytes M 1 1 2 0 0 1 0 WABT + C
+PASS xor extension 55 bytes M 1 1 4 0 0 2 0 WABT + C
+PASS 64 operands 243 bytes M 1 1 80 0 0 40 0 WABT + C
+PASS 32 frames 214 bytes M 1 1 62 0 0 1 20 WABT + C
+PASS 29 valid reports, 89 rejections, full memory and result on V8, Linux x86-64, 86, 86c, 86d

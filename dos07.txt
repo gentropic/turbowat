@@ -1,0 +1,4 @@
+PASS DOSBox REBUILT.WAS 3157 bytes
+PASS DOSBox SELF.TXT 1909 bytes
+PASS DOSBox MODULE.TXT 3100 bytes
+PASS truncated header status 2 and no output

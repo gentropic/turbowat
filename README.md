@@ -1,59 +1,57 @@
-# TurboWAT E06 · 8086 code size and segmented DOS programs
+# TurboWAT E07 · A Wasm decoder written in TurboWAT
 
-The frontend is the same 6,132-byte Wasm module as E05. The work here is in the native generator, DOS host and linker. Open **TurboWAT-E05.html** for the unchanged offline frontend. It does not generate native images. Read **DESIGN.md** for the measurements and **TurboWAT-0.6.md** for the longer specification.
+Open **TurboWAT-E07.html** offline. The initial module is the compiler frontend. Select **E07 · Decoder** to inspect the decoder itself. Select a function or a caller to follow the call graph. Save report writes the same hexadecimal text format as the DOS filter. Open .wasm accepts the E05 import-free subset, including the output of the E05 editor. Only the embedded decoder is executed.
 
-## Try it on DOS
+**decode.tw** is the implementation. It reads the input once, checks the supported structure, tracks the i32 operand stack and control frames, and emits call sites, function records, opcode counts and module totals. **DESIGN.md** documents the profile, layout, report and evidence. **TurboWAT-0.7.md** is the broader design draft. E06.md and E06-DESIGN.md cover the existing C backend. The E07 decoder emits analysis records. Native instruction generation remains in back.c.
 
-The separate TW06DOS.zip contains only 8.3 names. Extract into a writable directory. Use ordinary files and binary transfers. These commands overwrite their redirected destinations.
+## Use the decoder with Node
+
+No installation beyond Node is required for this path. Run from the extracted directory.
+
+```sh
+node decode.js < module.wasm > frontend.txt
+node decode.js < decode.wasm > self.txt
+cmp frontend.txt frontend.rpt
+cmp self.txt decoder.rpt
+```
+
+The last frontend line is `M 4 1F BE6 C2 8F 5 8`. In decimal that is four types, 31 functions, 3,046 instructions, 194 direct calls, 143 memory operations, five operand slots and eight control frames at peak.
+
+## Use the DOS distribution
+
+Extract TW07DOS.zip into a writable directory and use binary transfers. Redirect ordinary files. Choose fresh destinations as the shell truncates them before execution.
 
 ```bat
-TWC < MODULE.TW > NEW.WAS
-TWM < CROSS.TW > NEW2.WAS
-CROSS > CHECK.BIN
+TWC < DECODE.TW > NEW.WAS
+TWD < NEW.WAS > SELF.TXT
+TWD < MODULE.WAS > FRONT.TXT
 ```
 
-NEW.WAS should match MODULE.WAS, NEW2.WAS should match CROSS.WAS, and CHECK.BIN should match RESULT.BIN. Compare using FC /B where available. The four result bytes are 4F 3F 34 12 in file order. TWC.EXE is the dense single-segment compiler. TWM.EXE is a deliberately segmented build of that compiler. Both read TurboWAT and emit Wasm. CROSS.EXE is a prebuilt native program. Building it from CROSS.WAS currently requires the development host.
+NEW.WAS matches DECODE.WAS. SELF.TXT and FRONT.TXT should match DECODER.RPT and FRONTEND.RPT in binary mode. Discard output on nonzero exit. Names ending in WAS contain standard Wasm. TWC.EXE compiles to Wasm and TWD.EXE reads Wasm. Producing a new DOS executable still needs the host backend.
 
-## Reproduce the native artifacts
+## Rebuild
 
-Use Linux x86-64 with GCC, GNU binutils, Node.js and Python 3. From a clean extraction run the following commands. Keep the Wasm on standard input. The multi-segment driver reads the Wasm stream once and uses temporary files for code and fixups.
+On Linux x86-64 use GCC, GNU binutils, Python 3 and Node. The release includes the frontend module. No package manager is needed to rebuild these outputs.
 
 ```sh
 sha256sum -c SHA256SUMS
-gcc -std=c99 -Os front.c -o front
-gcc -std=c99 -Os back.c -o back
-./front module.wasm < module.tw
-./back 86d module86d.bin < module.wasm
-python3 dos06.py
-python3 segments.py --tool --limit 4096 TWM.EXE < module.wasm
-node twc.js < CROSS.TW > CROSS.WAS
-python3 segments.py CROSS.EXE < CROSS.WAS
+gcc -Os -std=c99 back.c -o back
+python3 build07.py
+python3 demo07.py
 sha256sum -c SHA256SUMS
 ```
 
-The default segmented host invokes run(0) and writes four binary result bytes to stdout. The --tool switch instead supplies the E05 resident compiler ABI. Use only with a module that implements that contract. The segment cap is measured in bytes and defaults to 65536. Imports and host callbacks remain in the earlier single-segment application path.
+build07.py invokes the TurboWAT frontend through twc.js, generates four raw native images, builds TWD.EXE and refreshes the reference reports. The .bin images use check.py's private harness ABI.
 
-## Verification
+## Tests
 
-Use trusted fixtures only. The backend has a restricted decoder and the tests execute native code. Enable Python assertions. The recorded setup uses GCC 14.2, GNU binutils, Node 24, Python 3, unicorn 2.1.4, pefile 2024.8.26 and DOSBox 0.74-3. Set DOSBOX to its executable path if needed. Run after the build above.
-
-```sh
-python3 check.py
-python3 test03.py
-python3 test04.py
-python3 test05.py
-python3 testffi.py
-python3 testdos06.py
-python3 test06.py
-python3 cross06.py
-```
-
-The last script regenerates the four CROSS fixture files including RESULT.BIN after checking them. For the separate instruction-count experiment on Linux, use the C headers and library from the Unicorn wheel.
+Use trusted fixtures for the native harness. The E07 differential suite needs unicorn 2.1.4 and WABT 1.0.37 wasm-objdump. Override OBJDUMP_WASM if needed. The DOS test uses DOSBox 0.74-3 and Unicorn's Python bindings through check.py. Browser tests use Playwright and a local Chromium. Set DOSBOX and CHROMIUM to executable paths as needed. Keep Python assertions enabled.
 
 ```sh
-U=$(python3 -c 'import pathlib,unicorn;print(pathlib.Path(unicorn.__file__).parent)')
-gcc -O2 -std=c99 count06.c -I"$U/include" "$U/lib/libunicorn.so.2" -Wl,-rpath,"$U/lib" -o count06
-./count06
+python3 test07.py
+python3 testdos07.py
+node mutate07.js
+CHROMIUM=/path/to/chromium python3 browser07.py
 ```
 
-Reports ending in 06.txt belong to this release. Older experiment documents are historical. TWC05.EXE is retained for comparison. The assembly adapter's temporary filename module86c.bin is used for either raw image inside the Python build's private directory.
+The corresponding logs are tests07.txt, dos07.txt, mutations07.txt and browser07.txt. Existing compiler and backend releases are included as historical snapshots. Use the E07 build commands above to reproduce this release.

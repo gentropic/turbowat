@@ -1,0 +1,419 @@
+// E07. Streaming decoder for TurboWAT's import-free Wasm subset.
+// All offsets in the report are relative to the first module byte.
+fn fail(code:i32) -> i32 {
+    if !load32(16) {
+        store32(16,code)
+        store32(28,load32(12)-load32(0))
+    }
+    return 0
+}
+
+fn read() -> i32 {
+    const p = load32(12)
+    let x = 0
+    if !load32(16) {
+        if p>=load32(24) { x = fail(2) }
+        else {
+            x = load8(p)
+            store32(12,p+1)
+        }
+    }
+    return x
+}
+
+fn expect(b:i32) -> i32 {
+    let z = 0
+    if read()!=b { z = fail(3) }
+    return z
+}
+
+// Multipliers replace variable left shifts. The fifth byte has only
+// four payload bits. Signed padding must replicate bit 31.
+fn leb(signed:i32) -> i32 {
+    let x = 0
+    let scale = 1
+    let b = 0
+    let i = 0
+    let more = 1
+    let high = 0
+    while more & !load32(16) {
+        b = read()
+        i = i+1
+        more = b>=128
+        x = x+(b&127)*scale
+        if i==5 {
+            high = b&120
+            if more | (!signed & (b>15)) |
+               (signed & (high!=0) & (high!=120)) { x = fail(4) }
+        }
+        scale = scale*128
+    }
+    if signed & ((b&64)!=0) & (i<5) { x = x-scale }
+    return x
+}
+
+fn bounded(limit:i32) -> i32 {
+    let x = leb(0)
+    if (x<0) | (x>limit) { x = fail(5) }
+    if load32(16) { x = 0 }
+    return x
+}
+
+// Enter a subrange only after validating it against its parent.
+fn region() -> i32 {
+    const size = leb(0)
+    const p = load32(12)
+    let z = 0
+    if (size<0) | (size>load32(24)-p) { z = fail(6) }
+    if !load32(16) { store32(24,p+size) }
+    return z
+}
+
+fn leave(parent:i32) -> i32 {
+    let z = 0
+    if load32(12)!=load32(24) { z = fail(6) }
+    store32(24,parent)
+    return z
+}
+
+fn section(id:i32) -> i32 {
+    const z = expect(id)
+    return region()
+}
+
+fn header(end:i32) -> i32 {
+    let z = expect(0)
+    let n = 0
+    let i = 0
+    let j = 0
+    let a = 0
+    let t = 0
+    let seen = 0
+    z = expect(97)
+    z = expect(115)
+    z = expect(109)
+    z = expect(1)
+    z = expect(0)
+    z = expect(0)
+    z = expect(0)
+    z = section(1)
+    n = bounded(48)
+    if !n { z = fail(7) }
+    store32(32,n)
+    while (i<n) & !load32(16) {
+        z = expect(96)
+        a = bounded(8)
+        store8(64+i,a)
+        j = 0
+        while j<a {
+            z = expect(127)
+            j = j+1
+        }
+        if bounded(1)!=1 { z = fail(7) }
+        z = expect(127)
+        i = i+1
+    }
+    z = leave(end)
+    z = section(3)
+    n = bounded(48)
+    if !n { z = fail(7) }
+    store32(36,n)
+    i = 0
+    while (i<n) & !load32(16) {
+        t = bounded(load32(32)-1)
+        store8(192+i,t)
+        store8(112+i,load8(64+t))
+        i = i+1
+    }
+    if load8(111+n)!=1 { z = fail(7) }
+    z = leave(end)
+    z = section(5)
+    if bounded(1)!=1 { z = fail(7) }
+    z = expect(1)
+    if bounded(2)!=2 { z = fail(7) }
+    if bounded(2)!=2 { z = fail(7) }
+    z = leave(end)
+    z = section(7)
+    if bounded(2)!=2 { z = fail(7) }
+    i = 0
+    while (i<2) & !load32(16) {
+        a = bounded(6)
+        if (a==6) & !(seen&1) {
+            z = expect(109)
+            z = expect(101)
+            z = expect(109)
+            z = expect(111)
+            z = expect(114)
+            z = expect(121)
+            z = expect(2)
+            z = bounded(0)
+            seen = seen+1
+        } else {
+            if (a!=3) | ((seen&2)!=0) { z = fail(7) }
+            z = expect(114)
+            z = expect(117)
+            z = expect(110)
+            z = expect(0)
+            if bounded(47)!=n-1 { z = fail(7) }
+            seen = seen+2
+        }
+        i = i+1
+    }
+    z = leave(end)
+    z = section(10)
+    if bounded(48)!=n { z = fail(7) }
+    return z
+}
+
+fn put(b:i32) -> i32 {
+    const p = load32(20)
+    let z = 0
+    if !load32(16) {
+        if p>=load32(4)+load32(8) { z = fail(12) }
+        else {
+            store8(p,b)
+            store32(20,p+1)
+        }
+    }
+    return z
+}
+
+// Space-separated hexadecimal fields. A record always ends in LF.
+fn field(x:i32) -> i32 {
+    let shift = 28
+    let digit = 0
+    let started = 0
+    let z = put(32)
+    while shift>=0 {
+        digit = (x>>shift)&15
+        if (digit!=0) | (shift==0) | started {
+            z = put(48+digit+7*(digit>9))
+            started = 1
+        }
+        shift = shift-4
+    }
+    return z
+}
+
+fn note(op:i32) -> i32 {
+    const addr = 256+4*op
+    let z = 0
+    if op>=128 { z = fail(8) }
+    else {
+        store32(addr,load32(addr)+1)
+        store32(40,load32(40)+1)
+    }
+    return z
+}
+
+fn extra(op:i32) -> i32 {
+    const z = expect(op)
+    return note(op)
+}
+
+fn edge(f:i32,g:i32,pos:i32) -> i32 {
+    let z = put(67)
+    z = field(f)
+    z = field(g)
+    z = field(pos)
+    store32(44,load32(44)+1)
+    return put(10)
+}
+
+fn body(f:i32) -> i32 {
+    const parent = load32(24)
+    const start = load32(40)
+    const args = load8(112+f)
+    let z = region()
+    let groups = bounded(24)
+    let slots = args
+    let sp = 0
+    let peak = 0
+    let depth = 0
+    let high = 0
+    let tag = 0
+    let done = 0
+    let pos = 0
+    let op = 0
+    let prev = 0
+    let x = 0
+    let need = 0
+    let give = 0
+    let wide = 0
+    let sum = 0
+    while (groups>0) & !load32(16) {
+        slots = slots+bounded(24-slots)
+        z = expect(127)
+        groups = groups-1
+    }
+    while !done & !load32(16) {
+        pos = load32(12)-load32(0)
+        op = read()
+        z = note(op)
+        need = 0
+        give = 0
+        tag = 0
+        if depth { tag = load8(159+depth) }
+        // Frame tags: 1 then, 2 else, 3 loop test, 4 loop body.
+        if op<16 {
+            if (op==2) | (op==4) {
+                if (depth>=32) | (tag==3) { z = fail(10) }
+                if sp!=(op==4) { z = fail(9) }
+                z = expect(64)
+                if !load32(16) {
+                    if op==2 {
+                        z = extra(3)
+                        z = expect(64)
+                        store8(160+depth,3)
+                    } else { store8(160+depth,1) }
+                    depth = depth+1
+                    if depth>high { high = depth }
+                    sp = 0
+                }
+            } else {
+                if op==5 {
+                    if (tag!=1) | (sp!=0) { z = fail(10) }
+                    else { store8(159+depth,2) }
+                } else {
+                    if op==11 {
+                        if !depth {
+                            if sp!=1 { z = fail(9) }
+                            done = 1
+                        } else {
+                            if (tag>2) | (sp!=0) { z = fail(10) }
+                            depth = depth-1
+                        }
+                    } else {
+                        if op==13 {
+                            if (tag!=3) | (prev!=69) | (sp!=1) { z = fail(10) }
+                            else {
+                                z = expect(1)
+                                store8(159+depth,4)
+                                sp = 0
+                            }
+                        } else {
+                            if op==12 {
+                                if (tag!=4) | (sp!=0) { z = fail(10) }
+                                else {
+                                    z = expect(0)
+                                    z = extra(11)
+                                    z = extra(11)
+                                    depth = depth-1
+                                }
+                            } else { z = fail(8) }
+                        }
+                    }
+                }
+            }
+        } else {
+            if op==16 {
+                x = bounded(f-1)
+                need = load8(112+x)
+                give = 1
+                z = edge(f,x,pos)
+            } else {
+                if (op==32) | (op==33) {
+                    x = bounded(slots-1)
+                    need = op==33
+                    give = op==32
+                } else {
+                    if (op==40) | (op==45) | (op==54) | (op==58) {
+                        wide = (op==40) | (op==54)
+                        x = bounded(2*wide)
+                        x = bounded(131071-3*wide)
+                        give = (op==40) | (op==45)
+                        need = 2-give
+                        store32(48,load32(48)+1)
+                    } else {
+                        give = 1
+                        if op==65 { sum = sum+leb(1) }
+                        else {
+                            if op==69 { need = 1 }
+                            else {
+                                need = 2
+                                if !(((op>=70) & (op<=72)) | (op==74) | (op==76) | (op==78) |
+                                   ((op>=106) & (op<=108)) | ((op>=113) & (op<=115)) | (op==117)) {
+                                    z = fail(8)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if sp<need { z = fail(9) }
+        sp = sp-need+give
+        if sp>64 { z = fail(9) }
+        if sp>peak { peak = sp }
+        prev = op
+    }
+    z = leave(parent)
+    if peak>load32(52) { store32(52,peak) }
+    if high>load32(56) { store32(56,high) }
+    z = put(70)
+    z = field(f)
+    z = field(load8(192+f))
+    z = field(args)
+    z = field(slots)
+    z = field(load32(40)-start)
+    z = field(peak)
+    z = field(high)
+    z = field(sum)
+    return put(10)
+}
+
+fn report() -> i32 {
+    let i = 0
+    let z = 0
+    let count = 0
+    while i<128 {
+        count = load32(256+4*i)
+        if count {
+            z = put(79)
+            z = field(i)
+            z = field(count)
+            z = put(10)
+        }
+        i = i+1
+    }
+    z = put(77)
+    i = 32
+    while i<=56 {
+        z = field(load32(i))
+        i = i+4
+    }
+    return put(10)
+}
+
+export fn run(n:i32) -> i32 {
+    const src = load32(0)
+    const out = load32(4)
+    const cap = load32(8)
+    const end = src+n
+    let i = 12
+    let z = 0
+    let result = 0
+    while i<768 {
+        store32(i,0)
+        i = i+4
+    }
+    store32(12,src)
+    store32(20,out)
+    store32(24,end)
+    if (src<768) | (src>131072) | (n<0) | (n>131072-src) |
+       (out<768) | (out>131072) | (cap<0) | (cap>131072-out) |
+       ((src<out+cap) & (out<end)) { z = fail(1) }
+    if !load32(16) { z = header(end) }
+    i = 0
+    while (i<load32(36)) & !load32(16) {
+        z = body(i)
+        i = i+1
+    }
+    z = leave(end)
+    if load32(12)!=end { z = fail(6) }
+    if !load32(16) { z = report() }
+    result = load32(20)-out
+    if load32(16) { result = -load32(16) }
+    else { store32(28,n) }
+    return result
+}
