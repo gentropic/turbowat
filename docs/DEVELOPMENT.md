@@ -36,6 +36,8 @@ The [E10 emitter](design/E10.md) also has a reference build using GNU binutils i
 
 The [XT and 386 benchmark](experiments/E07.6.md) covers the optional 86Box setup and the two BIOS timing builds. The [E14 comparison](experiments/E14.md) uses ordinary DOS builds and a separate stack probe. Run `uv run --locked python tests/native/measure14.py` for the probe alone.
 
+For [E15 memory accounting](experiments/E15.md), run `uv run --locked python tests/native/measure15.py` to print JSON Lines for all three modes, or add `-Oz` for the dense build and frontend stress cases. Run `uv run --locked pytest -q tests/backend/test_memory.py` to check the tracer and guarded replay.
+
 Use a POSIX shell on Linux x86-64 for the complete decoder build.
 
 ```sh

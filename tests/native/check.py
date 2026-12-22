@@ -18,16 +18,21 @@ def call(args,data=b'',ok=True):
         raise RuntimeError((args,p.stderr[:500],p.returncode))
     return p.stdout,p.stderr.decode().strip()
 
-def xt(blob,n,mem,measure=None):
+def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE):
     # Nonadjacent page mappings. The gap has no valid physical memory.
     m=uc.Uc(uc.UC_ARCH_X86,uc.UC_MODE_16)
     code,stack,a,b=0x10000,0x20000,0x40000,0x70000
-    for page in (code,stack,a,b): m.mem_map(page,PAGE)
+    assert linear_limit in (PAGE//2, PAGE, 2*PAGE)
+    for page in (code,stack): m.mem_map(page,PAGE)
+    low_size=min(PAGE,linear_limit)
+    m.mem_map(a,low_size)
+    if linear_limit>PAGE: m.mem_map(b,PAGE)
     assert len(blob)<=PAGE
     # For full segments, stop at the harness RET instead of reserving an IP.
     stop=5 if len(blob)>=0xf000 else 0xf000
     m.mem_write(code,blob)
-    m.mem_write(a,mem[:PAGE]); m.mem_write(b,mem[PAGE:])
+    m.mem_write(a,mem[:low_size])
+    if linear_limit>PAGE: m.mem_write(b,mem[PAGE:])
     m.mem_write(stack+0xfffc,b'\x00\xf0')
     for r,v in [(reg.UC_X86_REG_CS,code>>4),(reg.UC_X86_REG_SS,stack>>4),
                 (reg.UC_X86_REG_SP,0xfffc),(reg.UC_X86_REG_DS,a>>4),
@@ -35,6 +40,13 @@ def xt(blob,n,mem,measure=None):
                 (reg.UC_X86_REG_DX,n>>16)]:
         m.reg_write(r,v)
     low=[stack+0xfffc]
+    if trace is not None:
+        # Only guest linear memory. Keep instruction fetches and SS separate.
+        def observe_page(m,access,address,size,value,bias):
+            trace(address+bias,size,access==uc.UC_MEM_WRITE,value)
+        for page,base in ((a,0),(b,PAGE)):
+            m.hook_add(uc.UC_HOOK_MEM_READ | uc.UC_HOOK_MEM_WRITE,observe_page,
+                       user_data=base-page,begin=page,end=page+PAGE-1)
     if measure:
         def observe(m,access,address,size,value,user):
             low[0]=min(low[0],address)
@@ -56,7 +68,9 @@ def xt(blob,n,mem,measure=None):
         r=m.reg_read(reg.UC_X86_REG_AX)+(m.reg_read(reg.UC_X86_REG_DX)<<16)
     if measure:
         print(' ',measure,'stack bytes below entry SP',stack+0xfffc-low[0])
-    return r,bytes(m.mem_read(a,PAGE)+m.mem_read(b,PAGE))
+    data=m.mem_read(a,low_size)
+    if linear_limit>PAGE: data+=m.mem_read(b,PAGE)
+    return r,bytes(data)
 
 def build(label,source=None,wasm=None,report=False):
     if source is not None:
