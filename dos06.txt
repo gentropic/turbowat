@@ -1,0 +1,6 @@
+DOSBox elapsed for batch including startup 4.875 s
+PASS module 6132
+PASS lexer 737
+PASS expr 2158
+PASS body 4035
+PASS unknown name and oversize input

@@ -69,7 +69,7 @@ def case(source,value=None,error=0,start=1024,out=98304,cap=32768,measure='',at=
         if measure: print(measure,'source',len(src),'output',len(code),'operator bytes',peak-800)
         if total==0: print(source,'=>',code.hex(' '),'expected',value)
     assert host(['./native'])==expected,source
-    for mode in ('86','86c'):
+    for mode in ('86','86c','86d'):
         got=xt(images[mode],len(src),mem,mode+' '+measure if measure else None)
         assert got==expected,(mode,source,got[0],status)
     total+=1
@@ -82,7 +82,7 @@ def suite():
     build('expression',src,report=True)
     Path('expr.wasm').write_bytes(Path('m.wasm').read_bytes())
     assert Path('expr.wasm').read_bytes()==(ROOT/'expr.wasm').read_bytes()
-    images={mode:Path(mode+'.bin').read_bytes() for mode in ('86','86c')}
+    images={mode:Path(mode+'.bin').read_bytes() for mode in ('86','86c','86d')}
     assert images['86c']==(ROOT/'expr.bin').read_bytes()
     case('a + b * (c - 42)',-20,measure='example')
     case('('*31+'a'+')'*31,7,measure='deepest')
@@ -137,7 +137,7 @@ def suite():
         return '('+l+op+r+')',signed(v)
     for _ in range(96): case(*tree(4))
     call(['node',str(ROOT/'evaluate.js')],json.dumps(tests).encode())
-    print('PASS',total,'parser cases in V8, x86-64, 86, 86c, full memory compared')
+    print('PASS',total,'parser cases in V8, x86-64, 86, 86c, 86d, full memory compared')
     print(len(tests),'evaluated,',len(tests)-1,'successful seed byte comparisons,',total-len(tests),'errors')
     from roundtrip import verify
     verify(tests)
@@ -146,7 +146,7 @@ def suite():
     for i in range(64):
         n=rng.getrandbits(32)
         run(n,((signed(n*0xabcde001)>>(n&31)) ^ ~n)&MASK)
-    print('PASS 64 additional native arithmetic cases across all four modes')
+    print('PASS 64 additional native arithmetic cases across all five modes')
 
 if __name__=='__main__':
     if not __debug__: raise RuntimeError('enable assertions')

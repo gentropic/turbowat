@@ -1,62 +1,59 @@
-# TurboWAT E05 · A frontend that rebuilds itself
+# TurboWAT E06 · 8086 code size and segmented DOS programs
 
-Open **TurboWAT-E05.html** offline. Try the function-call example with n = 12. It subtracts the squares of consecutive integers and returns 23. Click **Rebuild compiler**. The page compiles its embedded source with F1, instantiates F2, builds F3, checks both outputs against every seed byte and activates F3. Run the same program again. Save either the generated module or the active compiler.
+The frontend is the same 6,132-byte Wasm module as E05. The work here is in the native generator, DOS host and linker. Open **TurboWAT-E05.html** for the unchanged offline frontend. It does not generate native images. Read **DESIGN.md** for the measurements and **TurboWAT-0.6.md** for the longer specification.
 
-The frontend emits a complete, import-free Wasm module with run and memory exports. The grammar in **DESIGN.md** covers this experiment. **TurboWAT-0.5.md** gives the broader draft and the updated milestones. The C backend still generates native code. A DOS-hosted frontend and its source can be copied to a retro computer separately.
+## Try it on DOS
 
-## Rebuild without C using Node
-
-From the extracted directory, use a shell with binary redirection. Keep the output filenames distinct from the inputs.
-
-```sh
-node twc.js < module.tw > f2.wasm
-node twc.js f2.wasm < module.tw > f3.wasm
-cmp module.wasm f2.wasm
-cmp f2.wasm f3.wasm
-node twc.js f3.wasm < sum.tw > sum.wasm
-node -e 'const b=require("fs").readFileSync("sum.wasm");console.log(new WebAssembly.Instance(new WebAssembly.Module(b)).exports.run(12))'
-```
-
-The final command prints 144. The tiny host reads stdin, supplies memory, invokes the compiler, validates its output and writes stdout. It never constructs a Wasm section. Exit codes 1 through 18 are compiler diagnostics. See DESIGN.md for the input limits.
-
-## On DOS
-
-Copy TWC.EXE and MODULE.TW in binary mode or use the separate 8.3 archive. Redirect ordinary files from the DOS shell.
+The separate TW06DOS.zip contains only 8.3 names. Extract into a writable directory. Use ordinary files and binary transfers. These commands overwrite their redirected destinations.
 
 ```bat
 TWC < MODULE.TW > NEW.WAS
-TWC < SUM.TW > SUM.WAS
+TWM < CROSS.TW > NEW2.WAS
+CROSS > CHECK.BIN
 ```
 
-NEW.WAS should match the reference MODULE.WAS byte for byte. WAS is the DOS suffix for ordinary Wasm. Use FC /B if available or compare the bytes on another machine. On an error, inspect ERRORLEVEL and discard the redirected output. Do not send binary output to the screen. The DOS filter generates Wasm. Rebuilding TWC.EXE still requires the external native backend and packaging tools.
+NEW.WAS should match MODULE.WAS, NEW2.WAS should match CROSS.WAS, and CHECK.BIN should match RESULT.BIN. Compare using FC /B where available. The four result bytes are 4F 3F 34 12 in file order. TWC.EXE is the dense single-segment compiler. TWM.EXE is a deliberately segmented build of that compiler. Both read TurboWAT and emit Wasm. CROSS.EXE is a prebuilt native program. Building it from CROSS.WAS currently requires the development host.
 
-## Rebuild the seed, native images and editor
+## Reproduce the native artifacts
 
-On Linux x86-64 with GCC, Python 3, Node.js and GNU binutils, run these commands from a clean extraction.
+Use Linux x86-64 with GCC, GNU binutils, Node.js and Python 3. From a clean extraction run the following commands. Keep the Wasm on standard input. The multi-segment driver reads the Wasm stream once and uses temporary files for code and fixups.
 
 ```sh
 sha256sum -c SHA256SUMS
-gcc -Os -std=c99 front.c -o front
-gcc -Os -std=c99 back.c -o back
+gcc -std=c99 -Os front.c -o front
+gcc -std=c99 -Os back.c -o back
 ./front module.wasm < module.tw
-./back 86c module86c.bin < module.wasm
-./back 86 module86.bin < module.wasm
-./back 64 module64.bin < module.wasm
-python3 dos05.py
-python3 demo05.py
+./back 86d module86d.bin < module.wasm
+python3 dos06.py
+python3 segments.py --tool --limit 4096 TWM.EXE < module.wasm
+node twc.js < CROSS.TW > CROSS.WAS
+python3 segments.py CROSS.EXE < CROSS.WAS
 sha256sum -c SHA256SUMS
 ```
 
-The .bin images use the private calling convention in check.py. Only TWC.EXE has a DOS header. To recover the Wasm instruction inventory run WABT 1.0.37 wasm-opcodecnt on module.wasm.
+The default segmented host invokes run(0) and writes four binary result bytes to stdout. The --tool switch instead supplies the E05 resident compiler ABI. Use only with a module that implements that contract. The segment cap is measured in bytes and defaults to 65536. Imports and host callbacks remain in the earlier single-segment application path.
 
-## Tests
+## Verification
 
-Run only trusted fixtures. The backend is a restricted decoder and the harness executes native code. Keep Python assertions enabled. The compiler and native test suite uses unicorn 2.1.4. Browser tests need Playwright and Chromium. DOS tests need DOSBox. Override DOSBOX and CHROMIUM with executable paths if needed.
+Use trusted fixtures only. The backend has a restricted decoder and the tests execute native code. Enable Python assertions. The recorded setup uses GCC 14.2, GNU binutils, Node 24, Python 3, unicorn 2.1.4, pefile 2024.8.26 and DOSBox 0.74-3. Set DOSBOX to its executable path if needed. Run after the build above.
 
 ```sh
+python3 check.py
+python3 test03.py
+python3 test04.py
 python3 test05.py
-python3 testdos05.py
-CHROMIUM=/path/to/chromium python3 browser05.py
+python3 testffi.py
+python3 testdos06.py
+python3 test06.py
+python3 cross06.py
 ```
 
-See module-results.txt, browser-test.txt, dos-results.txt and module-ops.txt for the recorded evidence. E04.md, E03.md and E02.5.md describe the included historical snapshots. Their reports belong to those milestones. The C seed, backend and historical compiler sources are unchanged in E05.
+The last script regenerates the four CROSS fixture files including RESULT.BIN after checking them. For the separate instruction-count experiment on Linux, use the C headers and library from the Unicorn wheel.
+
+```sh
+U=$(python3 -c 'import pathlib,unicorn;print(pathlib.Path(unicorn.__file__).parent)')
+gcc -O2 -std=c99 count06.c -I"$U/include" "$U/lib/libunicorn.so.2" -Wl,-rpath,"$U/lib" -o count06
+./count06
+```
+
+Reports ending in 06.txt belong to this release. Older experiment documents are historical. TWC05.EXE is retained for comparison. The assembly adapter's temporary filename module86c.bin is used for either raw image inside the Python build's private directory.

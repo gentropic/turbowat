@@ -10,7 +10,7 @@ def cmd(args,wd,data=None):
     return p.stdout
 
 def mz(code):
-    if len(code)%16 or len(code)>32767: raise ValueError('DOS text alignment or range')
+    if len(code)%16 or len(code)>65536: raise ValueError('DOS text alignment or range')
     # 2 paragraphs of header. No relocations. Two guest pages + 16 KiB stack.
     n=len(code)+32
     return struct.pack('<14H4x',0x5a4d,n%512,(n+511)//512,0,2,0x2400,0x2400,

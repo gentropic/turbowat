@@ -19,6 +19,10 @@ start:
     xor ax,ax
     mov cx,32768
     rep stosw
+    .ifdef result_mode
+    xor dx,dx
+    jmp compile_args
+    .else
     mov word ptr [0],4096
     mov word ptr [6],1
     mov word ptr [8],65535
@@ -44,7 +48,24 @@ compile:
     mov ax,dx
     sub ax,4096
     xor dx,dx
+    .endif
+compile_args:
+    .ifdef segmented
+    push dx
+    push ax
+    .byte 0x9a
+entry_pointer:
+    .word 0,0
+    .else
     call frontend
+    .endif
+    .ifdef result_mode
+    // Return a four-byte result through redirected standard output.
+    mov [0],ax
+    mov [2],dx
+    mov si,4
+    jmp write_init
+    .else
     or dx,dx
     jz send
     neg ax
@@ -54,6 +75,8 @@ send:
     push es
     pop ds
     mov si,ax
+    .endif
+write_init:
     xor dx,dx
 write_more:
     mov cx,si
@@ -75,7 +98,11 @@ write_chunk:
 io_failed:
     mov ax,0x4cff
     int 0x21
+    .ifndef segmented
 frontend:
     .incbin "module86c.bin"
     .balign 16,0
     .set pages,(.-start)/16
+    .else
+    .balign 16,0
+    .endif

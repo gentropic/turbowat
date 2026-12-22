@@ -11,5 +11,5 @@ def image(raw):
         return mz((wd/'tw.bin').read_bytes())
 if __name__=='__main__':
     exe=image((ROOT/'module86c.bin').read_bytes())
-    (ROOT/'TWC.EXE').write_bytes(exe)
+    (ROOT/'TWC05.EXE').write_bytes(exe)
     print('TWC.EXE',len(exe),'bytes')

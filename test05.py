@@ -27,7 +27,7 @@ def bootstrap():
     build('E05',src,report=True)
     seed=Path('m.wasm').read_bytes()
     assert seed==(ROOT/'module.wasm').read_bytes()
-    images={m:Path(m+'.bin').read_bytes() for m in ('64','86','86c')}
+    images={m:Path(m+'.bin').read_bytes() for m in ('64','86','86c','86d')}
     for m,img in images.items(): assert img==(ROOT/('module'+m+'.bin')).read_bytes()
     # Feed each actual previous output into a new engine instance.
     mem=input_memory(src)
@@ -38,7 +38,7 @@ def bootstrap():
         assert n==len(seed) and product==seed
         Path('f'+str(i+1)).write_bytes(product)
         print('F'+str(i+1),n,digest(product))
-    for mode in ('86c','86','64'):
+    for mode in ('86d','86c','86','64'):
         call(['./back',mode,'stage2.bin'],Path('f2').read_bytes())
         assert images[mode]==Path('stage2.bin').read_bytes()
     print('PASS rebuilt native images using C backend')
@@ -72,8 +72,8 @@ def test(source,oracle=None,err=0,base=4096,out=65536,cap=65536,probe='',compare
     if probe:
         print(probe,'source',len(src),'output',status,'op bytes',struct.unpack_from('<I',after,28)[0]-800,
               'control bytes',struct.unpack_from('<I',after,920)[0]-888)
-    for mode in ('86','86c'):
-        actual=xt(images[mode],len(src),mem,probe+' '+mode if probe and mode=='86c' else None)
+    for mode in ('86','86c','86d'):
+        actual=xt(images[mode],len(src),mem,probe+' '+mode if probe and mode=='86d' else None)
         assert actual==result,(mode,src[:60],status,actual[0])
     if err:
         errors+=1
@@ -82,7 +82,7 @@ def test(source,oracle=None,err=0,base=4096,out=65536,cap=65536,probe='',compare
     assert pos==len(src) and compare and wasm==Path('ref').read_bytes(),src[:80]
     Path('program.wasm').write_bytes(wasm)
     success+=1
-    call(['./back','86c','compiled.bin'],wasm)
+    call(['./back','86d','compiled.bin'],wasm)
     if oracle is not None:
         code=Path('compiled.bin').read_bytes()
         for n in values:
@@ -143,8 +143,8 @@ def suite():
     for _ in range(18):
         x,y=rng.randrange(1,200),rng.randrange(1,200)
         test(program(f'sub(twice(n+{x}),sub({y},n))',defs),lambda n:3*n+2*x-y)
-    print('PASS',success,'complete modules matching seed,',errors,'errors, F1/F2/F3 + native Linux + two emulated 8086 paths')
-    print('PASS',calls,'generated calls each in V8 and emulated compact 8086')
+    print('PASS',success,'complete modules matching seed,',errors,'errors, F1/F2/F3 + native Linux + three emulated 8086 paths')
+    print('PASS',calls,'generated calls each in V8 and emulated dense 8086')
 if __name__=='__main__':
     if not __debug__: raise RuntimeError('assertions required')
     with tempfile.TemporaryDirectory() as d:

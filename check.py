@@ -23,7 +23,9 @@ def xt(blob,n,mem,measure=None):
     m=uc.Uc(uc.UC_ARCH_X86,uc.UC_MODE_16)
     code,stack,a,b=0x10000,0x20000,0x40000,0x70000
     for page in (code,stack,a,b): m.mem_map(page,PAGE)
-    assert len(blob)<0xf000
+    assert len(blob)<=PAGE
+    # For full segments, stop at the harness RET instead of reserving an IP.
+    stop=5 if len(blob)>=0xf000 else 0xf000
     m.mem_write(code,blob)
     m.mem_write(a,mem[:PAGE]); m.mem_write(b,mem[PAGE:])
     m.mem_write(stack+0xfffc,b'\x00\xf0')
@@ -42,13 +44,13 @@ def xt(blob,n,mem,measure=None):
         interrupts.append(num)
         em.emu_stop()
     m.hook_add(uc.UC_HOOK_INTR,on_int)
-    m.emu_start(code,code+0xf000,count=80000000)
+    m.emu_start(code,code+stop,count=80000000)
     if interrupts:
         assert interrupts==[3]
         r=TRAP
     else:
-        assert m.reg_read(reg.UC_X86_REG_IP)==0xf000
-        assert m.reg_read(reg.UC_X86_REG_SP)==0xfffe
+        assert m.reg_read(reg.UC_X86_REG_IP)==stop
+        assert m.reg_read(reg.UC_X86_REG_SP)==(0xfffc if stop==5 else 0xfffe)
         assert m.reg_read(reg.UC_X86_REG_DS)==a>>4
         assert m.reg_read(reg.UC_X86_REG_ES)==b>>4
         r=m.reg_read(reg.UC_X86_REG_AX)+(m.reg_read(reg.UC_X86_REG_DX)<<16)
@@ -68,7 +70,7 @@ def build(label,source=None,wasm=None,report=False):
     if label=='lexer': assert wasm==(ROOT/'lexer.wasm').read_bytes()
     if report: print(' wasm sha256',hashlib.sha256(wasm).hexdigest())
     images={}
-    for mode in ['64','86','86c']:
+    for mode in ['64','86','86c','86d']:
         file=mode+'.bin'
         log=call(['./back',mode,file],wasm)[1]
         images[mode]=Path(file).read_bytes()
@@ -82,7 +84,7 @@ def build(label,source=None,wasm=None,report=False):
         n&=MASK
         if after is None: after=mem
         assert len(mem)==len(after)==2*PAGE
-        for mode in ['V8','64','86','86c']:
+        for mode in ['V8','64','86','86c','86d']:
             if mode in images and mode!='64':
                 got,buf=xt(images[mode],n,mem,mode if label=='lexer' and nchecks==0 else None)
             else:
@@ -194,7 +196,7 @@ def negative():
     failures=[b[:k] for k in range(len(b))]+[b+b'x',b.replace(b'\x20\0',b'\x20\x09',1),
               b.replace(b'\x36\x00\x01',b'\x36\x03\x01'),
               b.replace(b'\x10\x00',b'\x10\x01',1)]
-    for arch in ('64','86','86c'):
+    for arch in ('64','86','86c','86d'):
         for bad in failures: call(['./back',arch,'bad'],bad,False)
     print(' rejected',len(cases),'source cases and',len(failures),'binary cases per target mode')
 
@@ -211,7 +213,7 @@ def main():
     memory_tests()
     regressions()
     negative()
-    print('PASS',nchecks,'cases checked against V8, x86-64, 8086 and compact 8086')
+    print('PASS',nchecks,'cases checked against V8, x86-64, baseline 8086, compact 8086 and dense 8086')
 
 if __name__=='__main__':
     if not __debug__: raise RuntimeError('enable assertions')

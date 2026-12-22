@@ -1,0 +1,16 @@
+86 31359 {'local_bytes': 6904, 'literal_bytes': 5488, 'math_bytes': 7916, 'inc_bytes': 0, 'exit_bytes': 248, 'control_bytes': 1755, 'wraps': 0, 'shared': 0, 'locals': 1029, 'constants': 686, 'maths': 518, 'operands': 5, 'depth': 8, 'fused': 0, 'calls': 194, 'memory': 143, 'prologue_bytes': 2566, 'call_bytes': 970, 'memory_bytes': 5512, 'seeks': 856, 'in': 6132, 'out': 31359}
+86c 30807 {'local_bytes': 6582, 'literal_bytes': 5304, 'math_bytes': 7686, 'inc_bytes': 184, 'exit_bytes': 248, 'control_bytes': 1755, 'wraps': 0, 'shared': 0, 'locals': 983, 'constants': 663, 'maths': 495, 'operands': 5, 'depth': 8, 'fused': 23, 'calls': 194, 'memory': 143, 'prologue_bytes': 2566, 'call_bytes': 970, 'memory_bytes': 5512, 'seeks': 856, 'in': 6132, 'out': 30807}
+86d 15401 {'local_bytes': 5898, 'literal_bytes': 3686, 'math_bytes': 1744, 'inc_bytes': 184, 'exit_bytes': 248, 'control_bytes': 1755, 'wraps': 0, 'shared': 622, 'locals': 983, 'constants': 663, 'maths': 495, 'operands': 5, 'depth': 8, 'fused': 23, 'calls': 194, 'memory': 143, 'prologue_bytes': 323, 'call_bytes': 970, 'memory_bytes': 593, 'seeks': 888, 'in': 6132, 'out': 15401}
+PASS 65535 bytes, wrapped displacements 3 taken and skipped loop
+PASS 65536 bytes, wrapped displacements 3 taken and skipped loop
+PASS 65537 bytes rejected
+PASS 65536-byte DOS text, aligned overflow rejected
+local_bytes=36 literal_bytes=30 math_bytes=18 inc_bytes=115200 exit_bytes=40 control_bytes=0 wraps=0 shared=0 locals=6 constants=4 maths=1 operands=2 depth=0 fused=14400 calls=5 memory=2 prologue_bytes=15 call_bytes=35 memory_bytes=132 seeks=6 in=100987 out=115506
+BIG {'segments': [38471, 38424, 38611], 'near': 2, 'far': 3, 'relocations': 4, 'exe': 115696}
+local_bytes=5898 literal_bytes=3686 math_bytes=4180 inc_bytes=184 exit_bytes=248 control_bytes=1749 wraps=0 shared=465 locals=983 constants=663 maths=495 operands=5 depth=8 fused=23 calls=194 memory=143 prologue_bytes=323 call_bytes=1358 memory_bytes=2610 seeks=812 in=6132 out=20236
+TWM {'segments': [3564, 3523, 3090, 3901, 3136, 3022], 'near': 36, 'far': 158, 'relocations': 159, 'exe': 21104}
+local_bytes=5898 literal_bytes=3686 math_bytes=4180 inc_bytes=184 exit_bytes=248 control_bytes=1749 wraps=0 shared=465 locals=983 constants=663 maths=495 operands=5 depth=8 fused=23 calls=194 memory=143 prologue_bytes=323 call_bytes=1358 memory_bytes=2610 seeks=812 in=6132 out=20236
+PASS oversize single function and too-small cap rejected
+local_bytes=0 literal_bytes=8 math_bytes=0 inc_bytes=0 exit_bytes=8 control_bytes=0 wraps=0 shared=0 locals=0 constants=1 maths=0 operands=1 depth=0 fused=0 calls=0 memory=1 prologue_bytes=3 call_bytes=0 memory_bytes=68 seeks=2 in=87 out=87
+TRAP {'segments': [87], 'near': 0, 'far': 0, 'relocations': 1, 'exe': 240}
+PASS DOSBox BIG returned 0x12343847 matching V8, bounds trap exited 2, full and segmented self-builds matched

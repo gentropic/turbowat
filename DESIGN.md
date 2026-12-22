@@ -1,94 +1,70 @@
-# TurboWAT E05 · Whole modules and the frontend fixed point
+# TurboWAT E06 · 8086 engineering notes
 
 22 December 2026
 
-## Source accepted by module.tw
+## A. Full near segment
 
-Write zero or more unexported helpers followed by exactly one exported run with one parameter. Each function takes zero to eight i32 parameters, returns one i32, and has at most 24 local slots including parameters. Names are ASCII identifiers up to 31 bytes. Parameters are mutable. Use at most 48 definitions. Resolve calls to earlier definitions only. No forward declarations, direct recursion, imports or other exports are implemented in this frontend.
+For an intra-segment transfer with a two-byte displacement field at offset p, write the low 16 bits of destination − (p + 2). Addition to IP wraps within CS. This applies to near calls and jumps, including a backward edge spanning more than 32,767 bytes. A conditional exit uses an inverted short condition over a near jump. The short instruction itself still has limited reach.
 
-```js
-fn square(x: i32) -> i32 {
-    return x * x
-}
+back.c checks the final size for raw single-segment images and each function for relocatable output. build.py checks the entire aligned DOS load image including the adapter. The MZ file header lives outside that limit. A failed build can leave an invalid partial output. Check the process status before using it.
 
-export fn run(n: i32) -> i32 {
-    let previous = n - 1
-    const difference = square(n) - square(previous)
-    return difference
-}
-```
+The 65,535 and 65,536 byte raw cases in test06.py execute with zero and nonzero input. Each contains three wrapped fixups, covering an exit, a loop back edge and a call. The near-full Unicorn harness stops at the entry stub's final return instruction to keep all offsets available to generated code. It checks the restored stack before that return. DOSBox also runs an exact 65,536-byte aligned image made by padding the compiler after its last instruction. The 65,537-byte raw case and an overfull aligned MZ are rejected. These are separate tests of address reach and loader layout.
 
-The E04 body grammar remains. Declare initialized let or const bindings before other statements. Optional binding annotations are i32. Use assignment, braced if with optional braced else, while, and exactly one final outer return. No semicolons. A double slash starts a line comment. See E04-DESIGN.md for control flow.
+## B. Where the bytes went
 
-Read decimal literals through 2147483647 or hex bit patterns with 1–8 digits after 0x. Prefix operators are - ! ~. Binary groups from tight to loose are *, then + and -, signed >>, &, ^, |, then the six comparisons. Use parentheses for comparison chains. Arithmetic wraps as i32. Arguments evaluate left to right. load8 and load32 read linear memory. store8 and store32 are statements with address then value. Loads use zero offset and byte alignment. load8 zero-extends. There is no allocator.
+Same input module.wasm for every build. Byte counts are disjoint. Frame setup includes initialization. The residual category includes entry, branches and other control code. Helper bodies and calls to them belong to their operation category.
 
-## What changed
+| Category | 86 baseline | 86c compact | 86d dense | Saved vs 86c |
+|---|---:|---:|---:|---:|
+| Local access | 6,904 | 6,582 | 5,898 | 684 |
+| Integer literals | 5,488 | 5,304 | 3,686 | 1,618 |
+| Arithmetic and comparisons | 7,916 | 7,686 | 1,744 | 5,942 |
+| Fused increments | 0 | 184 | 184 | 0 |
+| Checked memory | 5,512 | 5,512 | 593 | 4,919 |
+| Frame setup | 2,566 | 2,566 | 323 | 2,243 |
+| Function calls | 970 | 970 | 970 | 0 |
+| Epilogues | 248 | 248 | 248 | 0 |
+| Entry and control | 1,755 | 1,755 | 1,755 | 0 |
+| **Total** | **31,359** | **30,807** | **15,401** | **15,406** |
 
-E04 stopped after the length-prefixed body record. E05 recognizes function names, parameter names, arities and the public entry point. A function becomes visible only after its body succeeds. A call marker has precedence zero and a payload of function index plus one. A zero payload remains an ordinary parenthesis. IDs 48 and 49 select the load intrinsics. Each pending call tracks remaining arguments beside the existing operator stack. A comma reduces operators only up to the nearest marker. Zero-argument calls are completed immediately. Store statements parse one expression up to the separating comma and another up to the closing parenthesis.
+The complete dense MZ is 15,600 bytes including its 32-byte header. Its 15,568 load bytes leave 49,968 bytes under the aligned single-segment limit. Guest memory still takes 128 KiB with a separate 16 KiB native stack reservation. The compact and dense self-build stack probes reached 404 and 318 bytes below entry SP respectively. These are observed writes. The DOS adapter, loader and OS consume additional resources.
 
-The compiler scans source in order, with local lookahead and repeated inspection of the current token. It retains a resident source slice, bounded tables and the encoded output. It builds no tree or complete token list. It writes each body into the output buffer, patching the five-byte padded length and local count. Once the last body closes, signatures are interned by arity in encounter order. Every type has only i32 inputs and one i32 result.
+## C. Density versus execution
 
-The prefix length in bytes is 60 plus type payload length plus function count. Type payload length is one plus the sum of 4 + arity over distinct signatures. The compiler checks capacity, shifts the body records backward from the last byte to make space, then fills the prefix. This single overlapping move costs linear time without a second body buffer. There are five sections in order, type, function, memory, export and code. The two exports are memory and run. Lengths use the seed's five-byte patch slots. The output is valid standard Wasm. The browser and command-line hosts contribute no module bytes.
+86d retains the increment recognizer. Parameters use the by-value argument slots above BP. Only other locals need zeroing, with one zero register and two pushes per local. Local stores pop directly into BP-relative words. Zero and sign-extendable constants have short forms.
 
-## Compiler instance contract
+Arithmetic and zero-offset checked memory operations use lazily emitted leaf routines. The first use emits a call over a short jump, followed by the routine. On return the short jump skips it. Subsequent calls go straight there. The helper pops the return IP into SI, consumes the same operands as the old inline code, leaves results on the operand stack and jumps through SI. It cannot call another helper or overwrite SI. DS and ES still represent independent guest pages. Nonzero static memory offsets retain inline bounds checks. The helper address table is fixed-size. There is no second Wasm pass.
 
-The compiler itself exports memory and run(sourceLength). Set the first three little-endian i32 words and copy the source into memory. Call run with the number of input bytes. A positive result gives the number of complete output bytes. A negative result identifies the first reported error. Discard any partial writes on failure. Reuse an instance serially.
+count06.c uses a Unicorn instruction hook during compilation of module.tw. The entry stub and raw functions are included. DOS I/O and startup are excluded. Each execution checks its returned bytes against module.wasm.
 
-| Address | Role |
-|---|---|
-| 0, 4, 8 | Source address, output address, output capacity |
-| 12, 16, 20, 24 | Current local count, positive error code, next output address, relative source cursor on return |
-| 28 | Peak operator address, subtract 800 |
-| 32–799 | 24 local names, length byte and up to 31 bytes of spelling |
-| 800–861 | 31 two-byte operator or call markers |
-| 864–887 | Const flags |
-| 888–918 | 31 control frames |
-| 920, 924 | Peak control address relative to base 888, completed function count. Subtract 888 from the first word |
-| 928–936, 940–948 | Type index by arity and inverse map |
-| 960–2495 | 48 function names in 32-byte slots |
-| 2496–2543 | Per-function arity |
-| 2544–2605 | Pending argument counts indexed by two-byte operator offset |
-| 2624–131071 | Caller-defined disjoint input and output buffers |
+| Mode | Instructions executed | Sum of executed instruction lengths | Near calls |
+|---|---:|---:|---:|
+| 86 | 21,664,899 | 39,483,506 | 114,301 |
+| 86c | 21,047,459 | 38,557,346 | 114,301 |
+| 86d | 21,498,938 | 38,180,833 | 1,106,437 |
 
-Gaps are reserved. The common Node and browser layout places source at 4096 and output at 65536. It permits 61,440 input bytes and 65,536 output bytes. DOS reserves the final input byte for overflow detection and caps output at 65,535 bytes. The compiler reads neither paths nor clocks. The runtime still reserves two 64 KiB pages even for tiny inputs. Stream refills and disk spooling remain future work.
+The dense image halves static size at a 2.15% increase in executed instructions over compact. Its near calls rise almost tenfold. Instruction length sums omit prefetch waste and data traffic. The measurements say little about real 8088 bus costs. Keep 86c available until hardware benchmarks settle which operations merit inline copies.
 
-| Error | Meaning |
-|---:|---|
-| 1, 2, 3 | Missing operand, invalid continuation or grouping, unknown name |
-| 4, 5, 6 | Bad integer, operator stack full, output full |
-| 7, 8, 9 | Comparison chain, invalid buffer layout, missing delimiter or type |
-| 10, 11, 12 | Bad or duplicate name, too many local slots, assignment to const |
-| 13, 14, 15 | Invalid statement or return, block stack full, trailing input |
-| 16, 17, 18 | Function or parameter limit, argument mismatch, invalid or absent final export |
+## D. Multiple segments
 
-The cursor is a byte position, sometimes after the token that caused the error. A missing argument can produce an operand or delimiter diagnostic first. The native backend also limits its operand stack to 64 values. Pathological nested calls can exceed that target limit even for valid Wasm.
+86m emits whole movable functions to a scratch file. Metadata on stdout contains F records with index and start offset, and C records with caller, function-relative site and earlier callee. The C backend reads the input once. All helper addresses reset at each function boundary. An internal jump remains valid after relocation. The price is duplicate helpers.
 
-## Evidence
+segments.py places functions in source order, starting a new paragraph-aligned code segment whenever the next function would exceed the cap. It holds up to 48 function placements and streams the call records again from scratch. The code image and MZ fixups use separate temporary files. Copying uses 4 KiB chunks. The startup adapter occupies its own region in the load image. The segment counts below count generated function segments only.
 
-| Measurement | E04 | E05 |
-|---|---:|---:|
-| Source bytes | 13,634 | 20,666 |
-| Wasm bytes | 4,035 | 6,132 |
-| Static instruction occurrences | 1,989 | 3,046 |
-| Distinct instructions | 28 | 28 |
-| Raw x86-64 bytes | 13,242 | 20,660 |
-| Raw 8086 bytes | 20,351 | 31,359 |
-| Compact 8086 bytes | 20,063 | 30,807 |
-| Fixed workspace before buffers | 928 | 2,624 |
-| Deepest observed native stack write below entry SP | 280 | 404 |
+Every inter-function call has a five-byte slot. Inside the same segment the linker writes PUSH CS, CALL near and a padding NOP. Across segments it writes a direct far CALL and adds an MZ relocation for the segment word. Each callee therefore sees a uniform far return frame. Its first argument offset calculation starts at BP+6 and RETF removes the argument bytes. The startup pointer also needs a relocation. Trap paths exit with DOS status 2. Result mode writes a little-endian i32 to redirected stdout. Compiler mode retains the file interface in E05-DESIGN.md.
 
-The compact parser rebuilding itself used 14 operator bytes and eight control bytes. The measured 404 bytes come from the raw 16-bit Unicorn harness. This excludes DOS, the adapter and guest memory. It is an observed low point rather than a proof of maximum stack usage. The unchanged opcode set helps bound an interpreter effort. Its module loader, validation, calls and memory model still need separate accounting.
+| Program | Segment cap | Generated segments | Same-CS calls | Cross-CS calls | MZ relocations | EXE bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| TWM | 4,096 | 6 | 36 | 158 | 159 | 21,104 |
+| BIG | 65,536 | 3 | 2 | 3 | 4 | 115,696 |
+| CROSS | 65,536 | 3 | 2 | 3 | 4 | 113,920 |
 
-F1 is front.c applied to module.tw. F2 is F1 applied to the same source. F3 is F2 applied to it again. All three matched byte for byte. A modified 6,135-byte frontend also reproduced the original from the original source. The C backend regenerated all three raw native images from F2. The 37 positive fixtures matched full seed modules. All 72 compiler cases including 35 failures matched return values and 128 KiB of memory across F1, F2, F3, native Linux and two emulated 8086 modes. For 155 generated calls, V8 and compact 8086 agreed on results and memory, with a Python result oracle.
+TWM is a stress build of the frontend. The normal cap would fit it in one segment. BIG is generated by test06.py on the development host. Its executed arithmetic and cross-page memory result matched V8 at 0x12343847. CROSS uses a 32,641-byte source and a 37,987-byte Wasm file so both resident DOS frontends can compile the example. Its 113,920-byte native executable returns 0x12343F4F. The three segment lengths are 37,886, 37,839 and 38,026 bytes. The demo exercises helper calls spanning more than 32 KiB as well as inter-segment calls.
 
-## DOS host and limits
+The experimental linker caps load images at 512 KiB and MZ relocation count at 65,535. The OS must also fit both guest pages, stack and loader state. Maximum configured size is not a claim that the program fits conventional memory on a given machine. Individual functions cannot cross segments. The segmented mode targets the import-free profile. GNU as, ld and nm, the C generator and Python linker still run on the development host. DOSBox and Unicorn do not certify physical XT compatibility or speed.
 
-The DOS filter uses INT 21h handle reads and writes in chunks of up to 8192 bytes. Use redirected files. It loops on short transfers, rejects a full 61,440-byte input and exits before writing on compiler error. Success is exit 0. Compiler errors use the positive diagnostic. Oversize input exits 254 and I/O failure exits 255. A failed write can leave a partial file. The DOS shell truncates the destination before invocation.
+## Verification and next experiment
 
-The 31,008-byte MZ contains a 32-byte header and 30,976 aligned load bytes. The loader requests 128 KiB for guest memory and 16 KiB for stack beyond the load image. This totals 178,432 bytes before the PSP, DOS and shell. The current writer permits 32,767 text bytes, leaving 1,776 additional aligned bytes. This is a tool limit. A full 64 KiB real-mode code segment has a larger address space. Test branch fixups and image layout before depending on that space.
+limits06.txt records exact boundaries, oversized function rejection, relocation targets, an out-of-bounds trap, DOS execution and both full and segmented self-builds. fixed06.txt checks the compiler generations and dense native path. cross06.txt checks the portable example. regression06.txt, expressions06.txt, bodies06.txt, ffi06.txt and dos06.txt cover the prior fixtures and the dense DOS frontend.
 
-DOSBox 0.74-3 with cycles max ran TWC.EXE on the module, lexer, expression and body compiler sources. It reproduced each reference module plus the expected errors for unknown name and oversized input. The elapsed time includes emulator startup. It says nothing about original XT performance. Physical hardware, minimum DOS version and a 256 KiB configuration remain unverified.
-
-## Next gate
-
-The frontend subset reached a fixed point early. The suite as a whole still needs a TurboWAT-written native backend, runtime and image writer. Keep a separate gate for a refillable Tool interface. The next practical experiment should measure the per-function cost of checked memory and frames, test the near-branch limit and preserve the 28-opcode inventory where practical. A compiler that generates itself as Wasm on DOS cannot yet regenerate its own DOS executable there.
+The next useful step is a TurboWAT-written Wasm decoder for the actual 28-opcode frontend corpus. Start by validating sections, counting stack depth and matching the C backend's function and call inventory. Keep native code emission, stream refills and self-rebuilding the DOS executable as separate gates.

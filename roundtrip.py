@@ -24,8 +24,8 @@ def module(code,args):
 
 def verify(tests):
     for h,args,value,source in tests:
-        call(['./back','86c','generated.bin'],module(bytes.fromhex(h),args))
+        call(['./back','86d','generated.bin'],module(bytes.fromhex(h),args))
         code=Path('generated.bin').read_bytes()
         result,mem=xt(code,args[0]&MASK,ZERO)
         assert result==value&MASK and mem==ZERO,(source,result,value)
-    print('PASS',len(tests),'generated expressions compiled back to compact 8086 and executed')
+    print('PASS',len(tests),'generated expressions compiled back to dense 8086 and executed')

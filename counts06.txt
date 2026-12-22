@@ -1,0 +1,3 @@
+module86.bin raw=31359 instructions=21664899 executed_byte_sum=39483506 near_calls=114301 output=6132
+module86c.bin raw=30807 instructions=21047459 executed_byte_sum=38557346 near_calls=114301 output=6132
+module86d.bin raw=15401 instructions=21498938 executed_byte_sum=38180833 near_calls=1106437 output=6132

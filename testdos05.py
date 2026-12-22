@@ -8,7 +8,7 @@ if not __debug__: raise RuntimeError('assertions required')
 with TemporaryDirectory() as tmp:
     d=Path(tmp)
     exe=image((ROOT/'module86c.bin').read_bytes())
-    assert exe==(ROOT/'TWC.EXE').read_bytes()
+    assert exe==(ROOT/'TWC05.EXE').read_bytes()
     (d/'TWC.EXE').write_bytes(exe)
     fixtures=['module','lexer','expr','body']
     lines=['@echo off']

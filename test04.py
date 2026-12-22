@@ -49,7 +49,7 @@ def test(src,oracle=None,error=0,offset=None,start=1024,out=98304,cap=32768,
     assert bytes(buf)==after,src
     assert host(['./native'])==expected,src
     if probe: print(probe,'input',len(src),'body',cursor-out,'operators',peak-800,'control',blocks,'slots',count)
-    for mode in ('86','86c'):
+    for mode in ('86','86c','86d'):
         got=xt(images[mode],len(src),mem,mode+' '+probe if probe else None)
         assert got==expected,(src,mode,status,got[0])
     cases+=1
@@ -62,7 +62,7 @@ def test(src,oracle=None,error=0,offset=None,start=1024,out=98304,cap=32768,
         compared+=1
     checks=[[n,signed(oracle(n))] for n in values]
     wasm=call(['node',str(ROOT/'body.js'),json.dumps(checks)],body)[0]
-    call(['./back','86c','new.bin'],wasm)
+    call(['./back','86d','new.bin'],wasm)
     executable=Path('new.bin').read_bytes()
     for n,value in checks:
         r,data=xt(executable,n&MASK,ZERO)
@@ -76,7 +76,7 @@ def suite():
     for t in ('front','back'):
         call(['gcc','-Os','-Wall','-Wextra','-Werror','-std=c99',str(ROOT/(t+'.c')),'-o',t])
     build('body',(ROOT/'body.tw').read_bytes(),report=True)
-    images={k:Path(k+'.bin').read_bytes() for k in ['86','86c']}
+    images={k:Path(k+'.bin').read_bytes() for k in ['86','86c','86d']}
     assert images['86c']==(ROOT/'body86.bin').read_bytes()
     Path('body.wasm').write_bytes(Path('m.wasm').read_bytes())
     assert Path('body.wasm').read_bytes()==(ROOT/'body.wasm').read_bytes()
@@ -122,9 +122,9 @@ def suite():
         x=rng.randrange(1,256);y=rng.randrange(1,256);z=rng.randrange(1,256)
         src='{const a='+str(x)+' let s=n*'+str(y)+' if (s&1)==0 {s=s+a} else {s=s-'+str(z)+'} return s^n}'
         test(src,lambda n:(n*y+(x if (n*y)&1==0 else -z))^n,values=(-2147483648,-1,0,27,2147483647))
-    print('PASS',cases,'compiler cases in V8, x86-64, 86, 86c with complete memory comparison')
+    print('PASS',cases,'compiler cases in V8, x86-64, 86, 86c, 86d with complete memory comparison')
     print(valid,'valid,',compared,'matching body records,',cases-valid,'negative cases')
-    print(executions,'generated calls each in V8 and compact 8086')
+    print(executions,'generated calls each in V8 and dense 8086')
 if __name__=='__main__':
     if not __debug__: raise RuntimeError('enable assertions')
     with tempfile.TemporaryDirectory() as tmp:

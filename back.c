@@ -1,7 +1,10 @@
-// E03 restricted Wasm backend. Emit raw callable code.
+// E06 restricted Wasm backend. Emit raw callable code.
 #include "io.h"
 static int compact, fused, app, win, ni, callback=-1;
 static const char *bindings[48];
+static int dense, multi, arity[48], current, inframe;
+static long localb, litb, mathb, incb, exitb, helpers[256];
+static int wraps, localops, literals, mathops, shared;
 static int xt, nlocals, sp, peak, level, deepest;
 static unsigned get(void) {
     int x=read1();
@@ -28,7 +31,9 @@ static void little(uint32_t x,int n) {
 }
 static void jump(long p,long dest) {
     long here=pos(), d=dest-p-(xt?2:4);
-    if(xt && (d < -32768 || d>32767)) fail("8086 branch range");
+    // A near transfer adds a word to IP within CS. Validate the whole
+    // image (or individual movable function) before publishing output.
+    if(xt && (d < -32768 || d>32767)) wraps++;
     seek(p); little((uint32_t)d,xt?2:4); seek(here);
 }
 static void push(void) {
@@ -36,29 +41,67 @@ static void push(void) {
     if(sp>peak) peak=sp;
 }
 static void pop(void) { if(sp--<=0) fail("operand underflow"); }
+// On first use, call across a short jump that skips the new helper
+// on return. Hardware return IP lives in SI while the helper works
+// on the operand stack. Helpers are leaves and never clobber SI.
+static int share(unsigned op) {
+    long p=pos();
+    byte(0xe8);
+    if(helpers[op]) {
+        little((uint32_t)(helpers[op]-p-3),2);
+        shared++; return 0;
+    }
+    little(2,2); EMIT(0xeb,0);
+    helpers[op]=pos(); byte(0x5e);
+    return 1;
+}
+static void close_helper(unsigned op) {
+    EMIT(0xff,0xe6);
+    long end=pos(), start=helpers[op];
+    if(end-start>127) fail("helper span");
+    seek(start-1); byte(end-start); seek(end);
+}
+static int displacement(int i) {
+    if(dense) {
+        int a=arity[current];
+        if(i<a) return (multi?6:4)+4*(a-1-i);
+        i-=a;
+    }
+    return -4*(i+1);
+}
 // Locals are 32-bit slots at BP-4, BP-8, ... . AX holds the low word.
 static void local(int i,int store) {
-    int d=-4*(i+1);
+    long before=pos();
+    int d=displacement(i);
     if(xt) {
-        if(store) { EMIT(0x58,0x5a,0x89,0x46,d,0x89,0x56,d+2); }
+        if(store && dense) { EMIT(0x8f,0x46,d,0x8f,0x46,d+2); }
+        else if(store) { EMIT(0x58,0x5a,0x89,0x46,d,0x89,0x56,d+2); }
         else { EMIT(0xff,0x76,d+2,0xff,0x76,d); }
     } else {
         if(store) { EMIT(0x58,0x89,0x45,d); }
         else { EMIT(0x8b,0x45,d,0x50); }
     }
+    if(!inframe){ localb+=pos()-before; localops++; }
 }
 static void literal(uint32_t x) {
-    if(xt) {
+    long before=pos();
+    if(dense && !x) { EMIT(0x31,0xc0,0x50,0x50); }
+    else if(dense && (x<=32767 || x>=0xffff8000u)) {
+        byte(0xb8); little(x,2); EMIT(0x99,0x52,0x50);
+    } else if(xt) {
         byte(0xb8); little(x,2); byte(0xba); little(x>>16,2);
         EMIT(0x52,0x50);
     } else { byte(0x68); little(x,4); }
+    if(!inframe){ litb+=pos()-before; literals++; }
 }
-static int arity[48], current;
+
 static long entry[48];
 static int memops, calls;
 static long memb,callb,frameb;
 static void binary(unsigned op) {
-    pop(); pop(); push();
+    long before=pos();
+    pop(); pop(); push(); mathops++;
+    if(dense && !share(op)){ mathb+=pos()-before; return; }
     // x86 condition nibble for eq ne lt gt le ge, respectively.
     int cc=op==0x46?4:op==0x47?5:op==0x48?12:op==0x4a?15:op==0x4c?14:13;
     if(xt) {
@@ -99,11 +142,14 @@ static void binary(unsigned op) {
         else { EMIT(0x39,0xc8,0x0f,0x90+cc,0xc0,0x0f,0xb6,0xc0); }
         byte(0x50);
     }
+    if(dense) close_helper(op);
+    mathb+=pos()-before;
 }
 // DS and ES point to two independent physical pages. Preserve DS.
 // Address DX:BX, store value CX:AX, load result CX:AX. INT3 signals a trap.
 // Check the entire effective range *before* the first access.
 static void trap(void) {
+    if(multi) { EMIT(0xb8,2,0x4c,0xcd,0x21); return; }
     if(!app) {byte(0xcc);return;}
     byte(0xe9); long p=pos(); little(0,xt?2:4); jump(p,0);
 }
@@ -116,17 +162,20 @@ static void memory(unsigned op) {
     memops++;
     if(store) pop();
     pop(); if(!store) push();
+    int reuse=dense && !offset;
+    if(reuse && !share(op)){ memb+=pos()-start_at; return; }
     if(xt) {
+        int traplen=multi?5:app?3:1;
         if(store) { EMIT(0x58,0x59); }
         EMIT(0x5b,0x5a);
         if(offset) {
             byte(0x81); byte(0xc3); little(offset,2); // add bx,lo
             EMIT(0x81,0xd2); little(offset>>16,2); // adc dx,hi
-            EMIT(0x73,app?3:1); trap(); // carry traps
+            EMIT(0x73,traplen); trap(); // carry traps
         }
-        EMIT(0x1e,0x09,0xd2,0x74,(wide?15:8)+(app?(wide?4:2):0)); // push ds, test dx, skip page1 path
-        EMIT(0x83,0xfa,1,0x74,app?3:1); trap(); // only page 1 is legal here
-        if(wide) { EMIT(0x81,0xfb,0xfc,0xff,0x76,app?3:1); trap(); }
+        EMIT(0x1e,0x09,0xd2,0x74,(wide?15:8)+(traplen-1)*(wide?2:1)); // push ds, test dx, skip page1 path
+        EMIT(0x83,0xfa,1,0x74,traplen); trap(); // only page 1 is legal here
+        if(wide) { EMIT(0x81,0xfb,0xfc,0xff,0x76,traplen); trap(); }
         EMIT(0x06,0x1f); // push es / pop ds
         if(!store) { EMIT(0x31,0xc0,0x31,0xc9); }
         const unsigned reg[]={0,4,1,5}; // AL AH CL CH
@@ -148,11 +197,17 @@ static void memory(unsigned op) {
         else if(wide) { EMIT(0x8b,0x04,0x06,0x50); }
         else { EMIT(0x0f,0xb6,0x04,0x06,0x50); }
     }
+    if(reuse) close_helper(op);
     memb+=pos()-start_at;
 }
 static void callfn(int f) {
     calls++; long start_at=pos();
-    byte(0xe8); long p=pos(); little(0,xt?2:4); jump(p,entry[f]);
+    if(multi) {
+        printf("C %d %ld %d\n",current,pos()-entry[current],f);
+        EMIT(0,0,0,0,0);
+    } else {
+        byte(0xe8); long p=pos(); little(0,xt?2:4); jump(p,entry[f]);
+    }
     if(xt) { EMIT(0x52,0x50); } else byte(0x50);
     callb+=pos()-start_at;
 }
@@ -208,7 +263,7 @@ static unsigned sequence(void) {
         if(state==1 && op==0x41 && arg==1) { push(); state=2; continue; }
         if(state==2 && op==0x6a) { pop(); state=3; continue; }
         if(state==3 && op==0x21 && arg==(unsigned)k) {
-            int d=-4*(k+1);
+            int d=displacement(k); incb+=8;
             // ADD word [bp+d],1 and ADC word [bp+d+2],0.
             EMIT(0x83,0x46,d,1,0x83,0x56,d+2,0);
             pop(); fused++; state=0; continue;
@@ -325,23 +380,36 @@ static void function(int nargs,long end) {
     int groups=limit(24);
     for(int i=0;i<groups;i++){ nlocals+=limit(24-nlocals); expect(127); }
     entry[current]=pos();
-    if(xt) { EMIT(0x55,0x89,0xe5,0x83,0xec,4*nlocals); }
+    inframe=1;
+    if(multi) {
+        memset(helpers,0,sizeof helpers);
+        printf("F %d %ld\n",current,entry[current]);
+    }
+    if(dense) {
+        // Parameters are writable by-value slots above BP.
+        EMIT(0x55,0x89,0xe5);
+        if(nlocals>nargs) { EMIT(0x31,0xc0); }
+        for(int i=nargs;i<nlocals;i++) { EMIT(0x50,0x50); }
+    }
+    else if(xt) { EMIT(0x55,0x89,0xe5,0x83,0xec,4*nlocals); }
     else if(win) { EMIT(0x55,0x89,0xe5,0x83,0xec,4*nlocals); }
     else { EMIT(0x55,0x48,0x89,0xe5,0x48,0x83,0xec,4*nlocals); }
-    for(int i=0;i<nargs;i++) {
+    for(int i=0;!dense && i<nargs;i++) {
         int d=(xt?4:win?8:16)+((xt||win)?4:8)*(nargs-1-i);
         if(xt) { EMIT(0xff,0x76,d+2,0xff,0x76,d); }
         else { EMIT(0x8b,0x45,d,0x50); }
         local(i,1);
     }
-    for(int i=nargs;i<nlocals;i++){literal(0);local(i,1);}
-    frameb+=pos()-entry[current];
+    for(int i=nargs;!dense && i<nlocals;i++){literal(0);local(i,1);}
+    inframe=0; frameb+=pos()-entry[current];
     sp=0;
     if(sequence()!=11 || sp!=1) fail("result count");
-    endat(stop);
+    endat(stop); long ep=pos();
     if(xt) { EMIT(0x58,0x5a,0x89,0xec,0x5d); }
     else { EMIT(0x58,0x89,0xc0,0xc9); }
-    EMIT(0xc2,((xt||win)?4:8)*nargs,0);
+    EMIT(multi?0xca:0xc2,((xt||win)?4:8)*nargs,0);
+    exitb+=pos()-ep;
+    if(multi && pos()-entry[current]>65536) fail("function exceeds segment");
 }
 // An object-like body plus a small, fixed import jump table. GAS sees only
 // trusted binding labels and numeric offsets. No Wasm name becomes assembly.
@@ -358,17 +426,20 @@ static void glue(int nf) {
     else puts(".set tw_callback,host_trap");
 }
 int main(int argc,char **argv) {
-    if(argc!=3) fail("back 86|86c|64|dos|linux|win output.bin");
+    if(argc!=3) fail("back 86|86c|86d|86m|64|dos|linux|win output.bin");
     win=!strcmp(argv[1],"win");
     app=win || !strcmp(argv[1],"dos") || !strcmp(argv[1],"linux");
-    compact=!strcmp(argv[1],"86c")||!strcmp(argv[1],"dos");
+    multi=!strcmp(argv[1],"86m");
+    dense=multi || !strcmp(argv[1],"86d");
+    compact=dense || !strcmp(argv[1],"86c")||!strcmp(argv[1],"dos");
     xt=compact || !strcmp(argv[1],"86");
     if(!app && !xt && strcmp(argv[1],"64")) fail("target");
     int nf=header();
     long end=section(10); expect(nf-ni);
     start(argv[2]);
     long p=0;
-    if(app) {
+    if(multi) { /* The segmented linker provides startup. */ }
+    else if(app) {
         for(int i=-1;i<ni;i++){
             if(i>=0) entry[i]=pos();
             for(int j=0;j<(xt?3:5);j++) byte(0);
@@ -382,8 +453,12 @@ int main(int argc,char **argv) {
     }
     for(current=ni;current<nf;current++) function(arity[current],end);
     endat(end); if(read1()!=EOF) fail("trailing bytes");
-    if(xt && pos()>65535) fail("code segment limit");
-    if(app) glue(nf); else jump(p,entry[nf-1]);
+    if(xt && !multi && pos()>65536) fail("code segment limit");
+    if(app) glue(nf); else if(!multi) jump(p,entry[nf-1]);
+    if(multi && fflush(stdout)) fail("metadata write");
+    long rest=pos()-frameb-exitb-localb-litb-mathb-incb-memb-callb;
+    fprintf(stderr,"local_bytes=%ld literal_bytes=%ld math_bytes=%ld inc_bytes=%ld exit_bytes=%ld control_bytes=%ld wraps=%d shared=%d locals=%d constants=%d maths=%d ",
+            localb,litb,mathb,incb,exitb,rest,wraps,shared,localops,literals,mathops);
     fprintf(stderr,"operands=%d depth=%d fused=%d calls=%d memory=%d ",peak,deepest,fused,calls,memops);
     fprintf(stderr,"prologue_bytes=%ld call_bytes=%ld memory_bytes=%ld ",frameb,callb,memb);
     finish();

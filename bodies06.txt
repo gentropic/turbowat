@@ -1,0 +1,33 @@
+body functions=22 calls=120 locals=10 depth=14 spool=3934 seeks=89 in=13634 out=4035
+ wasm sha256 9ec8b255d63d6289694c0c17748ec33d30b15f4d3f8ce8fc18b9543e44346722
+  64 local_bytes=2636 literal_bytes=2240 math_bytes=2869 inc_bytes=0 exit_bytes=154 control_bytes=1327 wraps=0 shared=0 locals=659 constants=448 maths=353 operands=5 depth=6 fused=0 calls=120 memory=76 prologue_bytes=1080 call_bytes=720 memory_bytes=2216 seeks=568 in=4035 out=13242
+  86 local_bytes=4440 literal_bytes=3584 math_bytes=5556 inc_bytes=0 exit_bytes=176 control_bytes=1245 wraps=0 shared=0 locals=659 constants=448 maths=353 operands=5 depth=6 fused=0 calls=120 memory=76 prologue_bytes=1730 call_bytes=600 memory_bytes=3020 seeks=568 in=4035 out=20351
+  86c local_bytes=4272 literal_bytes=3488 math_bytes=5436 inc_bytes=96 exit_bytes=176 control_bytes=1245 wraps=0 shared=0 locals=635 constants=436 maths=341 operands=5 depth=6 fused=12 calls=120 memory=76 prologue_bytes=1730 call_bytes=600 memory_bytes=3020 seeks=568 in=4035 out=20063
+  86d local_bytes=3810 literal_bytes=2448 math_bytes=1282 inc_bytes=96 exit_bytes=176 control_bytes=1245 wraps=0 shared=401 locals=635 constants=436 maths=341 operands=5 depth=6 fused=12 calls=120 memory=76 prologue_bytes=230 call_bytes=600 memory_bytes=392 seeks=600 in=4035 out=10279
+sum input 129 body 59 operators 2 control 1 slots 3
+  86 sum stack bytes below entry SP 280
+  86c sum stack bytes below entry SP 280
+  86d sum stack bytes below entry SP 234
+loop-if input 64 body 65 operators 2 control 2 slots 2
+  86 loop-if stack bytes below entry SP 280
+  86c loop-if stack bytes below entry SP 280
+  86d loop-if stack bytes below entry SP 234
+full-locals input 255 body 114 operators 2 control 0 slots 24
+  86 full-locals stack bytes below entry SP 280
+  86c full-locals stack bytes below entry SP 280
+  86d full-locals stack bytes below entry SP 234
+deep input 227 body 170 operators 0 control 31 slots 1
+  86 deep stack bytes below entry SP 244
+  86c deep stack bytes below entry SP 244
+  86d deep stack bytes below entry SP 202
+parens input 72 body 15 operators 62 control 0 slots 1
+  86 parens stack bytes below entry SP 244
+  86c parens stack bytes below entry SP 244
+  86d parens stack bytes below entry SP 202
+flat input 1810 body 2115 operators 2 control 0 slots 1
+  86 flat stack bytes below entry SP 280
+  86c flat stack bytes below entry SP 280
+  86d flat stack bytes below entry SP 226
+PASS 120 compiler cases in V8, x86-64, 86, 86c, 86d with complete memory comparison
+63 valid, 63 matching body records, 57 negative cases
+315 generated calls each in V8 and dense 8086
