@@ -110,6 +110,15 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 The [48 KiB DOS workstation](docs/experiments/E34.md) keeps the system and seed tools on A: and rebuilds on B:. All nine outputs matched and the system disk stayed unchanged.
 
+## Proposed E35 · Print from a precompiled Wasm program
+
+Teach the self-hosted 8086 backend to bind one existing import, `platform.write`.
+Start with a trusted Wasm fixture built independently of the self-hosted frontend.
+Use the two-drive DOS workstation to turn it into an EXE without its source.
+Compare stdout and exit status with a Wasm host, including a write across the
+64 KiB boundary. Reject unknown imports and wrong signatures. Measure the RAM
+needed to run the program separately from the 48 KiB compiler rebuild.
+
 ## Workstation direction
 
 We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.
@@ -117,6 +126,19 @@ We want a compiler that people can recover, use for real programs and carry betw
 Extend the existing platform imports to the self-hosted backends. Start with portable input and output for interactive programs, then explore files and screen control.
 
 The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2350)**. The **RP2350-PiZero** is a possible desktop counterpart. Defer board-specific implementation until hardware is available. Start with a shared text editor and shell design that can adapt to different screen sizes, keyboard drivers and storage. Keep optional external RAM out of the minimum requirements. Validate the real peripherals and memory budget on each board before claiming support.
+
+## Long-term goal · Compile prebuilt WASI programs to native code
+
+Use Wasm as a distribution format. Given a supported precompiled module,
+produce a standalone native executable without needing the original source
+or a Wasm runtime on the target. Keep the small, import-free bootstrap
+profile available for recovery.
+
+Start with WASI Preview 1 commands exporting `_start`. Build on the native
+output adapter to support `fd_write`, then add `fd_read` and `proc_exit`.
+Track the Wasm features required by each fixture separately from the host
+calls it needs. Test binaries from other toolchains against a reference
+WASI runtime and publish supported features and resource limits per target.
 
 ## Longer-term experiments
 
