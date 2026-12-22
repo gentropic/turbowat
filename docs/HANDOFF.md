@@ -1,4 +1,4 @@
-# Where things stand after E15
+# Where things stand after E16
 
 The frontend in [module.tw](../src/frontend/module.tw) can compile its own source. The decoder in [decode.tw](../src/backend/decode.tw) can inspect the resulting module and its own binary. Both use the same 28 Wasm opcodes.
 
@@ -6,7 +6,9 @@ The frontend in [module.tw](../src/frontend/module.tw) can compile its own sourc
 
 All three modes reproduced the toolchain and ran the rebuilt tools on the [emulated XT](experiments/E14.md). The dense run finished in 306.59 guest seconds including disk I/O. [back.c](../seed/back.c) remains the independent reference and supplies the segmented mode.
 
-The current tools scan forward but retain both buffers in memory. In the [E15 probe](experiments/E15.md), every dense filter ran with only 32 KiB of data mapped in Unicorn, given exact input and output sizes. Code and stack were separate. DOS still reserves 128 KiB of linear memory. The [next input experiment](design/E15.md) starts with the emitter and keeps future language features in view.
+The standard tools scan forward but retain both buffers in memory. In the [E15 probe](experiments/E15.md), every dense filter ran with only 32 KiB of data mapped in Unicorn, given exact input and output sizes. Code and stack were separate. DOS still reserves 128 KiB of linear memory.
+
+The [E16 experimental filters](design/E16.md) read known-length input through a fixed window on Node and DOS. With 31-byte reads under DOS, the pipeline built an ordinary compiler that reproduced the saved Wasm frontend. Output still resides in memory. E17 will compare ways to store and patch it within the floppy budget.
 
 The earlier timing work measured a different workload. In the [86Box benchmark](experiments/E07.6.md), the dense frontend took about 2.5% longer than compact to compile itself on an emulated XT, excluding disk I/O. Its DOS executable is about half the size. Physical hardware timing is still an open question.
 

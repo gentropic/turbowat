@@ -8,6 +8,7 @@ fn fail(code:i32) -> i32 {
     return 0
 }
 
+// BEGIN resident reader
 fn read() -> i32 {
     const p = load32(12)
     let x = 0
@@ -20,6 +21,7 @@ fn read() -> i32 {
     }
     return x
 }
+// END resident reader
 
 fn expect(b:i32) -> i32 {
     let z = 0
@@ -682,9 +684,11 @@ export fn run(n:i32) -> i32 {
     store32(24,end)
     store32(28,0)
     store32(32,0)
+    // BEGIN resident layout
     if (src<floor) | (src>131072) | (n<0) | (n>131072-src) |
        (out<floor) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
        ((src<out+cap) & (out<end)) { z = fail(1) }
+    // END resident layout
     if mode<0 { z = fail(13) }
     if !load32(16) {
         while i<floor {

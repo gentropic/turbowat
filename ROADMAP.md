@@ -34,9 +34,12 @@ All three modes rebuilt and ran on the [emulated XT](docs/experiments/E14.md). D
 
 [Access traces and guarded replays](docs/experiments/E15.md) show that the dense build stages fit within 32 KiB of guest data for the measured files when their exact sizes are known. The [resource model](docs/design/E15.md) separates file buffering from the storage needed for names, types, imported interfaces and diagnostics. Review both costs whenever the language changes. Preserve the small bootstrap subset for recovery.
 
+## E16 · Refillable input
+
+[Experimental Node and DOS filters](docs/design/E16.md) read known-length files through a fixed window. The frontend also retains 32 bytes of history. The three tools reproduce the resident compiler with a 31-byte input window. Output still needs a contiguous buffer.
+
 ## Proposed next experiments
 
-- **E16 · Refillable input.** Start with the emitter's sequential reader. Bound the frontend's handling of overlong tokens before discarding earlier source bytes.
 - **E17 · Output and fixups.** Compare a body spool, seekable output and a patch log. Measure disk space alongside RAM.
 - **E18 · Constrained rebuild.** Run the complete rebuild without assuming output sizes in advance. Include actual host and stack costs.
 

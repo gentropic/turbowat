@@ -38,6 +38,8 @@ The [XT and 386 benchmark](experiments/E07.6.md) covers the optional 86Box setup
 
 For [E15 memory accounting](experiments/E15.md), run `uv run --locked python tests/native/measure15.py` to print JSON Lines for all three modes, or add `-Oz` for the dense build and frontend stress cases. Run `uv run --locked pytest -q tests/backend/test_memory.py` to check the tracer and guarded replay.
 
+Run `uv run --locked pytest -q tests/backend/test_refill.py` for the [E16 input experiment](design/E16.md). The DOS pipeline uses GNU binutils and DOSBox. Linux also compares all three Wasm variants with the C seed.
+
 Use a POSIX shell on Linux x86-64 for the complete decoder build.
 
 ```sh

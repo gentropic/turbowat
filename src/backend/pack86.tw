@@ -70,9 +70,11 @@ export fn run(n:i32) -> i32 {
     let p = 0
     let i = 0
     let result = size
+    // BEGIN resident layout
     if (src<12) | (src>131072) | (n<1) | (n>131072-src) |
        (out<12) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
        ((src<out+cap) & (out<src+n)) {
+        // END resident layout
         result = -1
     } else {
         if size>cap { result = -2 }
@@ -88,11 +90,13 @@ export fn run(n:i32) -> i32 {
             store32(out+24,28)
             store32(out+28,0)
             p = adapter(out+32,pages)
+            // BEGIN resident copy
             while i<n {
                 store8(p,load8(src+i))
                 p = p+1
                 i = i+1
             }
+            // END resident copy
             while p<out+size {
                 store8(p,0)
                 p = p+1

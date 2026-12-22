@@ -1,0 +1,47 @@
+// E16 replacement for the resident reader in emit86.tw.
+// The cursor and region ends stay in logical coordinates (src + file offset).
+// 592 capacity, 596 window start, 600 window end, 604 file end.
+fn streamLayout(n:i32) -> i32 {
+    const src = load32(0)
+    const out = load32(4)
+    const cap = load32(8)
+    const block = load32(592)
+    let z = 0
+    if (src<608) | (src>131072) | (n<0) | (n>2147483647-src) |
+       (block<1) | (block>131072-src) |
+       (out<608) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
+       ((src<out+cap) & (out<src+block)) { z = fail(1) }
+    store32(596,src)
+    store32(600,src)
+    store32(604,src+n)
+    return z
+}
+
+fn read() -> i32 {
+    const p = load32(12)
+    let x = 0
+    let want = 0
+    let got = 0
+    if !load32(16) {
+        // Never consume another section to satisfy a truncated operand.
+        if p>=load32(24) { x = fail(2) }
+        else {
+            if p==load32(600) {
+                want = load32(604)-p
+                if want>load32(592) { want = load32(592) }
+                got = refill(want)
+                if got==0 { x = fail(15) }
+                if (got<0) | (got>want) { x = fail(16) }
+                if !load32(16) {
+                    store32(596,p)
+                    store32(600,p+got)
+                }
+            }
+            if !load32(16) {
+                x = load8(load32(0)+(p-load32(596)))
+                store32(12,p+1)
+            }
+        }
+    }
+    return x
+}

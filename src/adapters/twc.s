@@ -23,6 +23,32 @@ start:
     xor dx,dx
     jmp compile_args
     .else
+    .ifdef refill_size
+    // E16: ordinary redirected file, length in DX:AX. Rewind before entry.
+    mov word ptr [0],refill_base
+    mov word ptr [refill_cap],refill_size
+    xor bx,bx
+    xor cx,cx
+    xor dx,dx
+    mov ax,0x4202
+    int 0x21
+    jnc have_length
+    jmp io_failed
+have_length:
+    push dx
+    push ax
+    xor cx,cx
+    xor dx,dx
+    mov ax,0x4200
+    int 0x21
+    pop ax
+    pop dx
+    jnc length_ready
+    jmp io_failed
+length_ready:
+    mov word ptr [6],1
+    mov word ptr [8],65535
+    .else
     mov word ptr [0],4096
     mov word ptr [6],1
     mov word ptr [8],65535
@@ -48,6 +74,7 @@ compile:
     mov ax,dx
     sub ax,4096
     xor dx,dx
+    .endif
     .endif
 compile_args:
     .ifdef segmented
@@ -164,7 +191,33 @@ frontend:
     pop ax
     mov word ptr [14],0x4f54
     .endif
+    .ifdef refill_size
+    // Replace only function zero's three-byte PUSH BP / MOV BP,SP
+    // with a near jump. All image-relative displacements stay unchanged.
+    .incbin "module86c.bin",0,6
+    .byte 0xe9
+    .word refill - . - 2
+    .incbin "module86c.bin",9
+refill:
+    push bp
+    mov bp,sp
+    mov cx,[bp+4]
+    mov dx,[0]
+    xor bx,bx
+    mov ah,0x3f
+    int 0x21
+    jc refill_error
+    xor dx,dx
+    jmp refill_return
+refill_error:
+    mov ax,-1
+    cwd
+refill_return:
+    pop bp
+    ret 4
+    .else
     .incbin "module86c.bin"
+    .endif
     .balign 16,0
     .set pages,(.-start)/16
     .else

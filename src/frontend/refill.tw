@@ -1,0 +1,55 @@
+// E16. The last 32 consumed bytes immediately precede the input block.
+// Source offsets remain absolute even when a name straddles many refills.
+fn sourceByte(p:i32) -> i32 {
+    const base = load32(0)
+    let start = load32(2628)
+    let stop = load32(2632)
+    let want = 0
+    let got = 0
+    let i = 0
+    let x = 256
+    while (p>=stop) & !load32(16) {
+        // Copy forward from higher addresses, including on one-byte reads.
+        i = 32
+        if stop-base<i { i = stop-base }
+        while i>0 {
+            store8(base-i,load8(base+(stop-start)-i))
+            i = i-1
+        }
+        want = load32(2636)-stop
+        if want>load32(2624) { want = load32(2624) }
+        got = refill(want)
+        if got==0 { store32(16,19) }
+        if (got<0) | (got>want) { store32(16,20) }
+        if !load32(16) {
+            start = stop
+            stop = start+got
+            store32(2628,start)
+            store32(2632,stop)
+        }
+    }
+    if (p<start-32) & !load32(16) { store32(16,21) }
+    if (p>=start-32) & (p<stop) { x = load8(base+(p-start)) }
+    return x
+}
+
+fn streamLayout(n:i32) -> i32 {
+    const base = load32(0)
+    const out = load32(4)
+    const cap = load32(8)
+    const block = load32(2624)
+    if (base<2672) | (base>131072) | (n<0) | (n>2147483646-base) |
+       (block<1) | (block>131072-base) |
+       (out<2672) | (out>131072) | (cap<0) | (cap>131072-out) |
+       ((base-32<out+cap) & (out<base+block)) { store32(16,8) }
+    store32(2628,base)
+    store32(2632,base)
+    store32(2636,base+n)
+    return 0
+}
+
+// Only "export" needs a second scan. Bound the probe even for invalid words.
+fn probeEnd(p:i32,end:i32) -> i32 {
+    if end-p>7 { end = p+7 }
+    return end
+}
