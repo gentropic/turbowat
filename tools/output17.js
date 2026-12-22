@@ -35,7 +35,7 @@ function source(tool, imported=false) {
         edit('store8(p,distance)','z = write(p,distance)');
         edit('store8(p+1,distance>>8)','z = write(p+1,distance>>8)');
     } else {
-        // The fixed MZ header and adapter fit in 218 bytes. Send those
+        // The header and adapter fit in one 512-byte block. Send those
         // first, then the raw image and paragraph padding in order.
         edit('let result = size','let result = size\n    let z = 0');
         edit('i = copyImage(p,n)',`while out+i<p {
@@ -45,7 +45,7 @@ function source(tool, imported=false) {
             i = copyImage(p,n)`);
         edit('let j = 0','let j = 0\n    let z = 0');
         edit('store8(p+i,load8(base+j))','z = write(p+i,load8(base+j))');
-        edit('store8(p,0)','z = write(p,0)');
+        if (tool==='pack86') edit('store8(p,0)','z = write(p,0)');
     }
     return binding+'\n'+text;
 }

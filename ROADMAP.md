@@ -66,9 +66,12 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 [The native frontend and emitter](docs/design/E23.md) reproduce five x86-64 tool images. The guarded 8086 cross-build generates identical frontend and emitter images with 4 KiB of data.
 
+## E24 · Standalone Linux filters
+
+[Three Linux x86-64 executables](docs/design/E24.md) reproduce themselves and an uppercase filter using only the previous generation and sources.
+
 ## Next experiments
 
-- **E24.** Package code as a standalone Linux ELF executable.
 - **E25.** Build it on the 48 KiB PC and run it on the Linux lab.
 - **E26.** Compare program execution speed across compilers separately from build time.
 

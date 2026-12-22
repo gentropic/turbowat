@@ -40,7 +40,7 @@ function frontend(binding) {
 
 function variant(binding, tool) {
     if (tool==='twc') return frontend(binding);
-    if (!['emit86','emit64','pack86'].includes(tool)) throw Error('Unknown streaming tool');
+    if (!['emit86','emit64','pack86','pack64'].includes(tool)) throw Error('Unknown streaming tool');
     let text = source(tool);
     function replace(part, replacement) {
         const begin = '// BEGIN resident '+part;

@@ -1,4 +1,4 @@
-# Where things stand after E23
+# Where things stand after E24
 
 The frontend in [module.tw](../src/frontend/module.tw) can compile its own source. The decoder in [decode.tw](../src/backend/decode.tw) can inspect the resulting module and its own binary. Both use the same 28 Wasm opcodes.
 
@@ -20,7 +20,7 @@ The [E20 compiler loader](experiments/E20.md) selects scratch storage from the r
 
 [The E21 trials](experiments/E21.md) booted MS-DOS 2.00 in 86Box. The standard loader passed on a 64 KiB XT. A 17 KiB code slot reduced TWC to 23,408 bytes and allowed the full rebuild on a 48 KiB IBM PC. Check the 590 bytes of remaining code space when changing the compiler.
 
-[E23](design/E23.md) extends the [x86-64 emitter](../src/backend/emit64.tw) to the bootstrap profile. The native frontend and emitter reproduce five tools on Linux. The guarded DOS cross-build produces the same 20,660-byte frontend and 12,994-byte emitter. The raw images require a System V caller. Standalone Linux packaging is next.
+[E23](design/E23.md) extends the [x86-64 emitter](../src/backend/emit64.tw) to the bootstrap profile. The native frontend and emitter reproduce five tools on Linux. The guarded DOS cross-build produces the same 20,660-byte frontend and 12,994-byte emitter. The raw images require a System V caller. [E24](design/E24.md) supplies that caller and the Linux ELF headers. Run `node tools/build24.js` for standalone x86-64 Linux tools. All three tools and the uppercase example reproduce byte for byte across two native rebuilds.
 
 The earlier timing work measured a different workload. In the [86Box benchmark](experiments/E07.6.md), the dense frontend took about 2.5% longer than compact to compile itself on an emulated XT, excluding disk I/O. Its DOS executable is about half the size. Physical hardware timing is still an open question.
 

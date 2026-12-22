@@ -44,6 +44,17 @@ node tools/twc.js < examples/affine.tw | node tools/emit64.js > build/affine64.b
 node tools/twc.js < examples/calls.tw | node tools/emit64.js > build/calls64.bin
 ```
 
+## Build the Linux toolchain
+
+Use Node to seed three [standalone Linux x86-64 filters](docs/design/E24.md) and an [ASCII uppercase example](examples/upper.tw). On Linux x86-64, try the tools directly.
+
+```sh
+node tools/build24.js
+printf 'Hello, TurboWAT!\n' | build/e24/upper
+```
+
+The native `twc`, `twe64` and `twp64` programs read standard input and write standard output. Together they can reproduce their own executables without Node, GCC or a linker. Use trusted filter code only.
+
 ## Build the DOS toolchain
 
 Run `node tools/build11.js` to turn the saved Wasm frontend and the TurboWAT sources into three DOS filters in `build/e11/`. TWC compiles source to Wasm, TWE emits 8086 code and TWP wraps a callable filter in a DOS executable. The [E11 guide](docs/design/E11.md) shows how to repeat the build entirely on DOS.
