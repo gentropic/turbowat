@@ -2,6 +2,7 @@
 import os
 import shutil
 import struct
+import sys
 import subprocess
 
 import pytest
@@ -71,3 +72,11 @@ def test_timed_compiler(mode, tmp_path):
     assert (tmp_path / "OUT.WAS").read_bytes() == (ROOT / "bootstrap/module.wasm").read_bytes()
     start, end = struct.unpack("<II", (tmp_path / "CLOCK.BIN").read_bytes())
     assert 0 < (end - start) % 0x1800B0 < 60 * 19
+
+
+@pytest.mark.binutils
+def test_program_timer():
+    for tool in ('AS', 'LD'):
+        if not shutil.which(os.getenv(tool, tool.lower())):
+            pytest.skip(f'set {tool}')
+    subprocess.run([sys.executable, ROOT/'tests/native/speed26.py', '--check'], check=True)

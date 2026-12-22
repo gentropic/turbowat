@@ -1,0 +1,69 @@
+.intel_syntax noprefix
+.code16
+.arch i8086
+.text
+// DOS COM on a 640 KiB PC. Reserve two disjoint pages beyond CS.
+    mov ax,cs
+    add ax,0x1000
+    mov ds,ax
+    add ax,0x1000
+    mov es,ax
+    mov word ptr cs:[iterations],1
+    mov word ptr cs:[cursor],offset pilot
+again:
+    xor ah,ah
+    int 0x1a
+    mov cs:[start],dx
+    mov ax,cs:[iterations]
+    mov cs:[remaining],ax
+more:
+    mov ax,input
+    xor dx,dx
+    call kernel+entry
+    cmp ax,expected & 65535
+    jne failed
+    cmp dx,expected >> 16
+    jne failed
+    dec word ptr cs:[remaining]
+    jnz more
+    xor ah,ah
+    int 0x1a
+    sub dx,cs:[start]
+    mov bx,cs:[cursor]
+    cmp bx,offset pilot
+    jne save
+    cmp dx,32
+    jae save
+    shl word ptr cs:[iterations],1
+    jc failed
+    jmp again
+save:
+    mov cs:[bx],dx
+    add bx,2
+    mov cs:[cursor],bx
+    cmp bx,offset end
+    jb again
+    push cs
+    pop ds
+    mov dx,offset iterations
+    mov cx,offset end-offset iterations
+    mov bx,1
+    mov ah,0x40
+    int 0x21
+    jc failed
+    cmp ax,offset end-offset iterations
+    jne failed
+    mov ax,0x4c00
+    int 0x21
+failed:
+    mov ax,0x4c01
+    int 0x21
+.balign 2
+start: .word 0
+remaining: .word 0
+cursor: .word 0
+iterations: .word 0
+pilot: .word 0
+samples: .space 6
+end:
+kernel:

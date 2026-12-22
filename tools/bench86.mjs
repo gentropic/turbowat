@@ -11,9 +11,13 @@ import {setTimeout as sleep} from 'node:timers/promises';
 const [machine, order='CD', argument, ...extra] = process.argv.slice(2);
 const calls = order==='calls';
 const bootstrap = order==='bootstrap';
+const reverse = order==='speed-reverse';
+const study = order==='speed-calls';
+const speed = order==='speed' || reverse || study;
+const bench = study ? 'build/e26/calls/' : 'build/e26/';
 const cross = order==='linux64';
 const tight = cross || order==='dos2-17';
-const dos2 = tight || order==='dos2' || order==='probe2';
+const dos2 = speed || tight || order==='dos2' || order==='probe2';
 const probe = order==='probe' || order==='probe2';
 const small = order==='small' || probe || dos2;
 const ram = small ? Number(argument) : 640;
@@ -24,8 +28,8 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : bootstrap ? Object.hasOwn(builds,variant)
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
-if (extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [linux64 KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | linux64 KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -83,11 +87,18 @@ files.push({name:'TICK.COM',data:dos2?Buffer.from('30e4cd1a89168000890e8200ba800
 const batch = dos2 ? ['TICK BOOT'] : ['@echo off','TICK BOOT'];
 const examples = small ? [] : calls || bootstrap ? [['CALLS',132]] : [['AFFINE',43],['SUM',144]];
 const outputs = [];
+const cases = speed ? JSON.parse(read(bench+'cases.json')) : [];
 const stub = Buffer.from('31d2b80c00e80400b44ccd21','hex');
 if (small) {
     files.push({name:'MEM.COM',data:read(dos2?'build/MEM2.COM':'build/e18/MEM.COM')});
     batch.push('MEM >RAM.BIN','if errorlevel 1 goto fail','TICK READY');
-    if (cross) {
+    if (speed) {
+        if (!cases.length) throw Error('No benchmarks');
+        for (const {stem} of reverse ? [...cases].reverse() : cases) {
+            files.push({name:stem+'.COM',data:read(bench+stem+'.COM')});
+            batch.push(stem+' >'+stem+'.DAT','if errorlevel 1 goto fail');
+        }
+    } else if (cross) {
         // Only sources, DOS loaders and the original 8086 compiler and emitter go on disk.
         for (const name of ['TWC.EXE','TWE.EXE','TWP.EXE','TWC.BIN','TWE.BIN']) {
             files.push({name,data:read(name==='TWC.EXE'?'build/TWC17.EXE':'build/e18/'+name)});
@@ -287,7 +298,20 @@ if (small) {
     if (dos2 && info[4]!==2) throw Error('Expected DOS 2.x');
     console.log('Wall seconds including boot', (Date.now()-started)/1000);
 }
-if (bootstrap || (small && !probe)) {
+if (speed) {
+    for (const row of cases) {
+        const data = file(result,row.stem+'.DAT');
+        if (data?.length!==10) throw Error('missing timing for '+row.stem);
+        const [count,pilot,...samples] = Array.from({length:5},(_,i)=>data.readUInt16LE(2*i));
+        if (!count || (count & (count-1)) || pilot<32 || samples.some(t=>t<1 || t>pilot*2))
+            throw Error('invalid timing for '+row.stem);
+        const median = [...samples].sort((a,b)=>a-b)[1];
+        const ms = median*1000/(18.2065*count);
+        Object.assign(row,{count,pilot,samples,ms});
+        console.log(row.case,row.mode,count,pilot,samples,ms.toFixed(3),'ms');
+    }
+    fs.writeFileSync(path.join(root,bench,machine+(reverse?'-reverse':'')+'.json'),JSON.stringify(cases,null,2)+'\n');
+} else if (bootstrap || (small && !probe)) {
     const points = cross ? ['READY','NEWE','NEWP','UPPER','TWC','TWE64','TWP64','END']
                          : [small?'READY':'BOOT','NEWC','NEWE','NEWP','END'];
     for (const [i,point] of points.entries()) {

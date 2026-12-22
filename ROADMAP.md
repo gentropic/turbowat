@@ -74,9 +74,9 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 [The 48 KiB PC](docs/experiments/E25.md) built the Linux tools and example on one floppy. Those binaries rebuilt themselves on Linux.
 
-## Next experiments
+## E26 · Time generated programs on the XT
 
-- **E26.** Compare program execution speed across compilers separately from build time.
+[Four execution benchmarks](docs/experiments/E26.md) compare three TurboWAT modes with Open Watcom C and handwritten 8086. Compact won or tied among TurboWAT modes. Measure a bounded multiply-by-two optimization against this baseline and keep the 4 KiB cross-build check.
 
 ## Workstation direction
 

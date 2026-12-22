@@ -1,4 +1,4 @@
-# Where things stand after E25
+# Where things stand after E26
 
 The frontend in [module.tw](../src/frontend/module.tw) can compile its own source. The decoder in [decode.tw](../src/backend/decode.tw) can inspect the resulting module and its own binary. Both use the same 28 Wasm opcodes.
 
@@ -22,7 +22,7 @@ The [E20 compiler loader](experiments/E20.md) selects scratch storage from the r
 
 [E23](design/E23.md) extends the [x86-64 emitter](../src/backend/emit64.tw) to the bootstrap profile. The native frontend and emitter reproduce five tools on Linux. The guarded DOS cross-build produces the same 20,660-byte frontend and 12,994-byte emitter. The raw images require a System V caller. [E24](design/E24.md) supplies that caller and the Linux ELF headers. Run `node tools/build24.js` for standalone x86-64 Linux tools. All three tools and the uppercase example reproduce byte for byte across two native rebuilds.
 
-[E25](experiments/E25.md) built the Linux tools and example on a booted 48 KiB PC. The 16 output checks passed, and all four Linux files reproduced on x86-64. For execution benchmarks keep compilation, startup and I/O separate where practical.
+[E25](experiments/E25.md) built the Linux tools and example on a booted 48 KiB PC. The 16 output checks passed, and all four Linux files reproduced on x86-64. [E26](experiments/E26.md) measures execution on the 640 KiB XT. Compact took 8–11 times as long as Watcom C with 32-bit variables on the four kernels. Use the raw BIOS ticks and keep the calls example unchanged as a baseline.
 
 The earlier timing work measured a different workload. In the [86Box benchmark](experiments/E07.6.md), the dense frontend took about 2.5% longer than compact to compile itself on an emulated XT, excluding disk I/O. Its DOS executable is about half the size. Physical hardware timing is still an open question.
 

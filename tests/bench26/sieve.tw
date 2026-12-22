@@ -1,0 +1,23 @@
+// Count primes below n. Scratch bytes start at 256.
+export fn run(n:i32) -> i32 {
+    let i = 2
+    let j = 0
+    let count = 0
+    while i<n {
+        store8(256+i,0)
+        i = i+1
+    }
+    i = 2
+    while i<n {
+        if !load8(256+i) {
+            count = count+1
+            j = i+i
+            while j<n {
+                store8(256+j,1)
+                j = j+i
+            }
+        }
+        i = i+1
+    }
+    return count
+}

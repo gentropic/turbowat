@@ -81,6 +81,7 @@ With Node and uv installed, run `uv run --locked pytest -q -rs` from the reposit
 | How much RAM do the tools use? | [DOS reservations](docs/experiments/E18.md), [resident layouts](docs/experiments/E15.md) and [language resource model](docs/design/E15.md) |
 | How do I rebuild from source? | [Bootstrap](docs/bootstrap/BOOTSTRAP.md) |
 | What can I write today? | [Implemented language](docs/design/E05-DESIGN.md) and [design draft](docs/language/TurboWAT-0.7.md) |
+| How fast are generated 8086 programs? | [XT execution benchmarks](docs/experiments/E26.md) |
 | How does the 8086 backend work? | [Native code and segmentation](docs/design/E06-DESIGN.md) |
 | How do I build and test the decoder? | [Development guide](docs/DEVELOPMENT.md) and [decoder design](docs/design/DESIGN.md) |
 | How did we get here? | [Release history](docs/HISTORY.md) |
