@@ -8,11 +8,12 @@ import {once} from 'node:events';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 
-const [machine, order='CD', variant=order==='emit'?'emit':'timed'] = process.argv.slice(2);
-const emit = order==='emit';
+const [machine, order='CD', variant=['emit','calls'].includes(order)?'emit':'timed'] = process.argv.slice(2);
+const calls = order==='calls';
+const emit = order==='emit' || calls;
 if (!['xt','386'].includes(machine) || !(emit ? variant==='emit' :
     /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant))) {
-    throw Error('usage: node tools/bench86.mjs xt|386 [emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386 [calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine === 'xt';
 const timed = variant === 'timed';
@@ -51,16 +52,25 @@ const boot = load('build/dist/starstereo-1440k-boot30.img');
 const files = ['KERNEL.SYS','COMMAND.COM'].map(name => ({name,data:file(boot,name)}));
 files.push({name:'TICK.COM',data:load('build/86box/TICK.COM')});
 const batch = ['@echo off','TICK BOOT'];
+const examples = calls ? [['CALLS',132]] : [['AFFINE',43],['SUM',144]];
+const outputs = [['EMIT86.WAS','emit86.wasm']];
 if (emit) {
     for (const [name,src] of Object.entries({
-        'TWC.EXE':'bootstrap/TWC.EXE', 'TWE.EXE':'build/TWE.EXE',
-        'EMIT86.TW':'src/backend/emit86.tw', 'AFFINE.TW':'examples/affine.tw',
-        'SUM.TW':'examples/sum.tw',
+        'TWC.EXE':calls?'build/e10/TWC.EXE':'bootstrap/TWC.EXE',
+        'TWE.EXE':calls?'build/e10/TWE.EXE':'build/TWE.EXE',
+        'EMIT86.TW':'src/backend/emit86.tw',
     })) files.push({name,data:read(src)});
     // DOS .COM prefix: DX:AX = 12, CALL the appended image, exit with AL.
     files.push({name:'STUB.BIN',data:Buffer.from('31d2b80c00e80400b44ccd21','hex')});
     batch.push('TWC <EMIT86.TW >EMIT86.WAS','if errorlevel 1 goto fail','TICK REBUILT');
-    for (const [name,want] of [['AFFINE',43],['SUM',144]]) {
+    if (calls) {
+        batch.push('TWE <EMIT86.WAS >SELF.BIN','if errorlevel 1 goto fail','TICK SELF');
+        outputs.push(['SELF.BIN','emit86.bin']);
+    }
+    for (const [name,want] of examples) {
+        const key = name.toLowerCase();
+        files.push({name:name+'.TW',data:read('examples/'+key+'.tw')});
+        outputs.push([name+'.WAS',key+'.wasm'],[name+'.BIN',key+'.bin']);
         batch.push(`TWC <${name}.TW >${name}.WAS`,'if errorlevel 1 goto fail',
                    `TWE <${name}.WAS >${name}.BIN`,'if errorlevel 1 goto fail',
                    `copy /b STUB.BIN+${name}.BIN ${name}.COM`,'if errorlevel 1 goto fail',
@@ -99,7 +109,7 @@ const box = spawn(process.env.BOX86, ['-P',vm,'-L',path.join(vm,'log.txt')],{std
 console.log(machine,variant,order,vm,'PID',box.pid);
 const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
 process.once('SIGINT',stop);
-const runs = emit ? 1 : order.length;
+const runs = calls ? 2 : emit ? 1 : order.length;
 const deadline = Date.now() + (xt ? 100000+190000*runs : 30000+35000*runs);
 let times = '';
 let result;
@@ -126,13 +136,12 @@ try {
 }
 const ticks = Object.fromEntries(times.trim().split(/\r?\n/).map(line=>line.split(' ')));
 if (emit) {
-    for (const [guest,host] of [['EMIT86.WAS','emit86.wasm'],['AFFINE.WAS','affine.wasm'],
-                               ['AFFINE.BIN','affine.bin'],['SUM.WAS','sum.wasm'],['SUM.BIN','sum.bin']]) {
+    for (const [guest,host] of outputs) {
         const bytes = file(result,guest);
-        if (!bytes?.equals(read('build/'+host))) throw Error(guest+' mismatch');
+        if (!bytes?.equals(read((calls?'build/e10/':'build/')+host))) throw Error(guest+' mismatch');
         console.log(guest,bytes.length,'bytes verified');
     }
-    console.log('PASS guest ran emitted code: affine(12) returned 43 and sum(12) returned 144');
+    for (const [name,want] of examples) console.log('PASS guest ran',name,'with 12, exit status',want);
 }
 const expected = read('bootstrap/module.wasm');
 for (const mode of emit ? '' : order) {

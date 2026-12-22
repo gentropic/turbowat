@@ -44,7 +44,7 @@ def suite(work, native):
             (wrap(b'\x6a'), 65536, 9),
             (wrap(b'\x41\x80'), 65536, 2),
             (wrap(b'\x20\x00'), 39, 12),
-            (wrap(b'\x10\x00'), 65536, 8),
+            (wrap(b'\x10\x00'), 65536, 5),
         ]:
             mem = input_memory(wasm, cap=capacity)
             ref = host(['node', ROOT/'tools/runner.js', emitter], len(wasm), mem)

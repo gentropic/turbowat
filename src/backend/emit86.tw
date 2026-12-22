@@ -1,4 +1,4 @@
-// E09. Single-function Wasm to raw 8086, matching back.c mode 86.
+// E10. Import-free Wasm to raw 8086, matching back.c mode 86.
 // Standalone E07 reader: first error wins, subranges cannot cross their parent.
 fn fail(code:i32) -> i32 {
     if !load32(16) {
@@ -84,6 +84,9 @@ fn section(id:i32) -> i32 {
 fn header(end:i32) -> i32 {
     let z = expect(0)
     let i = 0
+    let j = 0
+    let types = 0
+    let count = 0
     let a = 0
     let seen = 0
     z = expect(97)
@@ -94,16 +97,32 @@ fn header(end:i32) -> i32 {
     z = expect(0)
     z = expect(0)
     z = section(1)
-    z = expect(1)
-    z = expect(96)
-    z = expect(1)
-    z = expect(127)
-    z = expect(1)
-    z = expect(127)
+    // Borrow the control stack until all signatures have been resolved.
+    types = bounded(48)
+    if !types { z = fail(7) }
+    while (i<types) & !load32(16) {
+        z = expect(96)
+        a = bounded(8)
+        store8(36+i,a)
+        j = 0
+        while j<a {
+            z = expect(127)
+            j = j+1
+        }
+        if bounded(1)!=1 { z = fail(7) }
+        z = expect(127)
+        i = i+1
+    }
     z = leave(end)
     z = section(3)
-    z = expect(1)
-    z = bounded(0)
+    count = bounded(48)
+    if !count { z = fail(7) }
+    i = 0
+    while (i<count) & !load32(16) {
+        store8(292+i,load8(36+bounded(types-1)))
+        i = i+1
+    }
+    if load8(291+count)!=1 { z = fail(7) }
     z = leave(end)
     z = section(5)
     if bounded(1)!=1 { z = fail(7) }
@@ -132,15 +151,15 @@ fn header(end:i32) -> i32 {
             z = expect(117)
             z = expect(110)
             z = expect(0)
-            z = bounded(0)
+            if bounded(47)!=count-1 { z = fail(7) }
             seen = seen+2
         }
         i = i+1
     }
     z = leave(end)
     z = section(10)
-    z = expect(1)
-    return z
+    if bounded(48)!=count { z = fail(7) }
+    return count
 }
 
 fn put(b:i32) -> i32 {
@@ -191,16 +210,17 @@ fn setslot(d:i32) -> i32 {
     return put(d+2)
 }
 
-fn frame(slots:i32) -> i32 {
-    // Push DX:AX, call over RET. Reserve slots and copy the argument.
-    let z = four(0x5250e801)
-    let i = 1
-    z = pair(0x00c3)
-    z = four(0x5589e583)
+fn frame(args:i32,slots:i32) -> i32 {
+    let z = four(0x5589e583)
+    let i = 0
     z = put(0xec)
     z = put(4*slots)
-    z = getslot(4)
-    z = setslot(-4)
+    // The last argument is nearest the return IP. Copy in declaration order.
+    while i<args {
+        z = getslot(4*(args-i))
+        z = setslot(-4*(i+1))
+        i = i+1
+    }
     while i<slots {
         z = literal(0)
         z = setslot(-4*(i+1))
@@ -394,11 +414,29 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
     return next
 }
 
-fn body() -> i32 {
+// A prior entry fits in a 16-bit segment offset even if the output
+// buffer itself starts on the second page. No call-site list is needed.
+fn invoke(f:i32,sp:i32) -> i32 {
+    const callee = bounded(f-1)
+    const args = load8(292+callee)
+    const p = 340+2*callee
+    let z = 0
+    if sp<args { z = fail(9) }
+    if !load32(16) {
+        z = put(0xe8)
+        z = word(load32(4)+load8(p)+256*load8(p+1)-load32(20)-2)
+        z = pair(0x5250)
+    }
+    return sp-args+1
+}
+
+fn body(f:i32) -> i32 {
     const parent = load32(24)
+    const args = load8(292+f)
+    const entry = load32(20)-load32(4)
     let z = region()
     let groups = bounded(24)
-    let slots = 1
+    let slots = args
     let sp = 0
     let op = 0
     let d = 0
@@ -411,20 +449,25 @@ fn body() -> i32 {
         z = expect(127)
         groups = groups-1
     }
-    z = frame(slots)
+    store8(340+2*f,entry)
+    store8(341+2*f,entry>>8)
+    z = frame(args,slots)
     while !done & !load32(16) {
         if pending<0 { op = read() }
         else {
             op = pending
             pending = -1
         }
-        if op<16 {
-            if (op==11) & !level { done = 1 }
+        if op<=16 {
+            if op==16 { sp = invoke(f,sp) }
             else {
-                if (op==2) | (op==4) | (op==5) | (op==11) | (op==12) {
-                    level = control(op,level,sp)
-                    sp = 0
-                } else { z = fail(8) }
+                if (op==11) & !level { done = 1 }
+                else {
+                    if (op==2) | (op==4) | (op==5) | (op==11) | (op==12) {
+                        level = control(op,level,sp)
+                        sp = 0
+                    } else { z = fail(8) }
+                }
             }
         } else {
             if (op==32) | (op==33) {
@@ -476,9 +519,10 @@ fn body() -> i32 {
     }
     if sp!=1 { z = fail(9) }
     z = leave(parent)
-    // Pop DX:AX, restore SP and BP, return and discard four argument bytes.
+    // Pop DX:AX, restore SP and BP, return and discard the arguments.
     z = four(0x585a89ec)
-    return four(0x5dc20400)
+    z = pair(0x5dc2)
+    return word(4*args)
 }
 
 export fn run(n:i32) -> i32 {
@@ -486,6 +530,8 @@ export fn run(n:i32) -> i32 {
     const out = load32(4)
     const cap = load32(8)
     const end = src+n
+    let count = 0
+    let f = 0
     let z = 0
     let result = 0
     store32(12,src)
@@ -494,11 +540,20 @@ export fn run(n:i32) -> i32 {
     store32(24,end)
     store32(28,0)
     store32(32,0)
-    if (src<292) | (src>131072) | (n<0) | (n>131072-src) |
-       (out<292) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
+    if (src<436) | (src>131072) | (n<0) | (n>131072-src) |
+       (out<436) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
        ((src<out+cap) & (out<end)) { z = fail(1) }
-    if !load32(16) { z = header(end) }
-    if !load32(16) { z = body() }
+    if !load32(16) {
+        count = header(end)
+        // Push DX:AX, call the final function, return to the host.
+        z = four(0x5250e800)
+        z = pair(0x00c3)
+    }
+    while (f<count) & !load32(16) {
+        if f==count-1 { z = patch(out+3,load32(20)) }
+        z = body(f)
+        f = f+1
+    }
     z = leave(end)
     if load32(12)!=end { z = fail(6) }
     result = load32(20)-out

@@ -4,7 +4,7 @@ Could an IBM XT compile software for a modern workstation?
 
 TurboWAT is an experimental systems language and compiler suite built around that question. The frontend translates a small, statically typed language into standard WebAssembly. A separate backend translates Wasm into native machine code.
 
-**The frontend can rebuild itself.** On an [emulated IBM XT](docs/experiments/E07.6.md), the 15,600-byte DOS compiler produces the same 6,132-byte Wasm frontend as the desktop seed. The [native emitter written in TurboWAT](docs/design/E09.md) translates single-function modules with arithmetic, checked memory access, branches and loops to 8086 code. The full backend still uses C. [What works today](docs/HANDOFF.md) · [Where this is going](ROADMAP.md)
+**The frontend can rebuild itself.** On an [emulated IBM XT](docs/experiments/E07.6.md), the 15,600-byte DOS compiler produces the same 6,132-byte Wasm frontend as the desktop seed. The [native emitter written in TurboWAT](docs/design/E10.md) supports direct calls and reproduced its own 20,844-byte 8086 image on the emulated XT. Building the DOS executables still uses a host assembler, linker and Python. [What works today](docs/HANDOFF.md) · [Where this is going](ROADMAP.md)
 
 ## Try it offline
 
@@ -35,7 +35,7 @@ mkdir -p build
 node tools/twc.js < examples/sum.tw | node tools/emit86.js > build/sum.bin
 ```
 
-The 243-byte result is a callable image for the [test harness](tests/native/check.py). It needs a caller to supply the argument in DX:AX. The [E09 guide](docs/design/E09.md) explains the DOS and emulated XT paths.
+The 243-byte result is a callable image for the [test harness](tests/native/check.py). It needs a caller to supply the argument in DX:AX. For a multi-function example, try [calls.tw](examples/calls.tw). The [E10 guide](docs/design/E10.md) explains how to build the baseline DOS tools without C and verify the native rebuild.
 
 ## Working on the compiler
 
