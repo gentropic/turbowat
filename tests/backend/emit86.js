@@ -118,6 +118,7 @@ check(affine,1,-1);
 check(affine,1,88,4096,131000);
 check(affine,1,88,2147483647);
 check(affine,1,88,4096,-1);
+check(affine,1,0,4096,131073);
 
 // 40 bytes for identity. Each additional get/add costs 16, const/add 18.
 const full = '2000'+'20006a'.repeat(4089)+'41016a'.repeat(4);
@@ -182,6 +183,17 @@ console.log('PASS dense helper reuse, exact segment fit and overflow');
 
 // Fold two adjacent constants without bypassing the abstract depth limit.
 const fast = (code, error=0, cap=65536) => compact(wrap(hex(code)),error,cap,'-O2');
+// Masked shifts must not admit an unsupported opcode in another group.
+const supported = new Set([2,4,5,11,12,16,32,33,40,45,54,58,65,69,
+                            70,71,72,74,76,78,106,107,108,113,114,115,117]);
+for (let op=0; op<256; op++) {
+    if (!supported.has(op)) compact(wrap([op]),8,65536,'-O2');
+}
+fast('2000 2d0100',5);
+fast('2000 4101 3a00808008',5);
+const loadSize = fast('2000 2d0000');
+assert.ok(ram.subarray(65536,65536+loadSize).includes(hex('93 31c0 09d2 7405 4a 7401 cc 26 8a07')));
+for (let i=0; i<loadSize; i++) fast('2000 2d0000',12,i);
 assert.equal(fast('4103 4104 6c 4102 6b'),fast('410a'));
 assert.equal(word(32),1);
 assert.equal(fast('2000 4100 6a 4100 6b 4101 6c'),fast('2000'));

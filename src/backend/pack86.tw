@@ -52,8 +52,8 @@ export fn run(n:i32) -> i32 {
     let i = 0
     let result = size
     // BEGIN resident layout
-    if (src<12) | (src>131072) | (n<1) | (n>131072-src) |
-       (out<12) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
+    if (src<12) | (n<1) | (n>131072-src) |
+       (out<12) | (cap<0) | (cap>65536) | (cap>131072-out) |
        ((src<out+cap) & (out<src+n)) {
         // END resident layout
         result = -1

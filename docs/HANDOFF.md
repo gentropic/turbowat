@@ -1,4 +1,4 @@
-# Where things stand after E28
+# Where things stand after E29
 
 The frontend in [module.tw](../src/frontend/module.tw) can compile its own source. The decoder in [decode.tw](../src/backend/decode.tw) can inspect the resulting module and its own binary. Both use the same 28 Wasm opcodes.
 
@@ -26,7 +26,9 @@ The [E20 compiler loader](experiments/E20.md) selects scratch storage from the r
 
 [E27](experiments/E27.md) adds opt-in `-O2` arithmetic optimization. The calls example took 32% less time than compact on the XT.
 
-[E28](experiments/E28.md) keeps one operand in DX:AX and addresses arguments in place. All four kernels took 11–35% less time than E27 on the emulated XT. The streaming emitter has 986 bytes free in its 16 KiB code slot. Keep the small rebuild on `-Oz`. Use the additional TWE2.EXE loader for optimized output from that same dense emitter.
+[E28](experiments/E28.md) keeps one operand in DX:AX and addresses arguments in place. All four kernels took 11–35% less time than E27 on the emulated XT.
+
+[E29](experiments/E29.md) uses an ES prefix for page-one byte accesses in `-O2`. Sort took 19.1% less time and sieve 5.2% less than E28. The streaming emitter has 886 bytes free in its 16 KiB code slot. Keep the small rebuild on `-Oz`. Use the additional TWE2.EXE loader for optimized output from that same dense emitter.
 
 The earlier timing work measured a different workload. In the [86Box benchmark](experiments/E07.6.md), the dense frontend took about 2.5% longer than compact to compile itself on an emulated XT, excluding disk I/O. Its DOS executable is about half the size. Physical hardware timing is still an open question.
 

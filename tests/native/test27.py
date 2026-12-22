@@ -45,6 +45,14 @@ def cases():
         fn twice(x:i32)->i32 { x = x+x return x }
         export fn run(n:i32)->i32 { return n-(one()+twice(n)) }
     """), EDGES
+    # The two pages normally repeat every 256 bytes. Make a write observable
+    # in only one page, then check both the result and all of linear memory.
+    yield 'byte pages', node('twc.js', b"""
+        export fn run(n:i32)->i32 {
+            store8(n,load8(37)+256)
+            return load8(n)*256+load8(n^65536)
+        }
+    """), [0, 65535, 65536, 131071, 131072, -1]
     yield from memory_cases()
     for name, wasm in calls():
         yield name, wasm, [0, 12, -1]

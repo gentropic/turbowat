@@ -18,7 +18,7 @@ def call(args,data=b'',ok=True):
         raise RuntimeError((args,p.stderr[:500],p.returncode))
     return p.stdout,p.stderr.decode().strip()
 
-def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE):
+def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE,stack_trace=None):
     # Nonadjacent page mappings. The gap has no valid physical memory.
     m=uc.Uc(uc.UC_ARCH_X86,uc.UC_MODE_16)
     code,stack,a,b=0x10000,0x20000,0x40000,0x70000
@@ -47,6 +47,11 @@ def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE):
         for page,base in ((a,0),(b,PAGE)):
             m.hook_add(uc.UC_HOOK_MEM_READ | uc.UC_HOOK_MEM_WRITE,observe_page,
                        user_data=base-page,begin=page,end=page+PAGE-1)
+    if stack_trace is not None:
+        def observe_stack(m,access,address,size,value,user):
+            stack_trace(address-stack,size,access==uc.UC_MEM_WRITE,value)
+        m.hook_add(uc.UC_HOOK_MEM_READ | uc.UC_HOOK_MEM_WRITE,observe_stack,
+                   begin=stack,end=stack+PAGE-1)
     if measure:
         def observe(m,access,address,size,value,user):
             low[0]=min(low[0],address)

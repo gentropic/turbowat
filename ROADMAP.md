@@ -84,7 +84,11 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 ## E28 · One operand in registers
 
-[Keeping the top result in DX:AX](docs/experiments/E28.md) and using argument slots directly reduced execution time across all four XT benchmarks. The dense DOS executables total exactly 32 KiB. Next, measure the cost of checked memory accesses in sieve and sort before changing that path. Preserve page crossings and traps.
+[Keeping the top result in DX:AX](docs/experiments/E28.md) and using argument slots directly reduced execution time across all four XT benchmarks. The dense DOS executables total exactly 32 KiB.
+
+## E29 · Checked byte accesses
+
+[Byte loads and stores](docs/experiments/E29.md) avoid saving DS and reuse DX:AX in `-O2`. Next, investigate stores of literal values in sieve. Keep the offset carry trap, both page checks and the dense rebuild budget.
 
 ## Workstation direction
 

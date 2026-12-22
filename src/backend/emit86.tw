@@ -1,4 +1,4 @@
-// E28. Import-free Wasm to raw 8086. Modes 0 to 2 match back.c. Mode 3 optimizes arithmetic.
+// E29. Import-free Wasm to raw 8086. Modes 0 to 2 match back.c. Mode 3 optimizes arithmetic and byte access.
 // Standalone E07 reader: first error wins, subranges cannot cross their parent.
 fn ok() -> i32 { return !load32(16) }
 
@@ -333,12 +333,8 @@ fn nextbyte(mov:i32,reg:i32) -> i32 {
     return put(reg)
 }
 
-fn access(wide:i32,wr:i32,offset:i32) -> i32 {
+fn addOffset(offset:i32) -> i32 {
     let z = 0
-    const mov = 0x8a-2*wr
-    // Address DX:BX, value CX:AX. Catch carry before selecting a page.
-    if wr { z = pair(0x5859) }
-    z = pair(0x5b5a)
     if offset {
         z = pair(0x81c3)
         z = word(offset)
@@ -347,6 +343,32 @@ fn access(wide:i32,wr:i32,offset:i32) -> i32 {
         z = pair(0x7301)
         z = put(0xcc)
     }
+    return z
+}
+
+// A byte never straddles pages. Skip the ES prefix for page zero.
+// DEC DX leaves zero for page one too, so a load only needs to clear AX.
+fn byteAccess(wr:i32,hot:i32) -> i32 {
+    let z = bounded(0)
+    const offset = bounded(131071)
+    if wr & !hot { z = pair(0x5859) }
+    if hot & !wr { z = put(0x93) } // XCHG AX,BX
+    else { z = pair(0x5b5a) }
+    z = addOffset(offset)
+    if !wr { z = pair(0x31c0) }
+    z = four(0x09d27405) // OR DX,DX / JZ MOV
+    z = four(0x4a7401cc) // DEC DX / JZ ES / INT 3
+    z = put(0x26)
+    return pair(0x8a07-512*wr)
+}
+
+fn access(wide:i32,wr:i32,offset:i32) -> i32 {
+    let z = 0
+    const mov = 0x8a-2*wr
+    // Address DX:BX, value CX:AX. Catch carry before selecting a page.
+    if wr { z = pair(0x5859) }
+    z = pair(0x5b5a)
+    z = addOffset(offset)
     // Save DS. Page 1 ends at FFFC for a four-byte access.
     z = four(0x1e09d274)
     z = put(8+7*wide)
@@ -371,11 +393,13 @@ fn access(wide:i32,wr:i32,offset:i32) -> i32 {
     return z
 }
 
+fn isWide(op:i32) -> i32 { return (op==40) | (op==54) }
+
 // One near offset per opcode 40..117. A first call jumps over EB len,
 // then POP SI saves its return IP outside the operand stack. These leaf
 // bodies must preserve SI. A later call needs just E8 and a displacement.
 fn operation(op:i32,dense:i32) -> i32 {
-    const wide = (op==40) | (op==54)
+    const wide = isWide(op)
     const slot = 436+2*(op-40)
     const base = load32(4)
     let offset = 0
@@ -614,11 +638,10 @@ fn body(f:i32,mode:i32) -> i32 {
         }
         if (op&-2)==32 {
             d = bounded(slots-1)-args*(mode>=2)
-            if d<0 { d = -4*d }
-            else { d = -4*(d+1) }
+            d = -4*(d+(d>=0))
         }
         if op==65 { value = leb(1) }
-        // The pending increment prefix and the literal queue never overlap.
+        // Pending increment and literal queue are disjoint.
         if state {
             if !(((state==1) & (op==65) & (value==1)) |
                  ((state==2) & (op==106)) |
@@ -636,8 +659,7 @@ fn body(f:i32,mode:i32) -> i32 {
                 state = 0
             }
         }
-        // Keep at most two consecutive literals. Their depth was checked on arrival.
-        // A folded pair re-enters the ordinary constant path as one new operand.
+        // Fold two literals back into one. Depth was checked on arrival.
         if (held!=0) & (op!=65) {
             if (op>=106) & (op<=108) {
                 if held==2 {
@@ -656,9 +678,8 @@ fn body(f:i32,mode:i32) -> i32 {
                 held = 0
             }
         }
-        // Spill before calls, memory and control boundaries. A final return
-        // consumes DX:AX directly. Deferred gets and literals need no spill yet.
-        if hot & ((op<=16) | ((op>33) & (op<70) & (op!=65))) {
+        // Calls, wide accesses and control flow use the stack. Returns keep DX:AX.
+        if hot & ((op<=16) | isWide(op) | (op==69)) {
             if (op!=11) | level {
                 z = pair(0x5250)
                 hot = 0
@@ -672,7 +693,8 @@ fn body(f:i32,mode:i32) -> i32 {
             else {
                 if (op==11) & !level { done = 1 }
                 else {
-                    if (op==2) | (op==4) | (op==5) | (op==11) | (op==12) {
+                    // Bits 2,4,5,11,12 in the low opcode group.
+                    if (0x1834>>op)&1 {
                         level = control(op,level,sp)
                         sp = 0
                     } else { z = fail(8) }
@@ -698,11 +720,15 @@ fn body(f:i32,mode:i32) -> i32 {
                     }
                 }
             } else {
-                if (op==40) | (op==45) | (op==54) | (op==58) {
-                    wr = (op==54) | (op==58)
+                // Loads and stores 40,45,54,58.
+                if ((op&-32)==32) & (0x4402100>>op) {
+                    wr = op>=54
                     z = checkStack(sp<1+wr)
                     sp = sp-2*wr
-                    z = operation(op,dense)
+                    if fast & !isWide(op) {
+                        z = byteAccess(wr,hot)
+                        hot = !wr
+                    } else { z = operation(op,dense) }
                 } else {
                     if op==65 {
                         sp = sp+1
@@ -732,8 +758,10 @@ fn body(f:i32,mode:i32) -> i32 {
                                 z = operation(70,dense)
                             }
                         } else {
-                            if ((op>=70) & (op<=72)) | (op==74) | (op==76) | (op==78) |
-                               ((op>=106) & (op<=108)) | ((op>=113) & (op<=115)) | (op==117) {
+                            // Wasm shifts mask the count to five bits. Match the group too.
+                            // Comparisons 70,71,72,74,76,78 and math 106..108,113..115,117.
+                            if (((op&-32)==64) & (0x55c0>>op)) |
+                               (((op&-32)==96) & (0x2e1c00>>op)) {
                                 z = checkStack(sp<2)
                                 sp = sp-1
                                 if state { state = 3 }
@@ -763,7 +791,7 @@ fn body(f:i32,mode:i32) -> i32 {
     }
     z = checkStack(sp!=1)
     z = leave(parent)
-    // Pop DX:AX, restore SP and BP, return and discard the arguments.
+    // Restore the frame and discard arguments.
     if !hot { z = pair(0x585a) }
     z = pair(0x89ec)
     z = pair(0x5dc2)
@@ -781,24 +809,20 @@ fn options() -> i32 {
     let p = 37
     const end = p+load8(36)
     let mode = 0
+    let flag = 0
     if load32(12)==0x4f540000 {
         if end>164 { mode = -1 }
         else {
             p = skipSpace(p,end)
             if p<end {
-                if (end-p<3) | (load8(p)!=45) | (load8(p+1)!=79) { mode = -1 }
-                else {
-                    if load8(p+2)==115 { mode = 1 }
-                    else {
-                        if load8(p+2)==122 { mode = 2 }
-                        else {
-                            if load8(p+2)==50 { mode = 3 }
-                            else { if load8(p+2)!=48 { mode = -1 } }
-                        }
-                    }
-                }
-                p = p+3
-                p = skipSpace(p,end)
+                // Three little-endian bytes: -O0, -Os, -Oz or -O2.
+                flag = load32(p)&0xffffff
+                mode = -1
+                if flag==0x304f2d { mode = 0 }
+                if flag==0x734f2d { mode = 1 }
+                if flag==0x7a4f2d { mode = 2 }
+                if flag==0x324f2d { mode = 3 }
+                p = skipSpace(p+3,end)
                 if p!=end { mode = -1 }
             }
         }
@@ -825,8 +849,8 @@ export fn run(n:i32) -> i32 {
     store32(28,0)
     store32(32,0)
     // BEGIN resident layout
-    if (src<floor) | (src>131072) | (n<0) | (n>131072-src) |
-       (out<floor) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
+    if (src<floor) | (n<0) | (n>131072-src) |
+       (out<floor) | (cap<0) | (cap>65536) | (cap>131072-out) |
        ((src<out+cap) & (out<end)) { z = fail(1) }
     // END resident layout
     if mode<0 { z = fail(13) }
