@@ -37,6 +37,12 @@ node tools/twc.js < examples/sum.tw | node tools/emit86.js > build/sum.bin
 
 The 243-byte result is a callable image for the [test harness](tests/native/check.py). It needs a caller to supply the argument in DX:AX. For a multi-function example, try [calls.tw](examples/calls.tw). The [E10 guide](docs/design/E10.md) explains the calling convention.
 
+For a first [x86-64 example](docs/design/E22.md), try a single arithmetic function. The result is a 60-byte System V callable image and needs a caller.
+
+```sh
+node tools/twc.js < examples/affine.tw | node tools/emit64.js > build/affine64.bin
+```
+
 ## Build the DOS toolchain
 
 Run `node tools/build11.js` to turn the saved Wasm frontend and the TurboWAT sources into three DOS filters in `build/e11/`. TWC compiles source to Wasm, TWE emits 8086 code and TWP wraps a callable filter in a DOS executable. The [E11 guide](docs/design/E11.md) shows how to repeat the build entirely on DOS.

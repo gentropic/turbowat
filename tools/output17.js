@@ -25,6 +25,8 @@ function source(tool, imported=false) {
             i = i-1
             store8(out+prefix+i,load8(out+i))
         }`, '');
+    } else if (tool==='emit64') {
+        edit('store8(p,b)','z = write(p,b)');
     } else if (tool==='emit86') {
         edit('store8(p,b)','z = write(p,b)');
         edit('store8(base+start-1,span)','z = write(base+start-1,span)');

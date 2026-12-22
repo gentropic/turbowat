@@ -40,7 +40,7 @@ function frontend(binding) {
 
 function variant(binding, tool) {
     if (tool==='twc') return frontend(binding);
-    if (!['emit86','pack86'].includes(tool)) throw Error('Unknown streaming tool');
+    if (!['emit86','emit64','pack86'].includes(tool)) throw Error('Unknown streaming tool');
     let text = source(tool);
     function replace(part, replacement) {
         const begin = '// BEGIN resident '+part;
@@ -49,7 +49,7 @@ function variant(binding, tool) {
         if (i<0 || j<i) throw Error('Missing '+tool+' '+part);
         text = text.slice(0,i)+replacement+text.slice(j+end.length);
     }
-    if (tool==='emit86') {
+    if (tool==='emit86' || tool==='emit64') {
         replace('reader', source('refill'));
         replace('layout', 'z = streamLayout(n)');
     } else {

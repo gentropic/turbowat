@@ -58,6 +58,17 @@ The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 2
 
 [The full rebuild](docs/experiments/E21.md) passed on a 64 KiB XT and a 48 KiB PC in 86Box. The PC used a 17 KiB compiler code slot. Both runs kept 4 KiB of data and verified nine files.
 
+## E22 · First x86-64 emitter
+
+[The TurboWAT emitter](docs/design/E22.md) produces raw x86-64 arithmetic functions. The 8086 cross-build fits the guarded 4 KiB data budget. Native Linux calls match Wasm.
+
+## Next experiments
+
+- **E23.** Extend the emitter to structured control flow, checked memory and direct calls.
+- **E24.** Package code as a standalone Linux ELF executable.
+- **E25.** Build it on the 48 KiB PC and run it on the Linux lab.
+- **E26.** Compare program execution speed across compilers separately from build time.
+
 ## Workstation direction
 
 We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.
@@ -69,7 +80,7 @@ The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2
 ## Longer-term experiments
 
 - **Native backend.** Explore segmented linking in TurboWAT.
-- **Cross-compilation.** Bring the x86-64 backend into TurboWAT. Explore ARM and RISC-V hosts and targets.
+- **Cross-compilation.** Explore ARM and RISC-V hosts and targets.
 - **8-bit hosts.** Explore a disk-equipped 8-bit machine in emulation. First map code, data, stack, OS and file buffers into its address space. Try compiling a small program to Wasm there before attempting a self-rebuild. Running the compiler on that CPU and generating code for it are separate milestones.
 - **Recovery.** Document the bootstrap chain in a printable manual and test reconstruction without network services.
 
