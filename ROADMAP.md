@@ -6,11 +6,15 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [8086 emitter](src/backend/emit86.tw) handles one straight-line i32 function. The [E08 results](docs/design/E08.md) include byte comparisons with the C backend and an emulated XT run.
 
-## Proposed next experiment · E09
+## E09 · Checked memory and structured control
 
-Extend the single-function emitter to checked memory access and structured control flow. Exercise both sides of the 64 KiB page boundary and compare loop results against V8. Track the storage cost of branch fixups before adding multiple functions.
+The [E09 emitter](docs/design/E09.md) compiled and ran the sum loop on an emulated XT. Its branch storage is bounded at eight bytes per control level. Memory tests cover both pages and traps.
 
-## Beyond E08
+## Proposed next experiment · E10
+
+Support multiple functions and calls to earlier definitions. Bound the entry table and compare argument passing and forward entry fixups with the C backend.
+
+## Beyond E09
 
 - **Native backend.** Extend coverage until the generator can translate the frontend and itself. Measure code size and stack use along the way.
 - **Independent builds.** Bring the runtime, fixups and executable writer into the rebuild. Demonstrate a complete rebuild on the target machine.

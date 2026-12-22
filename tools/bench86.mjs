@@ -55,14 +55,18 @@ if (emit) {
     for (const [name,src] of Object.entries({
         'TWC.EXE':'bootstrap/TWC.EXE', 'TWE.EXE':'build/TWE.EXE',
         'EMIT86.TW':'src/backend/emit86.tw', 'AFFINE.TW':'examples/affine.tw',
+        'SUM.TW':'examples/sum.tw',
     })) files.push({name,data:read(src)});
     // DOS .COM prefix: DX:AX = 12, CALL the appended image, exit with AL.
     files.push({name:'STUB.BIN',data:Buffer.from('31d2b80c00e80400b44ccd21','hex')});
-    batch.push('TWC <EMIT86.TW >EMIT86.WAS','if errorlevel 1 goto fail','TICK REBUILT',
-               'TWC <AFFINE.TW >AFFINE.WAS','if errorlevel 1 goto fail','TICK COMPILED',
-               'TWE <AFFINE.WAS >OUT.BIN','if errorlevel 1 goto fail','TICK EMITTED',
-               'copy /b STUB.BIN+OUT.BIN RUN.COM','if errorlevel 1 goto fail',
-               'RUN.COM','if errorlevel 44 goto fail','if not errorlevel 43 goto fail');
+    batch.push('TWC <EMIT86.TW >EMIT86.WAS','if errorlevel 1 goto fail','TICK REBUILT');
+    for (const [name,want] of [['AFFINE',43],['SUM',144]]) {
+        batch.push(`TWC <${name}.TW >${name}.WAS`,'if errorlevel 1 goto fail',
+                   `TWE <${name}.WAS >${name}.BIN`,'if errorlevel 1 goto fail',
+                   `copy /b STUB.BIN+${name}.BIN ${name}.COM`,'if errorlevel 1 goto fail',
+                   name+'.COM',`if errorlevel ${want+1} goto fail`,`if not errorlevel ${want} goto fail`,
+                   'TICK '+name);
+    }
 } else {
     files.push({name:'MODULE.TW',data:read('src/frontend/module.tw')});
 }
@@ -122,12 +126,13 @@ try {
 }
 const ticks = Object.fromEntries(times.trim().split(/\r?\n/).map(line=>line.split(' ')));
 if (emit) {
-    for (const [guest,host] of [['EMIT86.WAS','emit86.wasm'],['AFFINE.WAS','affine.wasm'],['OUT.BIN','affine.bin']]) {
+    for (const [guest,host] of [['EMIT86.WAS','emit86.wasm'],['AFFINE.WAS','affine.wasm'],
+                               ['AFFINE.BIN','affine.bin'],['SUM.WAS','sum.wasm'],['SUM.BIN','sum.bin']]) {
         const bytes = file(result,guest);
         if (!bytes?.equals(read('build/'+host))) throw Error(guest+' mismatch');
         console.log(guest,bytes.length,'bytes verified');
     }
-    console.log('PASS guest ran emitted code: run(12) returned exit status 43');
+    console.log('PASS guest ran emitted code: affine(12) returned 43 and sum(12) returned 144');
 }
 const expected = read('bootstrap/module.wasm');
 for (const mode of emit ? '' : order) {

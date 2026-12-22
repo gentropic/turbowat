@@ -8,10 +8,11 @@ const affine = compile('examples/affine.tw');
 const {memory, run} = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
 const ram = Buffer.from(memory.buffer);
 const word = p => ram.readUInt32LE(p);
+const workspace = 36 + 32*8;
 
 function check(data, error, cap=65536, src=4096, out=65536) {
     ram.fill(0xa5);
-    if (src>=36 && src+data.length<=ram.length) data.copy(ram,src);
+    if (src>=workspace && src+data.length<=ram.length) data.copy(ram,src);
     [src,out,cap].forEach((x,i)=>ram.writeInt32LE(x,i*4));
     const before = Buffer.from(ram);
     const n = run(data.length);
@@ -24,7 +25,7 @@ function check(data, error, cap=65536, src=4096, out=65536) {
         assert.ok(word(20)>=out && word(20)<=out+cap);
         ram.copy(before,out,out,word(20));
     }
-    assert.ok(before.subarray(36).equals(ram.subarray(36)));
+    assert.ok(before.subarray(workspace).equals(ram.subarray(workspace)));
     return n;
 }
 
@@ -43,12 +44,21 @@ assert.equal(check(affine,0),88);
 assert.equal(word(32),2);
 for (let i=0; i<affine.length; i++) assert.ok(run(i)<0);
 check(Buffer.concat([affine,Buffer.of(0)]),6);
-check(compile('examples/sum.tw'),8);
+const sum = compile('examples/sum.tw');
+assert.equal(check(sum,0),243);
+for (let i=0; i<243; i++) check(sum,12,i);
+for (let i=0; i<sum.length; i++) assert.ok(run(i)<0);
 check(compile('src/frontend/module.tw'),3);
 for (const [code,error] of [
     ['',9], ['2001',5], ['21 00',9], ['2000 6a',9], ['4100 4101',9],
     ['41 808080808000',4], ['41 ffffffff0f',4], ['20 ffffffff10',4],
-    ['4100 0b 00',6], ['1000',8], ['4100 45',8], ['ff',8],
+    ['4100 0b 00',6], ['1000',8], ['45',9], ['ff',8],
+    ['2000 280300',5], ['2000 2d0100',5], ['2000 2800fdff07',5],
+    ['2000 3a0000',9], ['280000',9], ['2000 2d00808008',5],
+    ['05',10], ['0440',9], ['2000 0440 05 05',10], ['2000 0440 4100 0b',9],
+    ['0240 0340 0b',10], ['0240 0340 2000 450d00',3], ['0240 0340 0c00',10],
+    ['0240 0340 2000 450d01 0c01',3], ['2000 450d01',10], ['0c00',10],
+    ['0240 0340 2000 450d01 4100 0c00 0b0b',9], ['0240 0340 2000 0d01',8],
 ]) check(wrap(hex(code)),error);
 check(wrap([32,0],[1,24,127]),5);
 check(wrap([32,23],[1,23,127]),0);
@@ -57,9 +67,15 @@ for (const depth of [64,65]) {
     check(wrap(hex('2000'.repeat(depth)+'6a'.repeat(depth-1))),depth===64 ? 0 : 9);
 }
 for (const size of [0,1,87]) check(affine,12,size);
-check(affine,0,88,36,36+affine.length);
-check(affine,0,88,131072-affine.length,36);
-check(affine,1,88,35);
+for (const depth of [32,33]) {
+    const nested = wrap(hex('20000440'.repeat(depth)+'0b'.repeat(depth)+'2000'));
+    check(nested,depth===32 ? 0 : 10,65536,workspace);
+}
+check(affine,0,88,workspace,workspace+affine.length);
+check(sum,0,243,131072-sum.length,workspace);
+check(sum,0,243,workspace,65532);
+check(affine,1,88,workspace-1);
+check(affine,1,88,4096,workspace-1);
 check(affine,1,88,4096,4100);
 check(affine,1,65537,4096,65535);
 check(affine,1,-1);
@@ -72,4 +88,4 @@ const full = '2000'+'20006a'.repeat(4089)+'41016a'.repeat(4);
 assert.equal(check(wrap(hex(full)),0),65536);
 check(wrap(hex(full+'20006a')),12);
 assert.equal(check(affine,0),88);
-console.log('PASS E08 truncation, malformed modules, layout, operand and segment limits');
+console.log('PASS emitter truncation, malformed modules, layout, control, operand and segment limits');

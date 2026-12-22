@@ -28,7 +28,7 @@ The test runner supplies the import paths for the historical scripts. To run one
 
 ## Build and compare
 
-For the first TurboWAT-written native emitter, see [E08](design/E08.md). Run `uv run --locked pytest -k 'emitter or emitted or test08'` for the portable boundary and execution tests plus the Linux C comparison.
+For the TurboWAT-written native emitter, see [E09](design/E09.md). Run `uv run --locked pytest -k 'emitter or emitted or test08 or test09'` for the portable boundary and execution tests plus the Linux C comparison.
 
 The [XT and 386 benchmark](experiments/E07.6.md) covers the optional 86Box setup and the two BIOS timing builds. The default DOS builds retain their original bytes.
 

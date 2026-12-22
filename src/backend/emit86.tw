@@ -1,4 +1,4 @@
-// E08. Single-function Wasm to raw 8086, matching back.c mode 86.
+// E09. Single-function Wasm to raw 8086, matching back.c mode 86.
 // Standalone E07 reader: first error wins, subranges cannot cross their parent.
 fn fail(code:i32) -> i32 {
     if !load32(16) {
@@ -210,6 +210,7 @@ fn frame(slots:i32) -> i32 {
 }
 
 fn binary(op:i32) -> i32 {
+    let cc = 0
     // Pop right into CX:BX and left into DX:AX.
     let z = four(0x5b59585a)
     if op==106 { z = four(0x01d811ca) } // ADD, ADC
@@ -222,7 +223,175 @@ fn binary(op:i32) -> i32 {
         z = four(0xe301c158)
         z = four(0xf7e301ca)
     }
+    if op==113 { z = four(0x21d821ca) }
+    if op==114 { z = four(0x09d809ca) }
+    if op==115 { z = four(0x31d831ca) }
+    if op==117 {
+        // Mask the count, then shift DX:AX through carry.
+        z = four(0x89d983e1)
+        z = four(0x1fe306d1)
+        z = four(0xfad1d8e2)
+        z = put(0xfa)
+    }
+    if op<106 {
+        if op<72 {
+            // XOR and OR the two halves so ZF covers all 32 bits.
+            z = four(0x31d831ca)
+            z = pair(0x09d0)
+            cc = op-66
+        } else {
+            // Reverse > and <= so signed JL/JGE never need low-word ZF.
+            if (op==74) | (op==76) { z = four(0x29c319d1) }
+            else { z = four(0x29d819ca) }
+            cc = 12+(op>=76)
+        }
+        // MOV preserves flags. Skip INC AX when the comparison is false.
+        z = four(0xb80000ba)
+        z = pair(0)
+        z = put(0x70+(cc^1))
+        z = pair(0x0140)
+    }
     return pair(0x5250)
+}
+
+fn word(x:i32) -> i32 {
+    const z = put(x)
+    return put(x>>8)
+}
+
+// INC BX carries a crossing access from DS into ES on wrap.
+fn nextbyte(mov:i32,reg:i32) -> i32 {
+    let z = four(0x43750206)
+    z = put(0x1f)
+    z = put(mov)
+    return put(reg)
+}
+
+fn access(wide:i32,wr:i32) -> i32 {
+    let z = bounded(2*wide)
+    const offset = bounded(131071-3*wide)
+    const mov = 0x8a-2*wr
+    // Address DX:BX, value CX:AX. Catch carry before selecting a page.
+    if wr { z = pair(0x5859) }
+    z = pair(0x5b5a)
+    if offset {
+        z = pair(0x81c3)
+        z = word(offset)
+        z = pair(0x81d2)
+        z = word(offset>>16)
+        z = pair(0x7301)
+        z = put(0xcc)
+    }
+    // Save DS. Page 1 ends at FFFC for a four-byte access.
+    z = four(0x1e09d274)
+    z = put(8+7*wide)
+    z = four(0x83fa0174)
+    z = pair(0x01cc)
+    if wide {
+        z = four(0x81fbfcff)
+        z = pair(0x7601)
+        z = put(0xcc)
+    }
+    z = pair(0x061f)
+    if !wr { z = four(0x31c031c9) }
+    z = put(mov)
+    z = put(7)
+    if wide {
+        z = nextbyte(mov,39)
+        z = nextbyte(mov,15)
+        z = nextbyte(mov,47)
+    }
+    z = put(0x1f)
+    if !wr { z = pair(0x5150) }
+    return z
+}
+
+// Reserve the displacement of a near JMP. Patch only complete words.
+fn branch(test:i32) -> i32 {
+    let z = 0
+    let p = 0
+    if test {
+        z = four(0x585a09d0)
+        z = pair(0x7503)
+    }
+    z = put(0xe9)
+    p = load32(20)
+    z = word(0)
+    return p
+}
+
+fn patch(p:i32,target:i32) -> i32 {
+    const distance = target-p-2
+    if !load32(16) {
+        store8(p,distance)
+        store8(p+1,distance>>8)
+    }
+    return 0
+}
+
+// Frame: 1 for then, 2 for else, or the absolute loop head (always >=36).
+// The second field is the exit patch, zero while reading a loop test.
+fn control(op:i32,level:i32,sp:i32) -> i32 {
+    const p = 36+8*level
+    let tag = 0
+    let exit = 0
+    let z = 0
+    let next = level
+    if level {
+        tag = load32(p-8)
+        exit = load32(p-4)
+    }
+    if (op==2) | (op==4) {
+        if (level>=32) | ((tag>2) & !exit) { z = fail(10) }
+        if sp!=(op==4) { z = fail(9) }
+        z = expect(64)
+        if op==2 {
+            z = expect(3)
+            z = expect(64)
+        }
+        if !load32(16) {
+            if op==2 {
+                store32(p,load32(20))
+                store32(p+4,0)
+            } else {
+                store32(p,1)
+                store32(p+4,branch(1))
+            }
+            next = level+1
+        }
+    } else {
+        if op==13 {
+            // Only the fused eqz / br_if 1 path can reach here.
+            if (tag<=2) | exit | (sp!=1) { z = fail(10) }
+            else {
+                z = expect(1)
+                store32(p-4,branch(1))
+            }
+        } else {
+            if sp { z = fail(9) }
+            if op==5 {
+                if tag!=1 { z = fail(10) }
+                else {
+                    store32(p-8,2)
+                    store32(p-4,branch(0))
+                    z = patch(exit,load32(20))
+                }
+            } else {
+                if op==12 {
+                    if (tag<=2) | !exit { z = fail(10) }
+                    z = expect(0)
+                    z = expect(11)
+                    z = expect(11)
+                    z = patch(branch(0),tag)
+                } else {
+                    if (op!=11) | !tag | (tag>2) { z = fail(10) }
+                }
+                z = patch(exit,load32(20))
+                next = level-1
+            }
+        }
+    }
+    return next
 }
 
 fn body() -> i32 {
@@ -233,35 +402,72 @@ fn body() -> i32 {
     let sp = 0
     let op = 0
     let d = 0
+    let level = 0
+    let done = 0
+    let pending = -1
+    let wr = 0
     while (groups>0) & !load32(16) {
         slots = slots+bounded(24-slots)
         z = expect(127)
         groups = groups-1
     }
     z = frame(slots)
-    while (op!=11) & !load32(16) {
-        op = read()
-        if (op==32) | (op==33) {
-            d = -4*(bounded(slots-1)+1)
-            if op==32 {
-                sp = sp+1
-                z = getslot(d)
-            } else {
-                if !sp { z = fail(9) }
-                sp = sp-1
-                z = setslot(d)
+    while !done & !load32(16) {
+        if pending<0 { op = read() }
+        else {
+            op = pending
+            pending = -1
+        }
+        if op<16 {
+            if (op==11) & !level { done = 1 }
+            else {
+                if (op==2) | (op==4) | (op==5) | (op==11) | (op==12) {
+                    level = control(op,level,sp)
+                    sp = 0
+                } else { z = fail(8) }
             }
         } else {
-            if op==65 {
-                sp = sp+1
-                z = literal(leb(1))
-            } else {
-                if (op>=106) & (op<=108) {
-                    if sp<2 { z = fail(9) }
-                    sp = sp-1
-                    z = binary(op)
+            if (op==32) | (op==33) {
+                d = -4*(bounded(slots-1)+1)
+                if op==32 {
+                    sp = sp+1
+                    z = getslot(d)
                 } else {
-                    if op!=11 { z = fail(8) }
+                    if !sp { z = fail(9) }
+                    sp = sp-1
+                    z = setslot(d)
+                }
+            } else {
+                if (op==40) | (op==45) | (op==54) | (op==58) {
+                    wr = (op==54) | (op==58)
+                    if sp<1+wr { z = fail(9) }
+                    sp = sp-2*wr
+                    z = access((op==40) | (op==54),wr)
+                } else {
+                    if op==65 {
+                        sp = sp+1
+                        z = literal(leb(1))
+                    } else {
+                        if op==69 {
+                            pending = read()
+                            if pending==13 {
+                                pending = -1
+                                level = control(13,level,sp)
+                                sp = 0
+                            } else {
+                                if !sp | (sp==64) { z = fail(9) }
+                                z = literal(0)
+                                z = binary(70)
+                            }
+                        } else {
+                            if ((op>=70) & (op<=72)) | (op==74) | (op==76) | (op==78) |
+                               ((op>=106) & (op<=108)) | ((op>=113) & (op<=115)) | (op==117) {
+                                if sp<2 { z = fail(9) }
+                                sp = sp-1
+                                z = binary(op)
+                            } else { z = fail(8) }
+                        }
+                    }
                 }
             }
         }
@@ -288,8 +494,8 @@ export fn run(n:i32) -> i32 {
     store32(24,end)
     store32(28,0)
     store32(32,0)
-    if (src<36) | (src>131072) | (n<0) | (n>131072-src) |
-       (out<36) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
+    if (src<292) | (src>131072) | (n<0) | (n>131072-src) |
+       (out<292) | (out>131072) | (cap<0) | (cap>65536) | (cap>131072-out) |
        ((src<out+cap) & (out<end)) { z = fail(1) }
     if !load32(16) { z = header(end) }
     if !load32(16) { z = body() }
