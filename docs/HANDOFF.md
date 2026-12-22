@@ -1,4 +1,6 @@
-# Where things stand after E38
+# Where things stand after E39
+
+[E39](experiments/E39.md) introduces libwat.args. Run `uv run --locked python tools/build39.py` for a complete GREET.TW and matching DOS and Linux application tools. Use the emitter and packager from the same build. The frontend still accepts at most two imports.
 
 [E38](experiments/E38.md) adds direct imports to the Node frontend, DOS AWC and Linux awc64. The menu compiles unchanged on all three. The frozen E05 seed, browser demo and original TWC remain import-free.
 

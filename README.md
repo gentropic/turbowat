@@ -79,6 +79,10 @@ The [E35 application tools](docs/experiments/E35.md) turn a precompiled Wasm mod
 
 For [interactive DOS programs](docs/experiments/E36.md), run `uv run --locked python tools/build36.py` with GNU ELF binutils and WABT configured. Try `build/e36/MENU.EXE` under DOS. Enter `1` to increment the digit, `2` to double it or `Q` to quit. The [menu](examples/menu.tw) uses the new `platform.read` service and also accepts redirected input.
 
+## Try command-line arguments
+
+With Node and GNU ELF binutils configured, run `uv run --locked python tools/build39.py` and then `node tools/write35.js build/e39/GREET.WAS --name "Ada Lovelace"`. The [first libwat example](docs/experiments/E39.md) also runs as `build/e39/linux/greet` on Linux x86-64 and `GREET.EXE` on DOS.
+
 ## Working on the compiler
 
 Start at [module.tw](src/frontend/module.tw) for the frontend or [decode.tw](src/backend/decode.tw) for the decoder. The [C seed](seed/) and [bootstrap binaries](bootstrap/) give independent starting points. Platform adapters live in [src/adapters/](src/adapters/).

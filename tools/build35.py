@@ -7,7 +7,8 @@ from build18 import ROOT, TOOLS, loader, stage
 
 def application(folder, *, io=False):
     folder.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['node', ROOT/'tools/app35.js', folder, *(['--io'] if io else [])], check=True)
+    flags = ['--args'] if io=='args' else ['--io'] if io else []
+    subprocess.run(['node', ROOT/'tools/app35.js', folder, *flags], check=True)
     for key in 'EP':
         name = folder/('AW'+key)
         wasm = stage('twc.js', name.with_suffix('.TW').read_bytes())

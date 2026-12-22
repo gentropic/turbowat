@@ -32,6 +32,10 @@ start:
     mov ah,0x4c
     int 0x21
     .ifdef write_only
+    .ifdef arguments
+    .org 46
+cursor: .word 0x81
+    .endif
     .org 48
     .else
 host_trap:
@@ -145,6 +149,7 @@ valid:
     mov cx,ax
     xor dx,dx
     jcxz done
+copy_input:
     mov si,offset buffer
     mov di,[bp+8]
     cmp word ptr [bp+10],0
@@ -159,6 +164,90 @@ next:
     loop scatter
     jmp done
     .org 256
+    .ifdef arguments
+// Keep the cursor in the adapter. DOS loads the PSP just below CS.
+// Stage a whole token before committing a copy or advancing the cursor.
+host_arg:
+    push bp
+    mov bp,sp
+    push ds
+    push es
+    mov ax,-3
+    cmp word ptr [bp+6],0
+    jne arg_exit
+    mov cx,[bp+4]
+    dec cx
+    cmp cx,254
+    ja arg_exit
+    cmp word ptr [bp+10],1
+    ja arg_exit
+    jb arg_valid
+    add cx,[bp+8]
+    jc arg_exit
+arg_valid:
+    mov bx,cs
+    sub bx,16
+    mov ds,bx
+    xor bx,bx
+    mov bl,[0x80]
+    cmp bl,127
+    ja arg_exit
+    add bx,0x81
+    mov si,cs:[cursor]
+    push cs
+    pop es
+    mov di,offset buffer
+    xor dx,dx
+skip:
+    mov ax,-1
+    cmp si,bx
+    jae arg_exit
+    lodsb
+    cmp al,32
+    je skip
+    cmp al,9
+    je skip
+    jmp token
+arg_exit:
+    cwd
+    jmp done
+more:
+    cmp si,bx
+    jae finish
+    lodsb
+token:
+    cmp al,34
+    jne literal
+    xor dl,1
+    jmp more
+literal:
+    test dl,dl
+    jnz append
+    cmp al,32
+    je finish
+    cmp al,9
+    je finish
+append:
+    stosb
+    jmp more
+finish:
+    mov ax,-3
+    test dl,dl
+    jnz arg_exit
+    sub di,offset buffer
+    inc ax
+    cmp di,[bp+4]
+    ja arg_exit
+    mov cs:[cursor],si
+    mov ax,di
+    mov cx,ax
+    jcxz arg_exit
+    push cs
+    pop ds
+    mov es,[bp-4]
+    jmp copy_input
+    .org 448
+    .endif
     .endif
 buffer: .zero 256
 application:

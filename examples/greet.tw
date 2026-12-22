@@ -1,0 +1,39 @@
+import "platform" "write" fn write(p:i32,n:i32) -> i32
+// include libwat.args
+fn usage(status:i32) -> i32 {
+    let code = status
+    store32(0,0x67617355)  // Usag
+    store32(4,0x47203a65)  // e: G
+    store32(8,0x54454552)  // REET
+    store32(12,0x6e2d2d20) //  --n
+    store32(16,0x20656d61) // ame
+    store32(20,0x454d414e) // NAME
+    if write(0,24)!=24 { code = 1 }
+    return code
+}
+
+export fn run(seed:i32) -> i32 {
+    let status = 2
+    let show = 1
+    let n = nextArg(32,255)
+    store32(0,0x706c6568) // help
+    store32(4,0x656d616e) // name
+    if longOption(32,n,0,4) {
+        if nextArg(32,255) == -1 { status = 0 }
+    } else {
+        if longOption(32,n,4,4) {
+            n = optionValue(7,247)
+            if (n>0) & (nextArg(256,255) == -1) {
+                show = 0
+                store32(0,0x6c6c6548) // Hell
+                store8(4,111)
+                store8(5,44)
+                store8(6,32)
+                store8(7+n,33)
+                status = write(0,n+8)!=n+8
+            }
+        }
+    }
+    if show { status = usage(status) }
+    return status
+}

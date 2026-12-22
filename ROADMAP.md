@@ -126,11 +126,21 @@ The [Linux application tools](docs/experiments/E37.md) translate unchanged E36 G
 
 The [application frontend](docs/experiments/E38.md) compiles the menu directly on DOS and Linux. The 48 KiB PC rebuilt the compiler and used the new copy to build the menu.
 
+## E39 · Portable command-line arguments
+
+[libwat.args](docs/experiments/E39.md) handles long options and values. The same greeting runs on DOS, Linux x86-64 and the Node Wasm host. Each native program can choose up to two of the three available services.
+
+## E40 · More imports (planned)
+
+First demonstrate one program using `platform.arg`, `platform.read` and `platform.write` together, with redirected input and output. Replace the two-import ceiling with a limit based on available name storage and function slots. Check every import order, duplicates beyond the first pair and the largest possible Wasm prefix. Keep the 48 KiB rebuild working.
+
+Explore a bounded arena sized from available RAM so larger hosts can hold more names. Keep the smallest configuration predictable and report exhaustion before writing outside the arena.
+
 ## Workstation direction
 
 We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.
 
-Keep redirected input and output usable for scripts and tests. Start [libwat, the optional standard library](docs/design/WORKSTATION.md#small-libraries), with portable command-line arguments. Plan for programs that need arguments, input and output together, beyond E38's two imports.
+Grow [libwat, the optional standard library](docs/design/WORKSTATION.md#small-libraries), with byte strings, conversions, formatted output and file access.
 
 Lift the 31-byte limit on individual external names. First try sharing the existing 128-byte pool across module and field names, with a diagnostic when the whole pool fills. Test long names across input blocks and preserve duplicate detection, short local aliases and the 48 KiB rebuild. Revisit storage for larger profiles separately.
 

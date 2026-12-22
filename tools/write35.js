@@ -17,6 +17,17 @@ function write(p,n) {
     fs.writeFileSync(1,slice);
     return n;
 }
-const platform = process.argv[2] ? {read,write} : {write};
+let cursor = 3;
+function arg(p,n) {
+    const memory = instance.exports.memory.buffer;
+    if (n<1 || n>255 || p<0 || p>memory.byteLength-n) return -3;
+    if (cursor>=process.argv.length) return -1;
+    const data = Buffer.from(process.argv[cursor]);
+    if (data.length>n) return -2;
+    new Uint8Array(memory,p,n).set(data);
+    cursor++;
+    return data.length;
+}
+const platform = process.argv[2] ? {read,write,arg} : {write};
 const instance = new WebAssembly.Instance(new WebAssembly.Module(moduleBytes),{platform});
 process.exitCode = instance.exports.run(0)&255;

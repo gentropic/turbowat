@@ -1,0 +1,27 @@
+// Include after host declarations and before application functions.
+// nextArg returns the byte count, -1 for end, -2 for insufficient
+// capacity or -3 for an invalid buffer or malformed command tail.
+import "platform" "arg" fn nextArg(p:i32,cap:i32) -> i32
+
+// Compare a complete --option against a bare key. Paths starting with
+// slash, prefixes of keys and the standalone -- are never options here.
+fn longOption(p:i32,n:i32,key:i32,size:i32) -> i32 {
+    let match = 0
+    let i = 0
+    if (size>0) & (n==size+2) {
+        match = (load8(p)==45) & (load8(p+1)==45)
+        while match & (i<size) {
+            match = load8(p+2+i)==load8(key+i)
+            i = i+1
+        }
+    }
+    return match
+}
+
+// Consume the next argument as a value, even if it starts with a dash.
+// -4 means that the option was present but its value was missing.
+fn optionValue(p:i32,cap:i32) -> i32 {
+    let n = nextArg(p,cap)
+    if n == -1 { n = -4 }
+    return n
+}

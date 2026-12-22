@@ -18,6 +18,9 @@ _start:
     add rsp,32
     test eax,eax
     jnz trap
+    .ifdef arguments
+    lea r15,[rsp+16]                # first argument after argv[0]
+    .endif
     xor edi,edi
     mov esi,0x420000
     call image
@@ -34,6 +37,10 @@ exit:
 host_read:
     xor edi,edi
     jmp service
+    .ifdef arguments
+    .org 84,0x90
+    jmp host_arg
+    .endif
     .org 88,0x90
 host_write:
     mov edi,1
@@ -81,5 +88,45 @@ done:
 invalid:
     or eax,-1
     ret 16
+    .ifdef arguments
+# R15 holds the argument cursor outside guest memory. Probe through
+# the capacity byte so a full buffer succeeds without copying a NUL.
+host_arg:
+    mov eax,-3
+    mov edx,[rsp+8]
+    lea ecx,[rdx-1]
+    cmp ecx,254
+    ja arg_done
+    mov edi,131072
+    sub edi,edx
+    mov ecx,[rsp+16]
+    cmp ecx,edi
+    ja arg_done
+    mov r8,[r15]
+    mov eax,-1
+    test r8,r8
+    jz arg_done
+    xor eax,eax
+arg_length:
+    cmp byte ptr [r8+rax],0
+    je arg_copy
+    inc eax
+    cmp eax,edx
+    jbe arg_length
+    mov eax,-2
+    jmp arg_done
+arg_copy:
+    lea rdi,[rsi+rcx]
+    mov ecx,eax
+    push rsi
+    mov rsi,r8
+    rep movsb
+    pop rsi
+    add r15,8
+arg_done:
+    ret 16
+    .org 320,0x90
+    .else
     .org 208,0x90
+    .endif
 image:

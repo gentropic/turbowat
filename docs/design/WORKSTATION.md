@@ -6,7 +6,7 @@ cover two emulated 360 KiB drives.
 
 ## Small libraries
 
-**libwat** is the proposed portable standard library. Write it in
+**libwat** is the optional portable standard library. Write it in
 TurboWAT where practical. Applications call library routines, and a
 small platform interface connects them to DOS, Linux, UEFI, PicoCalc
 or the web. Keep the core usable without libc, a heap or floating point.
@@ -14,17 +14,16 @@ Document code size, stack, buffers and required host services for each
 routine. Let programs query optional capabilities and provide simple
 fallbacks. A future WASI adapter could reuse these routines.
 
-Start with command-line arguments. The current [DOS filter adapter](../../src/adapters/twc.s)
+[E39](../experiments/E39.md) starts with command-line arguments. The [DOS filter adapter](../../src/adapters/twc.s)
 copies the command tail into temporary storage. The [8086 emitter](../../src/backend/emit86.tw)
-reads one optimization flag before reusing that space. Applications need
-a way to request arguments independently of compiler options.
+reads one optimization flag before reusing that space. Applications
+request arguments separately through `platform.arg`.
 
-Try an iterator that copies one argument into a caller-supplied buffer.
-Distinguish an empty argument, end of arguments and insufficient capacity.
-Parse the DOS tail once and preserve the argument boundaries Linux already
-provides. Keep switch policy in the library so a Unix absolute path can
-never accidentally become a DOS switch. Test quoted paths, empty strings,
-missing values, malformed quotes and the exact buffer limit.
+[libwat.args](../../src/libwat/args.tw) iterates into a caller-supplied
+buffer. DOS scans the next token on demand. Linux preserves the
+boundaries in argv. The library recognises exact long options and
+leaves slash-prefixed paths alone. Empty arguments, end of input,
+insufficient capacity and missing option values have distinct results.
 
 | Candidate | First uses |
 | --- | --- |
