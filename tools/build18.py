@@ -1,0 +1,70 @@
+"""Build the E18 small DOS loaders and seed their trusted E17 images."""
+import argparse
+from pathlib import Path
+import struct
+import subprocess
+from tempfile import TemporaryDirectory
+
+from build import ROOT, binutil, cmd
+
+# Code reservations are independent of any particular output file length.
+TOOLS = {'C': ('twc', 2672, 2624, 18), 'E': ('emit86', 608, 592, 16),
+         'P': ('pack86', 36, 32, 4)}
+STACK = 1024
+
+
+def loader(tool, budget):
+    if budget not in (4, 8, 16, 32, 64):
+        raise ValueError('unsupported data budget in KiB')
+    _, base, slot, capacity = TOOLS[tool]
+    with TemporaryDirectory() as wd:
+        opts = []
+        for name, value in [('tool', ord(tool)), ('base', base), ('slot', slot),
+                            ('capacity', capacity*1024)]:
+            opts.extend(['--defsym', f'{name}={value}'])
+        cmd([binutil('as'), '--32', '--divide', *opts, ROOT/'src/adapters/small18.s',
+             '-o', 'host.o'], wd)
+        cmd([binutil('ld'), '-m', 'elf_i386', '--oformat', 'binary', '-Ttext', '0',
+             '-e', '0', 'host.o', '-o', 'host.bin'], wd)
+        host = (Path(wd)/'host.bin').read_bytes()
+    n = len(host)+32
+    ss = (len(host)+(budget+capacity)*1024)//16
+    reserve = ((capacity+budget)*1024+STACK)//16
+    return struct.pack('<14H4x', 0x5a4d, n%512, (n+511)//512, 0, 2, reserve, reserve,
+                       ss, STACK, 0, 0, 0, 28, 0) + host
+
+
+def stage(script, data, *args):
+    return subprocess.check_output(['node', ROOT/'tools'/script, *args], input=data)
+
+
+def seed(folder, budget=4):
+    folder.mkdir(parents=True, exist_ok=True)
+    for key, (name, _, _, capacity) in TOOLS.items():
+        source = subprocess.check_output(['node', '-e',
+            "process.stdout.write(require('./tools/output17').source(process.argv[1]))", name], cwd=ROOT)
+        wasm = stage('twc.js', source)
+        raw = stage('emit86.js', wasm, '-Oz')
+        if len(raw) >= capacity*1024:
+            raise ValueError('filter exceeds code slot')
+        for ext, data in [('TW', source), ('WAS', wasm), ('BIN', raw), ('EXE', loader(key, budget))]:
+            (folder/f'TW{key}.{ext}').write_bytes(data)
+    (folder/'MOD.TW').write_bytes((ROOT/'src/frontend/module.tw').read_bytes())
+    # Keep the seed in place. The same loaders open the next generation's
+    # code in the new working directory.
+    batch = ['@echo off', 'if exist NEXT\\*.* goto failed', 'md NEXT']
+    for key in TOOLS:
+        batch += [f'TWC <TW{key}.TW >NEXT\\TW{key}.WAS', 'if errorlevel 1 goto failed',
+                  f'TWE <NEXT\\TW{key}.WAS >NEXT\\TW{key}.BIN', 'if errorlevel 1 goto failed']
+    batch += ['cd NEXT', 'if exist MOD.TW goto failed', '..\\TWC <..\\MOD.TW >MOD.WAS', 'if errorlevel 1 goto back',
+              '..\\TWE <MOD.WAS >MOD.BIN', 'if errorlevel 1 goto back',
+              '..\\TWP <MOD.BIN >MOD.EXE', 'if errorlevel 1 goto back',
+              'cd ..', 'echo Rebuilt in NEXT', 'goto end', ':back', 'cd ..',
+              ':failed', 'echo Rebuild failed or NEXT already exists', ':end', '']
+    (folder/'REBUILD.BAT').write_bytes('\r\n'.join(batch).encode('ascii'))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--kib', type=int, default=4)
+    seed(ROOT/'build/e18', parser.parse_args().kib)

@@ -42,6 +42,8 @@ Run `uv run --locked pytest -q tests/backend/test_refill.py` for the [E16 input 
 
 For [E17 output and fixups](experiments/E17.md), run `uv run --locked pytest -q -s tests/backend/test_spool.py` to compare the disk-backed and resident filters and print the byte counts. The tests use temporary files. The standalone `node tools/spool.js` commands require unused output paths.
 
+Run `uv run --locked pytest -q tests/backend/test_small.py` for the [E18 guarded and DOS rebuilds](experiments/E18.md). The loader requires GNU ELF binutils. Use `uv run --locked python tests/native/measure18.py` for the six-generation trace or append `4 4` for two generations at 4 KiB. The final generation includes stack tracing and takes longer.
+
 Use a POSIX shell on Linux x86-64 for the complete decoder build.
 
 ```sh

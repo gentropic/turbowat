@@ -42,15 +42,15 @@ All three modes rebuilt and ran on the [emulated XT](docs/experiments/E14.md). D
 
 The [file-backed Node experiment](docs/experiments/E17.md) spools frontend bodies, patches seekable machine code and packages executables sequentially. With 512-byte blocks the largest explicit workspace and buffers total 3,880 bytes. Direct patching required fewer writes to earlier positions than replaying a separate log.
 
-## Next experiment · E18
+## E18 · Constrained rebuild
 
-Run successive rebuilds with an enforced data limit and no advance knowledge of output sizes. Include actual host, code, stack and scratch costs. Start with 64 and 32 KiB data budgets, then try 16 KiB. Keep the two-page Wasm bootstrap available for comparison.
+[Six generations](docs/experiments/E18.md) reproduced the dense filters under progressively smaller data limits down to 4 KiB. The largest DOS program reserved 24,336 bytes including its code slot, loader, stack and PSP. The OS and environment require additional memory. The next small-host question is how much room the complete booted system leaves for files and applications.
 
 ## Workstation direction
 
 We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.
 
-Keep using emulated PCs for the next experiments. Measure how much input, output and scratch space each stage actually needs. Try refillable input and file-backed output on a small host before committing to a microcontroller runtime. Another early test is to produce a modern desktop executable on the XT and compare it with the same build on a workstation.
+A useful next test is to run the small DOS loaders on a RAM-limited emulated XT with a single boot floppy. Include the shell, disk buffers, temporary files and remaining free memory in the measurements. Another early test is to produce a modern desktop executable on the XT and compare it with the same build on a workstation.
 
 The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2350)**. The **RP2350-PiZero** is a possible desktop counterpart. Defer board-specific implementation until hardware is available. Start with a shared text editor and shell design that can adapt to different screen sizes, keyboard drivers and storage. Keep optional external RAM out of the minimum requirements. Validate the real peripherals and memory budget on each board before claiming support.
 

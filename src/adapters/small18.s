@@ -1,0 +1,253 @@
+.intel_syntax noprefix
+.code16
+.arch i8086
+.text
+// E18. Trusted dense filter in the current directory, stdin/stdout files.
+// DS is the data allocation, SS is separate. ES points outside the guest.
+// The E17 reader and the largest possible prefix end at 3365.
+.set handle,3366
+.set written,3368
+.set used,3370
+.set patchbyte,3372
+.set scratch,3374
+.set buffer,3392
+.set block,512
+.set outbase,base+block
+
+start:
+    cld
+    push cs
+    pop ds
+    mov dx,offset filename
+    mov ax,0x3d00
+    int 0x21
+    jc bad_load
+    mov bx,ax
+    mov dx,offset raw
+    mov cx,capacity
+load_more:
+    push cx
+    mov ah,0x3f
+    int 0x21
+    pop cx
+    jc bad_load
+    or ax,ax
+    jz complete
+    add dx,ax
+    sub cx,ax
+    jnz load_more
+    jmp bad_load
+complete:
+    sub dx,offset raw
+    cmp dx,70
+    jb bad_load
+    mov ah,0x3e
+    int 0x21
+    jc bad_load
+    // The first two functions are refill and write. Leave the shared
+    // subtraction helper inside the first stub intact.
+    cmp word ptr [raw+6],0x8955
+    jne bad_load
+    cmp word ptr [raw+45],0x8955
+    jne bad_load
+    cmp word ptr [raw+43],4
+    jne bad_load
+    cmp word ptr [raw+67],8
+    jne bad_load
+    mov byte ptr [raw+6],0xe9
+    mov word ptr [raw+7],refill-(raw+9)
+    mov byte ptr [raw+45],0xe9
+    mov word ptr [raw+46],write-(raw+48)
+    jmp loaded
+bad_load:
+    mov ax,0x4cfe
+    int 0x21
+filename:
+    .ascii "TW"
+    .byte tool,46,66,73,78,0
+loaded:
+    mov ax,cs
+    add ax,offset paragraphs
+    mov ds,ax
+    mov es,ax
+    xor di,di
+    xor ax,ax
+    mov cx,1952
+    rep stosw
+    mov ax,0x7000
+    mov es,ax
+    mov word ptr [0],base
+    mov word ptr [4],outbase
+    mov word ptr [8],65535
+    mov word ptr [slot],block
+    mov word ptr [handle],1
+    .if tool==69
+    mov word ptr [14],0x4f54
+    mov word ptr [36],0x2d03
+    mov word ptr [38],0x7a4f
+    .endif
+    .if tool==67
+    // DOS create-new. Never truncate a preexisting spool.
+    mov word ptr [scratch],0x5754
+    mov word ptr [scratch+2],0x3831
+    mov word ptr [scratch+4],0x242e
+    mov word ptr [scratch+6],0x2424
+    mov dx,scratch
+    xor cx,cx
+    mov ah,0x5b
+    int 0x21
+    jc bad_load
+    mov [handle],ax
+    .endif
+    xor bx,bx
+    xor cx,cx
+    xor dx,dx
+    mov ax,0x4202
+    int 0x21
+    jc failed
+    push dx
+    push ax
+    xor dx,dx
+    call seek
+    pop ax
+    pop dx
+    call raw
+    or dx,dx
+    jnz failed
+    push ax
+    call flush
+    pop cx
+    sub cx,[written]
+    .if tool==67
+    // Write the final prefix, then copy the body spool sequentially.
+    cmp cx,181
+    ja failed
+    mov dx,outbase
+    mov bx,1
+    call send
+    mov bx,[handle]
+    xor dx,dx
+    call seek
+    mov si,[written]
+copy:
+    mov cx,block
+    mov dx,buffer
+    mov bx,[handle]
+    mov ah,0x3f
+    int 0x21
+    jc failed
+    or ax,ax
+    jz copied
+    sub si,ax
+    jc failed
+    mov cx,ax
+    mov bx,1
+    call send
+    jmp copy
+copied:
+    or si,si
+    .endif
+    jnz failed
+    xor al,al
+    jmp done
+failed:
+    mov al,255
+done:
+    .if tool==67
+    push ax
+    mov bx,[handle]
+    mov ah,0x3e
+    int 0x21
+    jc bad_exit
+    mov dx,scratch
+    mov ah,0x41
+    int 0x21
+    pop ax
+    jc bad_exit
+    .endif
+    mov ah,0x4c
+    int 0x21
+bad_exit:
+    mov ax,0x4cff
+    int 0x21
+
+// Seek BX to unsigned offset DX.
+seek:
+    xor cx,cx
+    mov ax,0x4200
+    int 0x21
+    jc failed
+    ret
+// Write all CX bytes from DS:DX. A zero count is never a truncate request.
+send:
+    jcxz sent
+    mov ah,0x40
+    int 0x21
+    jc failed
+    or ax,ax
+    jz failed
+    add dx,ax
+    sub cx,ax
+    jnz send
+sent:
+    ret
+flush:
+    mov bx,[handle]
+    mov dx,buffer
+    mov cx,[used]
+    add [written],cx
+    mov word ptr [used],0
+    jmp send
+
+refill:
+    push bp
+    mov bp,sp
+    mov cx,[bp+4]
+    mov dx,base
+    xor bx,bx
+    mov ah,0x3f
+    int 0x21
+    jc failed
+    xor dx,dx
+    pop bp
+    ret 4
+
+write:
+    push bp
+    mov bp,sp
+    mov bx,[bp+8]
+    sub bx,outbase
+    mov al,[bp+4]
+    sub bx,[written]
+    jc earlier
+    cmp bx,[used]
+    ja failed_write
+    mov [buffer+bx],al
+    jb accepted
+    inc word ptr [used]
+    cmp word ptr [used],block
+    jb accepted
+    call flush
+    jmp accepted
+earlier:
+    mov [patchbyte],al
+    add bx,[written]
+    mov dx,bx
+    mov bx,[handle]
+    call seek
+    mov dx,patchbyte
+    mov cx,1
+    call send
+    mov dx,[written]
+    call seek
+accepted:
+    xor ax,ax
+    cwd
+    pop bp
+    ret 8
+failed_write:
+    jmp failed
+
+.balign 16,0
+raw:
+.set paragraphs,(.-start+capacity)/16

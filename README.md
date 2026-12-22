@@ -43,7 +43,9 @@ Run `node tools/build11.js` to turn the saved Wasm frontend and the TurboWAT sou
 
 For [dense output](docs/design/E13.md), run `node tools/build11.js -Oz`. The three DOS executables in `build/e13/` total **31,808 bytes**. For [compact output](docs/design/E12.md), use `-Os` and look in `build/e12/`. Omit the flag or use `-O0` for baseline output.
 
-To emit one dense module, use `node tools/emit86.js -Oz` on the desktop or `TWE -Oz` on DOS with redirected files. All three current builds support all three modes.
+To emit one dense module, use `node tools/emit86.js -Oz` on the desktop or `TWE -Oz` on DOS with redirected files. All three standard builds support all three modes.
+
+The [experimental small DOS build](docs/experiments/E18.md) rebuilt its three dense filters with **4 KiB of data RAM**. Its largest process reserves **24,336 bytes** including code space, loader, stack and program prefix. DOS and its environment need additional memory. These loaders use separate BIN files and require a trusted working directory.
 
 ## Working on the compiler
 
@@ -56,7 +58,7 @@ With Node and uv installed, run `uv run --locked pytest -q -rs` from the reposit
 | Question | Start here |
 |---|---|
 | Can I compile files larger than 64 KiB? | [Experimental refillable input and output limits](docs/design/E16.md) |
-| How much RAM do the tools use? | [Measured layouts](docs/experiments/E15.md), [file-backed output](docs/experiments/E17.md) and [language resource model](docs/design/E15.md) |
+| How much RAM do the tools use? | [DOS reservations](docs/experiments/E18.md), [resident layouts](docs/experiments/E15.md) and [language resource model](docs/design/E15.md) |
 | How do I rebuild from source? | [Bootstrap](docs/bootstrap/BOOTSTRAP.md) |
 | What can I write today? | [Implemented language](docs/design/E05-DESIGN.md) and [design draft](docs/language/TurboWAT-0.7.md) |
 | How does the 8086 backend work? | [Native code and segmentation](docs/design/E06-DESIGN.md) |
