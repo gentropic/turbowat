@@ -11,12 +11,18 @@ import {setTimeout as sleep} from 'node:timers/promises';
 const [machine, order='CD', argument, ...extra] = process.argv.slice(2);
 const calls = order==='calls';
 const bootstrap = order==='bootstrap';
-const emit = order==='emit' || calls || bootstrap;
+const probe = order==='probe';
+const small = order==='small' || probe;
+const ram = small ? Number(argument) : 640;
+const emit = small || order==='emit' || calls || bootstrap;
 const variant = argument ?? (bootstrap ? '-O0' : emit ? 'emit' : 'timed');
 const builds = {'-O0':'build/e11/', '-Os':'build/e12/', '-Oz':'build/e13/'};
-if (extra.length || !['xt','386'].includes(machine) || !(bootstrap ? Object.hasOwn(builds,variant) : emit ? variant==='emit' :
-    /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant))) {
-    throw Error('usage: node tools/bench86.mjs xt|386 [bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+const valid = small ? machine==='xt' && Number.isInteger(ram) && ram>=64 && ram<=640 && ram%16===0
+    : bootstrap ? Object.hasOwn(builds,variant)
+    : emit ? variant==='emit'
+    : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
+if (extra.length || !['xt','386'].includes(machine) || !valid) {
+    throw Error('usage: node tools/bench86.mjs xt|386 [small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine === 'xt';
 const timed = variant === 'timed';
@@ -69,10 +75,36 @@ const boot = load('build/dist/starstereo-1440k-boot30.img');
 const files = ['KERNEL.SYS','COMMAND.COM'].map(name => ({name,data:file(boot,name)}));
 files.push({name:'TICK.COM',data:load('build/86box/TICK.COM')});
 const batch = ['@echo off','TICK BOOT'];
-const examples = calls || bootstrap ? [['CALLS',132]] : [['AFFINE',43],['SUM',144]];
+const examples = small ? [] : calls || bootstrap ? [['CALLS',132]] : [['AFFINE',43],['SUM',144]];
 const outputs = [];
 const stub = Buffer.from('31d2b80c00e80400b44ccd21','hex');
-if (bootstrap) {
+if (small) {
+    files.push({name:'MEM.COM',data:read('build/e18/MEM.COM')});
+    batch.push('MEM >RAM.BIN','if errorlevel 1 goto fail','TICK READY');
+    if (!probe) {
+        for (const key of 'CEP') {
+            const tool = 'TW'+key;
+            for (const ext of ['EXE','BIN','TW']) {
+                const name = tool+'.'+ext;
+                files.push({name,data:read('build/e18/'+name)});
+            }
+            batch.push('TWC <'+tool+'.TW >'+tool+'.WAS','if errorlevel 1 goto fail',
+                       'TWE <'+tool+'.WAS >NEW'+key+'.BIN','if errorlevel 1 goto fail','TICK NEW'+key);
+            outputs.push([tool+'.WAS','build/e18/'+tool+'.WAS'],[tool+'.BIN','build/e18/'+tool+'.BIN']);
+        }
+        // Keep both generations on disk. Load the second by its ordinary name.
+        for (const key of 'CEP') {
+            batch.push('ren TW'+key+'.BIN OLD'+key+'.BIN','if errorlevel 1 goto fail',
+                       'ren NEW'+key+'.BIN TW'+key+'.BIN','if errorlevel 1 goto fail');
+        }
+        files.push({name:'MOD.TW',data:read('src/frontend/module.tw')});
+        batch.push('TWC <MOD.TW >MOD.WAS','if errorlevel 1 goto fail',
+                   'TWE <MOD.WAS >MOD.BIN','if errorlevel 1 goto fail',
+                   'TWP <MOD.BIN >MOD.EXE','if errorlevel 1 goto fail');
+        outputs.push(['MOD.WAS','bootstrap/module.wasm'],['MOD.BIN','tests/fixtures/module86d.bin'],
+                     ['MOD.EXE','build/e13/TWC.EXE']);
+    }
+} else if (bootstrap) {
     for (const name of ['TWC.EXE','TWE.EXE','TWP.EXE']) {
         files.push({name,data:read(builds[variant]+name)});
         outputs.push(['NEW'+name.slice(2),name]);
@@ -134,17 +166,18 @@ fs.writeFileSync(cfg,[
     '[General]','confirm_exit = 0','confirm_reset = 0','confirm_save = 0','vid_renderer = qt_software',
     '[Machine]','machine = '+(xt?'ibmxt86':'asus386'),'cpu_family = '+(xt?'8088':'i386dx'),
     'cpu_speed = '+(xt?4772728:33333333),'cpu_multi = 1','cpu_use_dynarec = 0',
-    'mem_size = '+(xt?640:4096),'[Video]','gfxcard = '+(xt?'cga':'vga'),
+    'mem_size = '+(xt?ram:4096),'[Video]','gfxcard = '+(xt?'cga':'vga'),
     '[Floppy and CD-ROM drives]','fdd_01_type = '+(xt?'525_2dd':'35_2hd'),
     'fdd_01_fn = '+img,'fdd_02_type = none',''
 ].join('\n'));
+const started = Date.now();
 const box = spawn(process.env.BOX86, ['-P',vm,'-L',path.join(vm,'log.txt')],{stdio:'ignore'});
 console.log(machine,variant,order,vm,'PID',box.pid);
 const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
 process.once('SIGINT',stop);
-const runs = bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
+const runs = small ? (probe?0:8) : bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
 const deadline = Date.now() + (xt ? 100000+190000*runs : 30000+35000*runs);
-if (bootstrap) console.log('Initial data bytes',allocation(floppy));
+if (bootstrap || small) console.log('Initial data bytes',allocation(floppy));
 let times = '';
 let result;
 try {
@@ -158,7 +191,15 @@ try {
         catch { continue; } // The guest may be updating the FAT.
         if (text.includes('\0') || !text.endsWith('\n')) continue;
         if (text!==times) console.log(text.trim().replaceAll(/\s+/g,' '));
-        if (bootstrap && text!==times) console.log('Data bytes',allocation(disk));
+        if ((bootstrap || small) && text!==times) console.log('Data bytes',allocation(disk));
+        if (small && text!==times && /^READY /m.test(text)) {
+            const info = file(disk,'RAM.BIN');
+            if (info?.length===4) {
+                const actual = info.readUInt16LE(0);
+                console.log('BIOS KiB',actual,'DOS largest block',info.readUInt16LE(2)*16);
+                if (actual!==ram) throw Error('Emulator selected '+actual+' KiB instead of '+ram);
+            }
+        }
         times=text;
         if (/^(END|FAIL) /m.test(times)) break;
     }
@@ -174,22 +215,30 @@ try {
 }
 const ticks = Object.fromEntries(times.trim().split(/\r?\n/).map(line=>line.split(' ')));
 if (emit) {
+    const directory = small ? '' : bootstrap ? builds[variant] : calls ? 'build/e10/' : 'build/';
     for (const [guest,host] of outputs) {
         const bytes = file(result,guest);
-        if (!bytes?.equals(read((bootstrap?builds[variant]:calls?'build/e10/':'build/')+host))) throw Error(guest+' mismatch');
+        if (!bytes?.equals(read(directory+host))) throw Error(guest+' mismatch');
         console.log(guest,bytes.length,'bytes verified');
     }
     for (const [name,want] of examples) console.log('PASS guest ran',name,'with 12, exit status',want);
 }
-if (bootstrap) {
-    const points = ['BOOT','NEWC','NEWE','NEWP','END'];
+if (small) {
+    const info = file(result,'RAM.BIN');
+    if (info?.length!==4 || info.readUInt16LE(0)!==ram || !ticks.READY ||
+        !info.readUInt16LE(2) || info.readUInt16LE(2)*16>=ram*1024) throw Error('Invalid RAM measurement');
+    console.log('Wall seconds including boot', (Date.now()-started)/1000);
+}
+if (bootstrap || (small && !probe)) {
+    const points = [small?'READY':'BOOT','NEWC','NEWE','NEWP','END'];
     for (const [i,point] of points.entries()) {
         if (!i) continue;
         const elapsed = ticks[point]-ticks[points[i-1]];
         if (!(elapsed>0)) throw Error('invalid timestamp for '+point);
         console.log(point,elapsed,'ticks');
     }
-    const total = ticks.END-ticks.BOOT;
+    const total = ticks.END-ticks[points[0]];
+    if (small) console.log('Raw tool rebuild seconds', ((ticks.NEWP-ticks.READY)/18.2065).toFixed(2));
     console.log(variant,'batch',total,'ticks', (total/18.2065).toFixed(2),'s');
 }
 const expected = read('bootstrap/module.wasm');

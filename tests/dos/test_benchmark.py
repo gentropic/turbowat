@@ -8,6 +8,22 @@ import pytest
 
 from dos06 import ROOT, image
 from dosbox import dosbox
+from build19 import probe
+
+
+@pytest.mark.dos
+@pytest.mark.binutils
+def test_xt_memory_probe(tmp_path):
+    for tool in ("AS", "LD", "DOSBOX"):
+        if not shutil.which(os.getenv(tool, tool.lower())):
+            pytest.skip(f"set {tool}")
+    (tmp_path/"MEM.COM").write_bytes(probe())
+    (tmp_path/"TEST.BAT").write_bytes(b"@echo off\r\nMEM.COM >RAM.BIN\r\nexit\r\n")
+    env = dict(os.environ, HOME=str(tmp_path), SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
+    subprocess.run([*dosbox(), "-c", f'mount c "{tmp_path}"', "-c", "c:", "-c", "test.bat"],
+                   env=env, check=True, capture_output=True, timeout=30)
+    kib, paragraphs = struct.unpack("<HH", (tmp_path/"RAM.BIN").read_bytes())
+    assert 0 < paragraphs*16 < kib*1024
 
 
 @pytest.mark.dos

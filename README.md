@@ -45,7 +45,7 @@ For [dense output](docs/design/E13.md), run `node tools/build11.js -Oz`. The thr
 
 To emit one dense module, use `node tools/emit86.js -Oz` on the desktop or `TWE -Oz` on DOS with redirected files. All three standard builds support all three modes.
 
-The [experimental small DOS build](docs/experiments/E18.md) rebuilt its three dense filters with **4 KiB of data RAM**. Its largest process reserves **24,336 bytes** including code space, loader, stack and program prefix. DOS and its environment need additional memory. These loaders use separate BIN files and require a trusted working directory.
+The [experimental small DOS build](docs/experiments/E18.md) rebuilt its three dense filters with **4 KiB of data RAM**. Its largest process reserves **24,336 bytes** including code space, loader, stack and program prefix. DOS and its environment need additional memory. These loaders use separate BIN files and require a trusted working directory. The [smallest successful XT trial](docs/experiments/E19.md) booted FreeDOS and completed the rebuild with 176 KiB of conventional memory and one 360 KiB floppy.
 
 ## Working on the compiler
 

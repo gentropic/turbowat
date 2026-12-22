@@ -1,4 +1,4 @@
-# Where things stand after E18
+# Where things stand after E19
 
 The frontend in [module.tw](../src/frontend/module.tw) can compile its own source. The decoder in [decode.tw](../src/backend/decode.tw) can inspect the resulting module and its own binary. Both use the same 28 Wasm opcodes.
 
@@ -13,6 +13,8 @@ The [E16 experimental filters](design/E16.md) read known-length input through a 
 The [E17 Node experiment](experiments/E17.md) also moves output to disk. With 512-byte blocks the frontend uses 3,880 bytes for its planned workspace and explicit buffers, including 181 bytes for the final Wasm prefix. The Wasm allocation remains 128 KiB. Prefer direct patches on seekable output.
 
 The [E18 DOS loaders](experiments/E18.md) bring both input and output buffering to the 8086. Six generations reproduced all three raw filters, ending with two 4 KiB data runs. The largest DOS process reserves 24,336 bytes before OS and environment costs. Use `uv run --locked python tools/build18.py` to prepare a trusted DOS directory with the experimental loaders, matching binaries, prepared sources and REBUILD.BAT. The loaders stay fixed across rebuilds.
+
+The [E19 XT trials](experiments/E19.md) completed a rebuild and ran the rebuilt filters with 176 KiB of conventional memory on a single 360 KiB FreeDOS floppy. All nine output files matched at each of three successful RAM settings. Allow roughly 15 minutes of guest time including the final compiler build. The 160 KiB guest stopped while loading the shell.
 
 The earlier timing work measured a different workload. In the [86Box benchmark](experiments/E07.6.md), the dense frontend took about 2.5% longer than compact to compile itself on an emulated XT, excluding disk I/O. Its DOS executable is about half the size. Physical hardware timing is still an open question.
 

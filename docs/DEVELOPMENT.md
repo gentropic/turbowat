@@ -44,6 +44,8 @@ For [E17 output and fixups](experiments/E17.md), run `uv run --locked pytest -q 
 
 Run `uv run --locked pytest -q tests/backend/test_small.py` for the [E18 guarded and DOS rebuilds](experiments/E18.md). The loader requires GNU ELF binutils. Use `uv run --locked python tests/native/measure18.py` for the six-generation trace or append `4 4` for two generations at 4 KiB. The final generation includes stack tracing and takes longer.
 
+The [E19 XT runs](experiments/E19.md) require private boot media and 86Box. Run `uv run --locked python tools/build19.py` to prepare the public inputs. The probe and timer tests in `tests/dos/test_benchmark.py` use DOSBox without that media.
+
 Use a POSIX shell on Linux x86-64 for the complete decoder build.
 
 ```sh

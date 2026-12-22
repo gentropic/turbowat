@@ -44,13 +44,17 @@ The [file-backed Node experiment](docs/experiments/E17.md) spools frontend bodie
 
 ## E18 · Constrained rebuild
 
-[Six generations](docs/experiments/E18.md) reproduced the dense filters under progressively smaller data limits down to 4 KiB. The largest DOS program reserved 24,336 bytes including its code slot, loader, stack and PSP. The OS and environment require additional memory. The next small-host question is how much room the complete booted system leaves for files and applications.
+[Six generations](docs/experiments/E18.md) reproduced the dense filters under progressively smaller data limits down to 4 KiB. The largest DOS program reserved 24,336 bytes including its code slot, loader, stack and PSP. The OS and environment require additional memory.
+
+## E19 · Whole-machine XT rebuild
+
+The [single-floppy experiment](docs/experiments/E19.md) passed at 176, 192 and 256 KiB. The 160 KiB guest stopped in FreeCOM before the batch. Rebuilding the tools took about ten guest minutes and the complete run left 12 KiB on the floppy.
 
 ## Workstation direction
 
 We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.
 
-A useful next test is to run the small DOS loaders on a RAM-limited emulated XT with a single boot floppy. Include the shell, disk buffers, temporary files and remaining free memory in the measurements. Another early test is to produce a modern desktop executable on the XT and compare it with the same build on a workstation.
+One useful next test is to produce a modern desktop executable on the XT and compare it with the same build on a workstation.
 
 The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2350)**. The **RP2350-PiZero** is a possible desktop counterpart. Defer board-specific implementation until hardware is available. Start with a shared text editor and shell design that can adapt to different screen sizes, keyboard drivers and storage. Keep optional external RAM out of the minimum requirements. Validate the real peripherals and memory budget on each board before claiming support.
 
