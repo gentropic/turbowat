@@ -310,6 +310,13 @@ def test_generated_area32_units(tools,tmp_path,name):
     compile_all(tools,tmp_path,(ROOT/f'examples/abi/{name}.tw').read_bytes())
 
 
+def test_named_arguments(tools,tmp_path):
+    src = (ROOT/'examples/named.tw').read_bytes()
+    execute(tools,tmp_path,src,[(0,2),(20,42)])
+    stream = stream_image(tools,tmp_path,(tmp_path/'OUT.WAS').read_bytes())
+    assert xt(stream,20,ZERO)[0]==42
+
+
 def test_destructure_results(tools,tmp_path):
     src = (ROOT/'examples/results.tw').read_bytes()
     execute(tools,tmp_path,src,[(0,2),(20,42)])

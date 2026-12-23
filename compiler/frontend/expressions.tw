@@ -167,6 +167,50 @@ fn fieldStart(p:i32,end:i32,field:i32) -> i32 {
     return need(q,end,58)
 }
 
+// Advance through one source signature. Complement the remaining count
+// after a label so nested calls keep independent positional/named state.
+// Return the next token, its expected type (952) and packing cursor (4).
+fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
+    const named = n<0
+    let q = 0
+    let eq = 0
+    let label = 0
+    let param = 0
+    let z = 0
+    let more = 1
+    let close = 0
+    if named { n = ~n }
+    p = skip(p,end)
+    store32(952,0)
+    close = peek(p,end)==41
+    if letter(peek(p,end)) {
+        q = word(p,end)
+        eq = skip(q,end)
+        label = (peek(eq,end)==61) & (peek(eq+1,end)!=61)
+    }
+    if named & !label & !close { z = fail(17) }
+    while (n>0) & more & ok() {
+        param = get(get(id,120)-n,124)
+        if label { more = !matches(p,q,param) }
+        else { more = close }
+        if !more {
+            if label { p = eq+1 n = ~n }
+            store32(952,fieldType(param))
+        } else {
+            if !get(param,72) { z = fail(17) }
+            else {
+                z = small68(get(param,68))
+                if dst>=0 { dst = capture(dst,0,0) }
+            }
+            n = n-1
+        }
+    }
+    if !n & !close { z = fail(17) }
+    z = save(row,80,n)
+    store32(4,dst)
+    return p
+}
+
 // Stop before the next statement, block delimiter or EOF.
 fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     let q = 0
@@ -306,10 +350,15 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             if id>=0 {
                                 if resultType(id)!=wanted { ignore = fail(24) }
                                 arity = get(id,120)-get(id-1,120)
-                                if arity { expected = get(get(id-1,120),124) }
                                 if area {
                                     dst = beginArea(id,top,dst)
                                     top = top+1
+                                }
+                                if arity {
+                                    p = argument(p,end,top,id,arity,dst)
+                                    arity = get(top,80)
+                                    dst = load32(4)
+                                    expected = pathType()
                                 }
                             }
                             if !arity {
@@ -394,27 +443,36 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     } else {
                         record = 0
                         arity = get(top-1,80)
-                        if c==44 {
-                            if arity<=1 { ignore = fail(17) }
-                            else {
-                                if id<=-257 { ignore = highWord() }
-                                if id>=0 { expected = get(get(id,120)-arity+1,124) }
-                                ignore = save(top-1,80,arity-1)
-                                operand = 1
+                        if id>=0 {
+                            if arity<0 { arity = arity+1 }
+                            else { arity = arity-1 }
+                            if c==44 {
+                                p = skip(p+1,end)
+                                if peek(p,end)==41 { ignore = fail(17) }
+                            }
+                            if (c==44) | ((arity!=0) & (arity!=-1)) {
+                                p = argument(p,end,top-1,id,arity,dst)
+                                dst = load32(4)
+                                expected = pathType()
                             }
                         } else {
-                            if arity!=1 { ignore = fail(17) }
-                            else {
-                                top = top-1
-                                area = areaCall(id)
-                                if get(top,76)<0 { dst = ~get(top,76) }
-                                if area { top = top-1 }
-                                dst = emitCall(id,top,dst,area)
-                                record = resultType(id)!=0
-                            }
+                            if c==44 {
+                                if arity<=1 { ignore = fail(17) }
+                                if id<=-257 { ignore = highWord() }
+                                ignore = save(top-1,80,arity-1)
+                            } else { if arity!=1 { ignore = fail(17) } }
+                        }
+                        if c==44 { operand = 1 }
+                        else {
+                            top = top-1
+                            area = areaCall(id)
+                            if get(top,76)<0 { dst = ~get(top,76) }
+                            if area { top = top-1 }
+                            dst = emitCall(id,top,dst,area)
+                            record = resultType(id)!=0
                         }
                     }
-                    if ok() { p = p+1 }
+                    if (id<0) | (c==41) { p = p+1 }
                 } } }
             } else {
                 if record { ignore = fail(24) }

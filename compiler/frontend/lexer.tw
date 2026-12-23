@@ -63,7 +63,7 @@ export fn put(b:i32) -> i32 {
     return 0
 }
 
-export fn literal(p:i32,end:i32,negative:i32) -> i32 {
+export fn integer(p:i32,end:i32,negative:i32) -> i32 {
     const start = p
     const hex = (sourceByte(p)==48) & (peek(p+1,end)==120)
     let c = 0
@@ -91,13 +91,23 @@ export fn literal(p:i32,end:i32,negative:i32) -> i32 {
         }
     }
     if letter(c) | (hex & (p==start+2)) { ignore = fail(4) }
-    ignore = put(65)
-    while (x < -64) | (x > 63) {
-        ignore = put((x&127)|128)
-        x = x >> 7
-    }
-    ignore = put(x&127)
+    store32(4,x)
     return p
+}
+
+export fn small68(n:i32) -> i32 {
+    let z = put(65)
+    while ((n < -64) | (n>=64)) & ok() {
+        z = put((n&127)|128)
+        n = n>>7
+    }
+    return put(n&127)
+}
+
+export fn literal(p:i32,end:i32,negative:i32) -> i32 {
+    const q = integer(p,end,negative)
+    const z = small68(load32(4))
+    return q
 }
 
 export fn word(p:i32,end:i32) -> i32 {
@@ -369,15 +379,6 @@ export fn guard54() -> i32 {
     z = put(5)
     z = put(0)
     return put(11)
-}
-
-export fn small68(n:i32) -> i32 {
-    let z = put(65)
-    while (n>=64) & ok() {
-        z = put((n&127)|128)
-        n = n>>7
-    }
-    return put(n&127)
 }
 
 // Word 916 is zero for legacy modules, -1 for the public entry, or

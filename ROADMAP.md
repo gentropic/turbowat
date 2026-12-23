@@ -28,8 +28,10 @@ is opt-in for framed wasm32. Measure real programs with repeated call
 sites and nested frame pressure before changing defaults. Preserve
 explicit overrides and published signatures.
 [Multiple results](docs/design/TYPES.md#multiple-results) now work in private
-calls and across Node area32 links. Next add named arguments and defaults,
-then methods and uniform call syntax. Extend area32 linking to native
+calls and across Node area32 links. [Named arguments and defaults](examples/named.tw)
+support ordered labels and i32 literals. Extend defaults alongside typed
+constant evaluation. Use source signatures to invalidate dependent builds.
+Next add methods and uniform call syntax. Extend area32 linking to native
 units before reviewing compiler organization, peak memory and speed.
 Keep checking the DOS process budget at each step.
 Follow the [interface decisions](docs/design/ABI.md#interface-decisions-for-area32)

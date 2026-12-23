@@ -17,12 +17,12 @@ column and a function ID in another.
 | --- | --- |
 | 0–16 | Local source span, type, array base, immutability |
 | 20–52 | Function source span, arity, export flag, two import spans, signature index. Definitions reuse columns 36 and 40 for result type and area flag. |
-| 56–72 | Record or field span, count or field type, byte size or offset, memory flag on headers or final flag on fields |
+| 56–72 | Record, field or parameter span, count or type, size, offset or default, and flags |
 | 76–92 | Operator, remaining arguments, control kind, saved local count, dimension or literal stack |
 | 96–108 | Array element ID, array count, signature arity, call ID |
 | 112–116 | Previous record or function in a lookup chain |
 | 120 | Exclusive end of each function's source parameter list |
-| 124 | Type ID per source parameter across the unit |
+| 124 | Shape row per source parameter across the unit |
 
 The host hook retains its two-argument signature. A read uses selector
 `-4-column` and a row. A write selects a row with -2 and uses
@@ -70,6 +70,23 @@ emit Wasm for programs larger than an 8086 can execute. A near native
 image and its stack still need to fit their respective segments.
 
 ## Measurements
+
+### Named arguments and defaults
+
+Each parameter uses one shape row outside the record lookup chains.
+Columns 56 and 60 retain the source span, 64 the type, 68 the signed
+default and 72 a presence flag. A zero default differs from a required
+parameter. Column 124 points to the row even after ABI planning expands
+or moves local bindings. The parser complements the remaining argument
+count in column 80 after seeing a label. Each nested call has its own
+cursor. No separate argument buffer or fixed parameter count is needed.
+
+Relative to 9bc815f, frontend Wasm grew from 26,963 to 27,815 bytes
+and AWC.BIN from 40,789 to 42,238 bytes. EXPR now determines the
+18,080-byte slot. With a 2,304-byte loader the process uses 23,296
+bytes, leaving 208 bytes under the DOS budget. Compiling
+`examples/named.tw` under emulated DOS 2 used 470 stack bytes and
+83 overlay loads to produce 285 Wasm bytes.
 
 ### Multiple results
 

@@ -101,10 +101,16 @@ function describe(unit,input,wasm,get,base,frameBytes) {
         Array.from(physical.indices.values()).some(i=>get(i,32)===2);
     let multiple = false;
     function signature(index,fn,arity) {
-        const params = [];
-        for (let p=index ? get(index-1,120) : 0;p<get(index,120);p++)
-            params.push(intern(get(p,124)));
-        const entry = {fn,index,params,arity,result:0};
+        const params = [], sourceParams = [];
+        for (let p=index ? get(index-1,120) : 0;p<get(index,120);p++) {
+            const row = get(p,124);
+            params.push(intern(get(row,64)));
+            const source = {name:name(row,56)};
+            if (get(row,72)) source.default = get(row,68);
+            sourceParams.push(source);
+        }
+        // Source dependencies only. The binary linker still checks positional types.
+        const entry = {fn,index,params,sourceParams,arity,result:0};
         if (mixed) {
             const mode = get(index,32);
             entry.form = mode===1 ? 'direct32' : 'area32';

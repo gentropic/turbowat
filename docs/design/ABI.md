@@ -385,9 +385,15 @@ the Wasm unchanged but produces `MAIN -> PAIR.sum argument 1: expected Other, go
 Treat Wasm and sidecar as one build product. The digest catches a
 different binary. It cannot distinguish sources producing the same bytes
 or authenticate a supplied description. Regenerate both after declaration
-changes. The current compiler has positional arguments only. Labels,
-defaults, Memory64, area calls and custom sections remain outside this
-format.
+changes. Memory64, area calls and custom sections remain outside version 1.
+
+Both direct and area interfaces include optional `sourceParams` metadata
+parallel to `params`. Each entry holds a parameter name and, when present,
+a signed i32 `default`. Source tools can compare these entries even when
+the Wasm digest stays the same. The compiler resolves labels and inserts
+constants from the declaration visible to the caller, including an explicit
+import declaration. The binary linker checks the resulting positional types.
+Relinking an existing caller leaves its embedded defaults intact.
 
 ### Host costs
 

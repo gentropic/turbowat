@@ -23,6 +23,7 @@ import "LEX" "localSlots" fn localSlots(t:i32) -> i32
 import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "LEX" "pathType" fn pathType() -> i32
 import "SHAPE" "typeName" fn typeName(p:i32,end:i32) -> i32
+import "SHAPE" "parameter" fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32
 import "SHAPE" "resultName" fn resultName(p:i32,end:i32) -> i32
 import "LEX" "useRawMemory" fn useRawMemory() -> i32
 import "SHAPE" "declareType" fn declareType(p:i32,end:i32) -> i32
@@ -177,7 +178,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
                 if area { width = localSlots(t) }
             }
             if width>2147483647-args { ignore = fail(11) }
-            ignore = save(param,124,t)
+            p = parameter(p,end,param,args,get(f-1,120))
             param = param+1
             ignore = bindType(args,t)
             args = args+1

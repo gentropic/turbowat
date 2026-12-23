@@ -1,0 +1,13 @@
+frames auto
+
+fn weighted(x:i32, scale:i32 = 1, offset:i32 = 0) -> i32 {
+    return x * scale + offset
+}
+
+fn area32 adjust(n:i32 = 0, bias:i32 = -2) -> i32 {
+    return weighted(x = n, offset = bias)
+}
+
+export fn run(n:i32) -> i32 {
+    return adjust(n = weighted(n, scale = 2), bias = 4) + adjust()
+}

@@ -599,3 +599,71 @@ test('nested result copies survive recursion and subsequent calls',()=>{
         assert.equal(app.run(5),32);
     }
 });
+
+const weighted = 'fn weighted(x:i32,scale:i32=1,offset:i32=0)->i32 { return x*scale+offset } ';
+
+test('ordered labels and inserted defaults emit ordinary positional calls',()=>{
+    for (const mode of ['','frames','frames auto','frames area32','memory64 2 frames']) {
+        const code = args=>wasm(mode+' '+weighted+program('return weighted('+args+')'));
+        for (const [args,full] of [
+            ['n','n,1,0'],['n,offset = 3','n,1,3'],['x=n,scale=4','n,4,0'],
+            ['n == 1,scale=n==2','n==1,n==2,0'],
+            ['x=weighted(x=n),offset=weighted(n,scale=3)','weighted(n,1,0),1,weighted(n,3,0)']
+        ]) assert.deepEqual(code(args),code(full));
+    }
+});
+
+test('reject missing, unknown, repeated, unordered and malformed arguments',()=>{
+    for (const args of ['', 'offset=1','n,x=1','x=1,4','n,offset=2,scale=3','n,scale=2,scale=3',
+        'n,typo=2','n,','n,scale=','n,1,2,3','x=weighted(n),2','n,offset=3,4']) {
+        assert.throws(()=>wasm(weighted+program('return weighted('+args+')')),/Compiler error/,args);
+    }
+    for (const params of ['x:i32=1,y:i32','x:i32=2147483648','x:i32=-2147483649',
+        'x:i32=0x100000000','x:i32=0x','x:i32=','x:i32=1+2','x:[1]i32=1','x:i32,y:i32=x']) {
+        assert.throws(()=>wasm('fn bad('+params+')->i32 { return 0 } '+program('return n')),/Compiler error/,params);
+    }
+});
+
+test('signed and hex defaults cover the i32 boundaries, even for empty calls',()=>{
+    for (const value of ['-2147483648','2147483647','-65','0xffffffff','0x80000000','-0x80','0']) {
+        const app = instantiate('fn f(x:i32='+value+')->i32 { return x } '+program('return f()'));
+        assert.equal(app.run(0),value.startsWith('-0x') ? -128 : Number(value)|0);
+    }
+});
+
+test('labels on aggregates and defaults compose with destructuring and side effects',()=>{
+    for (const mode of ['frames','frames auto','frames area32']) {
+        const app = instantiate(mode+`
+            struct P { x:i32 }
+            fn tick()->i32 { store32(0,load32(0)+1) return load32(0) }
+            fn pair(p:P, a:[1]i32, b:i32=3, c:i32=4)->(i32,i32) {
+                return p.x*1000+a[0]*100,b*10+c
+            }
+        `+program('let x,y=pair(p=P { x:tick() },a=[tick()],c=tick()) return x+y'));
+        assert.equal(app.run(0),1233);
+    }
+});
+
+test('a late label can skip hundreds of defaults',()=>{
+    const params = Array.from({length:300},(_,i)=>'v'+i+':i32='+i);
+    const app = instantiate('frames auto fn sum('+params+')->i32 { return v128+v299 } '+
+        program('return sum(v299=n)'));
+    assert.equal(app.run(2),130);
+});
+
+test('area32 imports use the source declaration and preserve positional linkage',()=>{
+    const a = unit('a','frames area32 import "b" "add" fn add(n:i32,k:i32=2)->i32 '+
+        program('return add(n=n)'));
+    const b = unit('b','frames area32 export area32 fn add(n:i32,k:i32=2)->i32 { return n+k }');
+    assert.equal(link({a,b}).a.run(40),42);
+});
+
+test('source signatures retain labels and defaults independently of binary compatibility',()=>{
+    const provider = x=>unit('lib','export fn add(n:i32,k:i32='+x+')->i32 { return n+k }');
+    const old = provider('-1'), current = provider('0');
+    assert.deepEqual(old.wasm,current.wasm);
+    assert.deepEqual(old.interface.exports[0].sourceParams,[{name:'n'},{name:'k',default:-1}]);
+    assert.deepEqual(current.interface.exports[0].sourceParams,[{name:'n'},{name:'k',default:0}]);
+    const a = unit('a','import "lib" "add" fn add(n:i32,k:i32=-1)->i32 '+program('return add(n=n)'));
+    assert.equal(link({a,lib:current}).a.run(43),42);
+});

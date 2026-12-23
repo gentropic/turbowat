@@ -49,7 +49,7 @@ export fn run(n: i32) -> i32 {
 Use ASCII identifiers, braces, whitespace and `//` comments. Declare locals
 in the block that uses them. Parameters and `let` bindings are mutable. A `const`
 binding accepts a runtime initializer and forbids reassignment. Calls take
-positional arguments of exact arity. Functions have a single final return
+positional arguments followed by optional ordered labels. Functions have a single final return
 with one or more results. Private functions can return i32, records or fixed arrays.
 Direct imports and exports return i32. Experimental [area32 entries](../design/ABI.md#generated-cross-unit-area32)
 can also return records, fixed arrays and result lists. A unit can export several functions.
@@ -161,37 +161,44 @@ silently. Examples below retain today's binding meanings.
 
 ## 5. Calls and interfaces
 
-### Proposed
+### Implemented
 
 #### Named arguments and defaults
 
 ~~~text
-fn weighted(x: f64, scale: f64 = 1.0, offset: f64 = 0.0) -> f64 {
+fn weighted(x: i32, scale: i32 = 1, offset: i32 = 0) -> i32 {
     return x * scale + offset
 }
 ~~~
 
 | Source | Positional call emitted or diagnostic |
 | --- | --- |
-| `weighted(2.0)` | `weighted(2.0, 1.0, 0.0)` |
-| `weighted(2.0, offset = 3.0)` | `weighted(2.0, 1.0, 3.0)` |
-| `weighted(x = 2.0, scale = 4.0)` | `weighted(2.0, 4.0, 0.0)` |
-| `weighted(offset = 3.0)` | Missing required `x`. |
-| `weighted(2.0, x = 3.0)` | Duplicate `x`. |
-| `weighted(x = 2.0, 4.0)` | Positional argument after a label. |
-| `weighted(2.0, offset = 3.0, scale = 4.0)` | Labels out of declaration order. |
+| `weighted(2)` | `weighted(2, 1, 0)` |
+| `weighted(2, offset = 3)` | `weighted(2, 1, 3)` |
+| `weighted(x = 2, scale = 4)` | `weighted(2, 4, 0)` |
+| `weighted(offset = 3)` | Missing required `x`. |
+| `weighted(2, x = 3)` | Duplicate `x`. |
+| `weighted(x = 2, 4)` | Positional argument after a label. |
+| `weighted(2, offset = 3, scale = 4)` | Labels out of declaration order. |
 
-Required parameters precede defaulted parameters. Check each default as a
-typed compile-time constant in the defining unit. Reject unknown labels.
+Required parameters precede defaulted parameters. An i32 default is a
+decimal or hexadecimal integer literal with an optional minus sign.
+Check its range at declaration time. An empty call is valid when every
+parameter has a default. Labels work on scalars, records and arrays.
+Use declaration order and reject unknown, repeated or backward labels.
 Emit supplied arguments once in source order. When a label skips optional
 parameters, emit their constants first. This needs only a cursor through
 the signature. There is no runtime argument dictionary.
 
 Names and defaults are part of the source interface. Renaming a parameter
 can break callers. Changing a default requires rebuilding callers that
-omitted it. An already compiled caller retains its old constant. Include
-interface changes in incremental dependency checks. A bare Wasm signature
-alone permits positional calls only.
+omitted it. An already compiled caller retains its old constant.
+Generated interfaces record names and defaults in `sourceParams`.
+Explicit imports supply the caller's declaration. Incremental dependency
+checks remain planned. A bare Wasm signature alone permits positional
+calls only.
+
+### Proposed
 
 #### Associated functions and uniform function call syntax
 
