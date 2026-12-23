@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E60](docs/experiments/E60.md) builds the DOS compiler as five independent units.** Keep [E58](docs/experiments/E58.md) as the Linux cross-build baseline and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
+**[E61](docs/experiments/E61.md) runs the five-unit DOS compiler with overlays.** Keep [E60](docs/experiments/E60.md) as the DOS recovery baseline, [E58](docs/experiments/E58.md) for Linux cross-builds and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -68,15 +68,23 @@ Repeat both full recovery runs before promoting the experimental profile.
 five units. Separate compilation lifts the seed's per-unit limit for
 the whole program. The linked image still has to fit in memory.
 
+### E61 · Overlays
+
+[One shared code window](docs/experiments/E61.md) reduces the compiler's
+DOS allocation from 23,408 to 15,584 bytes. Grouping the statement and
+expression parsers cuts reloads at a cost of 2,544 extra bytes. Keep the
+resident build wherever it fits.
+
 ### Proposed sequence
 
 | Experiment | Question to answer |
 | --- | --- |
-| E61 · Development media | Can we prepare and verify a 1.44 MB development disk while preserving the two 360 KiB recovery disks? Test larger media on the minimal host separately. |
-| E62 · Overlays | Can a small resident loader switch code groups safely, including nested calls and returns? Measure disk traffic. |
-| E63 · Record storage | Can the same compiler use resident or disk-backed records and emit identical Wasm? Compare memory, I/O and time. |
-| E64 · Types | Distinguish scalars from views. Make count access explicit, reject invalid assignments and measure the cost. |
-| E65 · Recovery | Rebuild the expanded frontend on the 48 KiB PC and rerun the Linux cross-build. |
+| E62 · Record storage | Can the same compiler use resident or disk-backed records and emit identical Wasm? Compare memory, I/O and time. |
+| E63 · Types | Distinguish scalars from views. Make count access explicit, reject invalid assignments and measure the cost. |
+| E64 · Recovery | Rebuild the expanded frontend on the 48 KiB PC and rerun the Linux cross-build. |
+
+Treat a 1.44 MB development disk as a distribution goal. Preserve the two
+360 KiB recovery disks and use a modern workstation for everyday development.
 
 Follow with structures, arrays, iteration and richer function interfaces.
 Keep the minimum-host goal

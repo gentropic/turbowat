@@ -13,6 +13,7 @@ Use trusted inputs. These tests execute native programs.
 | Can the checked compilers recover? | `tools/build58.py` | `recover58` or `recover58-linux` | 35 DOS or 22 Linux files |
 | Can two arbitrary byte views coexist? | `tools/view59.js` | Use the E59 tests | Wasm, 8086 and x86-64 agree on traps and memory |
 | Can the compiler build its own modules? | `tools/build60.py` | `recover60` | 50 DOS files including two compiler generations |
+| Can the compiler reload code during nested calls? | `tools/build61.py` | Use the [E61 tests](../experiments/E61.md#checks-and-cost) | Five identical Wasm modules in both overlay layouts |
 
 E60 builds the DOS frontend. Use E58 for the Linux cross-build.
 The same filenames can represent different programs on different kits.
@@ -33,6 +34,7 @@ summary. Neither command measures a booted 48 KiB machine.
 
 | Change | Also test |
 | --- | --- |
+| Overlay gates or shared local loads | `tests/backend/test_overlay61.py` with GNU ELF NM as well as AS and LD |
 | Emitter helpers or near calls | `tests/backend/test_compact55.py` and `tests/backend/test_view59.py` |
 | Disk staging, bootstrap or loaders | `tests/backend/test_recovery50.py` and `tests/backend/test_recovery58.py` |
 | View syntax or proof invalidation | `tests/backend/test_slice54.py`, `tests/backend/test_checked56.py` and `tests/backend/test_view59.py` |

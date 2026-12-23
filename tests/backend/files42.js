@@ -47,6 +47,10 @@ function refill(n) {
     return got;
 }
 function write(p,b) {
+    if (process.argv[5]==='map61' && (p===-1 || p===-2)) {
+        console.error(p,b-2912);
+        return 0;
+    }
     assert(p>=2912 && p<2912+out.length);
     out[p-2912]=b;
     return 0;

@@ -68,6 +68,12 @@ start:
     jc bad_load
     mov bx,ax
     mov dx,offset raw
+    .ifdef overlays
+    mov [image61],bx
+    mov cx,resident
+    call read61
+    jc bad_load
+    .else
     mov cx,capacity
 load_more:
     push cx
@@ -88,6 +94,7 @@ complete:
     mov ah,0x3e
     int 0x21
     jc bad_load
+    .endif
     // The first two functions are refill and write. Leave the shared
     // subtraction helper inside the first stub intact.
     cmp word ptr [raw+6],0x8955
@@ -534,6 +541,9 @@ accepted:
 failed_write:
     jmp failed
 
+.ifdef overlays
+.include "overlay61.s"
+.endif
 .balign 16,0
 raw:
 .set paragraphs,(.-start+capacity)/16

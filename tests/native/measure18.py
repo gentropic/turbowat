@@ -19,7 +19,8 @@ PAGE = 4096
 
 
 def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trace=False,
-           dos=6, fail_create=False, application=False, code_bytes=None):
+           dos=6, fail_create=False, application=False, code_bytes=None, overlay=None,
+           count_instructions=False):
     """The DOS shim supplies files only. The 8086 adapter does all buffering."""
     header = struct.unpack_from('<14H', exe)
     host = exe[32:]
@@ -54,6 +55,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     version_queries = 0
     made_dir = False
     files = {}
+    loads = []
 
     def stack_write(cpu, access, addr, size, value, unused):
         nonlocal low
@@ -122,11 +124,27 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
         elif op == 0x42:
             if bx == 0 and ax == 0x4202:
                 cpu.mem_protect(start, DATA-start, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
+            if bx == 5:
+                assert overlay and ax == 0x4200 and cx == 0
+                loads.append(dx)
             result = files[bx].seek((cx<<16)+dx, ax & 255)
             cpu.reg_write(reg.UC_X86_REG_DX, result>>16)
         elif op == 0x3f:
             if bx == 5:
-                assert p == code+len(host)+raw and p+cx == DATA
+                if overlay:
+                    base = code+len(host)
+                    if loads:
+                        offset = loads[-1]
+                        end = overlay[overlay.index(offset)+1]
+                        assert p == base+overlay[1]+files[5].tell()-offset
+                        assert p+cx <= DATA and files[5].tell()+cx == end
+                        # DOS replaces code outside Unicorn's instruction stream.
+                        if files[5].tell() == offset:
+                            cpu.ctl_remove_cache(p, DATA)
+                    else:
+                        assert p == base+raw and raw+cx == overlay[1]
+                else:
+                    assert p == code+len(host)+raw and p+cx == DATA
             else:
                 assert DATA <= p <= p+cx <= DATA+budget
             if short:
@@ -153,6 +171,12 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
         cpu.reg_write(reg.UC_X86_REG_EFLAGS, (cpu.reg_read(reg.UC_X86_REG_EFLAGS)&~1) | error)
 
     m.hook_add(uc.UC_HOOK_INTR, interrupt)
+    if count_instructions:
+        instructions = 0
+        def count(cpu, address, size, unused):
+            nonlocal instructions
+            instructions += 1
+        m.hook_add(uc.UC_HOOK_CODE, count)
     if trace:
         m.hook_add(uc.UC_HOOK_MEM_WRITE, stack_write, begin=SS, end=SS+PAGE-1)
     with ExitStack() as opened:
@@ -164,7 +188,9 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     assert version_queries == int(key=='C') and not made_dir
     return dict(tool=key, status=status, data=budget, stack=STACK, stack_used=STACK-low if trace else None,
                 loader=len(host), code=raw, slot=capacity, psp=256,
-                total=256+len(host)+reserve, scratch=scratch, output=dest.stat().st_size)
+                total=256+len(host)+reserve, scratch=scratch, output=dest.stat().st_size,
+                **({'loads':loads} if overlay else {}),
+                **({'instructions':instructions} if count_instructions else {}))
 
 
 def rebuild(work, budgets, trace=False, dos=6):

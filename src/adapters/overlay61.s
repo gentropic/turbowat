@@ -1,0 +1,44 @@
+// E61. SI points at a resident (file offset, length) pair. The gate
+// discards its own return IP before calling a callee that pops arguments.
+// On return the gate reloads the caller without disturbing DX:AX or BP.
+image61: .word 0
+load61:
+    push ax
+    push dx
+    push ds
+    push cs
+    pop ds
+    mov bx,[image61]
+    mov dx,[si]
+    xor cx,cx
+    mov ax,0x4200
+    int 0x21
+    jc error61
+    mov cx,[si+2]
+    mov dx,offset raw+resident
+    call read61
+    jc error61
+    pop ds
+    pop dx
+    pop ax
+    ret
+error61:
+    pop ds
+    jmp failed
+
+// Read exactly CX bytes, including when DOS supplies short reads.
+read61:
+    mov ah,0x3f
+    int 0x21
+    jc 1f
+    or ax,ax
+    jz 1f
+    add dx,ax
+    sub cx,ax
+    jnz read61
+    ret
+1:
+    stc
+    ret
+
+.include "gates.s"

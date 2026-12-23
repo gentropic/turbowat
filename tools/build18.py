@@ -93,6 +93,10 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
         cmd([binutil('ld'), '-m', 'elf_i386', '--oformat', 'binary', '-Ttext', '0',
              '-e', '0', 'host.o', '-o', 'host.bin'], wd)
         host = (Path(wd)/'host.bin').read_bytes()
+    return dos_image(host, data_bytes, code_bytes)
+
+
+def dos_image(host, data_bytes, code_bytes):
     n = len(host)+32
     ss = (len(host)+data_bytes+code_bytes)//16
     reserve = (data_bytes+code_bytes+STACK)//16
