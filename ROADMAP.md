@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E65](docs/experiments/E65.md) adds local structures with i32 fields.** [E64](docs/experiments/E64.md) remains the complete recovery baseline. Keep [E60](docs/experiments/E60.md), [E58](docs/experiments/E58.md) and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
+**[E66](docs/experiments/E66.md) fits the E65 structure compiler back into the E64 slot.** [E64](docs/experiments/E64.md) remains the complete recovery baseline. Keep [E60](docs/experiments/E60.md), [E58](docs/experiments/E58.md) and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -101,12 +101,19 @@ The [Point example](docs/experiments/E65.md) compiled and ran on the
 Copies are independent and the example matches handwritten scalar code
 in size on all three targets.
 
+### E66 · Compact parser
+
+The [near linker](docs/experiments/E66.md) reduced GEN from 19,332 to
+16,670 bytes. The 48 KiB PC linked both phases and ran Point. Keep the
+16,896-byte slot as a regression test. The E65 slot allows 2,785 more
+bytes of parser code when the next language feature needs them.
+
 ### Next language work
 
 Treat a 1.44 MB development disk as a distribution goal. Preserve the two
 360 KiB recovery disks and use a modern workstation for everyday development.
 
-Recover parser space first. E65 has 123 usable bytes left in the slot.
+Use E66 as the starting point for the next language experiment.
 Track the following [0.8 language goals](docs/language/TurboWAT-0.8.md)
 individually. Check each off when the compiler and tests demonstrate it.
 

@@ -16,7 +16,7 @@ STACK = 1024
 def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False,
            application_tools=False, objects=False, named=False, packed=False, wide=False,
            segmented=False, incremental=False, elf_profile=None, slice54=False, timed57=False,
-           compact58=False, phases64=False, paged64=False, phase_bytes=16896):
+           compact58=False, phases64=False, paged64=False, phase_bytes=16896, compact66=False):
     imports = application_tools and tool == 'C'
     if imports:
         if small_code or budget != 3:
@@ -61,6 +61,11 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
             if incremental:
                 opts.extend(['--defsym','incremental=1'])
             data_bytes,code_bytes = 3200,18240 if tool=='L' else 6144
+        if compact66:
+            if tool!='L' or not objects or segmented:
+                raise ValueError('E66 requires the near object linker')
+            # Move thirteen paragraphs from code to the helper directory.
+            data_bytes,code_bytes = 3408,18032
         if segmented:
             if tool not in ('L','P') or budget!=4 or not named:
                 raise ValueError('E47 requires a named AWL or AWP loader')

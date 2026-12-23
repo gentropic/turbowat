@@ -1,4 +1,4 @@
-"""E65. Compare the shared-memory Wasm compiler with the DOS parser."""
+"""E65/E66. Compare the shared-memory Wasm compiler with both DOS parsers."""
 from collections import Counter
 import subprocess
 
@@ -8,6 +8,7 @@ from build18 import ROOT, stage
 from build52 import build as backends
 from build60 import link
 from build65 import build, CAPACITY
+import build66
 from check import MASK, ZERO, xt
 from measure18 import invoke
 from speed53 import images
@@ -27,30 +28,34 @@ SCALAR = b'''export fn run(n:i32) -> i32 {
 }'''
 
 
-@pytest.fixture(scope='module')
-def tools(tmp_path_factory):
+@pytest.fixture(scope='module',params=[(build,CAPACITY),(build66.build,build66.CAPACITY)],
+                ids=['struct65','compact66'])
+def tools(tmp_path_factory,request):
     require_tools()
+    make,capacity = request.param
     folder = tmp_path_factory.mktemp('struct65')
-    build(folder)
+    make(folder)
     backends(folder)
-    return folder
+    return folder,capacity
 
 
-def compare(folder,tmp_path,src,status=0):
+def compare(tools,tmp_path,src,status=0):
+    folder,capacity = tools
     p = subprocess.run(['node',ROOT/'tools/struct65.js','1',folder],input=src,capture_output=True)
     assert p.returncode==status, p.stderr
     inp,out = tmp_path/'INPUT.TW',tmp_path/'OUT.WAS'
     inp.write_bytes(src)
     r = invoke('C',(folder/'PAGE.EXE').read_bytes(),folder,inp,out,short=len(src)<512,
-               application=True,phases=True,code_bytes=CAPACITY,dos=2,record_io=Counter())
-    assert r['total']==23296 and r['status']==status
+               application=True,phases=True,code_bytes=capacity,dos=2,record_io=Counter())
+    assert r['total']==3840+capacity and r['status']==status
     assert out.read_bytes()==p.stdout
     assert bool(p.stdout)==(status==0)
     return p.stdout
 
 
-def execute(folder,tmp_path,src,n,result,after=ZERO):
-    wasm = compare(folder,tmp_path,src)
+def execute(tools,tmp_path,src,n,result,after=ZERO):
+    folder,_ = tools
+    wasm = compare(tools,tmp_path,src)
     path = tmp_path/'point.wasm'
     path.write_bytes(wasm)
     dos,linux = images(folder,wasm)
@@ -69,8 +74,9 @@ def test_copy(tools,tmp_path,n):
     if n==1:
         for emitter,args in [('emit86.js',['-Oz']),('emit64.js',[])]:
             assert len(stage(emitter,wasm,*args))==len(stage(emitter,scalar,*args))
-    assert stage('struct65.js',POINT.replace(b'p: Point',b'p'),'64',tools)==wasm
-    assert stage('struct65.js',POINT.replace(b'let q =',b'let q: Point ='),'64',tools)==wasm
+    folder,_ = tools
+    assert stage('struct65.js',POINT.replace(b'p: Point',b'p'),'64',folder)==wasm
+    assert stage('struct65.js',POINT.replace(b'let q =',b'let q: Point ='),'64',folder)==wasm
 
 
 def test_order(tools,tmp_path):
@@ -136,13 +142,34 @@ def test_limits(tools,tmp_path,count,extra,status):
     compare(tools,tmp_path,src.encode(),status)
 
 
+def test_call_results(tools,tmp_path):
+    # Exercise direct stores to a local and an argument, spills before a
+    # second call and a conditional, and a return with both halves live.
+    folder,_ = tools
+    src = b'''fn id(x:i32) -> i32 { return x }
+fn twice(x:i32) -> i32 { return id(x)+id(x) }
+export fn run(n:i32) -> i32 {
+    let a = id(n)
+    let b = 32
+    n = id(a)
+    if id(n) { b = twice(n)+33 }
+    return id(b+a)
+}'''
+    (tmp_path/'TEST.WAS').write_bytes(stage('twc.js',src))
+    raw = link(tmp_path,b'TEST\r\n',folder/'AWN.WAS')
+    for n in (0,1,0x8123fffe,MASK):
+        expected = (3*n+33)&MASK if n else 32
+        assert xt(raw,n,ZERO)==(expected,ZERO)
+
+
 def test_relink(tools,tmp_path):
+    folder,_ = tools
     for phase in ('GEN','FIN'):
-        plan = (tools/(phase+'.LST')).read_bytes()
+        plan = (folder/(phase+'.LST')).read_bytes()
         for unit in plan.decode().splitlines():
             work = tmp_path/unit
             work.mkdir()
-            wasm = compare(tools,work,(tools/(unit+'.TW')).read_bytes())
-            assert wasm==(tools/(unit+'.WAS')).read_bytes()
+            wasm = compare(tools,work,(folder/(unit+'.TW')).read_bytes())
+            assert wasm==(folder/(unit+'.WAS')).read_bytes()
             (tmp_path/(unit+'.WAS')).write_bytes(wasm)
-        assert link(tmp_path,plan,tools/'AWN.WAS')==(tools/(phase+'.BIN')).read_bytes()
+        assert link(tmp_path,plan,folder/'AWN.WAS')==(folder/(phase+'.BIN')).read_bytes()

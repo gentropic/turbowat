@@ -76,11 +76,11 @@ def frontend():
     return text
 
 
-def build(folder):
+def build(folder,*,source=linker,capacity=CAPACITY,prepare=None):
     folder = folder.resolve()
     folder.mkdir(parents=True,exist_ok=True)
     awn = folder/'AWN.WAS'
-    awn.write_bytes(stage('twc.js',linker(),ROOT/'bootstrap/module.wasm'))
+    awn.write_bytes(stage('twc.js',source(),ROOT/'bootstrap/module.wasm'))
     for name,modules in zip(('GEN','FIN'),phases(frontend())):
         plan = ('\r\n'.join(modules)+'\r\n').encode()
         (folder/(name+'.LST')).write_bytes(plan)
@@ -88,17 +88,17 @@ def build(folder):
             (folder/(unit+'.TW')).write_bytes(src)
             (folder/(unit+'.WAS')).write_bytes(stage('twc.js',src))
         raw = link(folder,plan,awn)
-        if len(raw)>=CAPACITY:
-            raise ValueError('Phase exceeds E65 slot')
+        if len(raw)>=capacity:
+            raise ValueError('Phase exceeds compiler slot')
         (folder/(name+'.BIN')).write_bytes(raw)
-    (folder/'PAGE.EXE').write_bytes(compiler(True,phase_bytes=CAPACITY))
-    smoke(folder)
+    (folder/'PAGE.EXE').write_bytes(compiler(True,phase_bytes=capacity))
+    smoke(folder,prepare)
 
 
-def smoke(folder):
+def smoke(folder,prepare):
     # A staged application trial. Full recovery remains a separate test.
     t = Trial(folder/'dos')
-    for name in ('PAGE.EXE','GEN.BIN','FIN.BIN'):
+    for name in (('PAGE.EXE',) if prepare else ('PAGE.EXE','GEN.BIN','FIN.BIN')):
         t.put('A',name,(folder/name).read_bytes())
     t.put('A','TWE.EXE',loader('E',4,system_drive=True))
     t.put('A','TWE.BIN',stage('emit86.js',stage('twc.js',emitter()),'-Oz'))
@@ -112,8 +112,11 @@ def smoke(folder):
     raw = stage('emit86.js',wasm,'-Oz')
     for ext,data in [('WAS',wasm),('BIN',raw),('COM',stub+raw)]:
         t.put('ref','POINT.'+ext,data)
-    for image in ('GEN.BIN','FIN.BIN'):
-        t.step('COPY /B A:'+image+' '+image)
+    if prepare:
+        prepare(t,folder)
+    else:
+        for image in ('GEN.BIN','FIN.BIN'):
+            t.step('COPY /B A:'+image+' '+image)
     t.lines.extend(['A:PAGE <BAD.TW','if errorlevel 25 goto fail','if not errorlevel 24 goto fail'])
     t.step('A:PAGE <POINT.TW >POINT.WAS')
     t.lines.append('rem tick POINT')
