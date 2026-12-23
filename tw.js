@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const {build,backend,compile,filter,read,units,targets} = require('./compiler');
+
+function main([command,file,...args]) {
+    const modules = build();
+    if (command==='build' && !args.length) {
+        const dir = file || path.join(__dirname,'build/compiler');
+        fs.mkdirSync(dir,{recursive:true});
+        const write = (name,data)=>fs.writeFileSync(path.join(dir,name),data);
+        write('units.lst',Object.keys(units).join('\r\n')+'\r\n');
+        for (const [id,name] of Object.entries(units)) {
+            const source = read('frontend/'+name+'.tw');
+            if (!compile(source,modules).equals(modules[id])) throw Error(id+' failed self-rebuild');
+            write(id+'.TW',source);
+            write(id+'.WAS',modules[id]);
+        }
+        const tools = {};
+        for (const name of targets) {
+            tools[name] = backend(name,modules);
+            write(name+'.wasm',tools[name]);
+        }
+        write('TWE.BIN',filter(tools.i8086,tools.stream,'-Oz'));
+        return;
+    }
+    if (command==='filter' && ['dos','linux'].includes(file) && args.length===3 && args[1]==='-o') {
+        const wasm = compile(fs.readFileSync(args[0]),modules);
+        const dos = file==='dos';
+        const code = filter(backend(dos?'i8086':'x86_64',modules),wasm,dos?'-Oz':undefined);
+        const image = filter(backend(dos?'pack86':'pack64',modules),code);
+        return fs.writeFileSync(args[2],image,{mode:0o755});
+    }
+    if (command==='emit' && ['i8086','x86_64','dos'].includes(file) && args[0] && args[1]==='-o' &&
+        (args.length===3 || (args.length===4 && file!=='x86_64'))) {
+        const wasm = fs.readFileSync(args[0]);
+        if (!WebAssembly.validate(wasm)) throw Error('Invalid Wasm');
+        return fs.writeFileSync(args[2],filter(backend(file,modules),wasm,args[3]));
+    }
+    if (command==='compile' && file && args.length===2 && args[0]==='-o')
+        return fs.writeFileSync(args[1],compile(fs.readFileSync(file),modules));
+    if (command==='check' && file && !args.length) {
+        compile(fs.readFileSync(file),modules);
+        return;
+    }
+    if (command==='run' && file && args.length<=1) {
+        const n = Number(args[0]??0);
+        if (!Number.isInteger(n) || n<-(2**31) || n>=2**32) throw Error('Expected i32 argument');
+        const wasm = compile(fs.readFileSync(file),modules);
+        console.log(new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run(n));
+        return;
+    }
+    throw Error('Usage: node tw.js build [dir] | check source | compile source -o module | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-Oz|-O2]');
+}
+
+try { main(process.argv.slice(2)); }
+catch (err) {
+    console.error(err.message);
+    process.exitCode = err.status || 1;
+}

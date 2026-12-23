@@ -1,0 +1,103 @@
+from pathlib import Path
+import subprocess as sp, struct
+import unicorn as uc
+from unicorn import x86_const as reg
+
+ROOT=Path(__file__).resolve().parents[2]
+PAGE=65536
+BASE=98304
+TRAP=1<<32
+ZERO=bytes(2*PAGE)
+MASK=TRAP-1
+nchecks=0
+
+def call(args,data=b'',ok=True):
+    p=sp.run(args,input=data,capture_output=True,timeout=30)
+    if (p.returncode==0)!=ok or p.returncode<0:
+        raise RuntimeError((args,p.stderr[:500],p.returncode))
+    return p.stdout,p.stderr.decode().strip()
+
+def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE,stack_trace=None):
+    # Nonadjacent page mappings. The gap has no valid physical memory.
+    m=uc.Uc(uc.UC_ARCH_X86,uc.UC_MODE_16)
+    code,stack,a,b=0x10000,0x20000,0x40000,0x70000
+    assert linear_limit in (PAGE//2, PAGE, 2*PAGE)
+    for page in (code,stack): m.mem_map(page,PAGE)
+    low_size=min(PAGE,linear_limit)
+    m.mem_map(a,low_size)
+    if linear_limit>PAGE: m.mem_map(b,PAGE)
+    assert len(blob)<=PAGE
+    # For full segments, stop at the harness RET instead of reserving an IP.
+    stop=5 if len(blob)>=0xf000 else 0xf000
+    m.mem_write(code,blob)
+    m.mem_write(a,mem[:low_size])
+    if linear_limit>PAGE: m.mem_write(b,mem[PAGE:])
+    m.mem_write(stack+0xfffc,b'\x00\xf0')
+    for r,v in [(reg.UC_X86_REG_CS,code>>4),(reg.UC_X86_REG_SS,stack>>4),
+                (reg.UC_X86_REG_SP,0xfffc),(reg.UC_X86_REG_DS,a>>4),
+                (reg.UC_X86_REG_ES,b>>4),(reg.UC_X86_REG_AX,n&65535),
+                (reg.UC_X86_REG_DX,n>>16)]:
+        m.reg_write(r,v)
+    low=[stack+0xfffc]
+    if trace is not None:
+        # Only guest linear memory. Keep instruction fetches and SS separate.
+        def observe_page(m,access,address,size,value,bias):
+            trace(address+bias,size,access==uc.UC_MEM_WRITE,value)
+        for page,base in ((a,0),(b,PAGE)):
+            m.hook_add(uc.UC_HOOK_MEM_READ | uc.UC_HOOK_MEM_WRITE,observe_page,
+                       user_data=base-page,begin=page,end=page+PAGE-1)
+    if stack_trace is not None:
+        def observe_stack(m,access,address,size,value,user):
+            stack_trace(address-stack,size,access==uc.UC_MEM_WRITE,value)
+        m.hook_add(uc.UC_HOOK_MEM_READ | uc.UC_HOOK_MEM_WRITE,observe_stack,
+                   begin=stack,end=stack+PAGE-1)
+    if measure:
+        def observe(m,access,address,size,value,user):
+            low[0]=min(low[0],address)
+        m.hook_add(uc.UC_HOOK_MEM_WRITE,observe,begin=stack,end=stack+65535)
+    interrupts=[]
+    def on_int(em,num,unused):
+        interrupts.append(num)
+        em.emu_stop()
+    m.hook_add(uc.UC_HOOK_INTR,on_int)
+    m.emu_start(code,code+stop,count=80000000)
+    if interrupts:
+        assert interrupts==[3]
+        r=TRAP
+    else:
+        assert m.reg_read(reg.UC_X86_REG_IP)==stop
+        assert m.reg_read(reg.UC_X86_REG_SP)==(0xfffc if stop==5 else 0xfffe)
+        assert m.reg_read(reg.UC_X86_REG_DS)==a>>4
+        assert m.reg_read(reg.UC_X86_REG_ES)==b>>4
+        r=m.reg_read(reg.UC_X86_REG_AX)+(m.reg_read(reg.UC_X86_REG_DX)<<16)
+    if measure:
+        print(' ',measure,'stack bytes below entry SP',stack+0xfffc-low[0])
+    data=m.mem_read(a,low_size)
+    if linear_limit>PAGE: data+=m.mem_read(b,PAGE)
+    return r,bytes(data)
+
+def run64(image, index, memory, *, limit=1000):
+    """Call the trusted System V image with a synthetic return address."""
+    cpu = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_64)
+    code, stack, data = 0x10000, 0x20000, 0x40000
+    stop = code + len(image)
+    cpu.mem_map(code, (len(image)+4095)&~4095)
+    cpu.mem_write(code, image)
+    cpu.mem_map(stack, 4096)
+    cpu.mem_write(stack + 4088, stop.to_bytes(8, 'little'))
+    cpu.mem_map(data, len(memory))
+    cpu.mem_write(data, memory)
+    cpu.reg_write(reg.UC_X86_REG_RSP, stack + 4088)
+    cpu.reg_write(reg.UC_X86_REG_RDI, index)
+    cpu.reg_write(reg.UC_X86_REG_RSI, data)
+    cpu.emu_start(code, stop, count=limit)
+    assert cpu.reg_read(reg.UC_X86_REG_RIP) == stop
+    return cpu.reg_read(reg.UC_X86_REG_RAX), bytes(cpu.mem_read(data, len(memory)))
+
+
+def host(cmd,n,mem):
+    packet=call(cmd+[str(n)],bytes(mem))[0]
+    return struct.unpack_from('<Q',packet)[0],packet[8:]
+
+def js(filename):
+    return ['node',str(ROOT/'tools/runner.js'),filename]

@@ -1,102 +1,78 @@
 # Developing TurboWAT
 
-For the current recovery path, start with the [compiler recovery runbook](runbooks/RECOVERY.md).
-The [86Box runbook](runbooks/86BOX.md) covers unattended acceleration,
-media preparation, timing and failure diagnosis.
+Name work after the behavior it changes. Start with a small valid program,
+a diagnostic or trap case and an observable result. Keep each change
+reviewable. Update limits, design decisions and measurements with the code.
 
-## Where to make a change
+## Source and bootstrap
 
-| Area | Starting points | What to preserve |
-| --- | --- | --- |
-| Language | [0.8 draft](language/TurboWAT-0.8.md), [frontend sources](../src/frontend/), [view generator](../tools/view59.js) | Keep experiments separate from the frozen compiler. Test evaluation order, diagnostics and the first trap. |
-| Module boundaries | [E60 builder](../tools/build60.py), [unit table](experiments/E60.md#unit-boundaries) | Source generation happens on the development host. Edit the generator or its source fragments. Restage generated files under build/. |
-| Native code | [backend sources](../src/backend/), [compact emitter](../tools/build55.py), [near linker](../tools/indices45.js) | Preserve calling conventions and the first two loader hooks. Compare Wasm execution with native results. |
-| DOS process layout | [loader builder](../tools/build18.py), [8086 adapter](../src/adapters/small18.s), [guarded shim](../tests/native/measure18.py) | Check code capacity, data, stack, PSP and observed largest free block separately. |
-| Recovery | [batch generator](../tools/build50.py), [checked profile](../tools/build58.py), [guest runner](../tools/bench86.mjs) | Stage from trusted seeds and sources. Keep the reference tree off the guest disks. |
-| Release and handoff | [handoff](HANDOFF.md), [roadmap](../ROADMAP.md) | Separate measured results, experimental syntax and future goals. |
+Edit the [frontend](../compiler/frontend) and [backend](../compiler/backend)
+directly. A build must never patch TurboWAT source text. Keep orchestration,
+file access and platform adapters outside the language implementation.
 
-For a first program, use the [Node host or offline editor](../README.md). For a compiler rebuild with only C or Node, follow [Recovering the compiler](bootstrap/BOOTSTRAP.md). The tools below are for development and verification.
+1. Node instantiates the frozen [seed](../bootstrap/module.wasm) to compile
+   [bridge.tw](../bootstrap/bridge.tw). Keep both bootstrap sources stable.
+   The seed source is [module.tw](../bootstrap/module.tw). The original
+   C sources in seed/ remain available for independent investigation.
+2. The bridge compiles five files individually. STREAM handles buffered
+   input and patchable output. LEX contains token, symbol, type and address
+   operations. EXPR parses expressions. STMT handles bindings, assignment
+   and control. MODULE reads declarations and emits Wasm sections.
+3. [host.js](../compiler/host.js) binds refill and write hooks and imports a
+   shared memory in the in-memory Wasm instances. The stored modules stay
+   unchanged. The current compiler rebuilds all five and checks byte equality.
+   Keep the compiler sources within the bridge language until a deliberate
+   bootstrap upgrade. Some imported symbol names still carry numeric suffixes
+   for binary compatibility.
+4. The resulting frontend compiles the backends, linker and packagers.
+   [tw.js](../tw.js) rebuilds from source on each invocation. The default
+   output directory for `build` is build/compiler. Use an empty output
+   directory for isolation. Generated files are disposable.
 
-## Run the tests
+## Verification
 
-Start at the repository root with Node and uv. Use trusted fixtures. The native suites execute generated machine code. Leave Python assertions enabled.
+~~~sh
+node tw.js build
+node --test tests/compiler.test.js
+node tools/bench.js
+uv sync --locked
+uv run --locked python tools/dos.py
+uv run --locked python -m pytest -p no:faulthandler -q
+~~~
 
-```sh
-uv run --locked pytest -q -rs
-uv run --locked pytest -m wasm
-uv run --locked pytest -k 8086
-```
+The first three commands require only Node. Benchmarks report medians of
+21 warmed in-process runs and byte counts. They exclude process startup
+and disk emulation. Record the machine and runtime when comparing changes.
 
-The first command creates the local environment from [uv.lock](../uv.lock) and runs all applicable tests. Read the skip summary to see which integrations ran. Python 3.12 is a tested choice. When sharing a checkout between Windows and Linux, set `UV_PROJECT_ENVIRONMENT=build/linux-venv` in Linux to keep the two Python environments separate.
+For DOS use Python 3.11+, Unicorn and GNU ELF binutils supporting i386.
+Set AS, LD and NM to the tool paths when necessary. On zero-gravitas,
+load the local settings with `. ./build/zero-gravitas.ps1` in PowerShell.
+The DOS builder writes build/dos. The near linker reports calls and unit
+boundaries. Python partitions the image, assembles overlay gates and
+packages the loader. AWC uses disk records. TWE streams Wasm to 8086.
+The tests emulate the loaders with guarded memory and DOS file services.
+Compare status, result, traps and memory with Node and both native targets.
 
-| pytest marker | Checks | Additional tools |
-|---|---|---|
-| `wasm` | Self-compilation, sample execution, saved modules and decoder mutations | Node |
-| `backend` | Decoder reports, V8 versus Unicorn, disassembly and DOS images | See the two rows below for optional comparisons |
-| `wabt` | Independent decoder reports | WABT 1.0.37, set `OBJDUMP_WASM` to wasm-objdump |
-| `binutils` | Byte-identical DOS adapter builds | GNU ELF assembler and linker |
-| `browser` | Compiler and inspector, including the early expression and body demos | Set `CHROMIUM` to a Chromium executable or run `uv run playwright install chromium` |
-| `dos` | Redirected files and exit codes | Set `DOSBOX` to DOSBox or DOSBox-X. The two frontend suites also use binutils |
-| `linux` | Full native regression scripts in [tests/native](../tests/native/) | Linux x86-64, GCC, GNU binutils and Node. E06 also needs DOSBox and E07 needs WABT |
+[Checkpoint hashes](../tests/checkpoint.json) are SHA-256 of reference
+outputs from 19c4baa. Investigate differences before updating individual
+entries. Explain intentional code changes with a semantic regression test,
+the size delta and the applicable host budget. Never regenerate the
+reference automatically in a normal build.
 
-The test runner supplies the import paths for the historical scripts. To run one directly on Linux, for example, use `PYTHONPATH=tools:tests/native uv run python tests/native/test07.py`. The [experiment notes](experiments/) use the filenames from their release tags.
+## Historical builds
 
-## Build and compare
+The local branch `codex/experiments` preserves the complete tree at
+`19c4baaecace0b69f1dd8e16adcaf7a09d677fd1`. Git history also retains this
+ancestor. To work on the historical suite without changing your checkout,
+use a separate directory.
 
-Run `node tools/build11.js` to build the three [E11 DOS tools](design/E11.md) in `build/e11/` from the saved Wasm frontend. Run `uv run --locked pytest -k "packager or dos_bootstrap"` for layout, GNU comparison and DOS rebuild tests. The DOS test uses a fresh directory and needs no assembler.
+~~~sh
+git worktree add --detach ../turbowat-history 19c4baa
+~~~
 
-Use `node tools/build11.js -Os` for the [compact build](design/E12.md) in `build/e12/` or `node tools/build11.js -Oz` for the [dense build](design/E13.md) in `build/e13/`. Use `node tools/build11.js -O2` for the [arithmetic optimizations](experiments/E27.md) in `build/e27/`. Run `uv run --locked pytest -k "emitter or emitted or test12 or dos_bootstrap"` to exercise all four modes. The independent C comparisons cover the original three modes on Linux.
-
-The [E10 emitter](design/E10.md) also has a reference build using GNU binutils in `uv run --locked python tools/build10.py`. Run `uv run --locked pytest -k 'emitter or emitted or test08 or test09 or test10'` for the portable boundary and execution tests plus the Linux C comparison.
-
-The [XT and 386 benchmark](experiments/E07.6.md) covers the optional 86Box setup and the two BIOS timing builds. The [E14 comparison](experiments/E14.md) uses ordinary DOS builds and a separate stack probe. Run `uv run --locked python tests/native/measure14.py` for the probe alone.
-
-For [E15 memory accounting](experiments/E15.md), run `uv run --locked python tests/native/measure15.py` to print JSON Lines for all three modes, or add `-Oz` for the dense build and frontend stress cases. Run `uv run --locked pytest -q tests/backend/test_memory.py` to check the tracer and guarded replay.
-
-Run `uv run --locked pytest -q tests/backend/test_refill.py` for the [E16 input experiment](design/E16.md). The DOS pipeline uses GNU binutils and DOSBox. Linux also compares all three Wasm variants with the C seed.
-
-For [E17 output and fixups](experiments/E17.md), run `uv run --locked pytest -q -s tests/backend/test_spool.py` to compare the disk-backed and resident filters and print the byte counts. The tests use temporary files. The standalone `node tools/spool.js` commands require unused output paths.
-
-Run `uv run --locked pytest -q tests/backend/test_small.py` for the [E18 guarded and DOS rebuilds](experiments/E18.md). The loader requires GNU ELF binutils. Use `uv run --locked python tests/native/measure18.py` for the six-generation trace or append `4 4` for two generations at 4 KiB. The final generation includes stack tracing and takes longer.
-
-The [E19 XT runs](experiments/E19.md) require private boot media and 86Box. Run `uv run --locked python tools/build19.py` to prepare the public inputs. The probe and timer tests in `tests/dos/test_benchmark.py` use DOSBox without that media.
-
-For [E20 runtime detection](experiments/E20.md), the same small-loader tests exercise reported DOS 2 and later versions. Use `uv run --locked python tests/native/measure18.py --check --dos 2 4 4` to repeat the guarded DOS 2 path with two 4 KiB generations.
-
-For [E21 on booted MS-DOS 2.00](experiments/E21.md#repeat-locally), prepare the pinned system files and tools with `uv run --locked python tools/build21.py`. Run `node tools/bench86.mjs xt dos2 64` for the standard loader or `node tools/bench86.mjs pc dos2-17 48` for the smaller code slot.
-
-Use a POSIX shell on Linux x86-64 for the complete decoder build.
-
-```sh
-mkdir -p build
-gcc -Os -std=c99 seed/back.c -o build/back
-uv run python tools/build07.py
-cmp build/decode.wasm bootstrap/decode.wasm
-cmp build/TWD.EXE bootstrap/TWD.EXE
-cmp build/frontend.rpt tests/fixtures/frontend.rpt
-cmp build/decoder.rpt tests/fixtures/decoder.rpt
-```
-
-For a quick report without a native build, run `node tools/decode.js < bootstrap/module.wasm`. Redirect binary data with a POSIX shell or Windows cmd. The decoder treats the input as data.
-
-To rebuild the DOS compiler from the reference 8086 image, run `uv run python tools/dos06.py` and compare `build/TWC.EXE` with `bootstrap/TWC.EXE`. To regenerate that raw image from Wasm, use `build/back 86d build/module86d.bin < bootstrap/module.wasm` and compare with `tests/fixtures/module86d.bin`.
-
-On Windows, point `AS`, `LD` and `NM` at the GNU ELF cross tools. Each variable holds one executable path. For example, with the MSYS2 UCRT64 x86_64-elf tools installed under the default prefix, use PowerShell.
-
-```powershell
-$env:AS = 'C:\msys64\ucrt64\bin\x86_64-elf-as.exe'
-$env:LD = 'C:\msys64\ucrt64\bin\x86_64-elf-ld.exe'
-$env:NM = 'C:\msys64\ucrt64\bin\x86_64-elf-nm.exe'
-uv run --locked pytest -m binutils
-```
-
-For repeat runs, save the executable paths as single-quoted assignments such as `AS='C:\msys64\ucrt64\bin\x86_64-elf-as.exe'` in an ignored file under `build/`. Load it with `uv run --locked --env-file build/local.env pytest -q -rs`.
-
-The assembler needs `--32 --divide` to interpret paragraph calculations such as `(.-start)/16` correctly on generic ELF targets. The linker needs `elf_i386`. The tests compare the complete executables, including headers. DOSBox-X gets unattended startup flags when the executable is named dosbox-x.
-
-## What belongs in Git
-
-- [src](../src/) contains TurboWAT sources and host adapters. [seed](../seed/) contains the independent C frontend and native generator.
-- [bootstrap](../bootstrap/) holds runnable starting points. [tests/fixtures](../tests/fixtures/) holds known inputs and expected outputs, including raw images for the private harness ABI. Review changes to these files independently of the generators.
-- [web](../web/) ships the current self-contained editor and inspector. Rebuild with `uv run python tools/demo05.py` and `uv run python tools/demo07.py`. The tests compare both pages byte for byte.
-- Generated outputs go under the ignored `build/` directory. Text files use LF on all hosts so redirected reports compare byte for byte. Historical results can be recovered from [release tags](HISTORY.md).
+Follow that checkout's docs/DEVELOPMENT.md and docs/runbooks/RECOVERY.md
+for full floppy rebuilds, platform demos, browser tools, the incremental
+build driver, segmented linking and cross-host experiments. Private ROMs,
+system disks and machine settings are separate. See the [86Box notes](runbooks/86BOX.md).
+The active host and guarded tests establish compiler and binary parity.
+A full small-machine recovery claim still requires the boot and disk tests.

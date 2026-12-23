@@ -1,0 +1,80 @@
+
+fn refill(n:i32) -> i32 { return -1 }
+export fn write(p:i32,b:i32) -> i32 { return -1 }
+// Reserve both five-byte LEB fields, then patch them at function close.
+export fn ok() -> i32 { return !load32(16) }
+export fn beginBody(p:i32) -> i32 {
+    let i = 0
+    let z = 0
+    while i<12 {
+        z = write(p+i,(i==5)+127*(i==11))
+        i = i+1
+    }
+    return z
+}
+
+export fn patchBody(p:i32,x:i32) -> i32 {
+    let z = write(p,x|128)
+    z = write(p+1,(x>>7)|128)
+    z = write(p+2,(x>>14)|128)
+    z = write(p+3,128)
+    return write(p+4,0)
+}
+
+
+// E16. The last 32 consumed bytes immediately precede the input block.
+// Source offsets remain absolute even when a name straddles many refills.
+export fn sourceByte(p:i32) -> i32 {
+    const base = load32(0)
+    let start = load32(1300)
+    let stop = load32(1304)
+    let want = 0
+    let got = 0
+    let i = 0
+    let x = 256
+    while (p>=stop) & ok() {
+        // Copy forward from higher addresses, including on one-byte reads.
+        i = 32
+        if stop-base<i { i = stop-base }
+        while i>0 {
+            store8(base-i,load8(base+(stop-start)-i))
+            i = i-1
+        }
+        want = load32(1308)-stop
+        if want>load32(1296) { want = load32(1296) }
+        got = refill(want)
+        if got==0 { store32(16,19) }
+        if (got<0) | (got>want) { store32(16,20) }
+        if ok() {
+            start = stop
+            stop = start+got
+            store32(1300,start)
+            store32(1304,stop)
+        }
+    }
+    if (p<start-32) & ok() { store32(16,21) }
+    if (p>=start-32) & (p<stop) { x = load8(base+(p-start)) }
+    return x
+}
+
+export fn streamLayout(n:i32) -> i32 {
+    const base = load32(0)
+    const out = load32(4)
+    const cap = load32(8)
+    const block = load32(1296)
+    if (base<1472) | (base>131072) | (n<0) | (n>2147483646-base) |
+       (block<1) | (block>131072-base) |
+       (out!=32) | (cap<0) | (cap>65536) { store32(16,8) }
+    store32(1300,base)
+    store32(1304,base)
+    store32(1308,base+n)
+    return 0
+}
+
+// Only "export" needs a second scan. Bound the probe even for invalid words.
+export fn probeEnd(p:i32,end:i32) -> i32 {
+    if end-p>7 { end = p+7 }
+    return end
+}
+
+// TurboWAT E05. Single-pass module compiler.

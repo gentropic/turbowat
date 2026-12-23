@@ -1,0 +1,240 @@
+import "LEX" "put" fn put(b:i32) -> i32
+import "LEX" "fail" fn fail(code:i32) -> i32
+import "STREAM" "ok" fn ok() -> i32
+import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
+import "LEX" "digit" fn digit(c: i32) -> i32
+import "LEX" "literal" fn literal(p:i32,end:i32,negative:i32) -> i32
+import "LEX" "letter" fn letter(c: i32) -> i32
+import "LEX" "word" fn word(p:i32,end:i32) -> i32
+import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
+import "LEX" "path68" fn path68(p:i32,end:i32,i:i32) -> i32
+import "LEX" "select68" fn select68(i:i32) -> i32
+import "LEX" "functionIndex" fn functionIndex(p:i32,q:i32) -> i32
+import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
+import "LEX" "reserve69" fn reserve69(bytes:i32) -> i32
+import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
+
+fn emitCall(id:i32) -> i32 {
+    let ignore = 0
+    if id<253 {
+        store8(928,255)
+        ignore = put(16)
+        ignore = put(id)
+        if id>=128 { ignore = put(1) }
+    } else {
+        if id==253 { ignore = put(45) }
+        else { ignore = put(40) }
+        ignore = put(0)
+        ignore = put(0)
+    }
+    return 0
+}
+
+// Packed descriptor. High byte is binding strength, low byte is Wasm opcode.
+// Prefix complement uses xor with an extra -1. Parentheses have strength zero.
+fn binary(c:i32,b:i32) -> i32 {
+    let op = 0
+    if c==42 { op = 0x076c }
+    if c==43 { op = 0x066a }
+    if c==45 { op = 0x066b }
+    if c==38 { op = 0x0471 }
+    if c==94 { op = 0x0373 }
+    if c==124 { op = 0x0272 }
+    if c==60 { op = 0x0148 }
+    if c==62 { op = 0x014a }
+    if (c==62) & (b==62) { op = 0x0575 }
+    if b==61 {
+        if c==61 { op = 0x0146 }
+        if c==33 { op = 0x0147 }
+        if c==60 { op = 0x014c }
+        if c==62 { op = 0x014e }
+    }
+    return op
+}
+
+fn pushop(top:i32, op:i32) -> i32 {
+    let ignore = 0
+    if top>=862 { ignore = fail(5) }
+    else {
+        store8(top,op)
+        store8(top+1,op>>8)
+        top = top+2
+        if top>load32(28) { store32(28,top) }
+    }
+    return top
+}
+
+fn reduce(top:i32, strength:i32) -> i32 {
+    let op = 0
+    let rank = 0
+    let more = 1
+    let ignore = 0
+    while (top>800) & more & ok() {
+        rank = load8(top-1)
+        if (rank==0) | (rank<strength) { more = 0 }
+        else {
+            if (rank==1) & (strength==1) { ignore = fail(7) }
+            top = top-2
+            op = load8(top)
+            if (rank==8) & (op==115) {
+                ignore = put(65)
+                ignore = put(127)
+            }
+            ignore = put(op)
+        }
+    }
+    return top
+}
+
+// Stop before the next statement, block delimiter or EOF.
+export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
+    let q = 0
+    let id = 0
+    let arity = 0
+    let k = 0
+    let top = 800
+    let operand = delimiter>=0
+    let done = 0
+    let c = 0
+    let b = 0
+    let op = 0
+    let ignore = 0
+    if delimiter<0 { delimiter = 0 }
+    while !done & ok() {
+        p = skip(p,end)
+        c = peek(p,end)
+        b = peek(p+1,end)
+        if operand {
+            if digit(c) {
+                p = literal(p,end,(top>800) & (load8(top-2)==107) & (load8(top-1)==8))
+                operand = 0
+            } else {
+                if letter(c) {
+                    q = word(p,end)
+                    id = lookup(p,q)
+                    if id>=0 {
+                        store8(959,0)
+                        if load8(864+id)>2 {
+                            q = path68(q,end,id)
+                            if load8(958) { ignore = fail(24) }
+                            id = load8(957)
+                        } else {
+                            if peek(q,end)==46 {
+                                p = q+1
+                                q = word(p,end)
+                                if (load8(864+id)!=2) | (q-p!=3) { ignore = fail(24) }
+                                else {
+                                    if (peek(p,end)!=108) | (peek(p+1,end)!=101) | (peek(p+2,end)!=110) {
+                                        ignore = fail(24)
+                                    }
+                                }
+                            } else { if load8(864+id)==2 { ignore = fail(24) } }
+                        }
+                        ignore = select68(id)
+                        operand = 0
+                        p = q
+                    } else {
+                        id = functionIndex(p,q)
+                        k = keyword(p,q)
+                        if (k==10) | (k==11) { ignore = reserve69(-1) id = k+243 }
+                        if id<0 { ignore = fail(3) }
+                        else {
+                            p = need(q,end,40)
+                            arity = 1
+                            if id<253 { arity = load8(960+id) }
+                            if !arity {
+                                p = need(p,end,41)
+                                ignore = emitCall(id)
+                                operand = 0
+                            } else {
+                                // Call markers have rank zero. Their payload is id+1.
+                                top = pushop(top,id+1)
+                                if ok() { store8(812+(top>>1),arity) }
+                            }
+                        }
+                    }
+                } else {
+                    op = -1
+                    if c==40 { op = 0 }
+                    if c==33 { op = 0x0845 }
+                    if c==126 { op = 0x0873 }
+                    if c==45 {
+                        ignore = put(65)
+                        ignore = put(0)
+                        op = 0x086b
+                    }
+                    if op<0 { ignore = fail(1) }
+                    else { top = pushop(top,op) }
+                    if ok() { p = p+1 }
+                }
+            }
+        } else {
+            if (c==256) | (c==41) | (c==44) | (c==93) | letter(c) | (c==123) | (c==125) {
+                top = reduce(top,0)
+                if (top==800) | ((c!=41) & (c!=44)) {
+                    done = 1
+                    if top!=800 { ignore = fail(2) }
+                    if (delimiter!=0) & (c!=delimiter) { ignore = fail(2) }
+                    if !delimiter & ((c==41) | (c==44)) { ignore = fail(2) }
+                } else {
+                    id = load8(top-2)-1
+                    if id<0 {
+                        if c!=41 { ignore = fail(17) }
+                        else { top = top-2 }
+                    } else {
+                        q = 812+(top>>1)
+                        arity = load8(q)
+                        if c==44 {
+                            if arity<=1 { ignore = fail(17) }
+                            else {
+                                store8(q,arity-1)
+                                operand = 1
+                            }
+                        } else {
+                            if arity!=1 { ignore = fail(17) }
+                            else {
+                                ignore = emitCall(id)
+                                top = top-2
+                            }
+                        }
+                    }
+                    if ok() { p = p+1 }
+                }
+            } else {
+                op = binary(c,b)
+                if !op { ignore = fail(2) }
+                else {
+                    top = reduce(top,op>>8)
+                    if ok() { top = pushop(top,op) }
+                    if ok() {
+                        p = p+1+((op==0x0575) | ((op<=0x014e) & (b==61)))
+                        operand = 1
+                    }
+                }
+            }
+        }
+    }
+    return p
+}
+
+export fn expression(p:i32,end:i32) -> i32 {
+    return parse(p,end,0)
+}
+
+export fn writeMemory(p:i32,end:i32,k:i32) -> i32 {
+    let ignore = 0
+    p = need(p,end,40)
+    if ok() { p = parse(p,end,44) }
+    if ok() { p = parse(p+1,end,41) }
+    if ok() {
+        p = p+1
+        if k==12 { ignore = put(58) }
+        else { ignore = put(54) }
+        ignore = put(0)
+        ignore = put(0)
+    }
+    return p
+}
+
+// Copy the name first but expose it only after the initializer succeeds.

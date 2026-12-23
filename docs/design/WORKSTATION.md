@@ -1,7 +1,7 @@
 # A TurboWAT workstation you can keep
 
 The goal is to install, use, study and recover TurboWAT with the disks
-and books at hand. These are design proposals. The [E34 measurements](../experiments/E34.md)
+and books at hand. These are design proposals. The archived disk measurements
 cover two emulated 360 KiB drives.
 
 ## Small libraries
@@ -14,8 +14,8 @@ Document code size, stack, buffers and required host services for each
 routine. Let programs query optional capabilities and provide simple
 fallbacks. A future WASI adapter could reuse these routines.
 
-[E39](../experiments/E39.md) starts with command-line arguments. The [DOS filter adapter](../../src/adapters/twc.s)
-copies the command tail into temporary storage. The [8086 emitter](../../src/backend/emit86.tw)
+The argument iterator starts with command-line arguments. The [DOS filter adapter](../../src/adapters/twc.s)
+copies the command tail into temporary storage. The [8086 emitter](../../compiler/backend/i8086.tw)
 reads one optimization flag before reusing that space. Applications
 request arguments separately through `platform.arg`.
 

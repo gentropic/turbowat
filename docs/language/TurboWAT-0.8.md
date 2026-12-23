@@ -1,9 +1,11 @@
 # TurboWAT language design draft 0.8
 
-**Review draft based on E01–E56.** This document records language direction.
+**Review draft.** This document records language direction.
 It introduces no new compiler mode. The [0.7 bootstrap draft](TurboWAT-0.7.md)
 remains available for recovery, including its own unimplemented proposals.
-The [E51 charter](../experiments/E51.md) supplies the design criteria.
+The E51 charter supplies the design criteria.
+
+Historical evidence labels refer to the [archive](../DEVELOPMENT.md#historical-builds).
 
 ## 1. Reading the draft
 
@@ -29,7 +31,7 @@ The [roadmap](../../ROADMAP.md) tracks work order separately.
 
 ### Implemented
 
-The [Node frontend](../../tools/twc.js) compiles this complete unit.
+The [Node frontend](../../tw.js) compiles this complete unit.
 It returns 9 for input 3.
 
 ~~~text
@@ -45,7 +47,7 @@ export fn run(n: i32) -> i32 {
 ~~~
 
 Use ASCII identifiers, braces, whitespace and `//` comments. Declare locals
-at function entry. Parameters and `let` bindings are mutable. A `const`
+in the block that uses them. Parameters and `let` bindings are mutable. A `const`
 binding accepts a runtime initializer and forbids reassignment. Calls take
 positional arguments of exact arity. Functions have a single final return
 and one i32 result. A unit can export several functions.
@@ -54,16 +56,15 @@ The core uses wrapping i32 addition, subtraction and multiplication, bitwise
 operations, arithmetic right shift, comparisons, `if`/`else` and `while`.
 Use `load8`, `load32`, `store8` and `store32` for linear memory. A checked
 memory operation can still reach the wrong object within that memory.
-See the [implemented grammar](../design/E05-DESIGN.md) and
-[import extension](../experiments/E38.md) before using syntax from 0.7.
+See the [current limits](../LIMITS.md) and [examples](../../examples).
 
 ~~~text
 import "LEFT" "add" fn sum(a:i32,b:i32) -> i32
 export fn run(n:i32) -> i32 { return sum(n,1) }
 ~~~
 
-Here `sum` is a local alias. [E43](../experiments/E43.md) resolves the
-external unit, field and signature. [E45](../experiments/E45.md) measured
+Here `sum` is a local alias. E43 resolves the
+external unit, field and signature. E45 measured
 253 function slots. The 0–8 argument limit in this toolchain and the
 packed name budget are implementation limits.
 
@@ -71,22 +72,22 @@ packed name budget are implementation limits.
 
 | Evidence | Scope |
 | --- | --- |
-| [E50](../experiments/E50.md) | A 48 KiB PC recovered DOS tools and cross-built Linux x86-64 tools from staged media. |
-| [E51](../experiments/E51.md) | Existing operations protected a fixed four-byte view across a 64 KiB boundary. |
-| [E52](../experiments/E52.md) | Separate emitters handle unsigned i32 comparison and a restricted terminal trap. |
-| [E53](../experiments/E53.md) | Hand-built loops isolated the cost of a redundant guard. |
-| [E54](../experiments/E54.md) | The streaming frontend compiled a fixed-base byte sum and tracked one index/view pair in two workspace bytes. |
-| [E56](../experiments/E56.md) | A 48 KiB PC built two native DOS filters. The XT ran the sum and trapped on a read beyond the view. |
-| [E63](../experiments/E63.md) | The experimental frontend distinguishes byte views from i32 locals. It requires `view s = [base,count]`, exposes `s.len` and rejects scalar/view mismatches. |
-| [E65](../experiments/E65.md) | Local structures support ordered i32 fields, literals, inferred and annotated mutable bindings, copies and field updates. Structure parameters and returns remain proposed. |
-| [E67](../experiments/E67.md) | Local fields can use earlier structure types. Nested literals, field paths, whole-field copies and assignments preserve value semantics. |
-| [E68](../experiments/E68.md) | Fixed local arrays of i32 or structures support independent copies, `.len`, checked literal and named indices, and read-only element bindings in `for p in points`. |
-| [E69](../experiments/E69.md) | Static array frames in closed modules, block-local declarations, const structures and arrays, and decimal −2147483648. Array frames currently exclude raw access, views and imports in the same module. |
+| E50 | A 48 KiB PC recovered DOS tools and cross-built Linux x86-64 tools from staged media. |
+| E51 | Existing operations protected a fixed four-byte view across a 64 KiB boundary. |
+| E52 | Separate emitters handle unsigned i32 comparison and a restricted terminal trap. |
+| E53 | Hand-built loops isolated the cost of a redundant guard. |
+| E54 | The streaming frontend compiled a fixed-base byte sum and tracked one index/view pair in two workspace bytes. |
+| E56 | A 48 KiB PC built two native DOS filters. The XT ran the sum and trapped on a read beyond the view. |
+| E63 | The experimental frontend distinguishes byte views from i32 locals. It requires `view s = [base,count]`, exposes `s.len` and rejects scalar/view mismatches. |
+| E65 | Local structures support ordered i32 fields, literals, inferred and annotated mutable bindings, copies and field updates. Structure parameters and returns remain proposed. |
+| E67 | Local fields can use earlier structure types. Nested literals, field paths, whole-field copies and assignments preserve value semantics. |
+| E68 | Fixed local arrays of i32 or structures support independent copies, `.len`, checked literal and named indices, and read-only element bindings in `for p in points`. |
+| E69 | Static array frames in closed modules, block-local declarations, const structures and arrays, and decimal −2147483648. Array frames currently exclude raw access, views and imports in the same module. |
 
-The [E54 fixture](../../tests/fixtures/sum54.tw) uses `view s = n`,
+The archived E54 fixture uses `view s = n`,
 `scan i,s` and `total += s[i]`. The programmer increments the index.
 These spellings are local to the experiment. Its DOS process needs 25,456
-bytes against 23,504 available in E50. [E55](../experiments/E55.md) reduced
+bytes against 23,504 available in E50. E55 reduced
 the process to 23,408 bytes with a separate 8086 emitter. The recovery
 path remains independent.
 
@@ -290,7 +291,7 @@ insufficient, require a checked handle or reject the use.
 Keep raw memory and hardware operations available behind explicit
 `unsafe` boundaries in safe profiles. Document each obligation at the
 boundary. A proven safe access preserves language semantics. An unchecked
-build such as [E33](../experiments/E33.md) may lose protections and must
+build such as E33 may lose protections and must
 remain an explicit, separate experiment.
 
 ### Open for discussion

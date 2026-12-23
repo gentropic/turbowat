@@ -5,16 +5,16 @@ host compile any program within its target profile given sufficient
 external storage and time. A small machine may need extra passes. The
 same source should have the same meaning on a large host.
 
-The [E68 inventory](LIMITS.md) is the starting measurement. The rows
+The [limits inventory](LIMITS.md) is the starting measurement. The rows
 below track changes since that baseline. Keep the historical experiments
 reproducible. Each time a limit moves, record the affected tool, the
 old and new boundary, a reproducer, the resource cost and what remains.
 A larger constant counts as progress on capacity. Removing the dependence
 on a fixed table requires separate evidence.
 
-## E69 results
+## Current compiler
 
-| Constraint at E68 | E69 result | Remaining constraint |
+| Earlier constraint | Current result | Remaining constraint |
 | --- | --- | --- |
 | N × W locals for N array elements of width W | Two locals per array and 4 × N × W bytes of memory | 24 live scalar slots still apply. Standalone structures still flatten. |
 | O(N) access and O(N²) traversal | O(1) indexed address and O(N) traversal at fixed W | Initializers still generate code per element. |
@@ -22,13 +22,12 @@ on a fixed table requires separate evidence.
 | Leading declarations only | Declarations after statements and inside blocks | No shadowing of visible names. |
 | Mutable aggregates only | Read-only names for const arrays and structures, including field and element writes | No language-wide alias or borrow system. |
 | Minimum decimal i32 rejected and spaced array length accepted | Signed minimum works. Malformed suffix rejected. | Full numeric grammar and source diagnostics still open. |
-| Standalone emitters stop at 48 functions | 253 functions with both E69 emitters | Frontend and decoder tables now agree but still stop at 253. |
+| Standalone emitters stop at 48 functions | 253 functions with both emitters | Frontend and decoder tables now agree but still stop at 253. |
 | DOS emitter has 53 bytes of growth in a hand-set slot | Loader computes paragraphs from the binary and checks total process size | The loader and binary must still be rebuilt together. |
 
-See [E69 measurements](experiments/E69.md) and [boundary tests](../tests/backend/test_frame69.py).
-The E69 array path reserves its module's memory for compiler frames.
-Keep E68 available for mixed raw-memory programs until a shared layout
-is defined.
+See the [boundary tests](../tests/test_toolchain.py). The array path
+reserves module memory for compiler frames. Historical mixed-memory
+programs remain in the [archive](DEVELOPMENT.md#historical-builds).
 
 ## Open work and evidence for closing it
 

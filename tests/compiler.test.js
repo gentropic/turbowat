@@ -1,0 +1,68 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
+const {execFileSync} = require('node:child_process');
+const {mkdtempSync,readFileSync,rmSync} = require('node:fs');
+const {tmpdir} = require('node:os');
+const path = require('node:path');
+const {read,build,compile,units,backend,filter} = require('../compiler');
+const reference = require('./checkpoint.json');
+const modules = build();
+const source = name=>read('../examples/'+name+'.tw');
+
+function checkpoint(file,bytes) {
+    assert.equal(createHash('sha256').update(bytes).digest('hex'),reference[file],file);
+}
+
+test('seed reproduces itself and agrees with the current compiler',()=>{
+    const seed = read('../bootstrap/module.wasm');
+    const text = read('../bootstrap/module.tw');
+    assert.deepEqual(filter(seed,text),seed);
+    assert.deepEqual(compile(text,modules),seed);
+    assert.deepEqual(backend('decode',modules),read('../bootstrap/decode.wasm'));
+});
+
+for (const [id,file] of Object.entries(units)) {
+    test('rebuild '+file,()=>{
+        checkpoint(id+'.WAS',modules[id]);
+        assert.deepEqual(compile(read('frontend/'+file+'.tw'),modules,1),modules[id]);
+    });
+}
+for (const name of ['i8086','dos','x86_64','near'])
+    test('rebuild '+name,()=>checkpoint(name+'.wasm',backend(name,modules)));
+
+test('input chunk boundaries preserve code',()=>{
+    for (const name of ['points','rectangle','sum','slice','views','point']) {
+        const input = source(name);
+        const wasm = compile(input,modules);
+        for (const block of [1,2,17,176]) assert.deepEqual(compile(input,modules,block),wasm);
+    }
+});
+
+test('checked array access and DOS code',()=>{
+    const wasm = compile(source('points'),modules);
+    checkpoint('POINT.WAS',wasm);
+    checkpoint('POINT.BIN',filter(backend('dos',modules),wasm,'-Oz'));
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
+    assert.equal(run(0),129);
+    assert.throws(()=>run(4),WebAssembly.RuntimeError);
+});
+
+test('wide function indices',()=>{
+    const functions = Array.from({length:252},(_,i)=>'fn f'+i+'() -> i32 { return '+i+' }\n').join('');
+    const wasm = compile(Buffer.from(functions+'export fn run(n:i32) -> i32 { return f251()+n }'),modules);
+    checkpoint('WIDE.BIN',filter(backend('i8086',modules),wasm,'-Oz'));
+});
+
+test('resident filter packaging',t=>{
+    const dir = mkdtempSync(path.join(tmpdir(),'turbowat-'));
+    t.after(()=>rmSync(dir,{recursive:true,force:true}));
+    const cli = (...args)=>execFileSync(process.execPath,[path.resolve(__dirname,'../tw.js'),...args],{cwd:dir});
+    const upper = path.resolve(__dirname,'../examples/upper.tw');
+    for (const [target,magic] of [['dos','MZ'],['linux','\x7fELF']]) {
+        cli('filter',target,upper,'-o',target);
+        assert.equal(readFileSync(path.join(dir,target)).toString('ascii',0,magic.length),magic);
+    }
+    if (process.platform==='linux' && process.arch==='x64')
+        assert.deepEqual(execFileSync(path.join(dir,'linux'),{input:'aZ\0b'}),Buffer.from('AZ\0B'));
+});

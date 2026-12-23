@@ -1,13 +1,17 @@
-# Running a DOS experiment without desktop automation
+# Running archived DOS tests without desktop automation
+
+Run the following commands in the historical worktree (`../DEVELOPMENT.md#historical-builds`).
+Paths in these instructions refer to that checkout. Use native fast-forward
+and --nohook. Never send global keystrokes or take over a desktop session.
 
 Use DOSBox-X for a quick correctness check. Use 86Box for the 48 KiB
 memory probe, real disk layout and guest timing. Choose the experiment
-in the [recovery runbook](RECOVERY.md). Run from the repository root.
+in the recovery runbook (`RECOVERY.md`). Run from the repository root.
 
 ## Prepare once
 
-1. Set up [Node, uv and ELF binutils](../DEVELOPMENT.md). Install NASM.
-2. Follow [E21](../experiments/E21.md#repeat-locally) for the two pinned
+1. Set up Node, uv and ELF binutils (`../DEVELOPMENT.md`). Install NASM.
+2. Follow E21 (`../experiments/E21.md#repeat-locally`) for the two pinned
    source repositories and run `uv run --locked python tools/build21.py`.
    This produces the private DOS 2 system files and memory probe in
    `build/`. Keep boot files, raw floppy images and ROMs out of Git.
@@ -34,7 +38,7 @@ $env:BOX86_FAST_FORWARD = '1'
 node tools/bench86.mjs pc probe2 48
 ~~~
 
-The [runner](../../tools/bench86.mjs) passes `--fast-forward` and, on
+The runner (`../../tools/bench86.mjs`) passes `--fast-forward` and, on
 Windows, `--nohook` to disable the keyboard hook. It requests a hidden
 Windows launch. A Qt window may still appear. No toolbar interaction,
 foreground window selection or simulated input is needed. Leave the

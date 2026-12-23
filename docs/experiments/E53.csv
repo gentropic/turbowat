@@ -1,5 +1,0 @@
-order,case,mode,n,result,bytes,count,pilot,sample1,sample2,sample3
-forward,sum,per-read,1024,130560,187,16,57,57,58,57
-forward,sum,loop,1024,130560,154,16,44,43,43,43
-reverse,sum,loop,1024,130560,154,16,43,43,44,43
-reverse,sum,per-read,1024,130560,187,16,57,57,57,57
