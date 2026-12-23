@@ -103,6 +103,21 @@ comparison for linked arrays. The Node bridge copies B + 4 input bytes
 into the other memory and four output bytes back. The client also creates
 the initial snapshot. A small point pays substantial fixed bridge costs.
 
+## Mixed private example
+
+The [mixed fixture](../../examples/abi/mixed.tw) uses direct helpers for
+points and area32 for a scene. Removing its four private modifiers and
+switching the module to `frames area32` gives an all-area control. Both
+return 2442 for input 5. These measurements compare the same source
+operation with an aggregate result, unlike the scalar timing cases above.
+
+| Convention | Wasm bytes | 8086 bytes (-Oz) | x86-64 bytes | Linear bytes touched |
+| --- | ---: | ---: | ---: | ---: |
+| All area32 | 1,018 | 2,283 | 3,566 | 26,452 |
+| Mixed | 783 | 1,726 | 2,792 | 26,432 |
+
+The all-direct version exceeds Node's signature limit for the scene.
+
 ## Selection policy to try next
 
 1. Exclude forms that cannot preserve the signature, fit the frame or run
@@ -112,7 +127,7 @@ the initial snapshot. A small point pays substantial fixed bridge costs.
    copy loops, checks and bytes staged. Start with the one-call-site
    estimate available during signature parsing. Keep a deterministic
    override for size or speed experiments.
-3. Before changing defaults, test mixed calls within a unit, several
-   call sites per function, recursive depth and aggregate results.
+3. Before changing defaults, compare several call sites per function,
+   recursive depth and aggregate results.
    Keep the published form stable across compiler versions. A link
    requiring a different convention needs a declared adapter.

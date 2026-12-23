@@ -133,8 +133,8 @@ probe's output. The program prints 2442, computed as 24 × 100 + 23 + 19.
 The last term reads the original vertex after the callee mutates its copy.
 
 Use `frames area32` or `frames 26420 area32` before type declarations.
-This experimental switch selects the two-offset form for **every private
-function** in a wasm32 module, including scalar helpers. An ordinary
+This experimental switch defaults private functions in a wasm32
+module to the two-offset form, including scalar helpers. An ordinary
 final export keeps its direct signature. Memory64 rejects this directive.
 Ordinary `frames` retains the existing calling convention.
 
@@ -167,6 +167,37 @@ overflow fails with diagnostic 27. A dynamic base that leaves too little
 space traps at runtime. The [toolchain tests](../../tests/test_toolchain.py)
 check the ranges above, a one-word shortage, recursion, nested calls and
 preservation of the destination on a trap.
+
+## Mixed private calls
+
+In a framed wasm32 module, put `direct32` or `area32` between `fn` and
+the private function name to override the module default. A bare
+`frames` defaults to direct calls and `frames area32` defaults to area
+calls. The declaration fixes all calls to that helper, including
+recursive calls. The compiler does not yet choose based on argument
+size. A function named `area32` or `direct32` followed by an opening
+parenthesis keeps its original meaning.
+
+~~~text
+fn direct32 offset(n:i32) -> Point { return Point { x:n, y:0 } }
+fn area32 probe(scene:[100]Polygon, d:Point) -> Point {
+    return shift(scene[3].vertices[7],d)
+}
+~~~
+
+Run `node tw.js run examples/abi/mixed.tw 5` for the
+[complete example](../../examples/abi/mixed.tw). In
+`score(probe(scene,offset(n)))` the caller reserves the area for
+`probe`, snapshots the scene and evaluates `offset` with direct arguments.
+It copies that helper's returned point into the remaining input space.
+On return from `probe` it loads the two result words as direct arguments
+to `score`. Each conversion finishes before another call can reuse
+temporary storage.
+
+Private direct calls retain their trailing frame base and can return a
+temporary offset. They can still exceed an engine's parameter limit if
+given a wide input. The overrides leave imports, exports and interface
+formats unchanged. An exported area entry still uses `export area32 fn`.
 
 ## Generated cross-unit area32
 
@@ -491,8 +522,8 @@ changing any register assignment.
 3. The generated separate-unit bridge handles one result on Node.
    Extend it to native links and bind multiple results together.
 4. [Measured direct and area calls](ABI-BENCH.md) cover a point through
-   a 100-polygon scene. Test mixed private lowering and repeated call
-   sites before changing defaults.
+   a 100-polygon scene. Compare repeated call sites under mixed private
+   lowering before changing defaults.
 5. Add foreign and optional feature adapters only with independent
    conformance tests. Keep the [Wasm core specification](https://www.w3.org/TR/wasm-core/)
    and target ABI documents as the physical references.

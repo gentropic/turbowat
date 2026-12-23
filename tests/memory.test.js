@@ -147,6 +147,64 @@ test('area32 uses two offsets even when an argument spans a page',()=>{
     }
 });
 
+test('the same scene operation works with every combination of four private forms',()=>{
+    const text = read('../examples/abi/mixed.tw').toString().replaceAll('[100]','[4]');
+    for (let mask=0;mask<16;mask++) {
+        let i = 0;
+        const source = text.replace(/fn (direct32|area32) /g,
+            ()=>mask & (1<<i++) ? 'fn area32 ' : 'fn direct32 ');
+        assert.equal(i,4);
+        const {run} = instantiate(source);
+        assert.equal(run(5),2442,'mask '+mask);
+        assert.equal(run(-19),42,'mask '+mask);
+    }
+});
+
+test('mixed calls preserve sibling snapshots, empty calls and nested literal cursors',()=>{
+    const text = `frames area32
+        struct P { x:i32, y:i32 }
+        fn direct32 zero()->P { return P { x:0,y:1 } }
+        fn area32 one()->P { return P { x:1,y:2 } }
+        fn direct32 point(n:i32)->P { return P { x:n,y:n+1 } }
+        fn pair(a:P,b:P)->[2]P { return [a,b] }
+        fn direct32 sum(p:[2]P)->i32 { return p[0].x+p[1].y }
+        fn total(p:[2]P,n:i32)->i32 { return sum(p)+n }
+        export fn run(n:i32)->i32 {
+            return total([point(n),zero()],sum(pair(point(n),one()))+sum(pair(one(),point(1))))
+        }`;
+    const {run} = instantiate(text);
+    assert.equal(run(18),42);
+    assert.equal(run(0),6);
+});
+
+test('private overrides preserve default signatures and contextual identifiers',()=>{
+    const body = ' fn bump(n:i32)->i32 { return n+1 }'+program('return bump(n)');
+    const direct = wasm('frames'+body);
+    const area = wasm('frames area32'+body);
+    assert.notDeepEqual(direct,area);
+    assert.deepEqual(wasm('frames area32'+body.replace('fn bump','fn direct32 bump')),direct);
+    assert.deepEqual(wasm('frames'+body.replace('fn bump','fn area32 bump')),area);
+    const names = 'frames fn area32(n:i32)->i32 { return n+1 } '+
+        'fn direct32(n:i32)->i32 { return area32(n) }'+program('return direct32(n)');
+    assert.equal(instantiate(names).run(41),42);
+    assert.throws(()=>wasm('memory64 2 frames'+body.replace('fn bump','fn area32 bump')),{status:29});
+    assert.throws(()=>wasm(body.replace('fn bump','fn area32 bump')));
+});
+
+test('private helpers can change form without changing cross-unit entries',()=>{
+    const a = unit('a',`frames area32 struct P { x:i32 }
+        import "b" "inc" fn inc(p:P)->P
+        fn direct32 take(p:P)->i32 { return p.x }
+        export fn run(n:i32)->i32 { return take(inc(P { x:n })) }`);
+    const text = `frames area32 struct P { x:i32 }
+        fn direct32 next(p:P)->P { return P { x:p.x+1 } }
+        export area32 fn inc(p:P)->P { return next(p) }`;
+    const b = unit('b',text);
+    const other = unit('b',text.replace('direct32','area32'));
+    assert.deepEqual(b.interface.exports,other.interface.exports);
+    for (const lib of [b,other]) assert.equal(link({a,b:lib}).a.run(41),42);
+});
+
 test('area32 packs nested literals, empty inputs and sibling results in order',()=>{
     const text = 'frames area32 struct P { x:i32, y:i32 } '+
         'fn origin()->P { return P { x:1,y:2 } } '+

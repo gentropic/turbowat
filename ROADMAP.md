@@ -22,8 +22,10 @@ carry wide arguments and results within a framed wasm32 module.
 [Cross-unit area32](docs/design/ABI.md#generated-cross-unit-area32) now
 transfers records and arrays between independent Wasm memories on Node.
 [Direct and area measurements](docs/design/ABI-BENCH.md) cover small
-and wide values. **Next up is mixed private calling conventions** so
-small and wide helpers can coexist before enabling automatic selection.
+and wide values. [Mixed private calls](docs/design/ABI.md#mixed-private-calls)
+let small and wide helpers coexist. **Next up is automatic selection**
+for private functions. Compare repeated call sites and account for the
+frame budget. Keep explicit overrides and published signatures stable.
 Keep native area linking and multiple source results as separate milestones.
 Follow the [interface decisions](docs/design/ABI.md#interface-decisions-for-area32)
 and keep the [running component example](docs/design/ABI.md#one-function-two-boundaries)

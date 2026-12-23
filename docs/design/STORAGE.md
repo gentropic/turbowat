@@ -16,7 +16,7 @@ column and a function ID in another.
 | Columns | Contents |
 | --- | --- |
 | 0–16 | Local source span, type, array base, immutability |
-| 20–52 | Function source span, arity, export flag, two import spans, signature index. Definitions reuse column 36 for the result type. |
+| 20–52 | Function source span, arity, export flag, two import spans, signature index. Definitions reuse columns 36 and 40 for result type and area flag. |
 | 56–72 | Record or field span, count or field type, byte size or offset, memory flag on headers or final flag on fields |
 | 76–92 | Operator, remaining arguments, control kind, saved local count, dimension or literal stack |
 | 96–108 | Array element ID, array count, signature arity, call ID |
@@ -70,6 +70,20 @@ emit Wasm for programs larger than an 8086 can execute. A near native
 image and its stack still need to fit their respective segments.
 
 ## Measurements
+
+### Mixed private calls
+
+Byte 862 sets the module default. Each definition records its own
+convention before its body is parsed. When a direct call interrupts area
+packing, its operator row stores the complemented packing cursor in
+column 76. The negative value stops reduction at the call boundary.
+Closing the call restores the cursor before capturing its result.
+
+Relative to 39bf697, frontend Wasm grew from 24,311 to 24,700 bytes
+and AWC.BIN from 36,306 to 37,040 bytes. The 17,584-byte slot brings
+the process to 22,512 bytes. Under emulated DOS 2, compiling
+`examples/abi/mixed.tw` used 510 stack bytes and 131 overlay loads
+to produce 783 Wasm bytes.
 
 ### Cross-unit area32
 

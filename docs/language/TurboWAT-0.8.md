@@ -53,6 +53,8 @@ positional arguments of exact arity. Functions have a single final return
 and one result. Private functions can return i32, records or fixed arrays.
 Direct imports and exports return i32. Experimental [area32 entries](../design/ABI.md#generated-cross-unit-area32)
 can also return records and fixed arrays. A unit can export several functions.
+Framed wasm32 units support [private calling convention overrides](../design/ABI.md#mixed-private-calls)
+with `fn direct32 name(...)` and `fn area32 name(...)`.
 
 The core uses wrapping i32 addition, subtraction and multiplication, bitwise
 operations, arithmetic right shift, comparisons, `if`/`else` and `while`.

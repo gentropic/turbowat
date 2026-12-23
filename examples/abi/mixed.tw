@@ -1,0 +1,28 @@
+frames
+struct Point { x:i32, y:i32 }
+struct Polygon { vertices:[16]Point, count:i32 }
+
+fn direct32 offset(n:i32) -> Point {
+    return Point { x:n, y:0 }
+}
+
+fn direct32 shift(p:Point, d:Point) -> Point {
+    p.x = p.x+d.x
+    p.y = p.y+d.y
+    return p
+}
+
+fn area32 probe(scene:[100]Polygon, d:Point) -> Point {
+    return shift(scene[3].vertices[7],d)
+}
+
+fn direct32 score(p:Point) -> i32 {
+    return p.x*100+p.y
+}
+
+export fn run(n:i32) -> i32 {
+    let scene:[100]Polygon = []
+    scene[3].vertices[7].x = 19
+    scene[3].vertices[7].y = 23
+    return score(probe(scene,offset(n)))+scene[3].vertices[7].x
+}

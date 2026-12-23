@@ -164,6 +164,7 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             // Only the initial module probe treats frames as a directive.
             if (load32(916)==-2) & (lo==0x6d617266) & (hi==0x7365) { k = 21 }
             if (load32(916)==-2) & (lo==0x61657261) & (hi==0x3233) { k = 30 } // area32
+            if (load32(916)==-2) & (lo==0x65726964) & (hi==0x32337463) { k = 31 } // direct32
             if (load32(916)==-2) & (lo==0x6f6d656d) & (hi==0x7972) { k = 22 } // memory
             if (load32(916)==-2) & (lo==0x6f6d656d) & (hi==0x34367972) { k = 25 } // memory64
             if lo==0x736d656d { if hi==0x657a69 { k = 23 } } // memsize
@@ -215,6 +216,16 @@ export fn functionIndex(p:i32,q:i32) -> i32 {
         i = get(i,116)-1
     }
     return found
+}
+
+// Imports use column 40 for a name length and encode area in column 32.
+export fn areaCall(f:i32) -> i32 {
+    let area = 0
+    if (f>=0) & (load32(916)!=0) {
+        if f<load32(1280) { area = get(f,32)<0 }
+        else { area = get(f,40) }
+    }
+    return area
 }
 
 // Column 36 holds an import span only on imported functions.

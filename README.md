@@ -30,6 +30,9 @@ with [two offsets](docs/design/ABI.md#generated-private-area32-calls)
 and returns a modified vertex.
 Run `node examples/abi/area.js` to repeat it across two separately
 compiled Wasm modules with [independent memories](docs/design/ABI.md#generated-cross-unit-area32).
+Run `node tw.js run examples/abi/mixed.tw 5` to pass the scene through
+an area call and the individual points through [direct helpers](docs/design/ABI.md#mixed-private-calls).
+Both examples print 2442.
 [returns.tw](examples/returns.tw) returns an array of points and swaps
 one point's coordinates while preserving the original copy.
 [polygons.tw](examples/polygons.tw)

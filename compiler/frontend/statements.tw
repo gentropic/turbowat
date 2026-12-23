@@ -361,7 +361,7 @@ fn advanceFor(i:i32) -> i32 {
 
 // 3 = then, 4 = loop, 5 = else. Delay the end of a then arm
 // until the next token tells us whether there is an else.
-export fn statements(p:i32,end:i32) -> i32 {
+export fn statements(p:i32,end:i32,area:i32) -> i32 {
     let scanLoop = 0
     let top = 0
     let pending = 0
@@ -425,10 +425,10 @@ export fn statements(p:i32,end:i32) -> i32 {
                 else {
                     if load32(928) { p = returnValue(stop,end,load32(928)) }
                     else {
-                        if load8(862) & (load32(916)>0) { ignore = emitLocal(0) }
+                        if area { ignore = emitLocal(0) }
                         p = expression(stop,end)
                     }
-                    if load8(862) & (load32(916)>0) { ignore = finishArea(load32(928)) }
+                    if area { ignore = finishArea(load32(928)) }
                     p = need(p,end,125)
                     ignore = put(11)
                     done = 1

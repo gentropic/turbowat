@@ -310,6 +310,37 @@ def test_generated_area32_units(tools,tmp_path,name):
     compile_all(tools,tmp_path,(ROOT/f'examples/abi/{name}.tw').read_bytes())
 
 
+def test_mixed_private_calls(tools,tmp_path):
+    src = (ROOT/'examples/abi/mixed.tw').read_bytes()
+    wasm = compile_all(tools,tmp_path,src)
+    dos,linux = images(tools[0],wasm)
+    stream = stream_image(tools,tmp_path,wasm)
+    for n,answer in [(5,2442),(0,1942)]:
+        expected = host(js(tmp_path/'OUT.WAS'),n,ZERO)
+        assert expected[0]==answer
+        assert xt(dos,n,ZERO)==xt(stream,n,ZERO)==expected
+        assert run64(linux,n,ZERO,limit=1000000)==expected
+
+
+@pytest.mark.parametrize('mode',[b'frames',b'frames area32'])
+def test_mixed_private_recursion(tools,tmp_path,mode):
+    src = mode+b'''
+        fn direct32 count(n:i32)->i32 {
+            let x=0
+            if n { x=1+count(n-1) }
+            return x
+        }
+        fn area32 add(p:[2]i32,n:i32)->i32 {
+            let x=0
+            if n { x=add(p,n-1) }
+            return x+count(p[0])+p[1]
+        }
+        export fn run(n:i32)->i32 {
+            return count(2)+add([count(3),count(7)],n)
+        }'''
+    execute(tools,tmp_path,src,[(0,12),(3,42)])
+
+
 def test_generated_area32_scene(tools,tmp_path):
     src = (ROOT/'examples/abi/scene.tw').read_bytes()
     short = tmp_path/'short'

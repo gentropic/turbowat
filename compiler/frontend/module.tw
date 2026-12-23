@@ -31,7 +31,7 @@ import "SHAPE" "declareType" fn declareType(p:i32,end:i32) -> i32
 import "SHAPE" "bindArea" fn bindArea() -> i32
 import "VALUE" "storeLeaves" fn storeLeaves(i:i32,dst:i32,slot:i32,bytes:i32) -> i32
 import "STMT" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
-import "STMT" "statements" fn statements(p:i32,end:i32) -> i32
+import "STMT" "statements" fn statements(p:i32,end:i32,area:i32) -> i32
 
 fn patch(p:i32,x:i32) -> i32 {
     store8(p,x|128)
@@ -123,9 +123,19 @@ fn materialize(args:i32) -> i32 {
     return z
 }
 
+// Recognize conventions only in declaration positions.
+fn convention(p:i32,end:i32) -> i32 {
+    const base = load32(916)
+    let k = 0
+    store32(916,-2)
+    k = keyword(p,word(p,probeEnd(p,end)))
+    store32(916,base)
+    return k
+}
+
 fn definition(p:i32,end:i32,pub:i32) -> i32 {
     // 0 private, 1 direct export, 2 import, 3 area export.
-    const area = load8(862) & (pub!=1)
+    let area = load8(862) & (pub!=1)
     const f = load32(924)
     // Consecutive source signatures share a column. Their ends are
     // independent of the number of Wasm slots used by each value.
@@ -145,10 +155,22 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     if pub==2 { ignore = useRawMemory() p = external(p+6,end) }
     p = take(p,end,8)
     p = skip(p,end)
+    if !pub & (load32(916)>0) {
+        t = convention(p,end)
+        if (t==30) | (t==31) {
+            slot = skip(word(p,end),end)
+            if peek(slot,end)!=40 {
+                area = t==30
+                if area & load8(863) { ignore = fail(29) }
+                p = slot
+            }
+        }
+    }
     if ok() {
         slot = p
         p = symbol(p,end,~f)
         ignore = save(f,32,(pub==1)+2*(pub==3))
+        if area & (pub!=2) { ignore = save(f,40,1) }
         if (pub&1) & (p-slot==6) {
             if (sourceByte(slot)==109) & (sourceByte(slot+1)==101) & (sourceByte(slot+2)==109) &
                (sourceByte(slot+3)==111) & (sourceByte(slot+4)==114) & (sourceByte(slot+5)==121) {
@@ -233,7 +255,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             ignore = beginBody(body)
             if area { ignore = bindArea() }
             else { ignore = materialize(args) }
-            p = statements(p,end)
+            p = statements(p,end,area)
         }
         if ok() {
             ignore = patchBody(body,load32(20)-body-5)
@@ -469,14 +491,10 @@ export fn run(n:i32) -> i32 {
         if pub {
             p = skip(word(p,end),end)
             if load8(862) {
-                // Probe only here so area32 remains a legal identifier.
-                result = load32(916)
-                store32(916,-2)
-                if keyword(p,word(p,probeEnd(p,end)))==30 {
+                if convention(p,end)==30 {
                     pub = 3
                     p = p+6
                 }
-                store32(916,result)
             }
         }
         p = definition(p,end,pub+2*(k==14))
