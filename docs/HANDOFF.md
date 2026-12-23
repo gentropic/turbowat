@@ -1,4 +1,6 @@
-# Where things stand after E58
+# Where things stand after E59
+
+[E59](experiments/E59.md) experiments with independent byte views. Run `node tools/view59.js <tests/fixtures/views59.tw >build/views.wasm` in a shell with binary redirection. The checked recovery kits below still use E58.
 
 [E58](experiments/E58.md) recovers the checked application compilers with the E50 seeds. Stage the kits with `uv run --locked python tools/build58.py`. Use `recover58` for DOS and `recover58-linux` for Linux. DENSE and NEWE load the same recovered TWE.BIN. Use DENSE for AWC and NEWE for the other DOS builds. Checked byte views currently use a fixed base and the single-module emitters.
 

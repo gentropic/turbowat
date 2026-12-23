@@ -1,0 +1,13 @@
+export fn run(n:i32) -> i32 {
+    let i = 0
+    let total = 0
+    view a = [65534, 4]
+    view b = [load32(0), n]
+    scan i,a {
+        total += a[i]
+        store32(16,total)
+        total += b[i]
+        i = i+1
+    }
+    return total
+}

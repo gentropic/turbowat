@@ -1,0 +1,44 @@
+// A view's visible slot holds the count. The next slot holds its base.
+fn checkView(i:i32) -> i32 {
+    let z = put(32)
+    z = put(i+1)
+    z = put(65)
+    z = put(129)
+    z = put(128)
+    z = put(8) // i32.const 131073
+    z = guard54()
+    z = put(32)
+    z = put(i)
+    z = put(65)
+    z = put(129)
+    z = put(128)
+    z = put(8)
+    z = put(32)
+    z = put(i+1)
+    z = put(107) // count <u 131073 - base
+    return guard54()
+}
+
+// Evaluate both expressions once, left to right. A scalar replacement
+// keeps the base. A scalar initializer uses E54's original address.
+fn value59(p:i32,end:i32,i:i32,kind:i32) -> i32 {
+    let z = 0
+    let delimiter = 0
+    if kind==2 {
+        p = skip(p,end)
+        if peek(p,end)==91 { delimiter = 93 }
+        if delimiter | (i==load32(12)) {
+            if delimiter { p = parse(p+1,end,44)+1 }
+            else {
+                z = put(65)
+                z = put(254)
+                z = put(255)
+                z = put(3)
+            }
+            z = put(33)
+            z = put(i+1)
+        }
+    }
+    if ok() { p = parse(p,end,delimiter)+(delimiter!=0) }
+    return p
+}

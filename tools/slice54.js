@@ -73,7 +73,7 @@ function frontend(reuse=true, stream=true) {
 
 // Test host for the E45 refill and patch ABI. The host owns the scratch
 // image. The guest sees only a rolling input block and the final prefix.
-function compile(wasm, input, block=64) {
+function compile(wasm, input, block=64, profile='E54') {
     if (!Number.isInteger(block) || block<1 || block>176) throw Error('Invalid block');
     const scratch = Buffer.alloc(65536);
     let size = 0, posIn = 0;
@@ -96,7 +96,7 @@ function compile(wasm, input, block=64) {
     bytes.fill(0xa5,3072);
     const n = run(input.length);
     if (bytes.subarray(3072).some(x=>x!==0xa5)) throw Error('Workspace overflow');
-    if (n<0) throw Error('E54 error '+(-n)+' at byte '+bytes.readUInt32LE(24));
+    if (n<0) throw Error(profile+' error '+(-n)+' at byte '+bytes.readUInt32LE(24));
     const prefix = n-size;
     if (posIn!==input.length || prefix<8 || prefix+32>3072) throw Error('Stream mismatch');
     return Buffer.concat([bytes.subarray(32,32+prefix),scratch.subarray(0,size)]);

@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E58](docs/experiments/E58.md) recovers checked DOS and Linux application compilers on the 48 KiB PC.** Keep both [E50](docs/experiments/E50.md) recovery disk pairs as a regression test for language, native output and build-tool changes.
+**[E59](docs/experiments/E59.md) adds independent byte views to the experimental frontend.** Keep [E58](docs/experiments/E58.md) as the checked recovery baseline and both [E50](docs/experiments/E50.md) disk pairs as regression tests.
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -56,14 +56,16 @@ The language branch runs through E43–E45, native output through E46–E47, and
 the DOS and Linux application compilers. Both still start with the E50
 seed binaries. The multi-unit linkers retain their previous instruction sets.
 
-**Proposed E59.** Generalize the fixed-base byte view. Start with two
-independent views of the same memory. Check base and length without
-overflow, invalidate proofs on reassignment and compare the first trap
-and all earlier writes on Wasm, 8086 and x86-64.
+### E59 · Independent byte views
 
-Then give the frontend a type system (E60) and
-use it for structures, arrays, iteration and richer function interfaces
-(E61 onward). Revisit the order as the measurements come in.
+[Two views](docs/experiments/E59.md) can share storage with separate
+bounds. The compiler fits the existing DOS slot with 71 bytes left.
+Repeat both full recovery runs before promoting the experimental profile.
+
+**Proposed E60.** Start frontend type checking by distinguishing a
+scalar from a byte view. Make count access explicit, test invalid
+assignments and preserve the compact representation. Measure the cost
+before adding structures, arrays, iteration and richer function interfaces.
 
 ### Memory64
 
