@@ -111,7 +111,7 @@ Treat section names as proposals. Prefer existing conventions where they fit. Pl
 
 We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.
 
-Grow [libwat, the optional standard library](docs/design/WORKSTATION.md#small-libraries), with byte strings, conversions, formatted output and file access.
+Grow [libwat, the optional standard library](docs/design/WORKSTATION.md#small-libraries), with byte strings, conversions, formatted output and file access. Use [TWBOX](#twbox) to test these facilities in real programs.
 
 Explore sizing the DOS workspace from available memory. Account for the input history, output prefix and loader buffers together. Preserve the smallest configuration and recover code space before growing the compiler further.
 
@@ -122,6 +122,40 @@ For full-screen text programs, explore individual key events, cursor positioning
 Explore pixel graphics separately. Start with drawing lines, rectangles, text and small bitmaps. Measure display memory and redraw costs on each target before requiring a framebuffer.
 
 The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2350)**. The **RP2350-PiZero** is a possible desktop counterpart. Defer board-specific implementation until hardware is available. Start with a shared text editor and shell design that can adapt to different screen sizes, keyboard drivers and storage. Keep optional external RAM out of the minimum requirements. Validate the real peripherals and memory budget on each board before claiming support.
+
+## TWBOX
+
+Use a [Toybox-inspired command suite](https://github.com/landley/toybox)
+as a practical guide for the Systems profile, libwat and the workstation.
+TWBOX is a working name. Implement commands in TurboWAT and document the
+options each supports. Grow shared routines as commands need them.
+
+**First milestone.** Build one executable per target from the same sources
+for DOS, Linux and a Wasm host. Start with `twbox COMMAND` so dispatch
+works with [the existing argument iterator](docs/experiments/E39.md).
+Include `true`, `false`, `echo`, `yes`, `cat`, `head` and `wc`. Begin with
+standard streams, binary-safe reads and writes, separate diagnostics and
+exit status. Pipe a file larger than RAM through `cat` and `wc -c`. Check
+every byte and the count, including NULs and line endings split across
+buffers. Also build standalone commands with selective linking.
+
+| Next commands | What they exercise |
+| --- | --- |
+| `ls`, `cp`, `mkdir`, `find` | File handles, paths, directory iteration, metadata and error reporting |
+| `grep`, `sed`, `sort`, `uniq` | Pattern matching, text processing and external merge sorting with bounded RAM |
+| `tar`, `gzip` | Binary formats, streaming compression and large file offsets |
+| `sh`, `ps`, networking tools | Processes, pipes, signals and sockets on hosts that provide them |
+
+Use [Toybox's tests](https://github.com/landley/toybox/tree/master/tests)
+and a pinned reference build to compare stdout, stderr, exit status and
+filesystem effects for supported cases. Record executable size, peak RAM,
+scratch space and elapsed time. Publish a command and capability matrix
+before extending the suite to WASI and PicoCalc.
+
+On the 48 KiB PC, compare standalone tools with a resident dispatcher
+that loads one command at a time. Measure floppy reads and command
+startup time. Keep the ability to build a command separate from the
+memory needed to run it.
 
 ## Offline distribution and manuals
 
