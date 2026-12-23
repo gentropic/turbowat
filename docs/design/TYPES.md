@@ -1,8 +1,8 @@
 # Type system and layout
 
 The [LEX module](../../compiler/frontend/lexer.tw) owns the current type
-tables. The next step is separating layout from type identity. Storage and emission still
-share code with path resolution.
+tables and checked layout queries. The next step is frame ownership.
+Storage and emission still share code with path resolution.
 
 ## Implemented queries
 
@@ -14,8 +14,8 @@ is recorded on the name. `localType` and `bindType` map local slots to IDs.
 `resolveType` recognizes i32 and completed record names. Record IDs are
 header positions in the 24-entry descriptor table, numbered 3 through 26.
 Each header stores a field count followed by entries carrying a type ID
-and a final-field flag. The parallel layout bytes hold the record width
-or a field's scalar offset. Names grow downward in the shared name pool.
+and a final-field flag. The parallel layout table holds the record size
+or a field's offset in bytes. Names grow downward in the shared name pool.
 Committing a declaration after its fields keeps forward references and
 self references out of scope. No extra descriptor storage is allocated.
 
@@ -23,7 +23,7 @@ self references out of scope. No extra descriptor storage is allocated.
 when searching headers and limits member searches to the chosen owner.
 Literals iterate fields in order using `matches`, `fieldType` and
 `lastField`. A path yields `pathType` and `pathSlot` until the next path
-is resolved. Record copies compare IDs before using `typeWidth` to copy
+is resolved. Record copies compare IDs before using `localSlots` to copy
 leaves. Two records with identical layouts remain distinct.
 
 ### Fixed arrays
@@ -38,14 +38,38 @@ do not imply compatible types.
 The single-byte local and path tags use 32 as an array marker. The hidden
 local name record stores the full ID at offset 4 and the frame base at
 offset 8. A whole-array path recovers its ID from the binding. Indexing
-and iteration recover the element ID. `typeWidth` counts two temporary
-locals for an array, while `arrayBytes` counts its memory footprint.
-At current limits the largest product is 32,768 × 24 × 4 bytes, safely
-within i32. The frame allocator checks remaining memory before addition.
-Revisit the encoding and arithmetic before allowing nested arrays or
-wider element types. Array IDs cannot serve as five-bit element IDs.
+and iteration recover the element ID. Array IDs cannot serve as five-bit
+element IDs. Nested arrays need a more general encoding.
+
+### Checked bootstrap layout
+
+| Value | Local slots | Layout in bytes |
+| --- | --- | --- |
+| i32 | 1 | 4 |
+| Byte view | 2 | 8 for the descriptor, excluding the referenced bytes |
+| Record | One per scalar leaf | Sum of field sizes, at most 96 |
+| Fixed array | 2 temporaries | Count times element stride in a separate frame |
+
+`localSlots` answers the binding question. `layoutBytes` gives the size
+of the value in bytes. All current leaves are four-byte aligned, so
+`arrayStride` equals the element size. `appendField` checks alignment
+and remaining record space before adding a field. Path resolution
+converts the byte offset to an i32 leaf index for the existing emitter.
+Different field alignments will require padding and new lowering rules.
+
+Before multiplication the compiler bounds count at 32,768 and stride at
+96 bytes. Their product fits in i32. `reserveFrame` checks the remaining
+space before advancing the aligned cursor. Literal replacements use
+the same allocator for scratch space. `useRawMemory` records the current
+mutual exclusion between compiler frames and host buffers or raw memory.
+The final i32 fits at offset 131,068. A further word fails with error 27.
 
 ## Measurements
+
+Relative to d546d35, checked layout grew frontend Wasm from 15,880 to
+16,169 bytes and the DOS image from 24,808 to 25,126 bytes. The DOS
+process grew from 20,912 to 21,248 bytes. Stack use compiling points,
+rectangle and views stayed at 476, 448 and 392 bytes respectively.
 
 The fixed-array change and streamed import section increased frontend
 Wasm from 15,593 to 15,880 bytes relative to 6cd22bb. The DOS image grew
@@ -96,7 +120,7 @@ information, diagnose that before linking.
 
 1. Keep the implemented queries covered by nominal rejection, nested
    paths, diagnostic positions and identical application Wasm.
-2. Extend layout queries beyond the current scalar widths. Check size
+2. Preserve checked layout when adding new scalar widths. Check size
    products and sums before arithmetic wraps. Preserve constant-time
    indexing at fixed element width. Evaluate an index once. Stage
    overlapping assignments before committing writes.

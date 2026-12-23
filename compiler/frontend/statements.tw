@@ -31,11 +31,13 @@ import "LEX" "arrayType" fn arrayType(element:i32,n:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
 import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
 import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
-import "LEX" "arrayBytes" fn arrayBytes(t:i32) -> i32
+import "LEX" "arrayStride" fn arrayStride(t:i32) -> i32
+import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
 import "LEX" "allocateArray" fn allocateArray(i:i32,t:i32) -> i32
-import "LEX" "typeWidth" fn typeWidth(t:i32) -> i32
-import "LEX" "reserve69" fn reserve69(bytes:i32) -> i32
+import "LEX" "localSlots" fn localSlots(t:i32) -> i32
+import "LEX" "reserveFrame" fn reserveFrame(t:i32) -> i32
+import "LEX" "useRawMemory" fn useRawMemory() -> i32
 import "LEX" "address69" fn address69(leaf:i32) -> i32
 import "LEX" "number68" fn number68(p:i32,end:i32) -> i32
 import "LEX" "position69" fn position69() -> i32
@@ -97,7 +99,7 @@ fn storeFields(i:i32,j:i32) -> i32 {
 }
 
 fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
-    const width = typeWidth(t)
+    const width = localSlots(t)
     let top = 1268
     let field = 0
     let j = 0
@@ -120,7 +122,7 @@ fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
             }
             if src>=0 {
                 j = 0
-                while (j<typeWidth(t)) & ok() {
+                while (j<localSlots(t)) & ok() {
                     z = select68(src+j)
                     j = j+1
                 }
@@ -163,13 +165,13 @@ fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
 
 // The address was saved before parsing the right side. Consume the
 // leaves in reverse order after every expression has been evaluated.
-fn commitArray(a:i32,w:i32) -> i32 {
+fn commitArray(a:i32,bytes:i32) -> i32 {
     let z = 0
-    while (w>0) & ok() {
-        w = w-1
+    while (bytes>0) & ok() {
+        bytes = bytes-4
         z = set68(a+1)
         z = emitLocal(a)
-        z = small68(4*w)
+        z = small68(bytes)
         z = put(106)
         z = emitLocal(a+1)
         z = memory69(54)
@@ -213,8 +215,8 @@ fn copyArray(i:i32,src:i32,bytes:i32) -> i32 {
 fn arrayValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
     const n = arrayCount(t)
     const element = arrayElement(t)
-    const w = typeWidth(element)
-    const bytes = arrayBytes(t)
+    const stride = arrayStride(t)
+    const bytes = layoutBytes(t)
     let base = arrayBase(i)
     let j = 0
     let q = 0
@@ -222,15 +224,15 @@ fn arrayValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
     if (src<0) & (peek(p,end)==91) {
         // A replacement literal may read any old element. Stage it in
         // a separate range. A declaration cannot see its own binding.
-        if i<load32(12) { base = reserve69(bytes) }
+        if i<load32(12) { base = reserveFrame(t) }
         p = p+1
         while (j<n) & ok() {
             if j { p = need(p,end,44) }
-            z = small68(base+4*j*w)
+            z = small68(base+j*stride)
             if element {
                 z = set68(i)
                 p = recordValue(p,end,-1,element,-1)
-                z = commitArray(i,w)
+                z = commitArray(i,stride)
             } else {
                 p = parse(p,end,44+49*(j+1==n))
                 z = memory69(54)
@@ -258,7 +260,7 @@ fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32 {
     if t {
         z = set68(a)
         p = recordValue(p,end,-1,t,-1)
-        z = commitArray(a,typeWidth(t))
+        z = commitArray(a,layoutBytes(t))
     } else {
         p = parse(p,end,0)
         z = memory69(54)
@@ -341,9 +343,9 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
     const immutable = fixed==1
     let width = 0
     if immutable { fixed = 0 }
-    width = typeWidth(fixed)
+    width = localSlots(fixed)
     p = skip(p,end)
-    if fixed==2 { z = reserve69(-1) }
+    if fixed==2 { z = useRawMemory() }
     if i+width>24 { z = fail(11) }
     if ok() { stop = symbol(p,end,32+i*32) }
     if ok() {
@@ -382,7 +384,7 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
             }
         }
         if fixed>2 {
-            width = typeWidth(fixed)
+            width = localSlots(fixed)
             if i+width>24 { z = fail(11) }
         }
         if ok() {
@@ -478,7 +480,7 @@ fn beginFor(p:i32,end:i32,top:i32) -> i32 {
     }
     if ok() {
         t = arrayElement(localType(a))
-        w = typeWidth(t)
+        w = localSlots(t)
         if i+1+w>24 { z = fail(11) }
     }
     if ok() {
@@ -589,7 +591,7 @@ export fn statements(p:i32,end:i32) -> i32 {
                     done = 1
                 }
             }
-            if (k==12) | (k==13) { ignore = reserve69(-1) p = writeMemory(stop,end,k) }
+            if (k==12) | (k==13) { ignore = useRawMemory() p = writeMemory(stop,end,k) }
             else {
                 if k==19 {
                     p = beginFor(stop,end,top)

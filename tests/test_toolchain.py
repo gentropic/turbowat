@@ -2,6 +2,7 @@
 from collections import Counter
 from hashlib import sha256
 import json
+import struct
 import subprocess
 import pytest
 
@@ -122,6 +123,40 @@ def test_array_identity(tools,tmp_path):
         b[8].x = 1
         return 100*c[8].x+10*a[8].x+b[8].x+c.len''')
     execute(tools,tmp_path,src,[(0,580),(1,580)])
+
+
+def test_nested_layout(tools,tmp_path):
+    # Four bytes of prefix, then two 16-byte records. The second pair
+    # starts at byte 24. A whole-pair store must leave both neighbors intact.
+    src = b'struct Pair { x:i32,y:i32 } struct Item { tag:i32,p:Pair,tail:i32 } '+program(b'''
+        let prefix:[1]i32=[91]
+        let a:[2]Item=[
+            Item { tag:1,p:Pair { x:2,y:3 },tail:4 },
+            Item { tag:5,p:Pair { x:6,y:7 },tail:8 }]
+        let local = a[n]
+        a[n].p = Pair { x:local.p.y,y:local.p.x }
+        return a[n].p.x*10+a[n].p.y''')
+    execute(tools,tmp_path,src,[(0,32),(1,76),(2,TRAP)])
+    _,memory = host(js(tmp_path/'OUT.WAS'),1,ZERO)
+    assert struct.unpack_from('<9I',memory)==(91,1,2,3,4,5,7,6,8)
+
+
+@pytest.mark.parametrize('overflow',[False,True])
+def test_frame_end(tools,tmp_path,overflow):
+    # Static allocation includes the skipped copies. Each uses 1024 bytes.
+    body = (b'let a:[256]i32=['+b'1,'*255+b'2] '+b'if n { let b=a } '*126+
+            b'let last=a last[255]=77 ')
+    if overflow:
+        compile_all(tools,tmp_path,program(body+b'let extra:[1]i32=[1] return n'),27)
+    else:
+        execute(tools,tmp_path,program(body+b'return last[255]'),[(0,77)])
+        _,memory = host(js(tmp_path/'OUT.WAS'),0,ZERO)
+        assert struct.unpack_from('<I',memory,len(memory)-4)==(77,)
+
+
+def test_oversized_record_array(tools,tmp_path):
+    src = b'struct Pair { x:i32,y:i32 } '+program(b'let a:[32768]Pair=[] return n')
+    compile_all(tools,tmp_path,src,27)
 
 
 @pytest.mark.parametrize('body',[

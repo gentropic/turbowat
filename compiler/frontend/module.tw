@@ -9,7 +9,7 @@ import "STREAM" "write" fn write(p:i32,b:i32) -> i32
 import "LEX" "nameByte" fn nameByte(p:i32) -> i32
 import "LEX" "after" fn after(p:i32) -> i32
 import "LEX" "alias" fn alias(p:i32) -> i32
-import "LEX" "reserve69" fn reserve69(bytes:i32) -> i32
+import "LEX" "useRawMemory" fn useRawMemory() -> i32
 import "STMT" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
 import "LEX" "nameWord" fn nameWord(p:i32) -> i32
 import "STREAM" "beginBody" fn beginBody(p:i32) -> i32
@@ -94,7 +94,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     let body = 0
     let ignore = 0
     store32(12,0)
-    if pub==2 { ignore = reserve69(-1) p = external(p+6,end) }
+    if pub==2 { ignore = useRawMemory() p = external(p+6,end) }
     p = take(p,end,8)
     p = skip(p,end)
     if f>=253 { ignore = fail(16) }
