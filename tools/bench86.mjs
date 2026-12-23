@@ -31,7 +31,8 @@ const packed = wide || ['packed','packed-run'].includes(order);
 const named = packed || ['exports','exports-run'].includes(order);
 const direct = named || ['files','files-run','files-big'].includes(order);
 const link = direct || order==='link' || order==='link-run' || order==='link-big';
-const app = link || input || order==='write' || order==='write-run' || order==='compact55';
+const checked = order==='checked56' || order==='checked56-run';
+const app = checked || link || input || order==='write' || order==='write-run' || order==='compact55';
 const dual = recovery || app || order==='dual';
 const tight = dual || cross || order==='dos2-17';
 const dos2 = speed || tight || order==='dos2' || order==='probe2';
@@ -46,7 +47,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | compact55 KiB | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | compact55 KiB | checked56[-run] KiB | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -115,6 +116,35 @@ if (small) {
         for (const {stem} of reverse ? [...cases].reverse() : cases) {
             files.push({name:stem+'.COM',data:read(bench+stem+'.COM')});
             batch.push(stem+' >'+stem+'.DAT','if errorlevel 1 goto fail');
+        }
+    } else if (checked) {
+        const dir = 'build/e56/';
+        batch.push('B:');
+        if (order==='checked56') {
+            for (const tool of ['AWC','TWE','TWP'])
+                for (const ext of ['EXE','BIN']) {
+                    const name = tool+'.'+ext;
+                    files.push({name,data:read(dir+'A/'+name)});
+                }
+            for (const name of ['SUM','BAD']) {
+                work.push({name:name+'.TW',data:read(dir+'B/'+name+'.TW')});
+                for (const [tool,from,to] of [['AWC','TW','WAS'],['TWE','WAS','BIN'],['TWP','BIN','EXE']]) {
+                    batch.push(`A:${tool} <${name}.${from} >${name}.${to}`,'if errorlevel 1 goto fail');
+                    outputs.push([name+'.'+to,dir+'ref/'+name+'.'+to]);
+                }
+                batch.push('TICK '+name);
+            }
+        } else {
+            for (const name of ['SUM.EXE','BAD.EXE']) {
+                const data = read(dir+'verified/'+name);
+                if (!data.equals(read(dir+'ref/'+name))) throw Error('Stale guest file '+name);
+                work.push({name,data});
+            }
+            work.push({name:'INPUT.DAT',data:read(dir+'ref/INPUT.DAT')});
+            batch.push('SUM <INPUT.DAT >SUM.OUT','if errorlevel 1 goto fail',
+                       'BAD <INPUT.DAT >BAD.OUT','if errorlevel 254 goto fail',
+                       'if not errorlevel 253 goto fail');
+            for (const name of ['SUM.OUT','BAD.OUT']) outputs.push([name,dir+'ref/'+name]);
         }
     } else if (order==='compact55') {
         for (const name of ['TWE.EXE','AWC.EXE'])
@@ -464,6 +494,11 @@ if (emit) {
         console.log(guest,bytes.length,'bytes verified');
     }
     for (const [name,want] of examples) console.log('PASS guest ran',name,'with 12, exit status',want);
+    if (order==='checked56') {
+        const dir = path.join(root,'build/e56/verified');
+        fs.mkdirSync(dir,{recursive:true});
+        for (const [name] of outputs) fs.writeFileSync(path.join(dir,name),file(result,name));
+    }
 }
 if (small) {
     const info = file(result,'RAM.BIN');

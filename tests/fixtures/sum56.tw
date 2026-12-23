@@ -1,0 +1,13 @@
+// Four bytes on stdin. Stage them across the 64 KiB boundary.
+export fn run(n:i32) -> i32 {
+    let i = 0
+    let total = 0
+    view s = n
+    store32(65534,load32(4096))
+    scan i,s {
+        total += s[i]
+        i = i+1
+    }
+    store32(65536,total)
+    return 4
+}

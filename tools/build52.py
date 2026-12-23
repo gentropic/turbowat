@@ -2,8 +2,11 @@
 from build18 import ROOT, stage
 
 
-def source(target):
-    text = (ROOT / 'src/backend' / f'{target}.tw').read_text()
+def source(target, *, text=None, dos=False):
+    if text is None:
+        text = (ROOT / 'src/backend' / f'{target}.tw').read_text()
+    if dos and target != 'emit86':
+        raise ValueError('DOS trap requires the 8086 emitter')
 
     def edit(before, after):
         nonlocal text
@@ -17,7 +20,8 @@ def source(target):
         edit('70,71,72,74', '70,71,72,73,74')
         edit('cc = 12+(op>=76)', '''cc = 12+(op>=76)
             if op==73 { cc = 2 } // JB''')
-        trap = 'put(0xcc)'
+        # E56 DOS filters terminate with status 253 on an explicit trap.
+        trap = 'four(0xb8fd4ccd)\n                z = put(0x21)' if dos else 'put(0xcc)'
     elif target == 'emit64':
         edit('Signed comparisons', 'Comparisons')
         edit('(op<=72)', '(op<=73)')

@@ -1,6 +1,6 @@
 # TurboWAT language design draft 0.8
 
-**Review draft based on E01–E55.** This document records language direction.
+**Review draft based on E01–E56.** This document records language direction.
 It introduces no new compiler mode. The [0.7 bootstrap draft](TurboWAT-0.7.md)
 remains available for recovery, including its own unimplemented proposals.
 The [E51 charter](../experiments/E51.md) supplies the design criteria.
@@ -76,6 +76,7 @@ packed name budget are implementation limits.
 | [E52](../experiments/E52.md) | Separate emitters handle unsigned i32 comparison and a restricted terminal trap. |
 | [E53](../experiments/E53.md) | Hand-built loops isolated the cost of a redundant guard. |
 | [E54](../experiments/E54.md) | The streaming frontend compiled a fixed-base byte sum and tracked one index/view pair in two workspace bytes. |
+| [E56](../experiments/E56.md) | A 48 KiB PC built two native DOS filters. The XT ran the sum and trapped on a read beyond the view. |
 
 The [E54 fixture](../../tests/fixtures/sum54.tw) uses `view s = n`,
 `scan i,s` and `total += s[i]`. The programmer increments the index.
