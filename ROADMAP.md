@@ -17,10 +17,10 @@ use three temporary locals per memory binding. The [ABI v1 draft](docs/design/AB
 and handwritten scene probe cover call layout and ownership.
 [Generated direct32 interfaces](docs/design/ABI.md#generated-direct32-interfaces)
 check nominal types on the Node host before Wasm instantiation and
-8086 linking. [Private aggregate results](docs/design/TYPES.md#private-aggregate-results)
-now use a single temporary offset. **Next up is generated area32 calling
-code** for wide arguments and results. Compare it with the handwritten
-probe before publishing cross-unit wrappers.
+8086 linking. [Generated private area32 calls](docs/design/ABI.md#generated-private-area32-calls)
+carry wide arguments and results within a framed wasm32 module.
+**Next up is cross-unit area32.** Describe each physical entry separately,
+generate wrappers and verify scratch ownership across two memories.
 Follow the [interface decisions](docs/design/ABI.md#interface-decisions-for-area32)
 and keep the [running component example](docs/design/ABI.md#one-function-two-boundaries)
 as a comparison for generated adapters.
@@ -203,7 +203,7 @@ missing requirements before execution wherever the link can establish them.
 
 - [x] Run a handwritten area32 operation through a synchronous component
   export and check the same arithmetic on Wasm, 8086 and x86-64.
-- [ ] Generate area32 entries from logical signatures and verify the
+- [x] Generate private area32 entries from logical signatures and verify the
   physical layout against the handwritten examples.
 - [ ] Round-trip the point interface through WIT, generate both adapter
   directions and verify them with an independent component runtime.

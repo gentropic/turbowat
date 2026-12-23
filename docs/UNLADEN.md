@@ -16,7 +16,7 @@ on a fixed table requires separate evidence.
 
 | Earlier constraint | Current result | Remaining constraint |
 | --- | --- | --- |
-| Only scalar function parameters | The regular suite checks a 130-field argument, 100 nested calls, 100 record arguments across an 8086 unit boundary and nine through the Node linker. | One slot per leaf, explicit cross-unit maps and one i32 result |
+| Only scalar function parameters | The regular suite checks a 130-field argument, 100 nested calls, 100 record arguments across an 8086 unit boundary and nine through the Node linker. | Default one slot per leaf, explicit cross-unit maps and one i32 result |
 | Two fixed application pages | Declared initial and maximum pages, growth and checked frame partitions. A Memory64 test reads above 4 GiB. | [Target contracts](design/MEMORY.md#target-contracts) differ. Native emitters currently consume wasm32. |
 | 32,768 elements and explicit initialization | 40,000 elements on all three engines with a constant-size zeroing loop | Counts are interned with the element type. Frame offsets are signed i32. |
 | 65,535 bytes of Wasm | Node and DOS agree on a unit above 64 KiB. DOS patches and copies the body with 32-bit positions. | Signed stream positions, host storage and execution engine limits |
@@ -24,7 +24,7 @@ on a fixed table requires separate evidence.
 | Fixed symbol pool, 31-byte identifiers and 127-byte import names | Source spans, chunked prefix writing and variable-length linker names | Input must support rereads. The filename adapter still uses DOS 8.3. |
 | 24 local slots, 8 parameters, 24 type names and 12 literal levels | Word-sized descriptors, 100 parameters, 256 locals, 100-field records and 64-level literals tested | Target stack size and scalar flattening |
 | 31 pending operators or blocks, 32 native levels and 64 operands | Paged stacks and full-width indices, 100 levels and 100 arguments tested | Engine validation and machine stack |
-| N × W locals for N array elements of width W | Three temporary locals per memory-backed binding and 4 × N × W bytes of memory. Nested arrays and array fields work. | Unframed records without arrays and aggregate call signatures still flatten. |
+| N × W locals for N array elements of width W | Three temporary locals per memory-backed binding and 4 × N × W bytes of memory. Nested arrays and array fields work. | Unframed records without arrays and direct aggregate call signatures still flatten. |
 | O(N) access and O(N²) traversal | O(1) indexed address and O(N) traversal at fixed W | Explicit element lists generate code per element. |
 | Wasted slots after a loop | Block exit restores the previous live count. Framed programs also reclaim array storage. | Default array storage is static per declaration site. |
 | Leading declarations only | Declarations after statements and inside blocks | No shadowing of visible names. |
@@ -47,7 +47,7 @@ the feature being built. A milestone can advance several rows.
 | Frame ownership and reuse | Extend the closed-module model to imports and host callbacks. Guard native stack depth separately. Test cross-unit exhaustion, reentry and adjustable memory partitions. |
 | Live values and layout | Independent nested copies and staged replacements are covered. Reduce scratch space when a replacement cannot read its destination. |
 | Indexing and iteration | Evaluate a computed index once, including effects and traps. Exercise ranges, pairs, loop exits, zero lengths and array-to-view conversion. |
-| Calls and structure ABI | [Generated interfaces](design/ABI.md#generated-direct32-interfaces) check direct calls on Node and before 8086 linking. A [handwritten two-offset call](design/ABI.md#worked-example) handles 3,301 input words. Private results use one offset. Generate area calls next. Track argument bytes, stack and engine signature costs separately. |
+| Calls and structure ABI | [Generated interfaces](design/ABI.md#generated-direct32-interfaces) check direct calls on Node and before 8086 linking. [Generated area32 calls](design/ABI.md#generated-private-area32-calls) handle 3,301 input words in one module. Extend them across units next. Track argument bytes, stack and engine signature costs separately. |
 | Function order and scope | Resolve forward and recursive calls with bounded compiler memory. Test early returns, stack exhaustion and intentional shadowing rules. |
 | Methods and ergonomics | Test associated functions and ordinary function fallback on a nested receiver evaluated once. Test named and default arguments, and keep composition as the object model. |
 | Scalar language | Test division, remainder, shifts, signedness, overflow, short-circuit effects, conversions and literal boundaries on each backend. Specify the traps before optimizing. |

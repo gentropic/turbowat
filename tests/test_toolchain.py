@@ -303,6 +303,47 @@ def test_record(tools,tmp_path):
     execute(tools,tmp_path,src,[(0,21),(1,43),(2,TRAP)])
 
 
+def test_generated_area32_scene(tools,tmp_path):
+    src = (ROOT/'examples/abi/scene.tw').read_bytes()
+    short = tmp_path/'short'
+    short.mkdir()
+    compile_all(tools,short,src.replace(b'26420',b'26416'),27)
+    wasm = compile_all(tools,tmp_path,src)
+    dos,linux = images(tools[0],wasm)
+    expected = host(js(tmp_path/'OUT.WAS'),5,ZERO)
+    result,mem = expected
+    assert result==2442
+    # 13,200 original bytes, local v, staged output, then private inputs.
+    assert struct.unpack_from('<2I',mem,452)==(19,23)
+    assert struct.unpack_from('<4I',mem,13200)==(24,23,24,23)
+    assert struct.unpack_from('<2I',mem,13216+452)==(24,23)
+    assert struct.unpack_from('<I',mem,26416)==(5,)
+    assert xt(dos,5,ZERO)==expected
+    assert run64(linux,5,ZERO,limit=1000000)==expected
+
+
+def test_area32_nested(tools,tmp_path):
+    src = (ROOT/'examples/arguments.tw').read_bytes()
+    execute(tools,tmp_path,b'frames area32\n'+src,[(1,24),(2,TRAP)])
+    streamed = stream_image(tools,tmp_path,(tmp_path/'OUT.WAS').read_bytes())
+    assert xt(streamed,1,ZERO)[0]==24
+    src = (ROOT/'examples/returns.tw').read_bytes()
+    nested = tmp_path/'nested'
+    nested.mkdir()
+    execute(tools,nested,src.replace(b'frames',b'frames area32'),[(20,42),(0,2)])
+
+
+def test_area32_recursion(tools,tmp_path):
+    src = b'''frames 24 area32
+        fn depth(n:i32)->i32 {
+            let d=0
+            if n { d=depth(n-1) }
+            return d+1
+        }
+        export fn run(n:i32)->i32 { return depth(n) }'''
+    execute(tools,tmp_path,src,[(0,1),(2,3),(3,TRAP)])
+
+
 def test_area32_component_core(tools,tmp_path):
     # Use the component adapter's exact memory layout without a component host.
     shift = (ROOT/'examples/abi/shift.tw').read_bytes().replace(b'export fn',b'fn')
@@ -366,8 +407,9 @@ def test_wide_array_return(tools,tmp_path):
     assert run64(linux,42,ZERO,limit=3000000)==expected
 
 
-def test_return_trap_preserves_destination(tools,tmp_path):
-    src = b'''frames
+@pytest.mark.parametrize('mode',[b'frames',b'frames area32'])
+def test_return_trap_preserves_destination(tools,tmp_path,mode):
+    src = mode+b'''
         fn make(n:i32)->[2]i32 {
             let a:[1]i32=[7]
             return [42,a[n]]

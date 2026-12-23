@@ -71,6 +71,21 @@ image and its stack still need to fit their respective segments.
 
 ## Measurements
 
+### Private area32 calls
+
+Relative to fc207ef, the frontend grew from 22,497 to 23,991 Wasm bytes.
+The DOS image grew from 33,754 to 35,733 bytes. The 16,832-byte slot,
+2,016-byte loader, PSP, data and stack total 21,760 bytes. Compiling
+`examples/abi/scene.tw` under emulated DOS 2 used 504 stack bytes and
+69 overlay loads to emit 477 Wasm bytes.
+
+Byte 862 selects area32. Each active area call uses an extra expression
+row for the outer packing cursor (80) and frame mark (108). SHAPE
+shares the copy loop between expressions and value construction.
+Standalone native emitters save the operand depth below a copy loop in
+an extra control row. This keeps suspended operands out of the loop's
+own depth checks and restores them after the back edge.
+
 ### Private aggregate results
 
 Relative to ad363d5, frontend Wasm grew from 21,570 to 22,497 bytes

@@ -163,6 +163,7 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             if (lo==0x75727473) & (hi==0x7463) { k = 18 } // struct
             // Only the initial module probe treats frames as a directive.
             if (load32(916)==-2) & (lo==0x6d617266) & (hi==0x7365) { k = 21 }
+            if (load32(916)==-2) & (lo==0x61657261) & (hi==0x3233) { k = 30 } // area32
             if (load32(916)==-2) & (lo==0x6f6d656d) & (hi==0x7972) { k = 22 } // memory
             if (load32(916)==-2) & (lo==0x6f6d656d) & (hi==0x34367972) { k = 25 } // memory64
             if lo==0x736d656d { if hi==0x657a69 { k = 23 } } // memsize

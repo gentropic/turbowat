@@ -120,6 +120,33 @@ test('generated interfaces retain source arguments, private IDs and import alias
     ]) assert.throws(()=>link({main:make('main',source),geometry}),message);
 });
 
+test('area32 uses two offsets even when an argument spans a page',()=>{
+    for (const count of [2,16385]) {
+        const text = 'memory 3 frames 150000 area32 '+
+            'fn sum(a:['+count+']i32,x:i32,y:i32)->i32 { a[0]=x return a[0]+a['+(count-1)+']+y } '+
+            program('let a:['+count+']i32=[] a['+(count-1)+']=n return sum(a,1,2)+a[0]');
+        const binary = wasm(text);
+        // Type section, padded length, then the private and public signatures.
+        assert.deepEqual([...binary.subarray(14,26)],[2,96,2,127,127,1,127,96,1,127,1,127]);
+        const {run} = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports;
+        assert.equal(run(39),42);
+        assert.equal(run(0),3);
+    }
+});
+
+test('area32 packs nested literals, empty inputs and sibling results in order',()=>{
+    const text = 'frames area32 struct P { x:i32, y:i32 } '+
+        'fn origin()->P { return P { x:1,y:2 } } '+
+        'fn point(n:i32)->P { return P { x:n,y:n+1 } } '+
+        'fn score(a:[2]P,b:[2]i32,c:i32)->i32 { return a[0].y+a[1].x+b[1]+c } '+
+        program('store32(0,3) return score([origin(),point(n)],[],load32(0)+(n*2))');
+    const {run} = instantiate(text);
+    assert.equal(run(10),35);
+    assert.equal(run(1),8);
+    assert.throws(()=>wasm(text.replace('frames','memory64 2 frames')),{status:29});
+    assert.throws(()=>wasm(text.replace('point(n)]','n]')),{status:24});
+});
+
 test('private results survive sibling calls and stay out of the public signature',()=>{
     for (const kind of ['memory','memory64']) {
         const source = kind+' 2 frames 256 struct P { x:i32 } '+

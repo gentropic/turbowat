@@ -8,16 +8,16 @@ with `git show 19c4baa:docs/LIMITS.md`.
 
 | Resource | Current boundary | What consumes it |
 | --- | --- | --- |
-| Parameters and live values | Growable descriptors and Wasm indices | [Record and array arguments](design/TYPES.md#record-parameters) use one i32 parameter per scalar leaf. Private aggregate results use one offset. View parameters, public aggregate results and multiple results remain open. The engine can reject oversized signatures or bodies. |
+| Parameters and live values | Growable descriptors and Wasm indices | [Record and array arguments](design/TYPES.md#record-parameters) default to one i32 per leaf. Private area32 calls use two offsets and a status word. View parameters, public aggregate results and multiple results remain open. The engine can reject oversized signatures or bodies. |
 | Types, fields and literal depth | [Paged records](design/STORAGE.md) | Record widths and array byte sizes use checked signed i32 arithmetic. |
 | Names | Source file offsets and Wasm section sizes | Imported module and field strings retain the printable ASCII grammar. Near-link unit filenames follow DOS 8.3. |
-| Expression and statement depth | One record per active level | Generated Wasm is also subject to engine validation. |
+| Expression and statement depth | One record per active level plus one per active area call | Generated Wasm is also subject to engine validation. |
 | Functions, imports and exports | Full indices and variable-length section counts | Each function needs a signature, code and metadata. The standalone emitters still require the supported import-free profile and a final run export. |
 | Generated interfaces | [Node-hosted direct32](design/ABI.md#generated-direct32-interfaces) | Validation holds the typed graph in host memory. Raw near links lack nominal type checks. DOS sidecars, Memory64 and indirect results remain open. |
 | Native generation | Workspace, signed offsets, target instructions and stack | The 8086 code and stack segments are each at most 64 KiB. x86-64 frame offsets and allocation immediates must fit signed 32 bits. Runtime stack space is independent. |
 | Generated Wasm per unit | Signed i32 offsets including 32 header bytes | The Node body buffer expands on demand. DOS patches the body on disk with 32-bit seeks. |
 | Application linear memory | [Target dependent](design/MEMORY.md) | wasm32 supports 0–65,536 pages. Memory64 declarations use signed i32 page counts. Growth depends on the host. |
-| DOS compiler | 21,184-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
+| DOS compiler | 21,760-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
 
 See the [binding parser](../compiler/frontend/statements.tw),
 [driver](../compiler/host.js) and [native emitters](../compiler/backend).
@@ -38,7 +38,8 @@ or views fails with diagnostic 26. Array storage remains reserved per
 declaration. Opt into [frames](design/TYPES.md#frame-ownership) for a
 configurable aligned array region with scope reuse and separate raw bytes.
 This mode supports one final export and no imports. Private functions
-reserve one additional parameter for the frame base.
+use a trailing frame base by default. With [area32](design/ABI.md#generated-private-area32-calls)
+the input snapshot doubles as the frame base.
 Native call stack space limits recursion independently of array storage.
 Dynamic access checks bounds. Constant out-of-range
 indices fail at compile time. Explicit literals emit code per element.
@@ -54,7 +55,7 @@ The Node and DOS compiler drivers default to 64-byte refills.
 The JS host holds the input and result in memory. Its process footprint
 does not measure the DOS working set.
 
-The DOS overlay image is 33,754 bytes on disk. Its 16,496-byte code slot
+The DOS overlay image is 35,733 bytes on disk. Its 16,832-byte code slot
 holds the resident pair plus the largest overlay. The binary requires
 matching gates and loader. Rebuild them together and measure both
 working storage and disk space. The compiler process budget excludes

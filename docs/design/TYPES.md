@@ -33,7 +33,7 @@ supply a binding, a nested field, a checked element or a typed literal.
 The callee may update its own copy, even when the caller passes a
 constant or passes the same value twice. See [arguments.tw](../../examples/arguments.tw).
 
-The source signature retains one nominal type ID per parameter. The
+The source signature retains one nominal type ID per parameter. The default
 Wasm signature counts i32 leaves in declaration order, descending into
 each nested field before proceeding to its sibling. A frame base, when
 needed, follows the last leaf. It has no source parameter. The compiler
@@ -46,8 +46,8 @@ parameters. This keeps writes private but still costs a Wasm parameter
 per leaf. Wide arguments can exhaust the engine's signature or stack
 capacity. View parameters remain open.
 See [link conventions](MEMORY.md#cross-unit-value-abi-v1) for calls across units.
-The [ABI v1 draft](ABI.md#physical-forms) proposes a two-offset entry
-for wide values and result tuples.
+Use [frames area32](ABI.md#generated-private-area32-calls) to pass a
+private snapshot through two offsets regardless of argument width.
 
 ## Private aggregate results
 
@@ -57,7 +57,7 @@ Use the result in a binding, assignment, literal, argument or another
 return. Bind it to a name before selecting a field or indexing it.
 See [returns.tw](../../examples/returns.tw) for a complete example.
 
-The callee returns one internal byte offset. It can forward a nested
+By default the callee returns one internal byte offset. It can forward a nested
 call's result or point into its own storage. Literals and scalarized
 records need a private result slot. The caller copies the value or loads
 its leaves before another call can reuse that space. Thus `p = swap(p)`
@@ -138,7 +138,7 @@ Views must fit entirely in the current raw region. The existing resident filter
 adapters expect their headers at physical address zero and use the
 default mode.
 
-The single exported function comes last and starts at base zero. A private
+The single exported function comes last and starts at base zero. By default a private
 function receives the caller's first free byte as a hidden trailing i32.
 This uses one parameter and one local slot. The compiler publishes a private
 signature before parsing its body so a direct self-call is legal. Calls to

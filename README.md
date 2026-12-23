@@ -16,6 +16,7 @@ node tw.js run examples/frames.tw 5
 node tw.js run examples/arguments.tw 1
 node tw.js run examples/polygons.tw 7
 node tw.js run examples/returns.tw 20
+node tw.js run examples/abi/scene.tw 5
 node tw.js compile examples/points.tw -o build/points.wasm
 node tw.js emit i8086 build/points.wasm -o build/points.bin -Oz
 node tw.js filter dos examples/upper.tw -o build/upper.exe
@@ -23,7 +24,10 @@ node tw.js filter linux examples/upper.tw -o build/upper
 node --test tests/compiler.test.js tests/memory.test.js
 ~~~
 
-The six runs print 144, 129, 29, 24, 47 and 42.
+The seven runs print 144, 129, 29, 24, 47, 42 and 2442.
+[scene.tw](examples/abi/scene.tw) passes a 100-polygon scene by value
+with [two offsets](docs/design/ABI.md#generated-private-area32-calls)
+and returns a modified vertex.
 [returns.tw](examples/returns.tw) returns an array of points and swaps
 one point's coordinates while preserving the original copy.
 [polygons.tw](examples/polygons.tw)

@@ -33,6 +33,9 @@ import "LEX" "useRawMemory" fn useRawMemory() -> i32
 import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
 import "LEX" "rawOffset" fn rawOffset() -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
+import "SHAPE" "beginArea" fn beginArea(f:i32,row:i32,dst:i32) -> i32
+import "SHAPE" "endArea" fn endArea(f:i32,row:i32) -> i32
+import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
 
 // Stack input: unsigned high word, then unsigned low word.
 fn highWord() -> i32 {
@@ -163,6 +166,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     let ignore = 0
     let expected = result
     let wanted = 0
+    let dst = -1
     let record = 0
     let field = 0
     let leaf = 0
@@ -188,6 +192,10 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     p = resolvePath(q,end,id)
                     if pathType()!=expected { ignore = fail(24) }
                     width = layoutBytes(expected)>>2
+                    if dst>=0 {
+                        dst = capture(dst,expected,-2)
+                        width = 0
+                    }
                     leaf = 0
                     while (leaf<width) & ok() {
                         ignore = select68(pathSlot()+leaf)
@@ -201,6 +209,10 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     p = skip(p+1,end)
                     if peek(p,end)==93 {
                         width = layoutBytes(expected)>>2
+                        if dst>=0 {
+                            dst = capture(dst,expected,-1)
+                            width = 0
+                        }
                         while (width>0) & ok() {
                             ignore = small68(0)
                             width = width-1
@@ -276,10 +288,18 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                                 if resultType(id)!=wanted { ignore = fail(24) }
                                 arity = get(id,120)-get(id-1,120)
                                 if arity { expected = get(get(id-1,120),124) }
+                                if load8(862) {
+                                    dst = beginArea(id,top,dst)
+                                    top = top+1
+                                }
                             }
                             if !arity {
                                 p = need(p,end,41)
-                                record = emitCall(id,top)
+                                if load8(862) & (id>=0) {
+                                    top = top-1
+                                    dst = endArea(id,top)
+                                    record = wanted!=0
+                                } else { record = emitCall(id,top) }
                                 operand = 0
                             } else {
                                 top = pushop(top,0)
@@ -307,6 +327,11 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
             if (c==256) | (c==41) | (c==44) | (c==93) | letter(c) | (c==123) | (c==125) {
                 top = reduce(top,0)
                 id = get(top-1,108)
+                // Commit each scalar only at the enclosing argument or
+                // literal boundary. Parentheses and builtins stay on stack.
+                if (dst>=0) & !record & ((id>=0) | (id==-2) | isArray(~id)) {
+                    dst = capture(dst,0,0)
+                }
                 if (top>0) & isArray(~id) {
                     arity = get(top-1,80)
                     if arity==1 {
@@ -358,7 +383,11 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             if arity!=1 { ignore = fail(17) }
                             else {
                                 top = top-1
-                                record = emitCall(id,top)
+                                if load8(862) & (id>=0) {
+                                    top = top-1
+                                    dst = endArea(id,top)
+                                    record = resultType(id)!=0
+                                } else { record = emitCall(id,top) }
                             }
                         }
                     }

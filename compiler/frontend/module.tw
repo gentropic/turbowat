@@ -28,6 +28,7 @@ import "LEX" "useRawMemory" fn useRawMemory() -> i32
 import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
 import "LEX" "allocateArray" fn allocateArray(i:i32,t:i32) -> i32
 import "SHAPE" "declareType" fn declareType(p:i32,end:i32) -> i32
+import "SHAPE" "bindArea" fn bindArea() -> i32
 import "VALUE" "storeLeaves" fn storeLeaves(i:i32,dst:i32,slot:i32,bytes:i32) -> i32
 import "STMT" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
 import "STMT" "statements" fn statements(p:i32,end:i32) -> i32
@@ -123,6 +124,7 @@ fn materialize(args:i32) -> i32 {
 }
 
 fn definition(p:i32,end:i32,pub:i32) -> i32 {
+    const area = load8(862) & !pub
     const f = load32(924)
     // Consecutive source signatures share a column. Their ends are
     // independent of the number of Wasm slots used by each value.
@@ -154,6 +156,12 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         }
     }
     p = need(p,end,40)
+    if area {
+        ignore = save(0,0,0)
+        ignore = save(1,0,0)
+        args = 2
+        store32(12,args)
+    }
     p = skip(p,end)
     more = peek(p,end)!=41
     while more & ok() {
@@ -164,6 +172,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         if t<0 { ignore = fail(9) }
         if ok() {
             width = layoutBytes(t)>>2
+            if area { width = localSlots(t) }
             if width>2147483647-args { ignore = fail(11) }
             ignore = save(param,124,t)
             param = param+1
@@ -202,10 +211,13 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             else {
                 // A trailing frame parameter keeps source indices stable.
                 // Publish this signature now so the body can call itself.
-                ignore = save(args,0,0)
-                args = args+1
+                if area { args = 2 }
+                else {
+                    ignore = save(args,0,0)
+                    args = args+1
+                    store32(12,args)
+                }
                 store32(916,args)
-                store32(12,args)
                 ignore = publish(f,args)
             }
         }
@@ -214,7 +226,8 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         if ok() {
             store32(20,body+12)
             ignore = beginBody(body)
-            ignore = materialize(args)
+            if area { ignore = bindArea() }
+            else { ignore = materialize(args) }
             p = statements(p,end)
         }
         if ok() {
@@ -411,6 +424,7 @@ export fn run(n:i32) -> i32 {
     store32(24,out+cap)
     store32(28,2)
     store32(916,-2)
+    store8(862,0)
     store8(863,0)
     store32(920,0)
     store32(924,0)
@@ -429,10 +443,15 @@ export fn run(n:i32) -> i32 {
         if (load32(28)>load32(1292)) | ((k==22) & (load32(1292)>65536)) { ignore = fail(29) }
     }
     if keyword(p,word(p,probeEnd(p,end)))==21 {
-        store32(916,1)
         p = skip(p+6,end)
         store32(8,65536)
         if digit(peek(p,end)) { p = amount(p,end,8) }
+        if keyword(p,word(p,probeEnd(p,end)))==30 {
+            if load8(863) { ignore = fail(29) }
+            store8(862,1)
+            p = skip(p+6,end)
+        }
+        store32(916,1)
         if (load32(8)&3) | (load32(8)<4) |
            ((load32(28)<32768) & (load32(8)>load32(28)*65536)) { ignore = fail(29) }
     } else { store32(916,0) }

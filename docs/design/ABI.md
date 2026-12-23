@@ -6,7 +6,7 @@ fallback with two offsets and one status word. Choose the physical form
 when publishing the interface. An optimizer may change it behind that
 boundary. A consumer never has to guess a size threshold.
 
-**Status.** The compiler currently flattens source arguments and emits
+**Status.** By default the compiler flattens source arguments and emits
 one physical i32 result. For [private aggregate results](TYPES.md#private-aggregate-results)
 that word is a temporary offset into the same memory. It cannot cross
 an interface. [Generated direct32 interfaces](#generated-direct32-interfaces)
@@ -123,6 +123,51 @@ bytes of callee scratch in addition to the caller's storage. The current
 bridge copies 13,204 bytes in and 8 out on success, and clears the staged
 output first. A 48 KiB machine being able to compile a program says
 nothing about having room to run it.
+
+## Generated private area32 calls
+
+Run `node tw.js run examples/abi/scene.tw 5`. The compiler generates
+both sides of the [scene call](../../examples/abi/scene.tw). Its result
+is a two-field record with the same physical layout as the handwritten
+probe's output. The program prints 2442, computed as 24 × 100 + 23 + 19.
+The last term reads the original vertex after the callee mutates its copy.
+
+Use `frames area32` or `frames 26420 area32` before type declarations.
+This experimental switch selects the two-offset form for **every private
+function** in a closed wasm32 module, including scalar helpers. The
+single final export keeps its direct signature. Memory64 rejects this
+directive. Ordinary `frames` retains the existing calling convention.
+No change to the sidecar format is needed.
+
+| Frame bytes, exclusive end | Scene example |
+| --- | --- |
+| 0–13200 | Caller's original scene |
+| 13200–13208 | Local receiving the returned vector |
+| 13208–13216 | Staged result, first physical argument |
+| 13216–26416 | Private scene snapshot, start of second physical argument |
+| 26416–26420 | Delta, last input word |
+
+The caller reserves output followed by the entire input tuple above
+live storage. The expression stack saves the prior frame mark and packing
+cursor on entry. Capture arguments in evaluation order. Copy paths and
+zero-fill empty arrays with loops. Nested calls reserve space above the
+outer tuple, and their results are consumed before that space is reused.
+
+The callee uses the input offset as its frame base. Bind aggregate
+parameters directly to their mutable snapshots and load scalar parameters
+into locals. Locals needing storage begin after the inputs. With no
+arguments, pass zero and derive the first free byte from the output end.
+These placement guarantees are private to the generated pair. A foreign
+caller cannot invoke it safely with arbitrary disjoint ranges.
+
+The callee writes the completed value to the staged result and returns
+zero. A nonzero status traps before consumption. The caller restores its
+compile-time frame mark, then loads or copies the result before any later
+call. No global runtime cursor needs resetting on a trap. Static frame
+overflow fails with diagnostic 27. A dynamic base that leaves too little
+space traps at runtime. The [toolchain tests](../../tests/test_toolchain.py)
+check the ranges above, a one-word shortage, recursion, nested calls and
+preservation of the destination on a trap.
 
 ## Frames, recursion and reentry
 
@@ -398,9 +443,8 @@ changing any register assignment.
 1. The Node host generates and checks direct interfaces before Wasm
    instantiation and 8086 linking. Port verification to the small host
    while retaining the existing bootstrap path.
-2. Extend private record and array returns to generated area calls. Exercise aliasing,
-   a trap during result construction, nested calls and one-word-short
-   storage. Compare the generated layout with the handwritten probe.
+2. Private area calls now cover records and arrays. Retain the scene
+   layout and failure cases as checks when adding separate-unit adapters.
 3. Generate separate-unit wrappers. Check growth, reentry, repeated calls,
    cleanup and cross-unit exhaustion. Bind multiple results together.
 4. Compare direct and area calls for a point, a polygon and a scene.

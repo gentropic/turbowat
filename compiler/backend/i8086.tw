@@ -103,7 +103,7 @@ fn requireCount(n:i32) -> i32 {
 }
 
 // Host scratch follows both live buffers. Eight bytes per function,
-// then eight per open control. Temporary signatures reuse entry cells.
+// then eight per if and sixteen per loop. Temporary signatures reuse entry cells.
 fn reserve(base:i32,n:i32) -> i32 {
     let z = 0
     let pages = 0
@@ -532,9 +532,9 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
         exit = load32(p-4)
     }
     if (op==2) | (op==4) {
-        z = reserve(load32(172),level+1)
+        z = reserve(load32(172),level+1+(op==2))
         z = check((tag>2) & !exit,10)
-        z = checkStack(sp!=(op==4))
+        z = checkStack((op==4) & (sp!=1))
         z = expect(64)
         if op==2 {
             z = expect(3)
@@ -542,13 +542,14 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
         }
         if ok() {
             if op==2 {
-                store32(p,cursor())
-                store32(p+4,0)
+                store32(p,sp)
+                store32(p+8,cursor())
+                store32(p+12,0)
             } else {
                 store32(p,1)
                 store32(p+4,branch(hot))
             }
-            level = level+1
+            level = level+1+(op==2)
         }
     } else {
         if op==69 {
@@ -774,10 +775,17 @@ fn body(f:i32,mode:i32) -> i32 {
                             hot = 0
                             sp = sp-1
                         } else {
+                            if (op==2) & (hot!=0) { z = pair(0x5250) }
                             level = control(op,level,sp,hot)
-                        hot = 0
-                        pending = -1
-                        sp = 0
+                            hot = 0
+                            pending = -1
+                            sp = 0
+                            // Check the loop body at relative depth zero.
+                            // Restore suspended operands after the back edge.
+                            if (op==12) & !load32(16) {
+                                level = level-1
+                                sp = load32(load32(172)+8*level)
+                            }
                         }
                     } else { z = fail(8) }
                 }

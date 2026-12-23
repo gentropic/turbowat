@@ -1,3 +1,16 @@
+import "LEX" "put" fn put(b:i32) -> i32
+import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
+import "LEX" "guard54" fn guard54() -> i32
+import "LEX" "resultType" fn resultType(f:i32) -> i32
+import "LEX" "localSlots" fn localSlots(t:i32) -> i32
+import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
+import "LEX" "small68" fn small68(n:i32) -> i32
+import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
+import "LEX" "reserveFrame" fn reserveFrame(t:i32) -> i32
+import "LEX" "set68" fn set68(i:i32) -> i32
+import "LEX" "memory69" fn memory69(op:i32) -> i32
+import "LEX" "address69" fn address69(leaf:i32) -> i32
+import "LEX" "pathSlot" fn pathSlot() -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
@@ -112,4 +125,146 @@ export fn declareType(p:i32,end:i32) -> i32 {
     }
     store32(932,i)
     return need(p,end,125)
+}
+
+// Nonnegative destinations are static frame offsets. A negative one
+// uses the saved assignment address. The source is either a frame
+// offset, -1 for zero fill or -2 for the most recently resolved path.
+export fn destination(i:i32,dst:i32) -> i32 {
+    let z = 0
+    if dst<0 { z = emitLocal(i) }
+    else { z = frameAddress(dst) }
+    return z
+}
+
+export fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32 {
+    const cursor = i+2
+    let z = small68(0)
+    z = set68(cursor)
+    z = put(2)
+    z = put(64)
+    z = put(3)
+    z = put(64)
+    z = emitLocal(cursor)
+    z = small68(bytes)
+    z = put(73)
+    z = put(69)
+    z = put(13)
+    z = put(1)
+    z = destination(i,dst)
+    z = emitLocal(cursor)
+    z = put(106)
+    if load8(863) { z = put(173) }
+    if src==-1 { z = small68(0) }
+    else {
+        if src==-2 { z = address69(pathSlot()) }
+        else { z = frameAddress(src) }
+        z = emitLocal(cursor)
+        z = put(106)
+        z = memory69(40)
+    }
+    z = memory69(54)
+    z = emitLocal(cursor)
+    z = small68(4)
+    z = put(106)
+    z = set68(cursor)
+    z = put(12)
+    z = put(0)
+    z = put(11)
+    return put(11)
+}
+
+// Private area32 entries take (out,args). The caller lends its input
+// snapshot to the callee. Scalar parameters become mutable locals.
+// For an empty input the wire offset is zero, so recover the first
+// free byte from the end of the result instead.
+export fn bindArea() -> i32 {
+    let i = 2
+    let t = 0
+    let z = 0
+    let offset = 0
+    if load32(12)==2 {
+        z = emitLocal(0)
+        z = small68(layoutBytes(load32(928)))
+        z = put(106)
+        z = set68(1)
+    }
+    while (i<load32(12)) & ok() {
+        t = get(i,8)
+        offset = reserveFrame(t)
+        if t { z = save(i,12,offset) }
+        else {
+            z = frameAddress(offset)
+            z = memory69(40)
+            z = set68(i)
+        }
+        i = i+localSlots(t)
+    }
+    return z
+}
+
+// Reserve one extra operator row per live call for the outer packing
+// cursor and frame mark. Nested calls start above the complete tuple.
+export fn beginArea(f:i32,row:i32,dst:i32) -> i32 {
+    let param = get(f-1,120)
+    let z = save(row,80,dst)
+    let args = 0
+    z = save(row,108,reserveFrame(resultType(f)))
+    args = load32(920)
+    while (param<get(f,120)) & ok() {
+        z = reserveFrame(get(param,124))
+        param = param+1
+    }
+    return args
+}
+
+// Use scratch locals above any in-progress binding or assignment.
+export fn capture(dst:i32,t:i32,src:i32) -> i32 {
+    const i = load32(12)+3
+    const bytes = layoutBytes(t)
+    let z = 0
+    if load32(856)<i+3 { store32(856,i+3) }
+    if t { z = transfer(i,dst,src,bytes) }
+    else {
+        z = set68(i)
+        z = frameAddress(dst)
+        z = emitLocal(i)
+        z = memory69(54)
+    }
+    return dst+bytes
+}
+
+export fn endArea(f:i32,row:i32) -> i32 {
+    const out = get(row,108)
+    const t = resultType(f)
+    let dst = get(row,80)
+    let z = frameAddress(out)
+    if get(f,120)==get(f-1,120) { z = small68(0) }
+    else { z = frameAddress(out+layoutBytes(t)) }
+    store32(940,-1)
+    z = put(16)
+    z = emitIndex(f)
+    z = small68(1)
+    z = guard54()
+    store32(920,out)
+    if (t!=0) & (dst>=0) { dst = capture(dst,t,out) }
+    else {
+        z = frameAddress(out)
+        if !t { z = memory69(40) }
+    }
+    return dst
+}
+
+// Only the caller publishes the result. The source address is consumed
+// before the cursor can reuse any of the callee's locals.
+export fn finishArea(t:i32) -> i32 {
+    let z = 0
+    if t {
+        store32(956,load32(12)+1)
+        store32(948,0)
+        z = set68(load32(956))
+        if load32(856)<load32(12)+2 { store32(856,load32(12)+2) }
+        z = transfer(0,-1,-2,layoutBytes(t))
+    } else { z = memory69(54) }
+    return small68(0)
 }
