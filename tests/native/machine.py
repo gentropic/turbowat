@@ -81,25 +81,29 @@ def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE,stack_trace=None
     if linear_limit>PAGE: data+=m.mem_read(b,linear_limit-PAGE)
     return r,bytes(data)
 
-def run64(image, index, memory, *, limit=1000, growth=None):
+def run64(image, index, memory, *, limit=1000, growth=None, stack_bytes=4096, stack_trace=None):
     """Call the trusted System V image with a synthetic return address."""
     cpu = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_64)
     code, stack, data = 0x10000, 0x20000, 0x40000
     stop = code + len(image)
     if stop>=stack:
         stack=(stop+4096)&~4095
-        data=stack+8192
+    data=max(data,stack+stack_bytes+4096)
     cpu.mem_map(code, (len(image)+4095)&~4095)
     cpu.mem_write(code, image)
-    cpu.mem_map(stack, 4096)
-    cpu.mem_write(stack + 4088, stop.to_bytes(8, 'little'))
+    cpu.mem_map(stack, stack_bytes)
+    cpu.mem_write(stack + stack_bytes-8, stop.to_bytes(8, 'little'))
+    if stack_trace is not None:
+        def observe_stack(m,access,address,size,value,user):
+            stack_trace(address-stack,size,access==uc.UC_MEM_WRITE,value)
+        cpu.hook_add(uc.UC_HOOK_MEM_WRITE,observe_stack,begin=stack,end=stack+stack_bytes-1)
     if growth is not None:
         cpu.mem_map(data-4096,4096)
         cpu.mem_write(data-4,struct.pack('<I',growth))
     if memory:
         cpu.mem_map(data, len(memory))
         cpu.mem_write(data, memory)
-    cpu.reg_write(reg.UC_X86_REG_RSP, stack + 4088)
+    cpu.reg_write(reg.UC_X86_REG_RSP, stack + stack_bytes-8)
     cpu.reg_write(reg.UC_X86_REG_RDI, index)
     cpu.reg_write(reg.UC_X86_REG_RSI, data)
     cpu.emu_start(code, stop, count=limit)

@@ -21,9 +21,10 @@ check nominal types on the Node host before Wasm instantiation and
 carry wide arguments and results within a framed wasm32 module.
 [Cross-unit area32](docs/design/ABI.md#generated-cross-unit-area32) now
 transfers records and arrays between independent Wasm memories on Node.
-**Next up is measuring direct and area calls** for small and wide values
-before choosing automatic lowering rules. Keep native area linking and
-multiple source results as separate milestones.
+[Direct and area measurements](docs/design/ABI-BENCH.md) cover small
+and wide values. **Next up is mixed private calling conventions** so
+small and wide helpers can coexist before enabling automatic selection.
+Keep native area linking and multiple source results as separate milestones.
 Follow the [interface decisions](docs/design/ABI.md#interface-decisions-for-area32)
 and keep the [running component example](docs/design/ABI.md#one-function-two-boundaries)
 as a comparison for generated adapters.

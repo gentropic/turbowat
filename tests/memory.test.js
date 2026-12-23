@@ -120,6 +120,19 @@ test('generated interfaces retain source arguments, private IDs and import alias
     ]) assert.throws(()=>link({main:make('main',source),geometry}),message);
 });
 
+test('ABI benchmark fixtures agree on the original and modified points',()=>{
+    const cases = require('../tools/bench-abi').cases(modules);
+    for (const {row,run} of cases) {
+        if (!run) {
+            assert.equal(row.mode,'direct');
+            assert.ok(row.error);
+            continue;
+        }
+        assert.equal(run(7),42);
+        if (row.mode==='area32') assert.equal(row.parameters,2);
+    }
+});
+
 test('area32 uses two offsets even when an argument spans a page',()=>{
     for (const count of [2,16385]) {
         const text = 'memory 3 frames 150000 area32 '+

@@ -490,10 +490,9 @@ changing any register assignment.
    layout and failure cases as checks when adding separate-unit adapters.
 3. The generated separate-unit bridge handles one result on Node.
    Extend it to native links and bind multiple results together.
-4. Compare direct and area calls for a point, a polygon and a scene.
-   Measure code bytes, caller and callee peak storage, copies, stack depth
-   and time. Measure compiler RAM and disk traffic separately. Use those
-   results to tune private lowering.
+4. [Measured direct and area calls](ABI-BENCH.md) cover a point through
+   a 100-polygon scene. Test mixed private lowering and repeated call
+   sites before changing defaults.
 5. Add foreign and optional feature adapters only with independent
    conformance tests. Keep the [Wasm core specification](https://www.w3.org/TR/wasm-core/)
    and target ABI documents as the physical references.

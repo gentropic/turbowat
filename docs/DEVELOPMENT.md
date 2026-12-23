@@ -59,6 +59,12 @@ The first three commands require only Node. Benchmarks report medians of
 21 warmed in-process runs and byte counts. They exclude process startup
 and disk emulation. Record the machine and runtime when comparing changes.
 
+For [calling convention measurements](design/ABI-BENCH.md), run
+`node tools/bench-abi.js` on an idle machine. Separately, run
+`uv run --locked python tools/bench_abi.py` with the DOS prerequisites
+below to compare native code, stack writes and compiler I/O. Both print
+JSON. The test suite checks the fixture results without timing thresholds.
+
 For DOS use Python 3.11+, Unicorn and GNU ELF binutils supporting i386.
 Set AS, LD and NM to the tool paths when necessary. On zero-gravitas,
 load the local settings with `. ./build/zero-gravitas.ps1` in PowerShell.
