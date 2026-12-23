@@ -209,7 +209,27 @@ opened:
     pop ax
     pop dx
     .endif
+    .ifdef timed57
+    push ax
+    push dx
+    xor ah,ah
+    int 0x1a
+    mov cs:[clock57],dx
+    mov cs:[clock57+2],cx
+    pop dx
+    pop ax
+    .endif
     call raw
+    .ifdef timed57
+    push ax
+    push dx
+    xor ah,ah
+    int 0x1a
+    mov cs:[clock57+4],dx
+    mov cs:[clock57+6],cx
+    pop dx
+    pop ax
+    .endif
     .ifdef segmented
     test dx,0x8000
     .else
@@ -294,12 +314,31 @@ remove_dir:
     jc bad_exit
 cleaned:
     pop ax
+    .ifdef timed57
+    // A benchmark record is Wasm followed by two BIOS timestamps.
+    or al,al
+    jnz bad_exit
+    push cs
+    pop ds
+    mov dx,offset clock57
+    mov cx,8
+    mov bx,1
+    mov ah,0x40
+    int 0x21
+    jc bad_exit
+    cmp ax,8
+    jne bad_exit
+    xor ax,ax
+    .endif
     .endif
     mov ah,0x4c
     int 0x21
 bad_exit:
     mov ax,0x4cff
     int 0x21
+    .ifdef timed57
+clock57: .space 8
+    .endif
 
 // Seek BX to unsigned offset DX.
 seek:

@@ -32,7 +32,8 @@ const named = packed || ['exports','exports-run'].includes(order);
 const direct = named || ['files','files-run','files-big'].includes(order);
 const link = direct || order==='link' || order==='link-run' || order==='link-big';
 const checked = order==='checked56' || order==='checked56-run';
-const app = checked || link || input || order==='write' || order==='write-run' || order==='compact55';
+const compiler57 = order==='compiler57' || order==='compiler57-reverse';
+const app = compiler57 || checked || link || input || order==='write' || order==='write-run' || order==='compact55';
 const dual = recovery || app || order==='dual';
 const tight = dual || cross || order==='dos2-17';
 const dos2 = speed || tight || order==='dos2' || order==='probe2';
@@ -46,8 +47,8 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : bootstrap ? Object.hasOwn(builds,variant)
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
-if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | compact55 KiB | checked56[-run] KiB | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+if ((compiler57 && (machine!=='xt' || ram!==256)) || (speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | compact55 KiB | checked56[-run] KiB | compiler57[-reverse] 256 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -107,6 +108,7 @@ const examples = small ? [] : calls || bootstrap ? [['CALLS',132]] : [['AFFINE',
 const outputs = [];
 const work = [];
 const cases = speed ? JSON.parse(read(bench+'cases.json')) : [];
+const trials57 = [];
 const stub = Buffer.from('31d2b80c00e80400b44ccd21','hex');
 if (small) {
     files.push({name:'MEM.COM',data:read(dos2?'build/MEM2.COM':'build/e18/MEM.COM')});
@@ -117,6 +119,22 @@ if (small) {
             files.push({name:stem+'.COM',data:read(bench+stem+'.COM')});
             batch.push(stem+' >'+stem+'.DAT','if errorlevel 1 goto fail');
         }
+    } else if (compiler57) {
+        const dir = 'build/e57/';
+        const tools = ['A54','A55'];
+        for (const tool of tools)
+            for (const ext of ['EXE','BIN']) {
+                const name = tool+'.'+ext;
+                files.push({name,data:read(dir+name)});
+            }
+        for (const name of JSON.parse(read(dir+'cases.json'))) {
+            work.push({name:name+'.TW',data:read(dir+name+'.TW')});
+            for (const tool of tools) trials57.push({tool,name,stem:tool+name});
+        }
+        if (order.endsWith('-reverse')) trials57.reverse();
+        batch.push('B:','TICK START');
+        for (const {tool,name,stem} of trials57)
+            batch.push(`A:${tool} <${name}.TW >${stem}.DAT`,'if errorlevel 1 goto fail','TICK '+stem);
     } else if (checked) {
         const dir = 'build/e56/';
         batch.push('B:');
@@ -430,7 +448,7 @@ console.log(machine,variant,order,vm,'PID',box.pid);
 const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
 process.once('SIGINT',stop);
 const runs = recovery ? 25 : link ? 6 : imports ? 5 : app ? 2 : small ? (probe?0:8) : bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
-const deadline = Date.now() + (xt ? 100000+190000*runs : 30000+35000*runs);
+const deadline = Date.now() + (compiler57 ? 3600000 : xt ? 100000+190000*runs : 30000+35000*runs);
 if (bootstrap || small) console.log('Initial data bytes',allocation(floppy));
 let times = '';
 let result;
@@ -507,7 +525,22 @@ if (small) {
     if (dos2 && info[4]!==2) throw Error('Expected DOS 2.x');
     console.log('Wall seconds including boot', (Date.now()-started)/1000);
 }
-if (speed) {
+if (compiler57) {
+    let previous = Number(ticks.START);
+    for (const row of trials57) {
+        const expected = read('build/e57/'+row.name+'.WAS');
+        const data = file(result,row.stem+'.DAT');
+        if (data?.length!==expected.length+8 || !data.subarray(0,-8).equals(expected))
+            throw Error('Wasm mismatch for '+row.stem);
+        const start = data.readUInt32LE(expected.length), end = data.readUInt32LE(expected.length+4);
+        const stop = Number(ticks[row.stem]);
+        if (!(previous<=start && start<end && end<=stop)) throw Error('Bad timing for '+row.stem);
+        Object.assign(row,{bytes:expected.length,previous,start,end,stop,core:end-start,batch:stop-previous});
+        previous = stop;
+        console.log(row.stem,expected.length,'bytes verified',row.core,'core ticks',row.batch,'batch ticks');
+    }
+    fs.writeFileSync(path.join(root,'build/e57/'+order+'.json'),JSON.stringify(trials57,null,2)+'\n');
+} else if (speed) {
     for (const row of cases) {
         const data = file(result,row.stem+'.DAT');
         if (data?.length!==10) throw Error('missing timing for '+row.stem);

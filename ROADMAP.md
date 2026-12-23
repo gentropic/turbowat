@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E56](docs/experiments/E56.md) builds checked DOS applications on the 48 KiB PC and runs them on the XT.** Keep both [E50](docs/experiments/E50.md) recovery disk pairs as a regression test for language, native output and build-tool changes.
+**[E57](docs/experiments/E57.md) measures the cost of fitting the checked compiler on the 48 KiB PC.** Keep both [E50](docs/experiments/E50.md) recovery disk pairs as a regression test for language, native output and build-tool changes.
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -46,7 +46,15 @@ The language branch runs through E43–E45, native output through E46–E47, and
 
 [The 48 KiB build](docs/experiments/E56.md) reproduced both filters from source through Wasm to MZ executables. The 256 KiB XT returned 266 for the checked sum and status 253 for an invalidated index.
 
-**Proposed E57.** Time E54 and E55 compiling identical sources on an XT with room for both. Compare output bytes, reverse the order and report the compilation cost of sharing local loads separately from application speed.
+### E57 · Compiler size and speed
+
+[Two XT trials](docs/experiments/E57.md) compare the same compiler with inline and shared local loads, including a rebuild of its own Wasm.
+
+**Proposed E58.** Bring the checked compiler into the 48 KiB recovery chain. Reproduce the tools and both E56 filters, check the failure path and repeat the Linux cross-build. Keep the E50 disks as a baseline.
+
+Then generalize slices (E59), give the frontend a type system (E60) and
+use it for structures, arrays, iteration and richer function interfaces
+(E61 onward). Revisit the order as the measurements come in.
 
 ### Memory64
 
@@ -337,6 +345,26 @@ accumulation order and document numerical tolerances.
 Work toward a runnable `./kb2d.tw` kriging example. Read a small data
 set, compare estimates and variances with Atra, then repeat with the
 standalone build. Grow the port one tested routine at a time.
+
+## Cross-compilation
+
+Track each host and target pair separately. Record what the host can build
+offline, its peak RAM and disk use, any external tools required, and where
+the resulting program actually ran. Count a new compiler host separately
+from a new output format.
+
+| Build host | Target | Evidence or next test |
+| --- | --- | --- |
+| 48 KiB DOS PC | DOS 8086 MZ | [E56](docs/experiments/E56.md) built checked filters and ran them on an XT. |
+| 48 KiB DOS PC | Linux x86-64 ELF | [E50](docs/experiments/E50.md) rebuilt six executables. |
+| Workstation, then DOS PC | macOS arm64 Mach-O | Proposed. Start with an exit status, then a filter with observable output. |
+
+For Apple Silicon, separate AArch64 code generation from the Apple ABI,
+Mach-O packaging and OS services. First compare a workstation build with
+Wasm on an M-series Mac. Then carry the DOS-built executable over on
+floppy, compare bytes before signing and repeat the execution test.
+Document any signing or other preparation required on the Mac. Hosting
+TurboWAT on macOS is a separate goal.
 
 ## Longer-term experiments
 
