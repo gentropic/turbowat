@@ -16,6 +16,7 @@ on a fixed table requires separate evidence.
 
 | Earlier constraint | Current result | Remaining constraint |
 | --- | --- | --- |
+| Only scalar function parameters | The regular suite checks a 130-field argument, 100 nested calls, 100 record arguments across an 8086 unit boundary and nine through the Node linker. | One slot per leaf, explicit cross-unit maps and one i32 result |
 | Two fixed application pages | Declared initial and maximum pages, growth and checked frame partitions. A Memory64 test reads above 4 GiB. | [Target contracts](design/MEMORY.md#target-contracts) differ. Native emitters currently consume wasm32. |
 | 32,768 elements and explicit initialization | 40,000 elements on all three engines with a constant-size zeroing loop | Counts are interned with the element type. Frame offsets are signed i32. |
 | 65,535 bytes of Wasm | Node and DOS agree on a unit above 64 KiB. DOS patches and copies the body with 32-bit positions. | Signed stream positions, host storage and execution engine limits |
@@ -46,7 +47,7 @@ the feature being built. A milestone can advance several rows.
 | Frame ownership and reuse | Extend the closed-module model to imports and host callbacks. Guard native stack depth separately. Test cross-unit exhaustion, reentry and adjustable memory partitions. |
 | Live values and layout | Preserve independent copies for arrays inside structures and nested arrays. |
 | Indexing and iteration | Evaluate a computed index once, including effects and traps. Exercise ranges, pairs, loop exits, zero lengths and array-to-view conversion. |
-| Calls and structure ABI | Cross unit boundaries by value with more than eight arguments, aggregate results, multiple results and void. Show caller independence and a matching signature check at link time. |
+| Calls and structure ABI | [Record parameters](design/TYPES.md#record-parameters) work by value. Test generated nominal interfaces, aggregate results, multiple results and void next. Track stack and engine signature costs for wide records. |
 | Function order and scope | Resolve forward and recursive calls with bounded compiler memory. Test early returns, stack exhaustion and intentional shadowing rules. |
 | Methods and ergonomics | Test associated functions and ordinary function fallback on a nested receiver evaluated once. Test named and default arguments, and keep composition as the object model. |
 | Scalar language | Test division, remainder, shifts, signedness, overflow, short-circuit effects, conversions and literal boundaries on each backend. Specify the traps before optimizing. |

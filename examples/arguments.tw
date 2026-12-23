@@ -1,0 +1,18 @@
+struct Point { x:i32, y:i32 }
+struct Segment { start:Point, finish:Point }
+
+fn shifted(p:Point, offset:i32) -> i32 {
+    p.x = p.x+offset
+    return p.x+p.y
+}
+
+fn score(s:Segment, offset:i32, origin:Point) -> i32 {
+    return shifted(s.start,offset)+shifted(s.finish,offset)-origin.x
+}
+
+export fn run(n:i32) -> i32 {
+    let a:[2]Point = [Point { x:1, y:2 }, Point { x:3, y:4 }]
+    let v = score(Segment { start:a[n], finish:Point { x:5, y:6 } },
+                  shifted((a[0]),1), a[n])
+    return v+a[0].x
+}

@@ -11,6 +11,12 @@ semantics. For a real boundary, name the resource, show the calculation
 and test the last valid case and the first failure. Track any temporary
 implementation restriction in [Unladen WAT](UNLADEN.md).
 
+Include a limits review with each compiler change. Report what stopped
+being a limit, any new or remaining restriction the change touches and
+the host cost. Keep a case beyond the old boundary in the routine suite.
+For calls, exercise source argument count, lowered slot count and nesting
+independently. A test size is evidence of capacity, never a language rule.
+
 ## Source and bootstrap
 
 Edit the [frontend](../compiler/frontend) and [backend](../compiler/backend)

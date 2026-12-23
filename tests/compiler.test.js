@@ -49,6 +49,30 @@ test('field names are scoped to the owner and inferred copies are independent',(
     assert.equal(run(7),17);
 });
 
+test('record arguments preserve source types even with identical Wasm signatures',()=>{
+    const pre = 'struct A { x:i32 } struct B { x:i32 } '+
+        'fn f(a:A)->i32 { return a.x } fn g(n:i32)->i32 { return n } '+
+        'export fn run(n:i32)->i32 { let a=A { x:n } let b=B { x:n } return ';
+    for (const block of [1,64]) {
+        const run = expr=>compile(Buffer.from(pre+expr+' }'),modules,block);
+        for (const expr of ['f(b)','f(n)','g(a)','f(B { x:n })','f(a+1)','f(A { y:n })'])
+            assert.throws(()=>run(expr),{status:24},expr);
+        const code = run('f(A { x:g(f((a))) })+g(n)');
+        assert.equal(new WebAssembly.Instance(new WebAssembly.Module(code)).exports.run(7),14);
+    }
+});
+
+test('wide records and deeply nested record arguments use growable storage',()=>{
+    const fields = Array.from({length:130},(_,i)=>'x'+i);
+    const decl = fields.map(x=>x+':i32').join(',');
+    const init = fields.map(x=>x+':n').join(',');
+    const text = 'struct R { '+decl+' } fn f(r:R,n:i32)->i32 { return r.x129+n } '+
+        'export fn run(n:i32)->i32 { let r=R { '+init+' } return '+
+        'f(r,'.repeat(100)+'n'+')'.repeat(100)+' }';
+    const code = compile(Buffer.from(text),modules,1);
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(code)).exports.run(1),101);
+});
+
 test('type diagnostics preserve the error and byte position across refills',()=>{
     const cases = [
         ['struct P { x:i32,x:i32 }',10,17],

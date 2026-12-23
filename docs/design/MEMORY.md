@@ -114,9 +114,15 @@ result can alias. Reentry reserves further space and unwinding restores
 the cursor. A call with insufficient space traps before copying.
 The callee must keep these offsets private to the call.
 
-This is an explicit Node/Wasm linking convention. Source-level record
-parameters and results, compiler-generated interface metadata, native
-linking and automatic lifetime enforcement are still open.
+This address convention remains the default for existing manual wrappers.
+For [source-level record parameters](TYPES.md#record-parameters), declare
+`passing: 'flat'` on both sides of the signature map. The Node linker
+checks identical descriptors, one i32 result and the total leaf count
+against both Wasm signatures. The call passes values directly without
+scratch allocation. Bare Wasm and the 8086 near linker see only the
+lowered signature. A single i32 could encode either a pointer or a
+one-field value. Map authors must describe the actual source types.
+Generated interface metadata and source-level record results remain open.
 
 ## Resource evidence
 

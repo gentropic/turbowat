@@ -94,6 +94,27 @@ test('ELF reserves the declared maximum including the growth counter',()=>{
     assert.equal(image.readBigUInt64LE(160),2n**32n+4096n);
 });
 
+test('source records cross units by value with explicit flat signatures',()=>{
+    const decl = 'struct Point { x:i32,y:i32 } ';
+    const point = {name:'geometry.Point',fields:[['x','i32'],['y','i32']]};
+    const sig = {passing:'flat',params:Array(9).fill(point),result:'i32'};
+    const params = sig.params.map((_,i)=>'p'+i+':Point').join(',');
+    const args = sig.params.map(()=>'p').join(',');
+    const specs = {
+        geometry:{exports:{sum:sig},wasm:wasm(decl+
+            'export fn sum('+params+')->i32 { p0.x = 9 return p0.x+p8.x+p8.y }')},
+        main:{imports:{geometry:{sum:structuredClone(sig)}},wasm:wasm(decl+
+            'import "geometry" "sum" fn sum('+params+')->i32 '+
+            program('let p = Point { x:n,y:1 } return sum('+args+')+p.x'))}
+    };
+    assert.equal(link(specs).main.run(16),42);
+    delete specs.main.imports.geometry.sum.passing;
+    assert.throws(()=>link(specs),/Incompatible/);
+    specs.main.imports.geometry.sum = sig;
+    sig.params.pop();
+    assert.throws(()=>link(specs),/flat signature/);
+});
+
 test('record linkage checks nominal identity, order and physical signatures',()=>{
     const specs = units();
     assert.equal(link(specs).main.run(18),42);

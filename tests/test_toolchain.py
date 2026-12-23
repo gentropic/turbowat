@@ -236,6 +236,37 @@ def test_frame_reject(tools,tmp_path,src,status):
     compile_all(tools,tmp_path,b'frames '+src,status)
 
 
+@pytest.mark.parametrize('prefix',[b'', b'frames '])
+def test_record_arguments(tools,tmp_path,prefix):
+    src = prefix+(ROOT/'examples/arguments.tw').read_bytes()
+    execute(tools,tmp_path,src,[(0,22),(1,24),(2,TRAP)])
+
+
+def test_recursive_record_argument(tools,tmp_path):
+    src = b'''frames struct P { x:i32, y:i32 }
+        fn descend(p:P, depth:i32) -> i32 {
+            let values:[2]P = [p,p]
+            let result = p.x+p.y
+            if depth {
+                p.x = p.x+1
+                result = descend(p,depth-1)+values[1].x
+            }
+            return result
+        }
+        export fn run(n:i32) -> i32 {
+            let p = P { x:1,y:2 }
+            return descend(p,n)+p.x
+        }'''
+    execute(tools,tmp_path,src,[(0,4),(3,13)])
+
+
+def test_nominal_record_argument(tools,tmp_path):
+    src = b'''struct A { x:i32 } struct B { x:i32 }
+        fn f(a:A) -> i32 { return a.x }
+        export fn run(n:i32) -> i32 { let b = B { x:n } return f(b) }'''
+    compile_all(tools,tmp_path,src,24)
+
+
 def test_rebuild_overlay_units(tools,tmp_path):
     folder,bounds,slot = tools
     d = folder
@@ -459,13 +490,17 @@ def test_large_names(tools,tmp_path):
     assert wasm.count(long)==3
 
 
-def test_near_link_large_interface(tools,tmp_path):
+@pytest.mark.parametrize('records',[False,True])
+def test_near_link_large_interface(tools,tmp_path,records):
     name = 'x'*1800
-    params = ','.join(f'a{i}:i32' for i in range(100))
-    args = ','.join(map(str,range(100)))
-    lib = ''.join(f'fn f{i}()->i32{{return {i}}} ' for i in range(260))
-    lib += f'export fn {name}({params})->i32{{return a99+f259()}}'
-    main = (f'import "LIB" "{name}" fn sum({params})->i32 '+
+    decl = 'struct Pair { x:i32,y:i32 } ' if records else ''
+    kind = 'Pair' if records else 'i32'
+    params = ','.join(f'a{i}:{kind}' for i in range(100))
+    args = ','.join(f'Pair {{ x:0,y:{i} }}' if records else str(i) for i in range(100))
+    value = 'a99.y' if records else 'a99'
+    lib = decl+''.join(f'fn f{i}()->i32{{return {i}}} ' for i in range(260))
+    lib += f'export fn {name}({params})->i32{{return {value}+f259()}}'
+    main = (decl+f'import "LIB" "{name}" fn sum({params})->i32 '+
             f'export fn run(n:i32)->i32{{return sum({args})+n}}')
     for unit,src in [('LIB',lib),('MAIN',main)]:
         path = tmp_path/(unit+'.tw')

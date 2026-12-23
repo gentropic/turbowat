@@ -23,6 +23,8 @@ import "LEX" "declareType" fn declareType(p:i32,end:i32) -> i32
 import "LEX" "digit" fn digit(c:i32) -> i32
 import "LEX" "letter" fn letter(c:i32) -> i32
 import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
+import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "LEX" "localSlots" fn localSlots(t:i32) -> i32
 
 fn patch(p:i32,x:i32) -> i32 {
     store8(p,x|128)
@@ -89,6 +91,11 @@ fn publish(f:i32,args:i32) -> i32 {
 
 fn definition(p:i32,end:i32,pub:i32) -> i32 {
     const f = load32(924)
+    // Consecutive source signatures share a column. Their ends are
+    // independent of the number of Wasm slots used by each value.
+    let param = get(f-1,120)
+    let t = 0
+    let width = 0
     let slot = 0
     let args = 0
     let more = 0
@@ -118,15 +125,29 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     more = peek(p,end)!=41
     while more & ok() {
         p = symbol(p,end,args)
-        ignore = bindType(args,0)
-        args = args+1
-        store32(12,args)
-        p = need(p,end,58)
-        if ok() { p = take(p,end,7) }
+        slot = skip(need(p,end,58),end)
+        p = word(slot,end)
+        t = resolveType(slot,p)
+        if t<0 { ignore = fail(9) }
+        if ok() {
+            width = localSlots(t)
+            if width>2147483647-args { ignore = fail(11) }
+            ignore = save(param,124,t)
+            param = param+1
+            ignore = bindType(args,t)
+            args = args+1
+            while (width>1) & ok() {
+                ignore = save(args,0,0)
+                args = args+1
+                width = width-1
+            }
+            store32(12,args)
+        }
         p = skip(p,end)
         more = peek(p,end)==44
         if more { p = skip(p+1,end) }
     }
+    ignore = save(f,120,param)
     p = need(p,end,41)
     p = need(p,end,45)
     if ok() {

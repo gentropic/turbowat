@@ -8,7 +8,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 
 | Resource | Current boundary | What consumes it |
 | --- | --- | --- |
-| Parameters and live values | Growable descriptors and Wasm indices | The public language still uses i32 arguments and one i32 result. Structures flatten into scalar locals. The execution engine can reject oversized signatures or bodies. |
+| Parameters and live values | Growable descriptors and Wasm indices | [Record arguments](design/TYPES.md#record-parameters) and locals use one i32 slot per scalar leaf. Array and view parameters, record results and multiple results remain open. The engine can reject oversized signatures or bodies. |
 | Types, fields and literal depth | [Paged records](design/STORAGE.md) | Record widths and array byte sizes use checked signed i32 arithmetic. |
 | Names | Source file offsets and Wasm section sizes | Imported module and field strings retain the printable ASCII grammar. Near-link unit filenames follow DOS 8.3. |
 | Expression and statement depth | One record per active level | Generated Wasm is also subject to engine validation. |
@@ -49,7 +49,7 @@ The Node and DOS compiler drivers default to 64-byte refills.
 The JS host holds the input and result in memory. Its process footprint
 does not measure the DOS working set.
 
-The DOS overlay image is 28,971 bytes on disk. Its 19,072-byte code slot
+The DOS overlay image is 30,315 bytes on disk. Its 19,072-byte code slot
 holds the resident pair plus the largest overlay. The binary requires
 matching gates and loader. Rebuild them together and measure both
 working storage and disk space. The compiler process budget excludes

@@ -79,7 +79,7 @@ packed name budget are implementation limits.
 | E54 | The streaming frontend compiled a fixed-base byte sum and tracked one index/view pair in two workspace bytes. |
 | E56 | A 48 KiB PC built two native DOS filters. The XT ran the sum and trapped on a read beyond the view. |
 | E63 | The experimental frontend distinguishes byte views from i32 locals. It requires `view s = [base,count]`, exposes `s.len` and rejects scalar/view mismatches. |
-| E65 | Local structures support ordered i32 fields, literals, inferred and annotated mutable bindings, copies and field updates. Structure parameters and returns remain proposed. |
+| E65 | Local structures support ordered i32 fields, literals, inferred and annotated mutable bindings, copies and field updates. The current compiler also supports [record parameters by value](../design/TYPES.md#record-parameters). Record results remain proposed. |
 | E67 | Local fields can use earlier structure types. Nested literals, field paths, whole-field copies and assignments preserve value semantics. |
 | E68 | Fixed local arrays of i32 or structures support independent copies, `.len`, checked literal and named indices, and read-only element bindings in `for p in points`. |
 | E69 | Static array frames in closed modules, block-local declarations, const structures and arrays, and decimal −2147483648. Array frames currently exclude raw access, views and imports in the same module. |

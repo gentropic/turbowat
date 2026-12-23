@@ -76,6 +76,16 @@ function range(unit,p,n) {
 }
 
 function bridge(from,to,fn,signature,arity) {
+    // Source-level record arguments arrive as ordered i32 leaves.
+    // Require explicit agreement even for a one-word record, where
+    // the Wasm signature alone cannot distinguish a value from a pointer.
+    if (signature.passing==='flat') {
+        const slots = signature.params.reduce((n,t)=>n+size(t)/4,0);
+        if (signature.result!=='i32' || arity!==slots || to.exports.get(fn)!==slots)
+            throw Error('Incompatible flat signature for '+fn);
+        return (...args)=>to.instance.exports[fn](...args);
+    }
+    if (signature.passing!==undefined) throw Error('Unknown argument convention for '+fn);
     const result = signature.result==='i32' ? 0 : size(signature.result);
     const widths = signature.params.map(t=>t==='i32' ? 0 : size(t));
     const total = widths.reduce((sum,n)=>sum+n,result);

@@ -21,6 +21,8 @@ column and a function ID in another.
 | 76–92 | Operator, remaining arguments, control kind, saved local count, literal field stack |
 | 96–108 | Array element ID, array count, signature arity, call ID |
 | 112–116 | Previous record or function in a lookup chain |
+| 120 | Exclusive end of each function's source parameter list |
+| 124 | Type ID per source parameter across the unit |
 
 The host hook retains its two-argument signature. A read uses selector
 `-4-column` and a row. A write selects a row with -2 and uses
@@ -68,6 +70,15 @@ emit Wasm for programs larger than an 8086 can execute. A near native
 image and its stack still need to fit their respective segments.
 
 ## Measurements
+
+[Record parameters](TYPES.md#record-parameters) grew the five frontend
+modules from 18,524 to 19,300 bytes and AWC.BIN from 28,971 to 30,315
+bytes relative to 23c53c4. The two new columns occupy the last two
+words of each DOS row. Future columns will need a different layout.
+Both changed overlays still fit the existing slot. The DOS compiler
+process remains at 23,392 bytes.
+
+### Growable tables at 23c53c4
 
 Relative to 0b9b8ab the five frontend modules fell from 18,617 to 18,524
 bytes. AWC.BIN fell from 29,269 to 28,971 bytes. The DOS compiler process

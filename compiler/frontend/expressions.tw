@@ -12,6 +12,11 @@ import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
 import "LEX" "localType" fn localType(i:i32) -> i32
+import "LEX" "localSlots" fn localSlots(t:i32) -> i32
+import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
+import "LEX" "fieldType" fn fieldType(id:i32) -> i32
+import "LEX" "lastField" fn lastField(id:i32) -> i32
 import "LEX" "pathType" fn pathType() -> i32
 import "LEX" "pathSlot" fn pathSlot() -> i32
 import "LEX" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
@@ -107,6 +112,17 @@ fn reduce(top:i32, strength:i32) -> i32 {
     return top
 }
 
+// Literal fields use the operator stack, so calls and literals can nest
+// without re-entering parse or disturbing a statement's literal stack.
+fn fieldStart(p:i32,end:i32,field:i32) -> i32 {
+    let z = 0
+    let q = 0
+    p = skip(p,end)
+    q = word(p,end)
+    if !matches(p,q,field) { z = fail(24) }
+    return need(q,end,58)
+}
+
 // Stop before the next statement, block delimiter or EOF.
 export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
     let q = 0
@@ -121,12 +137,47 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
     let b = 0
     let op = 0
     let ignore = 0
+    let expected = 0
+    let record = 0
+    let field = 0
+    let leaf = 0
+    let width = 0
     if delimiter<0 { delimiter = 0 }
     while !done & ok() {
         p = skip(p,end)
         c = peek(p,end)
         b = peek(p+1,end)
-        if operand {
+        if operand & (expected!=0) {
+            if c==40 {
+                top = pushop(top,0)
+                ignore = save(top-1,108,-3)
+                p = p+1
+            } else {
+                q = word(p,end)
+                id = lookup(p,q)
+                if id>=0 {
+                    p = resolvePath(q,end,id)
+                    if pathType()!=expected { ignore = fail(24) }
+                    width = localSlots(expected)
+                    leaf = 0
+                    while (leaf<width) & ok() {
+                        ignore = select68(pathSlot()+leaf)
+                        leaf = leaf+1
+                    }
+                    operand = 0
+                    record = 1
+                    expected = 0
+                } else {
+                    if resolveType(p,q)!=expected { ignore = fail(24) }
+                    field = expected+1
+                    top = pushop(top,0)
+                    ignore = save(top-1,108,-2)
+                    ignore = save(top-1,80,field)
+                    p = fieldStart(need(q,end,123),end,field)
+                    expected = fieldType(field)
+                }
+            }
+        } else { if operand {
             if digit(c) {
                 p = literal(p,end,(top>0) & (get(top-1,76)==0x086b))
                 operand = 0
@@ -172,7 +223,10 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
                             arity = 1
                             if (k==26) | (k==27) { arity = 2 }
                             if id==-255 { arity = 0 }
-                            if id>=0 { arity = get(id,28)-(load32(916)!=0) }
+                            if id>=0 {
+                                arity = get(id,120)-get(id-1,120)
+                                if arity { expected = get(get(id-1,120),124) }
+                            }
                             if !arity {
                                 p = need(p,end,41)
                                 ignore = emitCall(id)
@@ -202,22 +256,38 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
         } else {
             if (c==256) | (c==41) | (c==44) | (c==93) | letter(c) | (c==123) | (c==125) {
                 top = reduce(top,0)
-                if (top==0) | ((c!=41) & (c!=44)) {
+                id = get(top-1,108)
+                if (top>0) & (id==-2) {
+                    field = get(top-1,80)
+                    if lastField(field) {
+                        p = need(p,end,125)
+                        top = top-1
+                        record = 1
+                    } else {
+                        field = field+1
+                        ignore = save(top-1,80,field)
+                        p = fieldStart(need(p,end,44),end,field)
+                        expected = fieldType(field)
+                        operand = 1
+                        record = 0
+                    }
+                } else { if (top==0) | ((c!=41) & (c!=44)) {
                     done = 1
                     if top!=0 { ignore = fail(2) }
                     if (delimiter!=0) & (c!=delimiter) { ignore = fail(2) }
                     if !delimiter & ((c==41) | (c==44)) { ignore = fail(2) }
                 } else {
-                    id = get(top-1,108)
-                    if id==-1 {
+                    if (id==-1) | (id==-3) {
                         if c!=41 { ignore = fail(17) }
                         else { top = top-1 }
                     } else {
+                        record = 0
                         arity = get(top-1,80)
                         if c==44 {
                             if arity<=1 { ignore = fail(17) }
                             else {
                                 if id<=-257 { ignore = highWord() }
+                                if id>=0 { expected = get(get(id,120)-arity+1,124) }
                                 ignore = save(top-1,80,arity-1)
                                 operand = 1
                             }
@@ -230,8 +300,9 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
                         }
                     }
                     if ok() { p = p+1 }
-                }
+                } }
             } else {
+                if record { ignore = fail(24) }
                 op = binary(c,b)
                 if !op { ignore = fail(2) }
                 else {
@@ -243,7 +314,7 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
                     }
                 }
             }
-        }
+        } }
     }
     return p
 }

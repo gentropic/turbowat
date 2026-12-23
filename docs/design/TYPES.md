@@ -26,7 +26,28 @@ Literals iterate fields in order using `matches`, `fieldType` and
 is resolved. Record copies compare IDs before using `localSlots` to copy
 leaves. Two records with identical layouts remain distinct.
 
-### Fixed arrays
+## Record parameters
+
+Functions take named records by value. A caller can supply a binding,
+a nested field, a checked array element or an ordered record literal.
+The callee may update its own copy, even when the caller passes a
+constant or passes the same value twice. See [arguments.tw](../../examples/arguments.tw).
+
+The source signature retains one nominal type ID per parameter. The
+Wasm signature counts i32 leaves in declaration order, descending into
+each nested field before proceeding to its sibling. A frame base, when
+needed, follows the last leaf. It has no source parameter. The compiler
+checks the source type before accepting an argument. This also applies
+to a record with only one field. Inline literals share the growable
+expression stack so nesting a call inside a field preserves outer calls.
+
+This representation trades stack and signature space for independent
+copies without temporary linear memory. Very wide records can exceed
+the target's parameter or stack capacity. Array and view parameters
+and record results remain open. See [link conventions](MEMORY.md#cross-unit-value-abi-v1)
+for calls across units.
+
+## Fixed arrays
 
 `arrayType` interns a pair of full-width values, the unit-local element
 ID and a positive count. Shape IDs start after the last record field.
@@ -35,7 +56,7 @@ The parser completes all record declarations before interning arrays.
 base independently. Equal byte sizes alone do not imply compatibility.
 Nested arrays and arrays in records still need recursive storage semantics.
 
-### Checked bootstrap layout
+## Checked bootstrap layout
 
 | Value | Local slots | Layout in bytes |
 | --- | --- | --- |
@@ -170,7 +191,7 @@ information, diagnose that before linking.
    overlapping assignments before committing writes.
 3. Extend frame ownership to cross-unit calls and host reentry. Preserve
    disjoint lifetimes, trap recovery and checked raw access.
-4. Specify structure parameters and results across units before enabling
+4. Complete structure results and generated interfaces across units before enabling
    methods. Test a returned modified copy, an incompatible layout and a
    nested receiver with a side effect. Associated functions get static
    resolution. The receiver must evaluate once. Prefer composition.
