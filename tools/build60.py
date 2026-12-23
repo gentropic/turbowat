@@ -25,11 +25,11 @@ def frontend(profile='view59'):
     return text[:start]+helper+views
 
 
-def units(text):
+def units(text, module_start='patch'):
     # Only for this generated source, which has top-level definitions in
     # dependency order. Imports are derived once on the staging host.
     starts = {'refill':'STREAM', 'digit':'LEX', 'emitCall':'EXPR',
-              'symbol':'STMT', 'patch':'MODULE'}
+              'symbol':'STMT', module_start:'MODULE'}
     matches = list(re.finditer(r'^(?:export )?fn (\w+)\([^\n]*?-> i32',text,re.M))
     names = [m[1] for m in matches]
     if names[:2]!=['refill','write'] or names[-1]!='run' or len(set(names))!=len(names):

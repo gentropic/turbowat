@@ -16,7 +16,7 @@ STACK = 1024
 def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False,
            application_tools=False, objects=False, named=False, packed=False, wide=False,
            segmented=False, incremental=False, elf_profile=None, slice54=False, timed57=False,
-           compact58=False):
+           compact58=False, phases64=False, paged64=False):
     imports = application_tools and tool == 'C'
     if imports:
         if small_code or budget != 3:
@@ -85,6 +85,14 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
             if tool!='E' or speed_output:
                 raise ValueError('E58 compact loads require the recovery emitter')
             opts.extend(['--defsym', 'compact58=1'])
+        if phases64:
+            if not (imports and packed and wide and named):
+                raise ValueError('E64 needs the E45 compiler ABI')
+            opts.extend(['-I',ROOT/'src/adapters','--defsym','records=1','--defsym','phases64=1'])
+            code_bytes = 16896
+            if paged64:
+                opts.extend(['--defsym','paged=1'])
+                base,data_bytes = 1472,1632
         for name, value in [('tool', ord(tool)), ('base', base), ('slot', slot),
                             ('capacity', code_bytes)]:
             opts.extend(['--defsym', f'{name}={value}'])

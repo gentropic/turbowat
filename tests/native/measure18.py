@@ -20,7 +20,7 @@ PAGE = 4096
 
 def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trace=False,
            dos=6, fail_create=False, application=False, code_bytes=None, overlay=None,
-           count_instructions=False, record_io=None):
+           count_instructions=False, record_io=None, phases=False):
     """The DOS shim supplies files only. The 8086 adapter does all buffering."""
     header = struct.unpack_from('<14H', exe)
     host = exe[32:]
@@ -57,6 +57,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     made_dir = False
     files = {}
     loads = []
+    images = []
 
     def stack_write(cpu, access, addr, size, value, unused):
         nonlocal low
@@ -87,9 +88,16 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             return
         if op == 0x3d:
             name = ('AW' if application else 'TW')+key+'.BIN'
+            if phases:
+                name = ('GEN.BIN','FIN.BIN')[len(images)]
+                images.append(name)
+                assert 5 not in files
             assert bytes(cpu.mem_read(p,8)) == name.encode()+b'\0'
-            files[5] = opened.enter_context((folder/name).open('rb', buffering=0))
-            result = 5
+            if phases and not (folder/name).exists():
+                result,error = 2,True
+            else:
+                files[5] = opened.enter_context((folder/name).open('rb', buffering=0))
+                result = 5
         elif op == 0x30:
             version_queries += 1
             result = dos | (11<<8)
@@ -125,7 +133,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
         elif op == 0x42:
             if bx == 6 and record_io is not None:
                 record_io['seeks'] += 1
-            if bx == 0 and ax == 0x4202:
+            if bx == 0 and ax == 0x4202 and not phases:
                 cpu.mem_protect(start, DATA-start, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
             if bx == 5:
                 assert overlay and ax == 0x4200 and cx == 0
@@ -134,7 +142,11 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             cpu.reg_write(reg.UC_X86_REG_DX, result>>16)
         elif op == 0x3f:
             if bx == 5:
-                if overlay:
+                if phases:
+                    assert p == code+len(host)+files[5].tell() and p+cx == DATA
+                    if not files[5].tell():
+                        cpu.ctl_remove_cache(p, DATA)
+                elif overlay:
                     base = code+len(host)
                     if loads:
                         offset = loads[-1]
@@ -197,6 +209,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                 loader=len(host), code=raw, slot=capacity, psp=256,
                 total=256+len(host)+reserve, scratch=scratch, output=dest.stat().st_size,
                 **({'loads':loads} if overlay else {}),
+                **({'images':images} if phases else {}),
                 **({'instructions':instructions} if count_instructions else {}))
 
 

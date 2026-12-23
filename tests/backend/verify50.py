@@ -19,6 +19,7 @@ def checked_filters(dos, tools, work):
         # printable ASCII, so compare the full sum before returning status.
         data = (b'import "platform" "read" fn read(p:i32,n:i32) -> i32\n' +
                 src.replace(b'view s = n',b'view s = read(4096,4)')
+                   .replace(b'view s = [65534,n]',b'view s = [65534,read(4096,4)]')
                    .replace(b'return 4',b'return load32(65536)!=266'))
         for tool in ('awc64','awe64','awp64'):
             data = subprocess.check_output([tools/tool],input=data,cwd=work,timeout=15)

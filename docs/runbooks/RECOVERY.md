@@ -16,8 +16,10 @@ Use trusted inputs. These tests execute native programs.
 | Can the compiler reload code during nested calls? | `tools/build61.py` | Use the [E61 tests](../experiments/E61.md#checks-and-cost) | Five identical Wasm modules in both overlay layouts |
 | Can the same compiler page its name pool? | `tools/build62.py` | Use the [E62 tests](../experiments/E62.md#reproduce) | Identical compiler image and Wasm with both adapters |
 | Do typed views fit the same process? | `tools/build63.py` | Use the [E63 tests](../experiments/E63.md#reproduce) | 14,720 bytes paged, 16,000 resident names and error 24 on type mismatch |
+| Can DOS link both phases and recover typed tools? | `tools/build64.py` | `recover64-dos`, `recover64-linux` | 37 DOS outputs and 22 Linux cross-build outputs |
 
-E60 builds the DOS frontend. Use E58 for the Linux cross-build.
+Use E64 for the two-phase DOS compiler and the matching typed Linux
+compiler. E60 and E58 remain available as separate baseline trials.
 The same filenames can represent different programs on different kits.
 Use a fresh work disk for each. A folder named `ref` always belongs on
 the development machine. Never copy reference outputs to the input disks.
@@ -40,6 +42,40 @@ summary. Neither command measures a booted 48 KiB machine.
 | Emitter helpers or near calls | `tests/backend/test_compact55.py` and `tests/backend/test_view59.py` |
 | Disk staging, bootstrap or loaders | `tests/backend/test_recovery50.py` and `tests/backend/test_recovery58.py` |
 | View syntax or proof invalidation | `tests/backend/test_slice54.py`, `tests/backend/test_checked56.py` and `tests/backend/test_view59.py` |
+
+## Recover the typed compiler
+
+Set up the [86Box launcher](86BOX.md#launch-and-verify), including native
+fast-forward, before starting the long trials. Run from the checkout.
+
+~~~sh
+uv run --locked python tools/build64.py
+uv run --locked python -m pytest -p no:faulthandler -qrs -s tests/backend/test_recovery64.py
+node tools/bench86.mjs pc recover64-dos 48
+node tools/bench86.mjs pc recover64-linux 48
+~~~
+
+Use the full mode names. The older `recover64` command still selects the
+E50 Linux trial. Each E64 command creates a fresh disk pair. Expect the
+native fast-forward message, BOOT, READY, DOS 2, 48 KiB installed and a
+23,504-byte largest block. Keep each printed verification path with its
+own trial. Substitute those paths in the commands below.
+
+~~~sh
+uv run --locked python tests/backend/verify64.py build/e64/dos/verified-...
+wsl.exe -d Ubuntu -- python3 tests/backend/verify50.py build/e64/linux/verified-...
+~~~
+
+On Linux use the second command starting at `python3`. The first verifier
+uses a larger DOSBox host for the two-page filters. The 48 KiB guest
+itself checks the typed COM programs. See [E64](../experiments/E64.md)
+for the coverage of each trial.
+
+If FIRST fails, check AWC and AWN against the six staged sources and
+the two link plans. SECOND recompiles those sources with GEN. Keep
+GEN.BIN and FIN.BIN together in the working directory. GEN and PAGE
+both need both files. PAGED repeats LEX with the disk-backed name store.
+RAN follows checks for compiler status 24, LEN exit 42 and TRAP exit 253.
 
 ## Boot the split compiler
 

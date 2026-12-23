@@ -63,6 +63,11 @@ start:
     push cs
     pop ds
     mov dx,offset filename
+    .ifdef phases64
+    call phase64
+    jmp loaded
+phase64:
+    .endif
     mov ax,0x3d00
     int 0x21
     jc bad_load
@@ -109,10 +114,26 @@ complete:
     mov word ptr [raw+7],refill-(raw+9)
     mov byte ptr [raw+45],0xe9
     mov word ptr [raw+46],write-(raw+48)
+    .ifdef phases64
+    ret
+    .else
     jmp loaded
+    .endif
 bad_load:
+    .ifdef phases64
+    cmp byte ptr cs:[second64],0
+    je 1f
+    pop ax
+    pop ds
+    jmp failed
+1:
+    .endif
     mov ax,0x4cfe
     int 0x21
+    .ifdef phases64
+second64: .byte 0
+tail64: .asciz "FIN.BIN"
+    .endif
 filename:
     .ifdef system_drive
     .ascii "A:\\"
@@ -234,6 +255,23 @@ opened:
     pop ax
     .endif
     call raw
+    .ifdef phases64
+    // The parser has returned. No return IP points into the old image.
+    // Retain DS, the name cache and the body spool for prefix emission.
+    or dx,dx
+    jnz 1f
+    push ds
+    push cs
+    pop ds
+    inc byte ptr [second64]
+    mov dx,offset tail64
+    call phase64
+    pop ds
+    xor ax,ax
+    cwd
+    call raw
+1:
+    .endif
     .ifdef timed57
     push ax
     push dx

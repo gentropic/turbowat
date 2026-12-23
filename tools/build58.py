@@ -28,7 +28,7 @@ def emitter():
     return text.encode()
 
 
-def build(folder,*,split=None):
+def build(folder,*,split=None,linux_frontend=None,dos_builder=dos):
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
         base, app, checked = work/'seed', work/'project', work/'filters'
@@ -42,7 +42,7 @@ def build(folder,*,split=None):
             if stage('slice54.js',src)!=reference.read_bytes():
                 raise ValueError(f'Selector changed when renaming scan in {path.name}')
             path.write_bytes(src)
-        for name,src in [('awc64',source('frontend(true,false)','slice54')),
+        for name,src in [('awc64',linux_frontend or source('frontend(true,false)','slice54')),
                          ('awe64',guards('emit64',text=(tools/'awe64.tw').read_text()))]:
             wasm = stage('twc.js',src,ROOT/'bootstrap/module.wasm')
             raw = stage('emit64.js',wasm,tools/'filters/emit64.wasm')
@@ -65,7 +65,7 @@ def build(folder,*,split=None):
         (app/'AWC.TW').write_bytes(src)
         (app/'AWC.WAS').write_bytes(stage('twc.js',src))
         (app/'AWC.BIN').write_bytes((checked/'A/AWC.BIN').read_bytes())
-        dos(Trial(folder/'dos'),base,app,checked=checked,split=split)
+        dos_builder(Trial(folder/'dos'),base,app,checked=checked,split=split)
 
 
 if __name__=='__main__':

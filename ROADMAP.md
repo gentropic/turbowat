@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E63](docs/experiments/E63.md) distinguishes scalar locals from byte views.** Keep [E60](docs/experiments/E60.md) as the DOS recovery baseline, [E58](docs/experiments/E58.md) for Linux cross-builds and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
+**[E64](docs/experiments/E64.md) recovers typed views on the 48 KiB PC.** Keep [E60](docs/experiments/E60.md), [E58](docs/experiments/E58.md) and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -87,11 +87,14 @@ all five modules. Measure floppy latency before choosing the recovery layout.
 adapters reject incompatible assignments and reproduce the compiler.
 The extra 410 native bytes fit in the existing overlay window.
 
-### Proposed sequence
+### E64 · Recovery
 
-| Experiment | Question to answer |
-| --- | --- |
-| E64 · Recovery | Rebuild the expanded frontend on the 48 KiB PC and rerun the Linux cross-build. |
+The [two-phase compiler](docs/experiments/E64.md) swaps code once after
+parsing. The PC linked and reproduced both phases from source, ran typed
+programs and cross-built six Linux tools. All 59 outputs matched. The
+parser has 344 usable bytes left in its code slot.
+
+### Next language work
 
 Treat a 1.44 MB development disk as a distribution goal. Preserve the two
 360 KiB recovery disks and use a modern workstation for everyday development.

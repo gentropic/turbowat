@@ -10,7 +10,7 @@ TurboWAT is an experimental systems language and compiler suite built around tha
 
 [E58](docs/experiments/E58.md) repeated both builds with checked byte views. The PC produced 57 verified files. On DOS and Linux the resulting programs summed four bytes across a 64 KiB boundary and trapped an out-of-view read.
 
-[E63](docs/experiments/E63.md) adds typed byte views and explicit `s.len` to the experimental compiler. Its DOS process still fits in 14,720 bytes using [overlays](docs/experiments/E61.md) and a [128-byte name cache](docs/experiments/E62.md). [E60](docs/experiments/E60.md) remains the resident recovery build. Start with the [recovery runbook](docs/runbooks/RECOVERY.md) to rebuild it, or the [86Box runbook](docs/runbooks/86BOX.md) to measure it on a small PC.
+[E64](docs/experiments/E64.md) recovered the [typed view compiler](docs/experiments/E63.md) on a 48 KiB PC. DOS linked two phases, rebuilt both byte for byte and ran checked programs. A separate disk pair produced six Linux x86-64 tools. Start with the [recovery runbook](docs/runbooks/RECOVERY.md) to repeat the builds, or the [86Box runbook](docs/runbooks/86BOX.md) for machine setup.
 
 ## Try it offline
 
