@@ -1,6 +1,6 @@
 # TurboWAT language design draft 0.8
 
-**Review draft based on E01–E54.** This document records language direction.
+**Review draft based on E01–E55.** This document records language direction.
 It introduces no new compiler mode. The [0.7 bootstrap draft](TurboWAT-0.7.md)
 remains available for recovery, including its own unimplemented proposals.
 The [E51 charter](../experiments/E51.md) supplies the design criteria.
@@ -80,7 +80,9 @@ packed name budget are implementation limits.
 The [E54 fixture](../../tests/fixtures/sum54.tw) uses `view s = n`,
 `scan i,s` and `total += s[i]`. The programmer increments the index.
 These spellings are local to the experiment. Its DOS process needs 25,456
-bytes against 23,504 available in E50. Keep the recovery path independent.
+bytes against 23,504 available in E50. [E55](../experiments/E55.md) reduced
+the process to 23,408 bytes with a separate 8086 emitter. The recovery
+path remains independent.
 
 ## 3. Profiles and portability
 
@@ -349,7 +351,7 @@ stack and time. Keep the baseline single-pass for fixed resource limits.
 
 | Next decision | Evidence required |
 | --- | --- |
-| Fit the slice experiment | E55 should preserve E54 output, measure the full DOS process and retain recovery limits. |
+| Promote the slice experiment | Preserve E55's measured fit and check the entire recovery chain with the new operations. |
 | Adopt named calls | Compare explicit and defaulted calls byte for byte. Change an imported default and rebuild affected callers. |
 | Adopt receiver syntax | Check collisions, receiver side effects, chained results and exact agreement with direct calls. |
 | Adopt multiple results | Test mixed result types, mismatched arity, native stack restoration and independent Wasm execution. |

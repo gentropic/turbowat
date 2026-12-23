@@ -31,7 +31,7 @@ const packed = wide || ['packed','packed-run'].includes(order);
 const named = packed || ['exports','exports-run'].includes(order);
 const direct = named || ['files','files-run','files-big'].includes(order);
 const link = direct || order==='link' || order==='link-run' || order==='link-big';
-const app = link || input || order==='write' || order==='write-run';
+const app = link || input || order==='write' || order==='write-run' || order==='compact55';
 const dual = recovery || app || order==='dual';
 const tight = dual || cross || order==='dos2-17';
 const dos2 = speed || tight || order==='dos2' || order==='probe2';
@@ -46,7 +46,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | compact55 KiB | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -116,6 +116,14 @@ if (small) {
             files.push({name:stem+'.COM',data:read(bench+stem+'.COM')});
             batch.push(stem+' >'+stem+'.DAT','if errorlevel 1 goto fail');
         }
+    } else if (order==='compact55') {
+        for (const name of ['TWE.EXE','AWC.EXE'])
+            files.push({name,data:read('build/e55/'+name)});
+        for (const name of ['TWE.BIN','AWC.WAS','SUM.TW'])
+            work.push({name,data:read('build/e55/'+name)});
+        batch.push('B:','A:TWE <AWC.WAS >AWC.BIN','if errorlevel 1 goto fail',
+                   'TICK AWC','A:AWC <SUM.TW >SUM.WAS','if errorlevel 1 goto fail');
+        for (const name of ['AWC.BIN','SUM.WAS']) outputs.push([name,'build/e55/'+name]);
     } else if (recovery) {
         const dir = 'build/e50/'+recovery+'/';
         const manifest = JSON.parse(read(dir+'files.json'));
@@ -478,7 +486,7 @@ if (speed) {
     }
     fs.writeFileSync(path.join(root,bench,machine+(reverse?'-reverse':'')+'.json'),JSON.stringify(cases,null,2)+'\n');
 } else if (bootstrap || (small && !probe)) {
-    const points = recovery ? stamps.slice(1,-1) : incremental ? ['READY','COLD','END'] : app ? ['READY','END'] : cross ? ['READY','NEWE','NEWP','UPPER','TWC','TWE64','TWP64','END']
+    const points = order==='compact55' ? ['READY','AWC','END'] : recovery ? stamps.slice(1,-1) : incremental ? ['READY','COLD','END'] : app ? ['READY','END'] : cross ? ['READY','NEWE','NEWP','UPPER','TWC','TWE64','TWP64','END']
                          : [small?'READY':'BOOT','NEWC','NEWE','NEWP','END'];
     for (const [i,point] of points.entries()) {
         if (!i) continue;

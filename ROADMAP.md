@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E54](docs/experiments/E54.md) reuses loop bounds in an experimental streaming frontend.** Keep both [E50](docs/experiments/E50.md) recovery disk pairs as a regression test for language, native output and build-tool changes.
+**[E55](docs/experiments/E55.md) fits the experimental slice compiler on the 48 KiB PC.** Keep both [E50](docs/experiments/E50.md) recovery disk pairs as a regression test for language, native output and build-tool changes.
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -38,7 +38,9 @@ The language branch runs through E43–E45, native output through E46–E47, and
 
 [One index and view pair](docs/experiments/E54.md) uses two existing workspace bytes and no extra state per nested loop. The experimental DOS compiler with slice syntax needs a 20 KiB code slot. E45 remains the recovery compiler.
 
-**Proposed E55.** [Shrink the experimental compiler](docs/experiments/E54.md#e55-proposal) while keeping the same application output and recovery budgets.
+### E55 · Shared 8086 local loads
+
+[A separate dense emitter](docs/experiments/E55.md) reduced the E54 compiler to 17,783 bytes. A 48 KiB PC translated the compiler from Wasm and reproduced the 144-byte sum module. The full recovery procedure still uses E45.
 
 ### Memory64
 
