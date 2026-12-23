@@ -4,7 +4,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 ## Development plan
 
-**[E50](docs/experiments/E50.md) completes the recovery rehearsal.** Keep the two disk pairs as a regression test for language, native output and build-tool changes. The proposed next step is the [E51 language charter](#e51--language-charter).
+**[E51](docs/experiments/E51.md) establishes the language charter.** Keep both [E50](docs/experiments/E50.md) recovery disk pairs as a regression test for language, native output and build-tool changes.
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -20,11 +20,11 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The language branch runs through E43–E45, native output through E46–E47, and build tooling through E48–E49. Keep the original dense distribution and the E41 link stream available as comparison points.
 
-### E51 · Language charter
+### E51 · Language charter and checked slices
 
-Proposed design milestone. Turn the design principles into criteria for accepting language features. Keep BOOT1 as the small recovery profile. Sketch Systems and Scientific profiles with SIMD available to both. Distinguish explicit Wasm SIMD requirements from a native backend's ability to vectorize ordinary scalar code.
+[The charter](docs/experiments/E51.md) sets out BOOT1, Systems and Scientific profiles, value semantics, arena lifetimes and feature acceptance tests. A checked four-byte view added 117 bytes on 8086 using existing operations. The compiler syntax is unchanged.
 
-Work through a checked slice as an example. Show what the compiler can prove, what checks remain in standard Wasm and what each costs on a small host. Specify how to compare behaviour in an independent engine and native builds with equivalent imports. Use the example to choose the first implementation experiment.
+**Proposed E52.** [Try a compact bounds check](docs/experiments/E51.md#e52-proposal--a-compact-bounds-check) for dynamic lengths using an unsigned comparison and a direct Wasm trap. Measure both the emitters and the programs they generate.
 
 ### Wasm custom sections
 
