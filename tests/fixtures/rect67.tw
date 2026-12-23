@@ -1,0 +1,9 @@
+struct Point { x: i32, y: i32 }
+struct Rect { origin: Point, size: Point }
+
+export fn run(n:i32) -> i32 {
+    let r = Rect { origin: Point { x: n, y: 7 }, size: Point { x: 3, y: 4 } }
+    let copy = r
+    copy.origin.x = copy.origin.x+1
+    return r.origin.x*100+copy.origin.x*10+copy.origin.y
+}

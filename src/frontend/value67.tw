@@ -1,0 +1,73 @@
+// Emit all leaves before any local.set. A literal pushes its current
+// field index. A copy emits the selected consecutive scalar locals.
+// src is nonnegative when binding already consumed an inferred path.
+fn record67(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
+    const width = load8(1241+t)
+    let top = 1268
+    let field = 0
+    let j = 0
+    let q = 0
+    let z = 0
+    let next = 0
+    let done = 0
+    while !done & ok() {
+        next = 0
+        if t {
+            if src<0 {
+                p = skip(p,end)
+                q = word(p,end)
+                src = lookup(p,q)
+                if src>=0 {
+                    p = path67(q,end,src)
+                    if load8(958)!=t { z = fail(24) }
+                    src = load8(957)
+                }
+            }
+            if src>=0 {
+                j = 0
+                while (j<load8(1241+t)) & ok() {
+                    z = emitLocal(src+j)
+                    j = j+1
+                }
+                src = -1
+            } else {
+                if member65(p,q,0)!=t { z = fail(24) }
+                p = need(q,end,123)
+                // Earlier types only. Each level costs at least two tags.
+                store8(top,t+1)
+                top = top+1
+                next = 1
+            }
+        } else {
+            p = parse(p,end,44+81*(load8(930+field)>>7))
+        }
+        while (top>1268) & !next & ok() {
+            field = load8(top-1)
+            if load8(930+field)>=128 {
+                p = need(p,end,125)
+                top = top-1
+            } else {
+                p = need(p,end,44)
+                store8(top-1,field+1)
+                next = 1
+            }
+        }
+        done = top==1268
+        if next & ok() {
+            field = load8(top-1)
+            p = skip(p,end)
+            q = word(p,end)
+            if find(p,q,2864-32*(field-2),1)!=0 { z = fail(24) }
+            p = need(q,end,58)
+            t = load8(930+field)&127
+        }
+    }
+    j = width
+    while (j>1) & ok() {
+        j = j-1
+        z = put(33)
+        z = put(i+j)
+        store8(32+32*(i+j),32)
+    }
+    return p
+}

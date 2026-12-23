@@ -1,0 +1,25 @@
+// Resolve one field at a time. Return the cursor and leave the
+// first scalar slot and nominal kind in two scratch bytes.
+fn path67(p:i32,end:i32,i:i32) -> i32 {
+    let t = load8(864+i)
+    let q = 0
+    let k = 0
+    let z = 0
+    while (peek(p,end)==46) & ok() {
+        q = word(p+1,end)
+        if t<3 { z = fail(24) }
+        else {
+            k = member65(p+1,q,t)
+            if k<0 { z = fail(24) }
+            else {
+                k = k+t+1
+                i = i+load8(1241+k)
+                t = load8(930+k)&127
+            }
+        }
+        p = q
+    }
+    store8(957,i)
+    store8(958,t)
+    return p
+}

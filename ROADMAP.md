@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E66](docs/experiments/E66.md) fits the E65 structure compiler back into the E64 slot.** [E64](docs/experiments/E64.md) remains the complete recovery baseline. Keep [E60](docs/experiments/E60.md), [E58](docs/experiments/E58.md) and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
+**[E67](docs/experiments/E67.md) adds nested local structures.** [E64](docs/experiments/E64.md) remains the complete recovery baseline. Keep [E60](docs/experiments/E60.md), [E58](docs/experiments/E58.md) and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -108,16 +108,21 @@ The [near linker](docs/experiments/E66.md) reduced GEN from 19,332 to
 16,896-byte slot as a regression test. The E65 slot allows 2,785 more
 bytes of parser code when the next language feature needs them.
 
+### E67 · Nested structures
+
+The [rectangle](tests/fixtures/rect67.tw) ran on the 48 KiB PC. The
+parser uses 17,694 bytes with 1,761 usable bytes left in the E65 slot.
+
 ### Next language work
 
 Treat a 1.44 MB development disk as a distribution goal. Preserve the two
 360 KiB recovery disks and use a modern workstation for everyday development.
 
-Use E66 as the starting point for the next language experiment.
+Build on E67 for fixed arrays and iteration.
 Track the following [0.8 language goals](docs/language/TurboWAT-0.8.md)
 individually. Check each off when the compiler and tests demonstrate it.
 
-- [ ] Nested structures. Copy a rectangle containing two points, update
+- [x] Nested structures. Copy a rectangle containing two points, update
   `copy.origin.x` and verify the original is unchanged.
 - [ ] Fixed arrays and iteration. Traverse a `[4]Point`, check independent
   copies and reject or trap an out-of-bounds index.

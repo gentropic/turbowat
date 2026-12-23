@@ -76,12 +76,12 @@ def frontend():
     return text
 
 
-def build(folder,*,source=linker,capacity=CAPACITY,prepare=None):
+def build(folder,*,source=linker,capacity=CAPACITY,prepare=None,language=frontend,fixture='point65'):
     folder = folder.resolve()
     folder.mkdir(parents=True,exist_ok=True)
     awn = folder/'AWN.WAS'
     awn.write_bytes(stage('twc.js',source(),ROOT/'bootstrap/module.wasm'))
-    for name,modules in zip(('GEN','FIN'),phases(frontend())):
+    for name,modules in zip(('GEN','FIN'),phases(language())):
         plan = ('\r\n'.join(modules)+'\r\n').encode()
         (folder/(name+'.LST')).write_bytes(plan)
         for unit,src in modules.items():
@@ -92,10 +92,10 @@ def build(folder,*,source=linker,capacity=CAPACITY,prepare=None):
             raise ValueError('Phase exceeds compiler slot')
         (folder/(name+'.BIN')).write_bytes(raw)
     (folder/'PAGE.EXE').write_bytes(compiler(True,phase_bytes=capacity))
-    smoke(folder,prepare)
+    smoke(folder,prepare,fixture)
 
 
-def smoke(folder,prepare):
+def smoke(folder,prepare,fixture):
     # A staged application trial. Full recovery remains a separate test.
     t = Trial(folder/'dos')
     for name in (('PAGE.EXE',) if prepare else ('PAGE.EXE','GEN.BIN','FIN.BIN')):
@@ -105,9 +105,9 @@ def smoke(folder,prepare):
     # COM entry supplies n=1, calls the register-only fixture and exits.
     stub = bytes.fromhex('b80100 31d2 e80400 b44c cd21')
     t.put('A','RUN.STB',stub)
-    src = (ROOT/'tests/fixtures/point65.tw').read_bytes()
+    src = (ROOT/f'tests/fixtures/{fixture}.tw').read_bytes()
     t.put('B','POINT.TW',src)
-    t.put('B','BAD.TW',src.replace(b'q.x =',b'q.z ='))
+    t.put('B','BAD.TW',src.replace(b'.x =',b'.z =',1))
     wasm = stage('struct65.js',src,'1',folder)
     raw = stage('emit86.js',wasm,'-Oz')
     for ext,data in [('WAS',wasm),('BIN',raw),('COM',stub+raw)]:

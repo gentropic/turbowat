@@ -16,6 +16,8 @@ TurboWAT is an experimental systems language and compiler suite built around tha
 
 [E66](docs/experiments/E66.md) reduces the DOS compiler's memory requirement from 23,296 to 20,736 bytes. The 48 KiB PC linked both compiler phases and ran Point.
 
+[E67](docs/experiments/E67.md) adds nested local structures. The 48 KiB PC compiled and ran a [rectangle copy](tests/fixtures/rect67.tw) with the larger E65 slot.
+
 ## Try it offline
 
 Open [the compiler](web/TurboWAT-E05.html) from a local checkout. Choose **Rebuild compiler** to compile the embedded source twice and compare each generation with the original. Edit a program, run it and save the resulting Wasm.

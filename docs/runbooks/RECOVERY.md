@@ -19,6 +19,7 @@ Use trusted inputs. These tests execute native programs.
 | Can DOS link both phases and recover typed tools? | `tools/build64.py` | `recover64-dos`, `recover64-linux` | 37 DOS outputs and 22 Linux cross-build outputs |
 | Can DOS compile and run local structures? | `tools/build65.py` | `struct65` | [Staged compiler](../experiments/E65.md#reproduce), error 24 for an unknown field, three matching outputs and exit 127 |
 | Can DOS link the smaller structure compiler and run Point? | `tools/build66.py` | `compact66` | [Staged linker and objects](../experiments/E66.md#reproduce), both phase images and three Point outputs match, exit 127 |
+| Can DOS compile and run nested structures? | `tools/build67.py` | `nested67` | [Rectangle trial](../experiments/E67.md#reproduce), five outputs match, invalid field status 24 and exit 127 |
 
 Use E64 for the two-phase DOS compiler and the matching typed Linux
 compiler. E60 and E58 remain available as separate baseline trials.
