@@ -185,7 +185,15 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     p = need(p,end,45)
     if ok() {
         if peek(p,end)!=62 { ignore = fail(9) }
-        else { p = take(p+1,end,7) }
+        else {
+            p = typeName(skip(p+1,end),end)
+            t = pathType()
+            if t<0 { ignore = fail(9) }
+            // A private result offset is meaningful only in this unit.
+            if (pub!=0) & (t!=0) { ignore = fail(30) }
+            if pub!=2 { ignore = save(f,36,t) }
+            store32(928,t)
+        }
     }
     if pub!=2 {
         p = need(p,end,123)

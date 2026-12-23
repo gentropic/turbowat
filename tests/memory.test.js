@@ -120,6 +120,25 @@ test('generated interfaces retain source arguments, private IDs and import alias
     ]) assert.throws(()=>link({main:make('main',source),geometry}),message);
 });
 
+test('private results survive sibling calls and stay out of the public signature',()=>{
+    for (const kind of ['memory','memory64']) {
+        const source = kind+' 2 frames 256 struct P { x:i32 } '+
+            'fn make(n:i32)->P { return P { x:n } } '+
+            'fn add(a:P,b:P)->i32 { return a.x+b.x } '+
+            program('return add(make(n),make(n+2))');
+        let run;
+        if (kind==='memory64') {
+            run = instantiate(source).run;
+        } else {
+            const main = compileUnit('main',Buffer.from(source),modules,1);
+            assert.equal(main.interface.exports.length,1);
+            run = link({main}).main.run;
+        }
+        assert.equal(run(20),42);
+        assert.equal(run(0),2);
+    }
+});
+
 test('generated graphs reject stale, mixed or contradictory interfaces',()=>{
     const src = Buffer.from('struct P { x:i32 } export fn run(p:P)->i32 { return p.x }');
     const unit = ()=>compileUnit('main',src,modules);

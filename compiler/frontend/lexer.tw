@@ -216,6 +216,13 @@ export fn functionIndex(p:i32,q:i32) -> i32 {
     return found
 }
 
+// Column 36 holds an import span only on imported functions.
+export fn resultType(f:i32) -> i32 {
+    let t = 0
+    if f>=load32(1280) { t = get(f,36) }
+    return t
+}
+
 // Record IDs grow upward and array IDs downward. Their backing columns
 // are independent, so interning a shape cannot split a field list.
 export fn resetTypes() -> i32 {

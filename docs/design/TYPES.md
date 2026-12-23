@@ -44,10 +44,28 @@ expression stack so nesting a call inside a field preserves outer calls.
 The callee copies incoming leaves into its own frame for memory-backed
 parameters. This keeps writes private but still costs a Wasm parameter
 per leaf. Wide arguments can exhaust the engine's signature or stack
-capacity. View parameters and aggregate results remain open.
+capacity. View parameters remain open.
 See [link conventions](MEMORY.md#cross-unit-value-abi-v1) for calls across units.
 The [ABI v1 draft](ABI.md#physical-forms) proposes a two-offset entry
 for wide values and result tuples.
+
+## Private aggregate results
+
+A private function can return a record or fixed array by value. The
+declared type must match the record identity and every array dimension.
+Use the result in a binding, assignment, literal, argument or another
+return. Bind it to a name before selecting a field or indexing it.
+See [returns.tw](../../examples/returns.tw) for a complete example.
+
+The callee returns one internal byte offset. It can forward a nested
+call's result or point into its own storage. Literals and scalarized
+records need a private result slot. The caller copies the value or loads
+its leaves before another call can reuse that space. Thus `p = swap(p)`
+reads the old value and only replaces it after the call succeeds.
+Use `frames` for distinct storage on recursive calls.
+
+The offset never becomes a source-level pointer. Imports and exports
+still require an i32 result. Separate memories need an explicit transfer.
 
 ## Fixed arrays
 

@@ -314,6 +314,77 @@ def test_area32_physical_call(tools,tmp_path):
     execute(tools,tmp_path,src,[(5,2423),(0,1923)])
 
 
+@pytest.mark.parametrize('frames',[False,True])
+def test_aggregate_returns(tools,tmp_path,frames):
+    src = (ROOT/'examples/returns.tw').read_bytes()
+    if not frames:
+        src = src.split(b'\n',1)[1]
+    execute(tools,tmp_path,src,[(20,42),(0,2)])
+    streamed = stream_image(tools,tmp_path,(tmp_path/'OUT.WAS').read_bytes())
+    assert xt(streamed,20,ZERO)[0]==42
+
+
+def test_recursive_array_return(tools,tmp_path):
+    src = b'''frames 32
+        fn descend(n:i32)->[2]i32 {
+            let a:[2]i32=[1,2]
+            if n { a=descend(n-1) a[0]=a[0]+1 }
+            return a
+        }
+        export fn run(n:i32)->i32 {
+            let x=descend(n)
+            return x[0]+x[1]
+        }'''
+    execute(tools,tmp_path,src,[(0,3),(2,5),(3,TRAP)])
+
+
+def test_wide_array_return(tools,tmp_path):
+    # Caller and callee each own 64 KiB. Returning the callee's own
+    # completed array needs no third copy or signature expansion.
+    src = b'''frames 131072
+        fn make(n:i32)->[16384]i32 {
+            let a:[16384]i32=[]
+            a[16383]=n
+            return a
+        }
+        export fn run(n:i32)->i32 { let b=make(n) return b[16383] }'''
+    wasm = compile_all(tools,tmp_path,src)
+    dos,linux = images(tools[0],wasm)
+    expected = host(js(tmp_path/'OUT.WAS'),42,ZERO)
+    assert expected[0]==42
+    assert xt(dos,42,ZERO)==expected
+    assert run64(linux,42,ZERO,limit=3000000)==expected
+
+
+def test_return_trap_preserves_destination(tools,tmp_path):
+    src = b'''frames
+        fn make(n:i32)->[2]i32 {
+            let a:[1]i32=[7]
+            return [42,a[n]]
+        }
+        export fn run(n:i32)->i32 {
+            let dst:[2]i32=[1,2]
+            dst=make(n)
+            return dst[0]+dst[1]
+        }'''
+    execute(tools,tmp_path,src,[(0,49),(1,TRAP)])
+    _,mem = host(js(tmp_path/'OUT.WAS')+['--unreachable'],1,ZERO)
+    assert struct.unpack_from('<2I',mem)==(1,2)
+
+
+@pytest.mark.parametrize('decl,status',[
+    (b'fn f()->P { return Q { x:0 } }',24),
+    (b'fn f()->P { return P { x:0 } } fn g()->i32 { return f() }',24),
+    (b'fn f()->P { return P { x:0 } } fn g()->Q { return f() }',24),
+    (b'fn f()->[2]i32 { return [] } fn g()->[1][2]i32 { return f() }',24),
+    (b'export fn f()->P { return P { x:0 } }',30),
+    (b'import "M" "f" fn f()->[1]i32',30),
+])
+def test_reject_aggregate_results(tools,tmp_path,decl,status):
+    compile_all(tools,tmp_path,b'struct P { x:i32 } struct Q { x:i32 } '+
+                decl+b' '+program(b'return n'),status)
+
+
 def test_polygons(tools,tmp_path):
     src = (ROOT/'examples/polygons.tw').read_bytes()
     wasm = compile_all(tools,tmp_path,src)

@@ -7,7 +7,9 @@ when publishing the interface. An optimizer may change it behind that
 boundary. A consumer never has to guess a size threshold.
 
 **Status.** The compiler currently flattens source arguments and emits
-one i32 result. [Generated direct32 interfaces](#generated-direct32-interfaces)
+one physical i32 result. For [private aggregate results](TYPES.md#private-aggregate-results)
+that word is a temporary offset into the same memory. It cannot cross
+an interface. [Generated direct32 interfaces](#generated-direct32-interfaces)
 are available on the Node host. The [Node value bridge](MEMORY.md#cross-unit-value-abi-v1)
 supports explicit maps, private copies and a leading result destination.
 The [worked example](#worked-example) uses that bridge with handwritten
@@ -317,7 +319,7 @@ changing any register assignment.
 1. The Node host generates and checks direct interfaces before Wasm
    instantiation and 8086 linking. Port verification to the small host
    while retaining the existing bootstrap path.
-2. Generate area calls and record returns within a unit. Exercise aliasing,
+2. Extend private record and array returns to generated area calls. Exercise aliasing,
    a trap during result construction, nested calls and one-word-short
    storage. Compare the generated layout with the handwritten probe.
 3. Generate separate-unit wrappers. Check growth, reentry, repeated calls,

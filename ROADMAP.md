@@ -17,8 +17,10 @@ use three temporary locals per memory binding. The [ABI v1 draft](docs/design/AB
 and handwritten scene probe cover call layout and ownership.
 [Generated direct32 interfaces](docs/design/ABI.md#generated-direct32-interfaces)
 check nominal types on the Node host before Wasm instantiation and
-8086 linking. **Next up are aggregate results within a unit.** Test
-aliasing, failure and nested calls against the handwritten probe.
+8086 linking. [Private aggregate results](docs/design/TYPES.md#private-aggregate-results)
+now use a single temporary offset. **Next up is generated area32 calling
+code** for wide arguments and results. Compare it with the handwritten
+probe before publishing cross-unit wrappers.
 Keep small-host interface verification on the [implementation plan](docs/design/ABI.md#implementation-gates).
 
 Keep [Unladen WAT](docs/UNLADEN.md) running across all features. Track
@@ -55,7 +57,8 @@ individually. Check each off when the compiler and tests demonstrate it.
 - [x] Nested arrays and array fields. Update a vertex in a copied polygon,
   swap matrix rows and check each dimension independently.
 - [x] Pass records and fixed arrays by value. Check shape and copy independence.
-- [ ] Structure return values. Return a modified point across units and verify
+- [x] Return records and fixed arrays by value within a unit.
+- [ ] Return a modified point across units and verify
   the caller's original is unchanged.
 - [ ] Methods. Support associated functions and uniform function call
   syntax. Test that `p.shift(2, 3)` resolves to `Point.shift(p, 2, 3)`,
@@ -194,6 +197,11 @@ profile available for recovery.
 
 Start with WASI Preview 1 commands exporting `_start`. Build on the native
 output adapter to support `fd_write`, then add `fd_read` and `proc_exit`.
+Consider Preview 1 as a long-term compatibility target in both directions,
+emitting WASI modules and compiling existing binaries to native code.
+Track Preview 2, Preview 3, async support and future revisions. Explore
+WIT import and export plus Canonical ABI adapters at generated interface
+boundaries so the small host can remain independent of the Component Model.
 Track the Wasm features required by each fixture separately from the host
 calls it needs. Test binaries from other toolchains against a reference
 WASI runtime and publish supported features and resource limits per target.

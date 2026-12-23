@@ -1,0 +1,21 @@
+frames
+struct Point { x:i32, y:i32 }
+
+fn point(x:i32, y:i32) -> Point {
+    return Point { x:x, y:y }
+}
+
+fn swap(p:Point) -> Point {
+    return point(p.y,p.x)
+}
+
+fn endpoints(n:i32) -> [2]Point {
+    return [point(n,2),swap(point(n,3))]
+}
+
+export fn run(n:i32) -> i32 {
+    let line = endpoints(n)
+    let original = line[0]
+    line[0] = swap(line[0])
+    return original.x+line[0].x+line[1].y
+}

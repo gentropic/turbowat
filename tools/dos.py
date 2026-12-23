@@ -42,7 +42,9 @@ def partition(raw, bounds, calls):
     for i in range(1, len(bounds)-1):
         gates.append(f'unit{i}: .word {bounds[i]}, {bounds[i+1]-bounds[i]}')
     for p in calls:
-        target = p+3+struct.unpack_from('<h', raw, p+1)[0]
+        # A near call adds its displacement to the 16-bit IP, including
+        # the entry call when the final overlay starts beyond 32 KiB.
+        target = (p+3+struct.unpack_from('<h', raw, p+1)[0]) & 0xffff
         if raw[p] != 0xe8 or not 0 <= target < len(raw):
             raise ValueError('invalid call map')
         caller = bisect_right(bounds, p)-1

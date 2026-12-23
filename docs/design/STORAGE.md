@@ -16,7 +16,7 @@ column and a function ID in another.
 | Columns | Contents |
 | --- | --- |
 | 0–16 | Local source span, type, array base, immutability |
-| 20–52 | Function source span, arity, export flag, two import spans, signature index |
+| 20–52 | Function source span, arity, export flag, two import spans, signature index. Definitions reuse column 36 for the result type. |
 | 56–72 | Record or field span, count or field type, byte size or offset, memory flag on headers or final flag on fields |
 | 76–92 | Operator, remaining arguments, control kind, saved local count, dimension or literal stack |
 | 96–108 | Array element ID, array count, signature arity, call ID |
@@ -70,6 +70,16 @@ emit Wasm for programs larger than an 8086 can execute. A near native
 image and its stack still need to fit their respective segments.
 
 ## Measurements
+
+### Private aggregate results
+
+Relative to ad363d5, frontend Wasm grew from 21,570 to 22,497 bytes
+and AWC.BIN from 32,447 to 33,754 bytes. Near calls in the packer
+now wrap the computed instruction pointer to 16 bits. The 16,496-byte
+code slot, 1,776-byte loader, 256-byte PSP, 1,632 bytes of data and
+1,024-byte stack total 21,184 bytes. Compiling `returns.tw` under
+emulated DOS 2 used 524 stack bytes and 77 overlay loads to produce
+602 bytes of Wasm.
 
 ### Nested aggregates
 
