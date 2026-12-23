@@ -5,17 +5,32 @@ const {bind} = require('../../tools/refill');
 const plan = fs.readFileSync(0), width = Number(process.argv[3]);
 const wasm = bind(fs.readFileSync(process.argv[2]),['refill','write']);
 const out = Buffer.alloc(Number(process.argv[4] || 65535));
-let i=0, fd, count=0;
+let i=0, fd, cache, count=0;
+const incremental = process.argv[5]==='incremental';
 const opened = [];
 function refill(n) {
     if (n===-1) {
         assert.equal(fd,undefined);
         return i===plan.length ? -1 : plan[i++];
     }
+    if (incremental && n===-3) {
+        assert.equal(cache,undefined);
+        const file=mem.toString('ascii',2656,mem.indexOf(0,2656));
+        assert.match(file,/^[A-Z0-9_]{1,8}\.C49$/);
+        try { cache=fs.openSync(file,'r'); } catch { return -1; }
+        opened.push(file);
+        return 0;
+    }
+    if (incremental && n===-4) {
+        fs.closeSync(cache);
+        cache=undefined;
+        return 0;
+    }
+    if (incremental && n===-5) return fs.readSync(cache,mem,256,Math.min(256,width),null);
     if (n===0) {
         assert.equal(fd,undefined);
         const file = mem.toString('ascii',2656,mem.indexOf(0,2656));
-        assert.match(file,/^[A-Z0-9_]{1,8}\.WAS$/);
+        assert.match(file,incremental?/^[A-Z0-9_]{1,8}\.(TW|WAS)$/:/^[A-Z0-9_]{1,8}\.WAS$/);
         try { fd = fs.openSync(file,'r'); } catch { return -1; }
         opened.push(file);
         return 0;
@@ -40,6 +55,7 @@ const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(wasm),{plat
 const mem = Buffer.from(memory.buffer);
 [2656,2912,out.length].forEach((v,j)=>mem.writeUInt32LE(v,4*j));
 const size = run(0);
+assert.equal(cache,undefined);
 if (size<0) {
     if (fd!==undefined) fs.closeSync(fd);
     process.exitCode = -size;

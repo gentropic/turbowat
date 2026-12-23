@@ -90,6 +90,22 @@ refill:
     cmp edx,-4
     je patch_word
     .endif
+    .ifdef incremental
+    cmp edx,-3
+    je open_file
+    cmp edx,-4
+    je close_cache
+    cmp edx,-5
+    jne 1f
+    mov edi,[input+260]
+    mov esi,ram+256
+    mov edx,256
+    jmp read_bytes
+close_cache:
+    mov edi,[input+260]
+    jmp close_handle
+1:
+    .endif
     cmp edx,-1
     je list_byte
     cmp edx,-2
@@ -122,12 +138,26 @@ open_file:
     mov esi,0x20800                 # O_NOFOLLOW | O_NONBLOCK, read only
     syscall
     test eax,eax
+    .ifdef incremental
+    cmp eax,-2                    # ENOENT is a cache miss
+    je return_value
+    test eax,eax
     js io_error
+    cmp edx,-3
+    jne 1f
+    mov [input+260],eax
+    xor eax,eax
+    jmp return_value
+1:
+    .else
+    js io_error
+    .endif
     mov r15d,eax
     xor eax,eax
     jmp return_value
 close_file:
     mov edi,r15d
+close_handle:
     mov eax,3
     syscall
 return_value:

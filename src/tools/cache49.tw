@@ -1,0 +1,70 @@
+// E49. Name at 64, snapshot window at 256, file window at 2656.
+// refill(-3/-4/-5) opens, closes or reads the second stream.
+// The snapshot is the exact source followed by its compiled Wasm.
+// Require a NUL-free source and a NUL at the start of the object so
+// the split cannot move when both files change.
+fn openFile(n:i32,suffix:i32,request:i32) -> i32 {
+    store32(2656,load32(64))
+    store32(2660,load32(68))
+    store32(2656+n,suffix)
+    store8(2660+n,0)
+    return refill(request)==0
+}
+
+fn cachedByte() -> i32 {
+    let p = load32(32)
+    let b = -1
+    if p==load32(36) {
+        p = 256
+        store32(36,p+refill(-5))
+    }
+    if p<load32(36) {
+        b = load8(p)
+        p = p+1
+    }
+    store32(32,p)
+    return b
+}
+
+fn matches(source:i32) -> i32 {
+    let same = 1
+    let got = 1
+    let i = 0
+    let b = 0
+    let first = 1
+    while same & (got>0) {
+        got = refill(256)
+        i = 0
+        while same & (i<got) {
+            b = load8(2656+i)
+            same = b==cachedByte()
+            if (source & !b) | (!source & first & (b!=0)) { same = 0 }
+            first = 0
+            i = i+1
+        }
+    }
+    return same & !first & (got==0)
+}
+
+fn current(n:i32) -> i32 {
+    let same = 0
+    let z = 0
+    if openFile(n,0x57542e,0) {
+        if openFile(n,0x3934432e,-3) {
+            store32(32,0)
+            store32(36,0)
+            same = matches(1)
+            z = refill(-2)
+            if same {
+                same = openFile(n,0x5341572e,0)
+                if same {
+                    same = matches(0)
+                    if same { same = cachedByte()==-1 }
+                    z = refill(-2)
+                }
+            }
+            z = refill(-4)
+        } else { z = refill(-2) }
+    } else { store32(16,31) }
+    return same
+}

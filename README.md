@@ -91,6 +91,10 @@ With Node and GNU ELF binutils configured, run `uv run --locked python tools/bui
 
 Run `uv run --locked python tools/build43.py` to stage the [three-unit example](examples/exports/). The [E43 guide](docs/experiments/E43.md) shows how to call named functions across units on DOS and Linux and interpret linker errors.
 
+## Rebuild changed sources
+
+Run `uv run --locked python tools/build49.py` to stage [incremental MKWAT](docs/experiments/E49.md) on DOS and Linux. Regenerate the script before each build. MKWAT compares source and Wasm bytes with saved copies, skips unchanged compilations and always resolves imports again.
+
 ## Use precompiled libraries
 
 Run `uv run --locked python tools/build48.py` to stage [E48](docs/experiments/E48.md). List just `MAIN` in PROJECT.LST. The selector follows imports through precompiled Wasm files and writes the required modules to LINK.LST for DOS or Linux.

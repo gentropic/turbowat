@@ -7,18 +7,20 @@ from build42 import source
 from build46 import units
 
 
-def toolset(folder,libraries=False):
+def toolset(folder,libraries=False,incremental=False):
     compiler(folder,profile='indices45')
+    profile = 'incremental49' if incremental else 'library48' if libraries else 'files42'
     tools = [('AWL','L',source('linker()','segments47'),17408),
              ('AWP','P',source('packager()','segments47'),8192),
-             ('MKWAT','M',source('mkwat()','library48' if libraries else 'files42'),4096)]
+             ('MKWAT','M',source('mkwat()',profile),6144 if incremental else 4096)]
     if libraries:
         tools.append(('AWS','S',source('selector()','library48'),6144))
     for name,key,src,cap in tools:
         wasm = stage('twc.js',src,ROOT/'bootstrap/module.wasm')
         raw = stage('emit86.js',wasm,'-Oz')
-        exe = loader(key,4,system_drive=True,application_tools=True,objects=key in ('L','S'),
-                     named=key!='M',segmented=key in ('L','P'))
+        planner = incremental and key=='M'
+        exe = loader(key,4,system_drive=True,application_tools=True,objects=planner or key in ('L','S'),
+                     named=planner or key!='M',segmented=key in ('L','P'),incremental=planner)
         if len(raw)>=cap:
             raise ValueError(name+' exceeds code allocation')
         for ext,data in [('TW',src),('WAS',wasm),('BIN',raw),('EXE',exe)]:

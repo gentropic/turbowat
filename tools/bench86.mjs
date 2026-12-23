@@ -21,7 +21,8 @@ const args = order==='args' || order==='args-run';
 const tag = order==='tag' || order==='tag-run';
 const imports = tag || args || order==='imports' || order==='imports-run';
 const input = imports || ['read','read-run','keys','menu'].includes(order);
-const library = ['library','library-run'].includes(order);
+const incremental = ['incremental','incremental-run'].includes(order);
+const library = incremental || ['library','library-run'].includes(order);
 const segmented = library || ['segments','segments-run'].includes(order);
 const wide = segmented || ['indices','indices-run'].includes(order);
 const packed = wide || ['packed','packed-run'].includes(order);
@@ -43,7 +44,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -158,14 +159,14 @@ if (small) {
                    'A:AWP <BIG.BIN >BIG.EXE','if errorlevel 1 goto fail');
         for (const name of ['BIG.BIN','BIG.EXE']) outputs.push([name,dir+(direct?'big/':'')+name]);
     } else if (link) {
-        const dir = library?'build/e48/':segmented?'build/e47/':wide?'build/e45/':packed?'build/e44/':named?'build/e43/':direct?'build/e42/':'build/e41/';
+        const dir = incremental?'build/e49/':library?'build/e48/':segmented?'build/e47/':wide?'build/e45/':packed?'build/e44/':named?'build/e43/':direct?'build/e42/':'build/e41/';
         const plan = direct?'PROJECT.LST':'DEMO.LST';
         const tools = ['MKWAT','AWC','AWL','AWP'];
         if (library) tools.push('AWS');
         for (const tool of tools)
             for (const ext of ['.EXE','.BIN'])
                 files.push({name:tool+ext,data:read(dir+tool+ext)});
-        const members = library?['LEFT.WAS','RIGHT.WAS','UNUSED.WAS']:['LEFT.TW','RIGHT.TW'];
+        const members = library && !incremental?['LEFT.WAS','RIGHT.WAS','UNUSED.WAS']:['LEFT.TW','RIGHT.TW'];
         for (const name of [plan,...members,'MAIN.TW'])
             work.push({name,data:read(dir+name)});
         // DOS 2 chains batch files. Append a timing tail to the actual
@@ -173,16 +174,27 @@ if (small) {
         batch.push('B:','A:MKWAT <'+plan+' >BUILD.BAT','if errorlevel 1 goto fail',
                    'COPY /B BUILD.BAT+TAIL.BAT GO.BAT','if errorlevel 1 goto fail','GO.BAT');
         const tail = ['IF NOT EXIST APP.EXE GOTO BAD'];
-        if (library) outputs.push(['LINK.LST',dir+'LINK.LST'],['UNUSED.WAS',dir+'UNUSED.WAS']);
+        if (library) outputs.push(['LINK.LST',dir+'LINK.LST']);
+        if (library && !incremental) outputs.push(['UNUSED.WAS',dir+'UNUSED.WAS']);
         if (!direct) outputs.push(['MK1.LNK',dir+'MK1.LNK']);
-        for (const name of ['BUILD.BAT','LEFT.WAS','RIGHT.WAS','MAIN.WAS','APP.BIN','APP.EXE'])
+        if (incremental) {
+            for (const name of ['BUILD.BAT','WARM.BAT','LEFT.C49','RIGHT.C49','MAIN.C49'])
+                outputs.push([name,dir+'reference/'+name]);
+            outputs.push(['COLD.EXE',dir+'APP.EXE']);
+            const again = ['IF NOT EXIST APP.EXE GOTO BAD','REN APP.EXE COLD.EXE','A:TICK >B:COLD.TIM',
+                           'A:MKWAT <PROJECT.LST >WARM.BAT',
+                           'IF ERRORLEVEL 1 GOTO BAD','COPY /B WARM.BAT+LAST.BAT AGAIN.BAT',
+                           'IF ERRORLEVEL 1 GOTO BAD','AGAIN.BAT',':BAD','A:TICK >B:FAIL.TIM',''];
+            work.push({name:'TAIL.BAT',data:Buffer.from(again.join('\r\n'))});
+        } else outputs.push(['BUILD.BAT',dir+'BUILD.BAT']);
+        for (const name of ['LEFT.WAS','RIGHT.WAS','MAIN.WAS','APP.BIN','APP.EXE'])
             outputs.push([name,dir+name]);
         if (order.endsWith('-run')) {
             tail.push('APP >APP.TXT','if errorlevel 1 goto bad');
             outputs.push(['APP.TXT',dir+'APP.TXT']);
         }
         tail.push('A:TICK >B:END.TIM','goto finished',':bad','A:TICK >B:FAIL.TIM',':finished','');
-        work.push({name:'TAIL.BAT',data:Buffer.from(tail.join('\r\n'))});
+        work.push({name:incremental?'LAST.BAT':'TAIL.BAT',data:Buffer.from(tail.join('\r\n'))});
     } else if (app) {
         const dir = tag?'build/e40/':args?'build/e39/':imports?'build/e38/':input?'build/e36/':'build/e35/';
         const program = tag?'TAG':args?'GREET':imports || order==='menu'?'MENU':input?'GREET':'HELLO';
@@ -323,6 +335,7 @@ if (dos2) {
     for (let i=0; i<batch.length; i++) {
         if (!batch[i].startsWith('TICK ')) continue;
         const stamp = batch[i].slice(5);
+        if (incremental && stamp==='END') stamps.push('COLD');
         stamps.push(stamp);
         batch[i] = (dual?'A:TICK >B:':'TICK >')+stamp+'.TIM';
     }
@@ -447,7 +460,7 @@ if (speed) {
     }
     fs.writeFileSync(path.join(root,bench,machine+(reverse?'-reverse':'')+'.json'),JSON.stringify(cases,null,2)+'\n');
 } else if (bootstrap || (small && !probe)) {
-    const points = app ? ['READY','END'] : cross ? ['READY','NEWE','NEWP','UPPER','TWC','TWE64','TWP64','END']
+    const points = incremental ? ['READY','COLD','END'] : app ? ['READY','END'] : cross ? ['READY','NEWE','NEWP','UPPER','TWC','TWE64','TWP64','END']
                          : [small?'READY':'BOOT','NEWC','NEWE','NEWP','END'];
     for (const [i,point] of points.entries()) {
         if (!i) continue;

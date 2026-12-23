@@ -16,12 +16,16 @@ def source(tool,profile='files42'):
         "process.stdout.write(require('./tools/"+profile+"')."+tool+")"],cwd=ROOT)
 
 
-def linux_image(folder,raw,*,large=False,objects=True):
+def linux_image(folder,raw,*,large=False,objects=True,incremental=False):
     # Bind only the first private function. Keep the E24 ELF layout.
     if objects and raw[12:17]!=bytes.fromhex('554889e548'):
         raise ValueError('unexpected Linux refill entry')
     with TemporaryDirectory() as wd:
         flags = ['--defsym','objects=1'] if objects else []
+        if incremental:
+            if large or not objects:
+                raise ValueError('E49 needs the small object adapter')
+            flags.extend(['--defsym','incremental=1'])
         if large:
             flags.extend(['--defsym','large=1','-I',ROOT/'src/adapters'])
         cmd([binutil('as'),'--64',*flags,ROOT/'src/adapters/filter64.s','-o','host.o'],wd)

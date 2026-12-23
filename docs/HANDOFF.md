@@ -1,6 +1,8 @@
-# Where things stand after E48
+# Where things stand after E49
 
-[E48](experiments/E48.md) selects precompiled Wasm library members on DOS and Linux. Run `uv run --locked python tools/build48.py`. E48 MKWAT invokes AWS before AWL. The last project entry is the application. Keep library members in the working directory. Next on the [roadmap](../ROADMAP.md#development-plan) is E49, incremental MKWAT.
+[E49](experiments/E49.md) adds incremental MKWAT on DOS and Linux. Run `uv run --locked python tools/build49.py`. Regenerate the batch or shell script for each build. Clear generated .C49 snapshots after changing compilers. Next on the [roadmap](../ROADMAP.md#development-plan) is E50, the 48 KiB recovery rehearsal.
+
+[E48](experiments/E48.md) selects precompiled Wasm library members on DOS and Linux. Run `uv run --locked python tools/build48.py`. E48 MKWAT invokes AWS before AWL. The last project entry is the application. Keep library members in the working directory.
 
 [E47](experiments/E47.md) links 8086 applications across code segments. Run `uv run --locked python tools/build47.py`. Pair the segmented AWL and AWP with their matching BINs. The 48 KiB DOS 2 PC built the example and the 256 KiB XT ran it. E45 still provides compact near calls.
 

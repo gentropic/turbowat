@@ -340,6 +340,14 @@ refill:
     je project_byte
     cmp cx,-2
     je close_object
+    .ifdef incremental
+    cmp cx,-3
+    je open_cache
+    cmp cx,-4
+    je close_cache
+    cmp cx,-5
+    je read_cache
+    .endif
     jcxz open_object
     mov bx,[object_handle]
     .else
@@ -370,15 +378,46 @@ list_end:
     cwd
     pop bp
     ret 4
+    .ifdef incremental
+.set cache_handle,handle+14
+open_cache:
+    mov ax,0x3d00
+    int 0x21
+    jc absent
+    mov [cache_handle],ax
+    xor ax,ax
+    jmp refilled
+close_cache:
+    mov bx,[cache_handle]
+    jmp close_handle
+read_cache:
+    mov bx,[cache_handle]
+    mov cx,256
+    mov dx,256
+    mov ah,0x3f
+    int 0x21
+    jc failed
+    jmp refilled
+absent:
+    cmp ax,2
+    jne failed
+    xor ax,ax
+    jmp list_end
+    .endif
 open_object:
     mov ax,0x3d00
     int 0x21
+    .ifdef incremental
+    jc absent
+    .else
     jc object_error
+    .endif
     mov [object_handle],ax
     xor ax,ax
     jmp refilled
 close_object:
     mov bx,[object_handle]
+close_handle:
     mov ah,0x3e
     int 0x21
     jc object_error

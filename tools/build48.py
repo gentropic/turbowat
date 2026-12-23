@@ -7,8 +7,8 @@ from build46 import toolset as linux_tools
 from build47 import toolset as dos_tools
 
 
-def build(folder):
-    dos_tools(folder,libraries=True)
+def toolset(folder,incremental=False):
+    dos_tools(folder,libraries=True,incremental=incremental)
     linux_tools(folder)
     linux = folder/'linux'
     src = source('selector(true)','library48')
@@ -19,6 +19,8 @@ def build(folder):
     (linux/'aws64').write_bytes(linux_image(linux,raw))
     (linux/'aws64').chmod(0o755)
 
+
+def example(folder):
     examples = ROOT/'examples/exports'
     sources = {name:(examples/(name.lower()+'.tw')).read_bytes() for name in ('LEFT','RIGHT')}
     sources['UNUSED'] = b'export fn twice(x:i32) -> i32 { return x+x }\n'
@@ -28,10 +30,10 @@ def build(folder):
     for name,src in sources.items():
         (folder/(name+'.TW')).write_bytes(src)
         (folder/(name+'.WAS')).write_bytes(stage('twc.js',src))
-    plan = b'MAIN\r\n'
-    (folder/'PROJECT.LST').write_bytes(plan)
-    (folder/'BUILD.BAT').write_bytes(stage('mkwat.js',plan,folder/'MKWAT.WAS'))
+    return sources
 
+
+def application(folder,plan):
     def run(name,data):
         return subprocess.check_output(['node',ROOT/'tests/backend/files42.js',folder/(name+'.WAS'),
                                         '256','655360'],input=data,cwd=folder)
@@ -44,6 +46,15 @@ def build(folder):
     (folder/'APP.BIN').write_bytes(raw)
     (folder/'APP.EXE').write_bytes(stage('pack47.js',raw,folder/'AWP.WAS'))
     (folder/'APP.TXT').write_bytes(b'A')
+
+
+def build(folder):
+    toolset(folder)
+    example(folder)
+    plan = b'MAIN\r\n'
+    (folder/'PROJECT.LST').write_bytes(plan)
+    (folder/'BUILD.BAT').write_bytes(stage('mkwat.js',plan,folder/'MKWAT.WAS'))
+    application(folder,plan)
 
 
 if __name__=='__main__':
