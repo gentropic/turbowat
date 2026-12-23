@@ -22,6 +22,7 @@ The language branch runs through E43–E45, native output through E46–E47, and
 
 ### Other branches to revisit
 
+* **Native scripts.** Build a [single-executable runner](#native-scripts-and-the-gslib-port) for modern hosts and use it to run a TurboWAT port of Atra's GSLIB.
 * **Libraries.** Continue [libwat](docs/design/WORKSTATION.md#small-libraries) after named exports with byte strings, memory operations, integer conversions, formatted I/O and application file access. Keep the existing argument iterator usable.
 * **Workstation.** Build terminal controls, menus, an editor and graphics on the portable services. Track the [hardware and boot paths](#workstation-direction) separately from language releases.
 * **Portability.** Keep [WASI](#long-term-goal--compile-prebuilt-wasi-programs-to-native-code), ARM, RISC-V and disk-equipped 8-bit hosts as distinct investigations. Separate running programs from hosting the compiler.
@@ -219,6 +220,33 @@ output adapter to support `fd_write`, then add `fd_read` and `proc_exit`.
 Track the Wasm features required by each fixture separately from the host
 calls it needs. Test binaries from other toolchains against a reference
 WASI runtime and publish supported features and resource limits per target.
+
+## Native scripts and the GSLIB port
+
+Start on Linux x86-64 with one `turbowat` executable. Make
+`turbowat hello.tw` and an executable script beginning with
+`#!/usr/bin/env turbowat` behave alike. Preserve source line numbers,
+arguments, standard streams and exit status. Compile on demand through
+Wasm to native code, link the required library members and run the ELF
+without leaving build artifacts. Try an anonymous executable file with
+`memfd_create` and `fexecve`. Keep the streaming tools for small hosts.
+
+Compare the same source as a script and a standalone executable.
+Measure cold and warm time to first output, peak memory and scratch
+space against the separate tools. Also explore source from stdin,
+running supported Wasm directly through the native backend, and saving
+Wasm or native output with the same driver.
+
+Use the Atra implementation in Auditable's `ext/gslib/gslib.atra` as
+the reference for a GSLIB port. Start with the 13-word integer state
+of `acorni`. Compare every update for fixed seeds before adding its
+normalized `f64` result. Then add double-precision arithmetic, array
+access and the math functions needed by the next routines. Preserve
+accumulation order and document numerical tolerances.
+
+Work toward a runnable `./kb2d.tw` kriging example. Read a small data
+set, compare estimates and variances with Atra, then repeat with the
+standalone build. Grow the port one tested routine at a time.
 
 ## Longer-term experiments
 
