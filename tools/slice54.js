@@ -3,9 +3,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {bind, compileSource, create} = require('./refill');
 
-function frontend(reuse=true) {
-    let text = require('./indices45').frontend(true);
+function frontend(reuse=true, stream=true) {
+    let text = require('./indices45').frontend(stream);
     function edit(before, after) {
+        if (!stream) {
+            before = before.replaceAll('ok()', '!load32(16)');
+            after = after.replaceAll('ok()', '!load32(16)');
+        }
         if (!text.includes(before) || text.indexOf(before)!==text.lastIndexOf(before))
             throw Error('Unexpected E54 source at '+before);
         text = text.replace(before, after);

@@ -150,7 +150,11 @@ loaded:
     .ifdef speed_output
     mov word ptr [38],0x324f
     .else
+    .ifdef compact58
+    mov word ptr [38],0x634f
+    .else
     mov word ptr [38],0x7a4f
+    .endif
     .endif
     .endif
     .if tool==67

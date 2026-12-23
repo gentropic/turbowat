@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E57](docs/experiments/E57.md) measures the cost of fitting the checked compiler on the 48 KiB PC.** Keep both [E50](docs/experiments/E50.md) recovery disk pairs as a regression test for language, native output and build-tool changes.
+**[E58](docs/experiments/E58.md) recovers checked DOS and Linux application compilers on the 48 KiB PC.** Keep both [E50](docs/experiments/E50.md) recovery disk pairs as a regression test for language, native output and build-tool changes.
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -36,11 +36,11 @@ The language branch runs through E43–E45, native output through E46–E47, and
 
 ### E54 · Streaming loop checks
 
-[One index and view pair](docs/experiments/E54.md) uses two existing workspace bytes and no extra state per nested loop. The experimental DOS compiler with slice syntax needs a 20 KiB code slot. E45 remains the recovery compiler.
+[One index and view pair](docs/experiments/E54.md) uses two existing workspace bytes and no extra state per nested loop. The original DOS compiler with slice syntax needs a 20 KiB code slot.
 
 ### E55 · Shared 8086 local loads
 
-[A separate dense emitter](docs/experiments/E55.md) reduced the E54 compiler to 17,783 bytes. A 48 KiB PC translated the compiler from Wasm and reproduced the 144-byte sum module. The full recovery procedure still uses E45.
+[A separate dense emitter](docs/experiments/E55.md) reduced the E54 compiler to 17,783 bytes. A 48 KiB PC translated the compiler from Wasm and reproduced the 144-byte sum module. The E50 recovery baseline uses E45.
 
 ### E56 · Checked DOS applications
 
@@ -50,9 +50,18 @@ The language branch runs through E43–E45, native output through E46–E47, and
 
 [Two XT trials](docs/experiments/E57.md) compare the same compiler with inline and shared local loads, including a rebuild of its own Wasm.
 
-**Proposed E58.** Bring the checked compiler into the 48 KiB recovery chain. Reproduce the tools and both E56 filters, check the failure path and repeat the Linux cross-build. Keep the E50 disks as a baseline.
+### E58 · Checked recovery
 
-Then generalize slices (E59), give the frontend a type system (E60) and
+[The new recovery kits](docs/experiments/E58.md) add checked byte views to
+the DOS and Linux application compilers. Both still start with the E50
+seed binaries. The multi-unit linkers retain their previous instruction sets.
+
+**Proposed E59.** Generalize the fixed-base byte view. Start with two
+independent views of the same memory. Check base and length without
+overflow, invalidate proofs on reassignment and compare the first trap
+and all earlier writes on Wasm, 8086 and x86-64.
+
+Then give the frontend a type system (E60) and
 use it for structures, arrays, iteration and richer function interfaces
 (E61 onward). Revisit the order as the measurements come in.
 
@@ -356,7 +365,7 @@ from a new output format.
 | Build host | Target | Evidence or next test |
 | --- | --- | --- |
 | 48 KiB DOS PC | DOS 8086 MZ | [E56](docs/experiments/E56.md) built checked filters and ran them on an XT. |
-| 48 KiB DOS PC | Linux x86-64 ELF | [E50](docs/experiments/E50.md) rebuilt six executables. |
+| 48 KiB DOS PC | Linux x86-64 ELF | [E58](docs/experiments/E58.md) rebuilt six executables and tested checked applications on Linux. |
 | Workstation, then DOS PC | macOS arm64 Mach-O | Proposed. Start with an exit status, then a filter with observable output. |
 
 For Apple Silicon, separate AArch64 code generation from the Apple ABI,

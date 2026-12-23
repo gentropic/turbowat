@@ -42,8 +42,10 @@ def boot(t,base):
         t.put('A',stem+'.BIN',(base/(stem+'.BIN')).read_bytes())
 
 
-def dos(t,base,app):
+def dos(t,base,app,*,checked=None):
     boot(t,base)
+    if checked:
+        t.put('A','DENSE.EXE',loader('E',4,compact58=True))
     for key in 'CEP':
         t.put('A','NEW'+key+'.EXE',loader(key,4,small_code=True))
     for name,key in [('AWC','C'),('AWS','S'),('AWL','L'),('AWP','P'),('MKWAT','M')]:
@@ -53,25 +55,37 @@ def dos(t,base,app):
         t.put('A',name+'.EXE',exe)
     for name in ['TWC','TWE','TWP','AWC','AWS','AWL','AWP','MKWAT']:
         src = base if name.startswith('TW') else app
+        if checked and name=='TWE':
+            src = checked
         t.put('B',name+'.TW',(src/(name+'.TW')).read_bytes())
         for ext in ['WAS','BIN']:
             t.put('ref',name+'.'+ext,(src/(name+'.'+ext)).read_bytes())
         compiler = 'TWC' if name in ('TWC','TWE') else 'NEWC' if name in ('TWP','AWC') else 'AWC'
         emitter = 'TWE' if name in ('TWC','TWE') else 'NEWE'
+        if checked and name=='AWC':
+            emitter = 'DENSE'
         t.step(f'A:{compiler} <{name}.TW >{name}.WAS')
         t.step(f'A:{emitter} <{name}.WAS >{name}.BIN')
         t.lines.append('rem tick '+name)
     # The streaming BIN needs loader hooks. Package the resident compiler
     # instead, using the frozen Wasm and 8086 fixtures as independent checks.
-    t.put('B','MOD.TW',(base/'MOD.TW').read_bytes())
+    t.put('A' if checked else 'B','MOD.TW',(base/'MOD.TW').read_bytes())
     raw = (ROOT/'tests/fixtures/module86d.bin').read_bytes()
     t.put('ref','MOD.WAS',(ROOT/'bootstrap/module.wasm').read_bytes())
     t.put('ref','MOD.BIN',raw)
     t.put('ref','MOD.EXE',stage('pack86.js',raw))
-    t.step('A:NEWC <MOD.TW >MOD.WAS')
+    t.step('A:NEWC <A:MOD.TW >MOD.WAS' if checked else 'A:NEWC <MOD.TW >MOD.WAS')
     t.step('A:NEWE <MOD.WAS >MOD.BIN')
     t.step('A:NEWP <MOD.BIN >MOD.EXE')
     t.lines.append('rem tick MOD')
+    if checked:
+        for name in ('SUM','BAD'):
+            t.put('B',name+'.TW',(checked/'B'/(name+'.TW')).read_bytes())
+            for tool,src,dst in [('AWC','TW','WAS'),('NEWE','WAS','BIN'),('NEWP','BIN','EXE')]:
+                out = name+'.'+dst
+                t.put('ref',out,(checked/'ref'/out).read_bytes())
+                t.step(f'A:{tool} <{name}.{src} >{out}')
+            t.lines.append('rem tick '+name)
     for name in ['LEFT.TW','RIGHT.TW','MAIN.TW','PROJECT.LST']:
         t.put('B',name,(app/name).read_bytes())
     for name in ['LEFT.WAS','RIGHT.WAS','MAIN.WAS','LINK.LST','APP.BIN','APP.EXE']:

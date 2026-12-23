@@ -1,4 +1,6 @@
-# Where things stand after E50
+# Where things stand after E58
+
+[E58](experiments/E58.md) recovers the checked application compilers with the E50 seeds. Stage the kits with `uv run --locked python tools/build58.py`. Use `recover58` for DOS and `recover58-linux` for Linux. DENSE and NEWE load the same recovered TWE.BIN. Use DENSE for AWC and NEWE for the other DOS builds. Checked byte views currently use a fixed base and the single-module emitters.
 
 [E50](experiments/E50.md) rehearses DOS recovery and Linux cross-compilation on a 48 KiB DOS 2 PC. Run `uv run --locked python tools/build50.py` to stage the two disk pairs. Keep their B disks separate. Use the verification scripts on the extracted programs, and keep the host references off the guest disks.
 

@@ -15,7 +15,8 @@ STACK = 1024
 
 def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False,
            application_tools=False, objects=False, named=False, packed=False, wide=False,
-           segmented=False, incremental=False, elf_profile=None, slice54=False, timed57=False):
+           segmented=False, incremental=False, elf_profile=None, slice54=False, timed57=False,
+           compact58=False):
     imports = application_tools and tool == 'C'
     if imports:
         if small_code or budget != 3:
@@ -80,6 +81,10 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
             if tool != 'E':
                 raise ValueError('only the emitter selects output mode')
             opts.extend(['--defsym', 'speed_output=1'])
+        if compact58:
+            if tool!='E' or speed_output:
+                raise ValueError('E58 compact loads require the recovery emitter')
+            opts.extend(['--defsym', 'compact58=1'])
         for name, value in [('tool', ord(tool)), ('base', base), ('slot', slot),
                             ('capacity', code_bytes)]:
             opts.extend(['--defsym', f'{name}={value}'])

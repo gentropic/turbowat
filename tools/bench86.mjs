@@ -22,7 +22,8 @@ const args = order==='args' || order==='args-run';
 const tag = order==='tag' || order==='tag-run';
 const imports = tag || args || order==='imports' || order==='imports-run';
 const input = imports || ['read','read-run','keys','menu'].includes(order);
-const recovery = order==='recover' ? 'dos' : order==='recover64' ? 'linux' : '';
+const recovery = ['recover','recover58'].includes(order) ? 'dos' : ['recover64','recover58-linux'].includes(order) ? 'linux' : '';
+const recoveryRoot = order.startsWith('recover58') ? 'build/e58/' : 'build/e50/';
 const incremental = ['incremental','incremental-run'].includes(order);
 const library = incremental || ['library','library-run'].includes(order);
 const segmented = library || ['segments','segments-run'].includes(order);
@@ -48,7 +49,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((compiler57 && (machine!=='xt' || ram!==256)) || (speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | compact55 KiB | checked56[-run] KiB | compiler57[-reverse] 256 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | compact55 KiB | checked56[-run] KiB | compiler57[-reverse] 256 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64|recover58|recover58-linux KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -173,7 +174,7 @@ if (small) {
                    'TICK AWC','A:AWC <SUM.TW >SUM.WAS','if errorlevel 1 goto fail');
         for (const name of ['AWC.BIN','SUM.WAS']) outputs.push([name,'build/e55/'+name]);
     } else if (recovery) {
-        const dir = 'build/e50/'+recovery+'/';
+        const dir = recoveryRoot+recovery+'/';
         const manifest = JSON.parse(read(dir+'files.json'));
         for (const name of manifest.A) files.push({name,data:read(dir+'A/'+name)});
         for (const name of manifest.B) {
@@ -443,7 +444,11 @@ fs.writeFileSync(cfg,[
     'fdd_01_fn = '+img,...(dual?['fdd_02_type = 525_2dd','fdd_02_fn = '+outputImage]:['fdd_02_type = none']),''
 ].join('\n'));
 const started = Date.now();
-const box = spawn(process.env.BOX86, ['-P',vm,'-L',path.join(vm,'log.txt')],{stdio:'ignore'});
+// Only request the startup switch on builds that support it (6.0 does not).
+const boxArgs = ['-P',vm,'-L',path.join(vm,'log.txt')];
+if (process.env.BOX86_FAST_FORWARD==='1') boxArgs.push('--fast-forward');
+else console.log('Starting at normal speed. Fast-forward can be toggled during the run.');
+const box = spawn(process.env.BOX86, boxArgs,{stdio:'ignore'});
 console.log(machine,variant,order,vm,'PID',box.pid);
 const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
 process.once('SIGINT',stop);
@@ -571,7 +576,7 @@ if (compiler57) {
     }
     const total = ticks.END-ticks[points[0]];
     if (recovery) {
-        const dir = fs.mkdtempSync(path.join(root,'build/e50/'+recovery+'/verified-'));
+        const dir = fs.mkdtempSync(path.join(root,recoveryRoot+recovery+'/verified-'));
         for (const [name] of outputs) fs.writeFileSync(path.join(dir,name),file(result,name));
         console.log('Verified guest files',dir);
     }
