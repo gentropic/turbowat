@@ -21,6 +21,9 @@ check nominal types on the Node host before Wasm instantiation and
 now use a single temporary offset. **Next up is generated area32 calling
 code** for wide arguments and results. Compare it with the handwritten
 probe before publishing cross-unit wrappers.
+Follow the [interface decisions](docs/design/ABI.md#interface-decisions-for-area32)
+and keep the [running component example](docs/design/ABI.md#one-function-two-boundaries)
+as a comparison for generated adapters.
 Keep small-host interface verification on the [implementation plan](docs/design/ABI.md#implementation-gates).
 
 Keep [Unladen WAT](docs/UNLADEN.md) running across all features. Track
@@ -187,6 +190,26 @@ entry points and host services by name. Compare the same supported input
 from disk, HTTPS and the registry for identical native output. Explore
 [wkg registry discovery](https://github.com/bytecodealliance/wasm-pkg-tools/blob/main/docs/registry-metadata.md)
 for named packages after direct references work.
+
+## Porting TurboWAT and its libraries together
+
+Make a port useful one capability at a time. Start with an import-free
+library such as [shift](examples/abi/shift.tw). Verify identical values
+on core Wasm and the new backend. Then provide a target adapter for
+console output and run a shared program unchanged. Publish the supported
+Wasm features, memory budget and host imports alongside the port.
+Add files, clocks, networking and other services independently. Report
+missing requirements before execution wherever the link can establish them.
+
+- [x] Run a handwritten area32 operation through a synchronous component
+  export and check the same arithmetic on Wasm, 8086 and x86-64.
+- [ ] Generate area32 entries from logical signatures and verify the
+  physical layout against the handwritten examples.
+- [ ] Round-trip the point interface through WIT, generate both adapter
+  directions and verify them with an independent component runtime.
+  Keep component tools outside the small-host bootstrap.
+- [ ] Test a library with allocated results, cleanup, failure and reentry
+  before expanding to resources or asynchronous interfaces.
 
 ## Long-term goal · Compile prebuilt WASI programs to native code
 

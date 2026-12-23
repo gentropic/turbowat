@@ -303,6 +303,16 @@ def test_record(tools,tmp_path):
     execute(tools,tmp_path,src,[(0,21),(1,43),(2,TRAP)])
 
 
+def test_area32_component_core(tools,tmp_path):
+    # Use the component adapter's exact memory layout without a component host.
+    shift = (ROOT/'examples/abi/shift.tw').read_bytes().replace(b'export fn',b'fn')
+    src = shift+b'\n'+program(b'''
+        store32(8,19) store32(12,23) store32(16,n)
+        let status = shift(0,8)
+        return status+100*load32(0)+load32(4)''')
+    execute(tools,tmp_path,src,[(5,2423),(-20,(-77)&0xffffffff)])
+
+
 def test_area32_physical_call(tools,tmp_path):
     # Exercise just the physical call within one memory. The caller owns
     # this disposable argument copy. The two coordinates straddle 64 KiB.

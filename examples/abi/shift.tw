@@ -1,0 +1,10 @@
+// Hand-lowered shift(p:Point, dx:i32) -> Point. The adapter supplies
+// disjoint checked ranges in this instance and owns their lifetime.
+export fn shift(out:i32, args:i32) -> i32 {
+    let x = load32(args)
+    let y = load32(args+4)
+    let dx = load32(args+8)
+    store32(out,x+dx)
+    store32(out+4,y)
+    return 0
+}

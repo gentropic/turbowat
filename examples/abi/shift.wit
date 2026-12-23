@@ -1,0 +1,9 @@
+package turbowat:geometry;
+
+world demo {
+    record point {
+        x: s32,
+        y: s32,
+    }
+    export shift: func(p: point, dx: s32) -> point;
+}

@@ -16,6 +16,10 @@ The [worked example](#worked-example) uses that bridge with handwritten
 wrappers. This draft does not change existing binaries, introduce syntax
 or freeze a metadata encoding.
 
+The [component example](#one-function-two-boundaries) runs a handwritten
+`area32` function through a synchronous Canonical ABI adapter. This is
+an interoperability test. The compiler still emits core Wasm.
+
 ## What a call promises
 
 1. Resolve the declaration and receiver statically. Evaluate the receiver
@@ -283,6 +287,81 @@ typed TurboWAT link. Require a matching external declaration or an explicit
 raw binding. Stripping metadata after linking must preserve executable
 behavior. Existing `passing: 'flat'` and address maps retain their current
 meanings. Neither asserts conformance to this draft automatically.
+
+## Interface decisions for area32
+
+Choose the logical operation first. Choose the calling convention once
+per published entry. A unit may expose several entries for one operation.
+Keep the current `tw.interface/1.0` reader strict. Its unit-wide form and
+single scalar result cannot describe mixed entries. Use a new version
+before emitting those descriptors.
+
+1. Keep one logical signature with qualified type identities, source
+   names, ordered parameters and results, signedness and ownership modes.
+   Map names explicitly across packages. Reject collisions after renaming.
+   Importing [WIT](https://component-model.bytecodealliance.org/design/wit.html)
+   should construct that same graph. Export only representable contracts.
+   A variable-length list cannot silently replace a fixed array.
+2. Reference the signature from each entry. Record the form, direction,
+   memory, pointer width, required features and exact core function type.
+   Preserve the original meaning of existing direct entries.
+3. Walk the logical types once per layout plan. Share checked arithmetic,
+   tuple traversal and copy operations. Let each convention choose field
+   layout, flattened slots and indirect areas. Represent repeated elements
+   by count and stride so planning space need not grow with array length.
+4. Specify who reserves each area, how long it lives, how to release it
+   and how to unwind on failure. Reuse storage only after the last consumer
+   finishes. Keep transport failure distinct from an application error.
+5. Make component packaging optional. A workstation can resolve WIT and
+   generate adapters ahead of time. A small host needs only the selected
+   core calls and the services actually imported by the program.
+
+## One function, two boundaries
+
+Consider `fn shift(p:Point, dx:i32) -> Point`. The [WIT world](../../examples/abi/shift.wit)
+chooses signed 32-bit coordinates and delta. Core i32 alone cannot convey
+that choice. For this example the two fields have identical layouts in
+both conventions. Other types require their own layout checks.
+
+| Boundary | Core signature on wasm32 | Result delivery |
+| --- | --- | --- |
+| TurboWAT area32 | `(out, args) -> status` | Caller stages eight bytes and commits on zero |
+| Synchronous component export, lifted | `(x, y, dx) -> ptr` | Component runtime reads the record at the returned offset |
+| Synchronous component import, lowered | `(x, y, dx, out) -> ()` | Core caller supplies the final output offset |
+
+The [Canonical ABI flattening rules](https://github.com/WebAssembly/component-model/blob/main/design/mvp/CanonicalABI.md#flattening)
+allow 16 flat parameters and one flat result for synchronous calls.
+Here three input words fit and two output words require indirection.
+These thresholds belong to this adapter. They impose no TurboWAT
+source limit. The import row describes the reverse direction for future
+work. The current example runs the export row.
+
+Run `uv run examples/abi/component.py` with Node and uv. The
+[driver](../../examples/abi/component.py) inserts the actual compiled
+[shift.tw](../../examples/abi/shift.tw) into a [component](../../examples/abi/shift.wat)
+and calls it using Wasmtime. The component type is written by hand to
+match the WIT file. The driver does not parse WIT.
+
+To inspect the boundary independently, run
+`uv run examples/abi/component.py -o shift.component.wasm` and then
+`jco wit shift.component.wasm`. Compare the world body with `shift.wit`.
+The extracted package and world names are synthetic. A record declared
+in the world corresponds to a type import here. Making it a top-level
+type export instead runs in Wasmtime but fails WIT extraction.
+
+For `shift({x:19, y:23}, 5)` the adapter writes 19, 23 and 5 at byte
+offsets 8, 12 and 16. It calls `shift(0, 8)`. On nonzero status it traps.
+On success it returns **address zero**, where the runtime reads 24 and
+23. The two zeroes have different meanings. The host completes
+`post_return` before calling again. The example also checks negative
+coordinates, signed wraparound and preservation of the input.
+
+The fixed 20-byte reservation works because the example owns its memory,
+has no imports or callbacks in the TurboWAT core and runs synchronously.
+A generated reentrant adapter needs separate live reservations. Never
+publish a private function's temporary result address without proving
+it survives lifting and cleanup. Dynamic values will also need allocation
+and release contracts. Keep async lifetimes a separate implementation gate.
 
 ## Native and foreign boundaries
 
