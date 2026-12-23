@@ -19,15 +19,15 @@ on a fixed table requires separate evidence.
 | 512 bytes of encoded import names | The frontend streams completed imports. Five pairs of 127-byte names compile on both hosts. | Individual name lengths, shared pool and linker budgets still apply. |
 | N × W locals for N array elements of width W | Two locals per array and 4 × N × W bytes of memory | 24 live scalar slots still apply. Standalone structures still flatten. |
 | O(N) access and O(N²) traversal | O(1) indexed address and O(N) traversal at fixed W | Initializers still generate code per element. |
-| Wasted slots after a loop | Block exit restores the previous live count. Sixteen loops reuse the same slots. | Array storage is static per declaration site. |
+| Wasted slots after a loop | Block exit restores the previous live count. Framed programs also reclaim array storage. | Default array storage is static per declaration site. |
 | Leading declarations only | Declarations after statements and inside blocks | No shadowing of visible names. |
 | Mutable aggregates only | Read-only names for const arrays and structures, including field and element writes | No language-wide alias or borrow system. |
 | Minimum decimal i32 rejected and spaced array length accepted | Signed minimum works. Malformed suffix rejected. | Full numeric grammar and source diagnostics still open. |
 | Standalone emitters stop at 48 functions | 253 functions with both emitters | Frontend and decoder tables now agree but still stop at 253. |
 | DOS emitter has 53 bytes of growth in a hand-set slot | Loader computes paragraphs from the binary and checks total process size | The loader and binary must still be rebuilt together. |
 
-See the [boundary tests](../tests/test_toolchain.py). The array path
-reserves module memory for compiler frames. Historical mixed-memory
+See the [boundary tests](../tests/test_toolchain.py). The optional
+[frames mode](design/TYPES.md#frame-ownership) isolates raw data from arrays. Historical mixed-memory
 programs remain in the [archive](DEVELOPMENT.md#historical-builds).
 
 ## Open work and evidence for closing it
@@ -37,7 +37,7 @@ the feature being built. A milestone can advance several rows.
 
 | Area | Next evidence |
 | --- | --- |
-| Frame ownership and reuse | Mix arrays, checked views and raw buffers in one module without aliasing. Reuse storage for disjoint lifetimes. Test calls, reentry, exhaustion and two modules with independent frames. |
+| Frame ownership and reuse | Extend the closed-module model to imports and host callbacks. Guard native stack depth separately. Test cross-unit exhaustion, reentry and adjustable memory partitions. |
 | Live values and layout | Pass the 24-slot, 24-name and 12-level boundaries with spill storage or streamed layouts. Preserve independent copies for arrays inside structures and nested arrays. |
 | Indexing and iteration | Evaluate a computed index once, including effects and traps. Exercise ranges, pairs, loop exits, zero lengths and array-to-view conversion. |
 | Calls and structure ABI | Cross unit boundaries by value with more than eight arguments, aggregate results, multiple results and void. Show caller independence and a matching signature check at link time. |

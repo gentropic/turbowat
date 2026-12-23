@@ -12,6 +12,7 @@ With Node.js (tested with 24), run from the repository root.
 node tw.js build
 node tw.js run examples/sum.tw 12
 node tw.js run examples/points.tw 0
+node tw.js run examples/frames.tw 5
 node tw.js compile examples/points.tw -o build/points.wasm
 node tw.js emit i8086 build/points.wasm -o build/points.bin -Oz
 node tw.js filter dos examples/upper.tw -o build/upper.exe
@@ -19,7 +20,10 @@ node tw.js filter linux examples/upper.tw -o build/upper
 node --test tests/compiler.test.js
 ~~~
 
-The two runs print 144 and 129. Use `check FILE` for compilation without
+The three runs print 144, 129 and 29. [frames.tw](examples/frames.tw)
+mixes a recursive array calculation with raw bytes and a checked view.
+It opts into [separate memory pages](docs/design/TYPES.md#frame-ownership).
+Use `check FILE` for compilation without
 writing a file. `run` expects a closed module exporting `run(i32) -> i32`.
 `emit` writes raw code for a host adapter. `filter` makes a DOS MZ or
 Linux x86-64 ELF executable for a program following the resident byte

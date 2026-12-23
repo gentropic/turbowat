@@ -16,12 +16,15 @@ import "LEX" "select68" fn select68(i:i32) -> i32
 import "LEX" "functionIndex" fn functionIndex(p:i32,q:i32) -> i32
 import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "LEX" "useRawMemory" fn useRawMemory() -> i32
+import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
+import "LEX" "rawOffset" fn rawOffset() -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 
 fn emitCall(id:i32) -> i32 {
     let ignore = 0
     if id<253 {
         store8(928,255)
+        if load8(919) { ignore = frameAddress(load32(920)) }
         ignore = put(16)
         ignore = put(id)
         if id>=128 { ignore = put(1) }
@@ -29,7 +32,7 @@ fn emitCall(id:i32) -> i32 {
         if id==253 { ignore = put(45) }
         else { ignore = put(40) }
         ignore = put(0)
-        ignore = put(0)
+        ignore = rawOffset()
     }
     return 0
 }
@@ -147,7 +150,7 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
                         else {
                             p = need(q,end,40)
                             arity = 1
-                            if id<253 { arity = load8(960+id) }
+                            if id<253 { arity = load8(960+id)-(load8(919)!=0) }
                             if !arity {
                                 p = need(p,end,41)
                                 ignore = emitCall(id)
@@ -237,7 +240,7 @@ export fn writeMemory(p:i32,end:i32,k:i32) -> i32 {
         if k==12 { ignore = put(58) }
         else { ignore = put(54) }
         ignore = put(0)
-        ignore = put(0)
+        ignore = rawOffset()
     }
     return p
 }

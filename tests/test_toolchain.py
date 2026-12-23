@@ -54,15 +54,84 @@ def program(body):
     return b'export fn run(n:i32) -> i32 { '+body+b' }'
 
 
-def execute(tools,tmp_path,src,cases):
+def execute(tools,tmp_path,src,cases,*,bounds_trap=False):
     wasm = compile_all(tools,tmp_path,src)
     dos,linux = images(tools[0],wasm)
     for n,result in cases:
-        expected = host(js(tmp_path/'OUT.WAS')+['--unreachable'],n,ZERO)
+        expected = host(js(tmp_path/'OUT.WAS')+([] if bounds_trap else ['--unreachable']),n,ZERO)
         assert expected[0]==result
         assert xt(dos,n,ZERO)==expected
         assert run64(linux,n,ZERO,limit=100000)==expected
     return dos
+
+
+def test_recursive_frames(tools,tmp_path):
+    src = (ROOT/'examples/frames.tw').read_bytes()
+    execute(tools,tmp_path,src,[(0,14),(5,29)])
+    _,mem = host(js(tmp_path/'OUT.WAS'),5,ZERO)
+    assert struct.unpack_from('<5I',mem)==(7,5,6,4,5)
+    assert mem[65536]==7
+
+
+def test_frame_reuse(tools,tmp_path):
+    # Released arrays and assignment scratch must not displace the next
+    # allocation. Hidden record leaves reuse slots that held array tags.
+    src = b'frames struct P { x:i32,y:i32 } '+program(b'''
+        let a:[2]i32=[11,22]
+        a=[a[1],a[0]]
+        if n { let temp:[2]i32=[3,4] }
+        if n { let p = P { x:5,y:6 } }
+        for x in a { let temp:[1]i32=[x] }
+        let b:[1]i32=[55]
+        return a[0]+b[0]''')
+    execute(tools,tmp_path,src,[(0,77),(1,77)])
+    _,mem = host(js(tmp_path/'OUT.WAS'),1,ZERO)
+    assert struct.unpack_from('<3I',mem)==(22,11,55)
+
+
+def test_frame_calls_during_initialization(tools,tmp_path):
+    src = b'''frames
+        fn item() -> i32 { let a:[1]i32=[9] return a[0] }
+        fn pair(x:i32,y:i32) -> i32 {
+            let p:[2]i32=[x,item()]
+            let q=p
+            p=[y,item()]
+            return q[0]*100+p[0]*10+p[1]
+        }
+    '''+program(b'let a:[1]i32=[3] return pair(a[0],n)+a[0]')
+    execute(tools,tmp_path,src,[(2,332)])
+
+
+def test_frame_exhaustion(tools,tmp_path):
+    # 32 private frames of 2048 bytes fit. The 33rd must trap before
+    # the recursive initializer can write into the raw page.
+    src = (b'frames fn f(n:i32) -> i32 { let r=0 if n { let a:[512]i32=[f(n-1)'+
+           b',1'*511+b'] r=a[0]+1 } return r } '+program(b'return f(n)'))
+    execute(tools,tmp_path,src,[(1,1),(33,TRAP)])
+
+
+@pytest.mark.parametrize('width,end',[(8,65535),(32,65532)])
+def test_frame_raw_bounds(tools,tmp_path,width,end):
+    src = b'frames '+program(f'''let a:[1]i32=[7]
+        store{width}(n,42) return a[0]+load{width}(n)'''.encode())
+    execute(tools,tmp_path,src,[(0,49),(end,49),(end+1,TRAP),(MASK,TRAP)],bounds_trap=True)
+
+
+def test_frame_view_bounds(tools,tmp_path):
+    src = b'frames '+program(b'''let a:[1]i32=[7] store8(65535,42)
+        view v=[n,1] let i=0 let x=a[0] x += v[i] return x''')
+    execute(tools,tmp_path,src,[(65535,49),(65536,TRAP),(MASK,TRAP)])
+
+
+@pytest.mark.parametrize('src,status',[
+    (program(b'let a:[16385]i32=[1] return n'),27),
+    (b'import "M" "f" fn f() -> i32 '+program(b'return n'),28),
+    (program(b'return n')+b' fn f() -> i32 { return 1 }',28),
+    (b'fn f(a:i32,b:i32,c:i32,d:i32,e:i32,g:i32,h:i32,i:i32) -> i32 { return a } '+
+     program(b'return n'),16),
+])
+def test_frame_reject(tools,tmp_path,src,status):
+    compile_all(tools,tmp_path,b'frames '+src,status)
 
 
 def test_rebuild_overlay_units(tools,tmp_path):

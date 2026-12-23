@@ -1,0 +1,20 @@
+// Private calls get independent arrays. Raw offsets and views share
+// the second page. The caller can still read its array after descent.
+frames
+
+fn sum(n:i32) -> i32 {
+    let local:[2]i32 = [n,n+1]
+    let rest = 0
+    if n>0 { rest = sum(n-1) }
+    return local[0]+rest
+}
+
+export fn run(n:i32) -> i32 {
+    let a:[1]i32 = [7]
+    store8(0,a[0])
+    view bytes = [0,1]
+    let i = 0
+    let result = sum(n)
+    result += bytes[i]
+    return result+a[0]
+}

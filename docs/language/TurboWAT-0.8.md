@@ -280,6 +280,12 @@ checked reference before promising identical code.
 
 ## 7. Storage and lifetimes
 
+**Implemented for closed modules.** An optional leading `frames` directive
+gives arrays and raw data separate pages. Private functions may call
+themselves. Arrays live until block exit, including across nested calls.
+See [frame ownership](../design/TYPES.md#frame-ownership) for the host
+layout, calling convention and current restrictions.
+
 ### Proposed
 
 Start with scoped storage and explicit arenas. A buffer-backed arena can

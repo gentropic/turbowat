@@ -162,6 +162,8 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             if (lo==0x6e66) { k = 8 } // fn
         } else {
             if (lo==0x75727473) & (hi==0x7463) { k = 18 } // struct
+            // Only the initial module probe treats frames as a directive.
+            if (load8(919)==255) & (lo==0x6d617266) & (hi==0x7365) { k = 21 }
             if (lo==0x736e6f63) & (hi==0x74) { k = 2 } // const
             if (lo==0x6c696877) & (hi==0x65) { k = 4 } // while
             if (lo==0x75746572) & (hi==0x6e72) { k = 6 } // return
@@ -381,23 +383,65 @@ export fn guard54() -> i32 {
     return put(11)
 }
 
-// Bytes 920..923 hold the next free frame byte. A negative cursor means
-// the module already uses an unpartitioned memory interface.
+export fn small68(n:i32) -> i32 {
+    let z = put(65)
+    while (n>=64) & ok() {
+        z = put((n&127)|128)
+        n = n>>7
+    }
+    return put(n&127)
+}
+
+// Byte 919 is zero for legacy modules, 9 for the public entry, or
+// one plus the index of the private function's hidden base parameter.
+export fn frameAddress(offset:i32) -> i32 {
+    const base = load8(919)
+    let z = small68(offset)
+    if (base>0) & (base!=9) { z = emitLocal(base-1) z = put(106) }
+    return z
+}
+
+// Use Wasm's checked memory immediate, so an unsigned address cannot
+// wrap back into the array page. The alignment byte is already emitted.
+export fn rawOffset() -> i32 {
+    let z = 0
+    if load8(919) {
+        z = put(128)
+        z = put(128)
+        z = put(4)
+    } else { z = put(0) }
+    return z
+}
+
+// Bytes 920..923 hold the live extent. Legacy modules use a negative
+// cursor to mark the unpartitioned raw interface.
 export fn useRawMemory() -> i32 {
     let z = 0
-    if load32(920)>0 { z = fail(26) }
-    else { store32(920,-1) }
+    if !load8(919) {
+        if load32(920)>0 { z = fail(26) }
+        else { store32(920,-1) }
+    }
     return z
 }
 
 export fn reserveFrame(t:i32) -> i32 {
     const p = load32(920)
     const bytes = layoutBytes(t)
+    const base = load8(919)
+    let limit = 131072
     let z = 0
+    if base { limit = 65536 }
     if p<0 { z = fail(26) }
     else {
-        if (bytes<4) | ((p|bytes)&3) | (bytes>131072-p) { z = fail(27) }
-        else { store32(920,p+bytes) }
+        if (bytes<4) | ((p|bytes)&3) | (bytes>limit-p) { z = fail(27) }
+        else {
+            store32(920,p+bytes)
+            if (base>0) & (base!=9) {
+                z = emitLocal(base-1)
+                z = small68(limit-p-bytes+1)
+                z = guard54()
+            }
+        }
     }
     return p
 }
@@ -410,13 +454,21 @@ export fn allocateArray(i:i32,t:i32) -> i32 {
     return 0
 }
 
-export fn small68(n:i32) -> i32 {
-    let z = put(65)
-    while (n>=64) & ok() {
-        z = put((n&127)|128)
-        n = n>>7
+// Discard the first array leaving scope and everything above it.
+// Hidden names have length 32 and may carry stale local tags.
+export fn releaseScope(first:i32) -> i32 {
+    let i = first
+    if load8(919) {
+        while i<load32(12) {
+            if (load8(32+32*i)!=32) & isArray(localType(i)) {
+                store32(920,arrayBase(i))
+                i = 24
+            }
+            i = i+1
+        }
     }
-    return put(n&127)
+    store32(12,first)
+    return 0
 }
 
 export fn set68(i:i32) -> i32 {
@@ -459,12 +511,12 @@ export fn address69(leaf:i32) -> i32 {
     const stride = arrayStride(localType(a))
     const base = arrayBase(a)+4*leaf
     let z = 0
-    if k<32768 { z = small68(base+k*stride) }
+    if k<32768 { z = frameAddress(base+k*stride) }
     else {
         z = emitLocal(k-32768)
         z = small68(stride)
         z = put(108)
-        z = small68(base)
+        z = frameAddress(base)
         z = put(106)
     }
     return z

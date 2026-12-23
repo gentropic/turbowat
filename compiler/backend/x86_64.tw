@@ -387,7 +387,8 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
 
 // Entry offsets fit in two bytes under the 64 KiB output cap.
 fn invoke(f:i32,sp:i32) -> i32 {
-    const callee = bounded(f-1)
+    // The current entry is recorded before decoding its body.
+    const callee = bounded(f)
     const args = load8(292+callee)
     const p = 545+2*callee
     let z = 0

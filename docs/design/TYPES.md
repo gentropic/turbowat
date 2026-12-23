@@ -1,7 +1,7 @@
 # Type system and layout
 
 The [LEX module](../../compiler/frontend/lexer.tw) owns the current type
-tables and checked layout queries. The next step is frame ownership.
+tables and checked layout queries. Frame ownership is opt-in.
 Storage and emission still share code with path resolution.
 
 ## Implemented queries
@@ -60,11 +60,57 @@ Different field alignments will require padding and new lowering rules.
 Before multiplication the compiler bounds count at 32,768 and stride at
 96 bytes. Their product fits in i32. `reserveFrame` checks the remaining
 space before advancing the aligned cursor. Literal replacements use
-the same allocator for scratch space. `useRawMemory` records the current
-mutual exclusion between compiler frames and host buffers or raw memory.
+the same allocator for scratch space. In the default mode `useRawMemory`
+records the mutual exclusion between arrays and raw memory.
 The final i32 fits at offset 131,068. A further word fails with error 27.
 
+## Frame ownership
+
+Put `frames` first in a closed module, before any structure declarations.
+See [the recursive example](../../examples/frames.tw). The directive is
+contextual. Existing programs can still use that spelling as an identifier.
+
+| Physical bytes | Owner | Addressing |
+| --- | --- | --- |
+| 0 through 65,535 | Live arrays and replacement scratch | Function base plus a checked offset |
+| 65,536 through 131,071 | Raw data and views | Program addresses 0 through 65,535 |
+
+A host writes input at physical byte 65,536 plus the program offset. Raw
+loads, stores and view reads use a Wasm memory immediate of 65,536. This
+keeps the effective address check intact even for a negative i32 address.
+Views must fit entirely in the raw page. The existing resident filter
+adapters expect their headers at physical address zero and use the
+default mode.
+
+The single exported function comes last and starts at base zero. A private
+function receives the caller's first free byte as a hidden trailing i32.
+This uses one parameter and one local slot. The compiler publishes a private
+signature before parsing its body so a direct self-call is legal. Calls to
+later definitions, mutual recursion and recursive exported entries remain
+unsupported. Imports and definitions following the export fail with error 28.
+
+The compiler tracks the live byte count at 920. Byte 919 identifies the
+base parameter or the entry. The caller includes storage being initialized
+and any live assignment scratch when passing the next base. A private
+allocation checks the base against the remaining page capacity before
+writing. A known oversized frame fails compilation with error 27. Dynamic
+exhaustion traps. The target's own call stack is a separate resource and
+may run out first, especially when calls allocate small or empty arrays.
+
+At block exit the compiler rewinds to the first departing array. Replacement
+scratch is released immediately after the copy. A return or trap leaves
+no global cursor to reset. Released bytes can be overwritten and are not
+cleared. The tests cover independent Wasm instances, a second call after a
+trap, both native targets and a sentinel across the raw page. Cross-module
+ownership and host callbacks still need an interface contract.
+
 ## Measurements
+
+Compared with b72da58, frame support grew frontend Wasm from 16,169 to
+16,836 bytes and the DOS compiler image from 25,126 to 26,055 bytes.
+The process grew from 21,248 to 21,792 bytes. Compiler stack use stayed
+at 476, 448 and 392 bytes for points, rectangle and views. Compiling the
+recursive example used 420 bytes.
 
 Relative to d546d35, checked layout grew frontend Wasm from 15,880 to
 16,169 bytes and the DOS image from 24,808 to 25,126 bytes. The DOS
@@ -124,10 +170,8 @@ information, diagnose that before linking.
    products and sums before arithmetic wraps. Preserve constant-time
    indexing at fixed element width. Evaluate an index once. Stage
    overlapping assignments before committing writes.
-3. Separate frame allocation from the semantic queries. Define how host
-   buffers and compiler memory coexist, how recursive calls acquire and
-   release frames and how exhaustion traps. Test disjoint lifetimes,
-   reentry, dynamic indices and a raw buffer next to a checked view.
+3. Extend frame ownership to cross-unit calls and host reentry. Preserve
+   disjoint lifetimes, trap recovery and checked raw access.
 4. Specify structure parameters and results across units before enabling
    methods. Test a returned modified copy, an incompatible layout and a
    nested receiver with a side effect. Associated functions get static

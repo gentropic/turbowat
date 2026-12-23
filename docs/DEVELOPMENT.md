@@ -55,8 +55,9 @@ Compare status, result, traps and memory with Node and both native targets.
 
 [Checkpoint hashes](../tests/checkpoint.json) are SHA-256 of reference
 outputs. The original baseline is 19c4baa. The nested copy fixture comes
-from 378013b. LEX, EXPR, STMT, MODULE and the AWC pair reflect the
-[checked layout queries](design/TYPES.md#measurements).
+from 378013b. The frontend, native emitters, near linker and DOS tools
+reflect [frame ownership](design/TYPES.md#measurements). The frozen
+bootstrap decoder still recognizes only its earlier call subset.
 Investigate differences before updating individual
 entries. Explain intentional code changes with a semantic regression test,
 the size delta and the applicable host budget. Never regenerate the

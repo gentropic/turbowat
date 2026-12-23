@@ -8,10 +8,11 @@ explains the compiler build and how to reproduce earlier experiments.
 The [type model](docs/design/TYPES.md) now provides shared queries for
 i32, byte views, named records and fixed arrays. Array identity includes
 element type and count. Checked layout separates local slots from byte
-sizes, field offsets and strides. **Next up is frame ownership.** Define
-how compiler frames coexist with host buffers and how calls acquire and
-release storage. Then address cross-unit signatures and the calling
-convention before methods.
+sizes, field offsets and strides. [Frame ownership](docs/design/TYPES.md#frame-ownership)
+supports mixed memory and recursive private calls in closed modules.
+**Next up are cross-unit signatures and the calling convention.** Define
+how to pass and return structures by value and check imported types
+before enabling methods.
 
 Keep [Unladen WAT](docs/UNLADEN.md) running across all features. Track
 [resource limits](docs/LIMITS.md), spill strategies and actionable errors.

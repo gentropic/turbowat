@@ -94,6 +94,10 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     let body = 0
     let ignore = 0
     store32(12,0)
+    if load8(919) {
+        if (pub==2) | (load8(919)==9) { ignore = fail(28) }
+        store32(920,0)
+    }
     if pub==2 { ignore = useRawMemory() p = external(p+6,end) }
     p = take(p,end,8)
     p = skip(p,end)
@@ -133,6 +137,20 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     }
     if pub!=2 {
         p = need(p,end,123)
+        if load8(919) {
+            if pub { store8(919,9) }
+            else {
+                // A trailing frame parameter keeps source indices stable.
+                // Publish this signature now so the body can call itself.
+                if args>=8 { ignore = fail(16) }
+                store8(32+32*args,32)
+                args = args+1
+                store8(919,args)
+                store32(12,args)
+                store8(960+f,args)
+                store32(924,f+1)
+            }
+        }
         body = load32(20)
         if body+12>load32(24) { ignore = fail(6) }
         if ok() {
@@ -321,6 +339,7 @@ export fn run(n:i32) -> i32 {
     store32(20,out)
     store32(24,out+cap)
     store32(28,800)
+    store8(919,255)
     store32(920,0)
     store32(924,0)
     store32(1280,0)
@@ -329,6 +348,10 @@ export fn run(n:i32) -> i32 {
     ignore = resetTypes()
     ignore = streamLayout(n)
     if ok() { p = skip(start,end) }
+    if keyword(p,word(p,probeEnd(p,end)))==21 {
+        store8(919,1)
+        p = skip(p+6,end)
+    } else { store8(919,0) }
     while ok() & (keyword(p,word(p,probeEnd(p,end)))==18) {
         p = skip(declareType(p+6,end),end)
     }

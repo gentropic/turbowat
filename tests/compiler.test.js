@@ -109,3 +109,31 @@ test('resident filter packaging',t=>{
     if (process.platform==='linux' && process.arch==='x64')
         assert.deepEqual(execFileSync(path.join(dir,'linux'),{input:'aZ\0b'}),Buffer.from('AZ\0B'));
 });
+
+test('frame exhaustion traps before the raw page, then the instance can run again',()=>{
+    const src = Buffer.from('frames fn f(n:i32) -> i32 { let r=0 if n { '+
+        'let a:[512]i32=[f(n-1)'+',1'.repeat(511)+'] r=a[0]+1 } return r } '+
+        'export fn run(n:i32) -> i32 { return f(n) }');
+    const code = compile(src,modules,1);
+    const mod = new WebAssembly.Module(code);
+    const {run,memory} = new WebAssembly.Instance(mod).exports;
+    const other = new WebAssembly.Instance(mod).exports;
+    const raw = new Uint8Array(memory.buffer,65536);
+    raw.fill(0xa5);
+    assert.equal(run(32),32);
+    assert.throws(()=>run(33),/unreachable/);
+    assert.equal(run(32),32);
+    assert.ok(raw.every(x=>x===0xa5));
+    assert.equal(other.run(1),1);
+    assert.equal(new DataView(memory.buffer).getInt32(0,true),31);
+});
+
+test('frames is contextual and private frame bases do not change the public ABI',()=>{
+    const legacy = Buffer.from('export fn run(frames:i32) -> i32 { return frames }');
+    const old = new WebAssembly.Module(compile(legacy,modules));
+    assert.equal(new WebAssembly.Instance(old).exports.run(12),12);
+    const wasm = compile(source('frames'),modules,1);
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
+    assert.equal(run.length,1);
+    assert.equal(run(5),29);
+});
