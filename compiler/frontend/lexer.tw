@@ -221,6 +221,7 @@ export fn functionIndex(p:i32,q:i32) -> i32 {
 export fn resultType(f:i32) -> i32 {
     let t = 0
     if f>=load32(1280) { t = get(f,36) }
+    else { if get(f,32)<0 { t = ~get(f,32) } }
     return t
 }
 

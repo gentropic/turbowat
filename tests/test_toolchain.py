@@ -303,6 +303,13 @@ def test_record(tools,tmp_path):
     execute(tools,tmp_path,src,[(0,21),(1,43),(2,TRAP)])
 
 
+@pytest.mark.parametrize('name',['geometry','client'])
+def test_generated_area32_units(tools,tmp_path,name):
+    # Both compiler hosts emit the same core modules. The host linker
+    # supplies the separate-memory transfer, tested in memory.test.js.
+    compile_all(tools,tmp_path,(ROOT/f'examples/abi/{name}.tw').read_bytes())
+
+
 def test_generated_area32_scene(tools,tmp_path):
     src = (ROOT/'examples/abi/scene.tw').read_bytes()
     short = tmp_path/'short'
@@ -713,6 +720,11 @@ def test_typed_near_link(tools,tmp_path):
     bad = link_units()
     assert bad.returncode and not bad.stdout
     assert b'MAIN -> LIB.sum argument 1: expected Other, got Pair' in bad.stderr
+    build_unit('LIB','frames area32 '+decl+'export area32 fn sum(a:Pair)->i32 { return a.x+a.y }')
+    build_unit('MAIN','frames area32 '+caller)
+    area = link_units()
+    assert area.returncode and not area.stdout
+    assert b'area32 requires a separate-memory linker' in area.stderr
 
 
 @pytest.mark.parametrize('records',[False,True])

@@ -1,0 +1,12 @@
+frames 26420 area32
+struct Vector { x:i32, y:i32 }
+struct Polygon { vertices:[16]Vector, count:i32 }
+import "geometry" "probe" fn sample(scene:[100]Polygon, delta:i32) -> Vector
+
+export fn run(n:i32) -> i32 {
+    let scene:[100]Polygon = []
+    scene[3].vertices[7].x = 19
+    scene[3].vertices[7].y = 23
+    let v = sample(scene,n)
+    return v.x*100+v.y+scene[3].vertices[7].x
+}

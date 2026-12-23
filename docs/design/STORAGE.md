@@ -71,6 +71,19 @@ image and its stack still need to fit their respective segments.
 
 ## Measurements
 
+### Cross-unit area32
+
+Column 32 holds 0 for a private definition, 1 for a direct export and
+2 for an area export. Imports use 0 for direct calls and the bitwise
+complement of the result type ID for area calls, leaving both import
+name spans intact.
+
+Relative to e1cba86, frontend Wasm grew from 23,991 to 24,311 bytes
+and AWC.BIN from 35,733 to 36,306 bytes. The 17,104-byte slot brings
+the process to 22,032 bytes. Under emulated DOS 2 the client and provider
+used 504 and 502 stack bytes, 57 and 29 overlay loads, and produced 356
+and 251 Wasm bytes respectively. The provider includes entry checks.
+
 ### Private area32 calls
 
 Relative to fc207ef, the frontend grew from 22,497 to 23,991 Wasm bytes.

@@ -79,25 +79,60 @@ function bridge(from,to,fn,signature,arity) {
     };
 }
 
+// The generated caller puts the entire outgoing tuple above its live
+// locals. Its exclusive end is the first safe byte for a callback.
+function areaBridge(from,to,{fn,inputBytes,outputBytes}) {
+    const total = inputBytes+outputBytes;
+    return (out,args)=>{
+        out >>>= 0;
+        args >>>= 0;
+        const caller = from.top, start = to.top;
+        if (out%4 || out<caller || out+total>from.end ||
+            args!==(inputBytes ? out+outputBytes : 0))
+            throw new WebAssembly.RuntimeError('Invalid area32 call frame');
+        if (start+total>to.end)
+            throw new WebAssembly.RuntimeError('Call storage exhausted');
+        from.top = out+total;
+        to.top = start+total;
+        try {
+            const input = inputBytes ? start+outputBytes : 0;
+            if (inputBytes) range(to,input,inputBytes).set(range(from,args,inputBytes));
+            range(to,start,outputBytes).fill(0);
+            const status = to.instance.exports[fn](start,input);
+            // Reentry or memory.grow may have detached both old views.
+            if (status===0) range(from,out,outputBytes).set(range(to,start,outputBytes));
+            return status;
+        } finally {
+            to.top = start;
+            from.top = caller;
+        }
+    };
+}
+
 function link(units) {
     const typed = Object.values(units).some(spec=>Object.hasOwn(spec,'interface'));
-    if (typed) checkUnits(units);
+    const checked = typed && checkUnits(units);
     const graph = new Map();
     for (const [name,spec] of Object.entries(units)) {
         const module = new WebAssembly.Module(spec.wasm);
-        const [base,end] = spec.scratch || [0,0];
+        const abi = checked && checked.get(name);
+        const [base,end] = abi?.frameBytes ? [0,abi.frameBytes] : spec.scratch || [0,0];
         if (![base,end].every(n=>Number.isInteger(n) && n>=0 && n%4===0) || end<base)
             throw Error('Invalid call storage for '+name);
-        graph.set(name,{module,spec,base,end,top:base,...inspect(spec.wasm)});
+        graph.set(name,{module,spec,base,end,top:base,...(abi || inspect(spec.wasm))});
     }
     for (const [name,from] of graph) {
         const bindings = Object.create(null);
-        for (const {unit,fn,arity} of from.imports) {
+        for (const sig of from.imports) {
+            const {unit,fn,arity} = sig;
             const to = graph.get(unit);
             if (to===from) throw Error('Value imports require distinct unit memories');
             bindings[unit] ??= Object.create(null);
             if (typed) {
-                bindings[unit][fn] = (...args)=>to.instance.exports[fn](...args);
+                bindings[unit][fn] = sig.form==='area32' ? areaBridge(from,to,sig) : (...args)=>{
+                    if (to.frameBytes && to.top) throw new WebAssembly.RuntimeError('Direct entry is active');
+                    return to.instance.exports[fn](...args);
+                };
                 continue;
             }
             const expected = from.spec.imports?.[unit]?.[fn];

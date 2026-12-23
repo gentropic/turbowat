@@ -22,7 +22,9 @@ function checkedInputs() {
         const file = name+'.WAS';
         specs[name] = {wasm:fs.readFileSync(file),interface:JSON.parse(fs.readFileSync(file+'.twi','utf8'))};
     }
-    require('../compiler/interface').checkUnits(specs);
+    const checked = require('../compiler/interface').checkUnits(specs);
+    for (const unit of checked.values())
+        if (unit.frameBytes) throw Error('area32 requires a separate-memory linker');
     return specs;
 }
 const checked = checkedInputs();

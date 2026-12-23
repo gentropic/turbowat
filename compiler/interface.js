@@ -1,4 +1,4 @@
-// External tw.interface draft for the current positional, direct32 ABI.
+// External interfaces for direct32 and generated area32 entries.
 const {createHash} = require('node:crypto');
 const {compile} = require('./host');
 const {nativeMemory,validateOutput} = require('./memory');
@@ -61,7 +61,7 @@ function inspect(bytes) {
 
 // Consume the frontend's retained columns after emission. Source spans
 // use the input window's absolute base, even on a one-byte refill.
-function describe(unit,input,wasm,get,base) {
+function describe(unit,input,wasm,get,base,frameBytes) {
     const physical = inspect(wasm);
     const types = ['i32'], ids = new Map([[0,0]]);
     function name(row,col) {
@@ -97,25 +97,35 @@ function describe(unit,input,wasm,get,base) {
         }
         return ids.get(id);
     }
+    const mixed = physical.imports.some((_,i)=>get(i,32)<0) ||
+        Array.from(physical.indices.values()).some(i=>get(i,32)===2);
     function signature(index,fn,arity) {
         const params = [];
         for (let p=index ? get(index-1,120) : 0;p<get(index,120);p++)
             params.push(intern(get(p,124)));
-        return {fn,index,params,arity,result:0};
+        const entry = {fn,index,params,arity,result:0};
+        if (mixed) {
+            const mode = get(index,32);
+            entry.form = mode===1 ? 'direct32' : 'area32';
+            entry.result = intern(mode<0 ? ~mode : get(index,36));
+        }
+        return entry;
     }
     const imports = physical.imports.map(({unit,fn,arity},index)=>
         ({unit,...signature(index,fn,arity)}));
     const exports = Array.from(physical.exports,([fn,arity])=>
         signature(physical.indices.get(fn),fn,arity));
-    return {format:'tw.interface/1.0',form:'direct32',unit,wasmSHA256:digest(wasm),
+    const abi = mixed ? {format:'tw.interface/2.0',frameBytes} :
+        {format:'tw.interface/1.0',form:'direct32'};
+    return {...abi,unit,wasmSHA256:digest(wasm),
         memory:nativeMemory(wasm),types,imports,exports};
 }
 
 function compileUnit(unit,input,modules,block=64) {
     if (typeof unit!=='string' || !unit) throw Error('Expected a unit name');
     let manifest;
-    const wasm = compile(input,modules,block,undefined,(wasm,get,base)=>{
-        manifest = describe(unit,input,wasm,get,base);
+    const wasm = compile(input,modules,block,undefined,(wasm,get,base,frameBytes)=>{
+        manifest = describe(unit,input,wasm,get,base,frameBytes);
     });
     return {wasm,interface:manifest};
 }
@@ -125,10 +135,15 @@ function checkUnit(name,{wasm,interface:m}) {
         if (!condition) throw Error(name+': '+message);
     }
     requireMatch(m && m.unit===name,'missing or misnamed interface');
-    requireMatch(m.format==='tw.interface/1.0' && m.form==='direct32','unsupported interface version or form');
+    const mixed = m.format==='tw.interface/2.0';
+    requireMatch(mixed ? m.form===undefined :
+        m.format==='tw.interface/1.0' && m.form==='direct32','unsupported interface version or form');
     requireMatch(m.wasmSHA256===digest(wasm),'stale interface for this Wasm');
     validateOutput(wasm);
     const {min,max} = nativeMemory(wasm);
+    const frameBytes = mixed ? m.frameBytes : 0;
+    if (mixed) requireMatch(Number.isInteger(frameBytes) && frameBytes>0 && frameBytes%4===0 &&
+        frameBytes<=Math.min(0x7fffffff,min*65536),'invalid frame partition');
     requireMatch(m.memory?.min===min && m.memory?.max===max,'memory declaration mismatch');
     const physical = inspect(wasm);
     requireMatch(Array.isArray(m.types) && m.types[0]==='i32','expected type zero to be i32');
@@ -160,23 +175,32 @@ function checkUnit(name,{wasm,interface:m}) {
         words.push(size);
     }
     function verify(sig,index,fn,arity) {
-        requireMatch(sig?.fn===fn && sig.index===index && sig.result===0 &&
-            sig.arity===arity && Array.isArray(sig.params) &&
-            sig.params.reduce((n,id)=>n+width(id),0)===arity,'incompatible physical signature for '+fn);
+        const message = 'incompatible physical signature for '+fn;
+        requireMatch(sig?.fn===fn && sig.index===index && sig.arity===arity &&
+            Array.isArray(sig.params),message);
+        const inputs = sig.params.reduce((n,id)=>n+width(id),0);
+        if (mixed && sig.form==='area32') {
+            const output = width(sig.result);
+            requireMatch(arity===2,message);
+            requireMatch((inputs+output)*4<=frameBytes,'insufficient frame storage for '+fn);
+            return {...sig,inputBytes:inputs*4,outputBytes:output*4};
+        }
+        requireMatch((mixed ? sig.form==='direct32' && index>=physical.imports.length :
+            sig.form===undefined) && sig.result===0 && inputs===arity,message);
+        return {...sig,form:'direct32'};
     }
     requireMatch(Array.isArray(m.imports) && m.imports.length===physical.imports.length &&
         Array.isArray(m.exports) && m.exports.length===physical.exports.size,'symbol count mismatch');
-    physical.imports.forEach(({unit,fn,arity},i)=>{
+    const imports = physical.imports.map(({unit,fn,arity},i)=>{
         requireMatch(m.imports[i]?.unit===unit,'import unit mismatch for '+fn);
-        verify(m.imports[i],i,fn,arity);
+        return verify(m.imports[i],i,fn,arity);
     });
     const exports = new Map();
     for (const [fn,arity] of physical.exports) {
         const sig = m.exports[exports.size];
-        verify(sig,physical.indices.get(fn),fn,arity);
-        exports.set(fn,sig);
+        exports.set(fn,verify(sig,physical.indices.get(fn),fn,arity));
     }
-    return {types:m.types,imports:m.imports,exports};
+    return {types:m.types,imports,exports,frameBytes};
 }
 
 // Compare IDs only within one unit. Across an edge, record names are
@@ -184,11 +208,13 @@ function checkUnit(name,{wasm,interface:m}) {
 function checkCall(from,expected,to,label) {
     const actual = to?.exports.get(expected.fn);
     if (!actual) throw Error(label+': missing provider');
+    if (expected.form!==actual.form) throw Error(label+': calling convention mismatch');
     if (expected.params.length!==actual.params.length) throw Error(label+': parameter count mismatch');
     const seen = new Set();
     const kind = t=>t==='i32' ? t : t.record ?? '['+t.count+']';
-    for (const [i,id] of expected.params.entries()) {
-        const pending = [[id,actual.params[i],'argument '+(i+1)]];
+    for (let i=0;i<=expected.params.length;i++) {
+        const pending = i===expected.params.length ? [[expected.result,actual.result,'result']] :
+            [[expected.params[i],actual.params[i],'argument '+(i+1)]];
         while (pending.length) {
             const [a,b,path] = pending.pop(), key = a+','+b;
             if (seen.has(key)) continue;
@@ -216,6 +242,7 @@ function checkUnits(specs) {
     for (const [name,from] of graph)
         for (const sig of from.imports)
             checkCall(from,sig,graph.get(sig.unit),name+' -> '+sig.unit+'.'+sig.fn);
+    return graph;
 }
 
 module.exports = {compileUnit,inspect,checkUnits};

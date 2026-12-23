@@ -124,7 +124,8 @@ fn materialize(args:i32) -> i32 {
 }
 
 fn definition(p:i32,end:i32,pub:i32) -> i32 {
-    const area = load8(862) & !pub
+    // 0 private, 1 direct export, 2 import, 3 area export.
+    const area = load8(862) & (pub!=1)
     const f = load32(924)
     // Consecutive source signatures share a column. Their ends are
     // independent of the number of Wasm slots used by each value.
@@ -138,7 +139,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     let ignore = 0
     store32(12,0)
     if load32(916) {
-        if (pub==2) | (load32(916)==-1) { ignore = fail(28) }
+        if ((pub==2) & !area) | (load32(916)==-1) { ignore = fail(28) }
         store32(920,0)
     }
     if pub==2 { ignore = useRawMemory() p = external(p+6,end) }
@@ -147,8 +148,8 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     if ok() {
         slot = p
         p = symbol(p,end,~f)
-        ignore = save(f,32,pub==1)
-        if (pub==1) & (p-slot==6) {
+        ignore = save(f,32,(pub==1)+2*(pub==3))
+        if (pub&1) & (p-slot==6) {
             if (sourceByte(slot)==109) & (sourceByte(slot+1)==101) & (sourceByte(slot+2)==109) &
                (sourceByte(slot+3)==111) & (sourceByte(slot+4)==114) & (sourceByte(slot+5)==121) {
                 ignore = fail(18)
@@ -198,16 +199,20 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             p = typeName(skip(p+1,end),end)
             t = pathType()
             if t<0 { ignore = fail(9) }
-            // A private result offset is meaningful only in this unit.
-            if (pub!=0) & (t!=0) { ignore = fail(30) }
+            if (pub!=0) & !area & (t!=0) { ignore = fail(30) }
             if pub!=2 { ignore = save(f,36,t) }
+            else { if area {
+                // Imports need column 36 for the module name.
+                ignore = save(f,32,~t)
+                args = 2
+            } }
             store32(928,t)
         }
     }
     if pub!=2 {
         p = need(p,end,123)
         if load32(916) {
-            if pub { store32(916,-1) }
+            if pub==1 { store32(916,-1) }
             else {
                 // A trailing frame parameter keeps source indices stable.
                 // Publish this signature now so the body can call itself.
@@ -461,7 +466,19 @@ export fn run(n:i32) -> i32 {
     while (p<end) & ok() {
         k = keyword(p,word(p,probeEnd(p,end)))
         pub = k==9
-        if pub { p = word(p,end) }
+        if pub {
+            p = skip(word(p,end),end)
+            if load8(862) {
+                // Probe only here so area32 remains a legal identifier.
+                result = load32(916)
+                store32(916,-2)
+                if keyword(p,word(p,probeEnd(p,end)))==30 {
+                    pub = 3
+                    p = p+6
+                }
+                store32(916,result)
+            }
+        }
         p = definition(p,end,pub+2*(k==14))
         if ok() { p = skip(p,end) }
     }

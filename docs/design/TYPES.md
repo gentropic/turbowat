@@ -64,8 +64,9 @@ its leaves before another call can reuse that space. Thus `p = swap(p)`
 reads the old value and only replaces it after the call succeeds.
 Use `frames` for distinct storage on recursive calls.
 
-The offset never becomes a source-level pointer. Imports and exports
-still require an i32 result. Separate memories need an explicit transfer.
+The offset never becomes a source-level pointer. Direct imports and exports
+require an i32 result. [Cross-unit area32](ABI.md#generated-cross-unit-area32)
+transfers records and arrays between separate memories.
 
 ## Fixed arrays
 
@@ -138,7 +139,7 @@ Views must fit entirely in the current raw region. The existing resident filter
 adapters expect their headers at physical address zero and use the
 default mode.
 
-The single exported function comes last and starts at base zero. By default a private
+With ordinary `frames` the single export comes last and starts at base zero. A private
 function receives the caller's first free byte as a hidden trailing i32.
 This uses one parameter and one local slot. The compiler publishes a private
 signature before parsing its body so a direct self-call is legal. Calls to

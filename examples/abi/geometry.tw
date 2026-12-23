@@ -1,0 +1,8 @@
+frames 13212 area32
+struct Vector { x:i32, y:i32 }
+struct Polygon { vertices:[16]Vector, count:i32 }
+
+export area32 fn probe(scene:[100]Polygon, delta:i32) -> Vector {
+    scene[3].vertices[7].x = scene[3].vertices[7].x+delta
+    return scene[3].vertices[7]
+}

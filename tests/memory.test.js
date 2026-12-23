@@ -238,6 +238,110 @@ test('record linkage checks nominal identity, order and physical signatures',()=
     assert.throws(()=>link(specs),/arity/);
 });
 
+const areaUnits = require('../examples/abi/area').units;
+const unit = (name,text)=>compileUnit(name,Buffer.from(text),modules,1);
+
+test('generated area32 copies a scene across memories and returns the changed vertex',()=>{
+    const specs = areaUnits(modules);
+    for (const [name,spec] of Object.entries(specs)) {
+        const input = read('../examples/abi/'+name+'.tw');
+        assert.deepEqual(spec,compileUnit(name,input,modules,1));
+        assert.deepEqual(spec.wasm,wasm(input));
+        spec.interface = JSON.parse(JSON.stringify(spec.interface));
+    }
+    const {client,geometry} = link(specs);
+    assert.notEqual(client.memory,geometry.memory);
+    assert.equal(client.run(5),2442);
+    assert.equal(new DataView(client.memory.buffer).getInt32(452,true),19);
+    assert.equal(new DataView(geometry.memory.buffer).getInt32(460,true),24);
+    assert.equal(client.run(0),1942);
+    // Even a raw caller bypassing the bridge must respect the partition.
+    for (const [out,args] of [[1,9],[0,4],[4,12],[-8,0]])
+        assert.throws(()=>geometry.probe(out,args),WebAssembly.RuntimeError);
+});
+
+test('area32 passes a point by value across units with a direct host entry',()=>{
+    const decl = 'frames area32 struct Point { x:i32,y:i32 } ';
+    const a = unit('a',decl+'import "b" "shift" fn move(p:Point,d:i32)->Point '+
+        program('let p=Point { x:n,y:3 } let q=move(p,2) return p.x+q.x+q.y'));
+    const b = unit('b',decl+'export area32 fn shift(p:Point,d:i32)->Point { p.x=p.x+d return p }');
+    const graph = link({a,b});
+    assert.equal(graph.a.run(20),45);
+    assert.equal(graph.a.run(1),7);
+});
+
+test('area32 links check the result identity and distinguish identical core signatures',()=>{
+    const caller = 'frames area32 struct P { x:i32 } import "b" "f" fn f(x:i32,y:i32)->P '+
+        program('let p=f(n,1) return p.x');
+    const provider = 'frames area32 struct Q { x:i32 } export area32 fn f(x:i32,y:i32)->Q { return Q { x:x+y } }';
+    const a = unit('a',caller);
+    assert.throws(()=>link({a,b:unit('b',provider)}),/result: expected P, got Q/);
+    assert.throws(()=>link({a,b:unit('b','export fn f(x:i32,y:i32)->i32 { return x+y }')}),
+        /calling convention/);
+    const b = unit('b',provider.replaceAll('Q','P'));
+    assert.equal(link({a,b}).a.run(41),42);
+    for (const [edit,reason] of [
+        [m=>m.frameBytes=8,/insufficient frame/],
+        [m=>m.frameBytes=3,/partition/],
+        [m=>m.exports[0].result=2,/type reference/],
+        [m=>m.exports[0].form='unknown',/signature/],
+    ]) {
+        const other = {...b,interface:structuredClone(b.interface)};
+        edit(other.interface);
+        assert.throws(()=>link({a,b:other}),reason);
+    }
+});
+
+test('area32 protects live frames across callbacks, growth and exhaustion',()=>{
+    const a = unit('a',`memory 1 3 frames 32 area32
+        import "b" "bounce" fn bounce(n:i32)->i32
+        export area32 fn again(n:i32)->i32 {
+            let old=memgrow(1)
+            let x=n
+            if n { x=bounce(n-1) }
+            return x+1
+        }
+        export fn run(n:i32)->i32 {
+            let live:[2]i32=[40,n]
+            let v=bounce(n)
+            return live[0]+v
+        }`);
+    const b = unit('b',`memory 1 3 frames 32 area32
+        import "a" "again" fn again(n:i32)->i32
+        export area32 fn bounce(n:i32)->i32 {
+            let old=memgrow(1)
+            return again(n)+1
+        }`);
+    const graph = link({a,b});
+    assert.equal(graph.a.run(0),42);
+    assert.throws(()=>graph.a.run(1),/Call storage exhausted/);
+    assert.equal(graph.a.run(0),42);
+    assert.equal(graph.a.memory.buffer.byteLength,3*65536);
+    assert.equal(graph.b.memory.buffer.byteLength,3*65536);
+});
+
+test('area32 supports empty input and preserves a destination across callee traps',()=>{
+    const a = unit('a',`frames area32
+        import "b" "start" fn start()->[2]i32
+        import "b" "replace" fn replace(n:i32)->[2]i32
+        export fn run(n:i32)->i32 {
+            let dst=start()
+            dst=replace(n)
+            return dst[0]+dst[1]
+        }`);
+    const b = unit('b',`frames 24 area32
+        export area32 fn start()->[2]i32 { return [1,2] }
+        export area32 fn replace(n:i32)->[2]i32 {
+            let data:[1]i32=[2]
+            return [40,data[n]]
+        }`);
+    const graph = link({a,b});
+    assert.throws(()=>graph.b.start(0,8),WebAssembly.RuntimeError);
+    assert.throws(()=>graph.a.run(1),WebAssembly.RuntimeError);
+    assert.deepEqual([...new Int32Array(graph.a.memory.buffer,0,2)],[1,2]);
+    assert.equal(graph.a.run(0),42);
+});
+
 test('area32 draft passes a scene and returns two words through the existing bridge',()=>{
     const specs = require('../examples/abi/link').units(modules);
     const {main} = link(specs);

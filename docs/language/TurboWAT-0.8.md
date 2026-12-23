@@ -51,7 +51,8 @@ in the block that uses them. Parameters and `let` bindings are mutable. A `const
 binding accepts a runtime initializer and forbids reassignment. Calls take
 positional arguments of exact arity. Functions have a single final return
 and one result. Private functions can return i32, records or fixed arrays.
-Imports and exports return i32. A unit can export several functions.
+Direct imports and exports return i32. Experimental [area32 entries](../design/ABI.md#generated-cross-unit-area32)
+can also return records and fixed arrays. A unit can export several functions.
 
 The core uses wrapping i32 addition, subtraction and multiplication, bitwise
 operations, arithmetic right shift, comparisons, `if`/`else` and `while`.
@@ -83,7 +84,7 @@ packed name budget are implementation limits.
 | E65 | Local structures support ordered i32 fields, literals, inferred and annotated mutable bindings, copies and field updates. The current compiler also supports [record parameters by value](../design/TYPES.md#record-parameters) and [private aggregate results](../design/TYPES.md#private-aggregate-results). |
 | E67 | Local fields can use earlier structure types. Nested literals, field paths, whole-field copies and assignments preserve value semantics. |
 | E68 | Fixed local arrays of i32 or structures support independent copies, `.len`, checked literal and named indices, and read-only element bindings in `for p in points`. |
-| E69 | Static array frames in closed modules, block-local declarations, const structures and arrays, and decimal −2147483648. Array frames currently exclude raw access, views and imports in the same module. |
+| E69 | Static array frames in closed modules, block-local declarations, const structures and arrays, and decimal −2147483648. The current compiler supports partitioned frames alongside raw access and views, with imports in area32 mode. |
 
 The archived E54 fixture uses `view s = n`,
 `scan i,s` and `total += s[i]`. The programmer increments the index.

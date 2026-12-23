@@ -164,7 +164,7 @@ function compile(input, modules, block=64, layout, onComplete) {
     const result = Buffer.concat([...prefix,bytes.subarray(32,32+tail),body.subarray(0,used)]);
     validateOutput(result);
     if (layout) layout.rawOrigin = bytes.readUInt32LE(28);
-    if (onComplete) onComplete(result,imports.STREAM.get,sourceBase);
+    if (onComplete) onComplete(result,imports.STREAM.get,sourceBase,bytes.readUInt32LE(28));
     return result;
 }
 

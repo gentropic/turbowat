@@ -174,7 +174,35 @@ export fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32 {
     return put(11)
 }
 
-// Private area32 entries take (out,args). The caller lends its input
+// A public caller must supply the same contiguous placement as a local
+// call. Check the result before adding its width. reserveFrame checks
+// the complete inputs one parameter at a time before the body runs.
+fn checkArea(bytes:i32) -> i32 {
+    let z = 0
+    if bytes>load32(8) { z = fail(27) }
+    if ok() {
+        z = emitLocal(0)
+        z = small68(3)
+        z = put(113)
+        z = small68(1)
+        z = guard54()
+        z = emitLocal(0)
+        z = small68(load32(8)-bytes+1)
+        z = guard54()
+        z = emitLocal(1)
+        if load32(12)>2 {
+            z = emitLocal(0)
+            z = small68(bytes)
+            z = put(106)
+            z = put(71)
+        }
+        z = small68(1)
+        z = guard54()
+    }
+    return z
+}
+
+// Generated area32 entries take (out,args). The caller lends its input
 // snapshot to the callee. Scalar parameters become mutable locals.
 // For an empty input the wire offset is zero, so recover the first
 // free byte from the end of the result instead.
@@ -183,6 +211,7 @@ export fn bindArea() -> i32 {
     let t = 0
     let z = 0
     let offset = 0
+    if get(load32(924)-1,32)==2 { z = checkArea(layoutBytes(load32(928))) }
     if load32(12)==2 {
         z = emitLocal(0)
         z = small68(layoutBytes(load32(928)))

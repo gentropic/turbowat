@@ -9,7 +9,7 @@ The [type model](docs/design/TYPES.md) now provides shared queries for
 i32, byte views, named records and fixed arrays. Array identity includes
 element type and count. Checked layout separates local slots from byte
 sizes, field offsets and strides. [Frame ownership](docs/design/TYPES.md#frame-ownership)
-supports mixed memory and recursive private calls in closed modules.
+supports mixed memory, recursive private calls and framed area32 imports.
 [Memory and value calls](docs/design/MEMORY.md) covers configurable
 pages, growth, Memory64, checked arenas and an explicit Node/Wasm value ABI.
 Records and fixed arrays compose and pass by value. [Nested aggregates](docs/design/TYPES.md#fixed-arrays)
@@ -19,8 +19,11 @@ and handwritten scene probe cover call layout and ownership.
 check nominal types on the Node host before Wasm instantiation and
 8086 linking. [Generated private area32 calls](docs/design/ABI.md#generated-private-area32-calls)
 carry wide arguments and results within a framed wasm32 module.
-**Next up is cross-unit area32.** Describe each physical entry separately,
-generate wrappers and verify scratch ownership across two memories.
+[Cross-unit area32](docs/design/ABI.md#generated-cross-unit-area32) now
+transfers records and arrays between independent Wasm memories on Node.
+**Next up is measuring direct and area calls** for small and wide values
+before choosing automatic lowering rules. Keep native area linking and
+multiple source results as separate milestones.
 Follow the [interface decisions](docs/design/ABI.md#interface-decisions-for-area32)
 and keep the [running component example](docs/design/ABI.md#one-function-two-boundaries)
 as a comparison for generated adapters.
@@ -61,7 +64,7 @@ individually. Check each off when the compiler and tests demonstrate it.
   swap matrix rows and check each dimension independently.
 - [x] Pass records and fixed arrays by value. Check shape and copy independence.
 - [x] Return records and fixed arrays by value within a unit.
-- [ ] Return a modified point across units and verify
+- [x] Return a modified point across units and verify
   the caller's original is unchanged.
 - [ ] Methods. Support associated functions and uniform function call
   syntax. Test that `p.shift(2, 3)` resolves to `Point.shift(p, 2, 3)`,

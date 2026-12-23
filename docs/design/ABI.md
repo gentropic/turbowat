@@ -13,8 +13,8 @@ an interface. [Generated direct32 interfaces](#generated-direct32-interfaces)
 are available on the Node host. The [Node value bridge](MEMORY.md#cross-unit-value-abi-v1)
 supports explicit maps, private copies and a leading result destination.
 The [worked example](#worked-example) uses that bridge with handwritten
-wrappers. This draft does not change existing binaries, introduce syntax
-or freeze a metadata encoding.
+wrappers. [Generated area32](#generated-cross-unit-area32) uses typed
+entries and a separate-memory bridge on Node. The encoding is experimental.
 
 The [component example](#one-function-two-boundaries) runs a handwritten
 `area32` function through a synchronous Canonical ABI adapter. This is
@@ -134,10 +134,9 @@ The last term reads the original vertex after the callee mutates its copy.
 
 Use `frames area32` or `frames 26420 area32` before type declarations.
 This experimental switch selects the two-offset form for **every private
-function** in a closed wasm32 module, including scalar helpers. The
-single final export keeps its direct signature. Memory64 rejects this
-directive. Ordinary `frames` retains the existing calling convention.
-No change to the sidecar format is needed.
+function** in a wasm32 module, including scalar helpers. An ordinary
+final export keeps its direct signature. Memory64 rejects this directive.
+Ordinary `frames` retains the existing calling convention.
 
 | Frame bytes, exclusive end | Scene example |
 | --- | --- |
@@ -169,6 +168,51 @@ space traps at runtime. The [toolchain tests](../../tests/test_toolchain.py)
 check the ranges above, a one-word shortage, recursion, nested calls and
 preservation of the destination on a trap.
 
+## Generated cross-unit area32
+
+Run `node examples/abi/area.js`. The [client](../../examples/abi/client.tw)
+and [provider](../../examples/abi/geometry.tw) compile separately.
+Both use `frames area32`. Import declarations in this mode select
+area32, including scalar calls. The provider explicitly publishes
+`export area32 fn probe(scene:[100]Polygon, delta:i32) -> Vector`.
+Multiple such exports may precede an optional final direct export.
+The caller uses the local alias `sample`. The result is again 2442.
+
+The generated entries use a contiguous, output-first frame. On entry
+the provider checks alignment, output extent and input placement. With
+nonempty input, `args == out + outputBytes`. With empty input, `args == 0`.
+The parameter prologue checks the input extent before running the body.
+These offsets are physical addresses in the frame partition. The raw
+data origin is never added. Direct use of the Wasm export requires the
+caller to manage the frame and its lifetime.
+
+The Node [linker](../../compiler/link.js) builds a transfer function per
+import from checked signatures. The caller's outgoing tuple sits above
+its live data. Save its exclusive end as the first free byte for callbacks.
+Reserve the target tuple above any suspended calls in the other memory,
+copy inputs, clear the staged output and invoke with target offsets.
+Copy the result back only on zero status. Reacquire both memory views
+after the call and restore both cursors in `finally`. Reentry must use
+an area entry because the direct entry starts at zero.
+
+In the example the client uses 26,420 frame bytes. The provider uses
+13,212 more in its own memory. Each call copies 13,204 bytes across
+the boundary and eight back. Additional callee locals can require more
+frame storage. The linker checks the minimum tuple size up front.
+Recursion and local storage remain subject to runtime checks.
+
+### Interface version 2
+
+An area import or export selects `tw.interface/2.0`. The sidecar declares
+`frameBytes` and each symbol carries its own `form`, logical parameter
+IDs, single result type ID and physical arity. The verifier derives byte
+counts from the type graph, checks the partition against initial memory
+and compares the result as well as the arguments across every edge.
+Calling forms must agree even when both core signatures are identical.
+Direct-only units retain version 1. The typed 8086 near linker rejects
+version 2 until it can transfer values across memories. Running a raw
+near link without sidecars cannot supply this bridge.
+
 ## Frames, recursion and reentry
 
 | Participant | Owns | Release point |
@@ -195,8 +239,7 @@ addresses exactly once and keep its scratch disjoint from program frames.
 
 For a trap that bypasses Wasm cleanup, a host wrapper must restore any
 external cursor. Prefer a passed frame base where no such wrapper exists.
-Until this works, keep the existing restrictions on framed exports and
-imports. Reentry tests must include A calling B calling A, exhaustion,
+The generated bridge tests include A calling B calling A, exhaustion,
 a trap and a subsequent successful call on the same instances.
 
 ## Borrowing and optimization
@@ -445,8 +488,8 @@ changing any register assignment.
    while retaining the existing bootstrap path.
 2. Private area calls now cover records and arrays. Retain the scene
    layout and failure cases as checks when adding separate-unit adapters.
-3. Generate separate-unit wrappers. Check growth, reentry, repeated calls,
-   cleanup and cross-unit exhaustion. Bind multiple results together.
+3. The generated separate-unit bridge handles one result on Node.
+   Extend it to native links and bind multiple results together.
 4. Compare direct and area calls for a point, a polygon and a scene.
    Measure code bytes, caller and callee peak storage, copies, stack depth
    and time. Measure compiler RAM and disk traffic separately. Use those
