@@ -1,0 +1,60 @@
+"""E52 experimental Wasm readers. Keep the E50 recovery sources unchanged."""
+from build18 import ROOT, stage
+
+
+def source(target):
+    text = (ROOT / 'src/backend' / f'{target}.tw').read_text()
+
+    def edit(before, after):
+        nonlocal text
+        if text.count(before) != 1:
+            raise ValueError(f'Unexpected {target} source at {before!r}')
+        text = text.replace(before, after)
+
+    if target == 'emit86':
+        # SUB low / SBB high already leaves the full unsigned borrow in CF.
+        edit('0x55c0>>op', '0x57c0>>op')
+        edit('70,71,72,74', '70,71,72,73,74')
+        edit('cc = 12+(op>=76)', '''cc = 12+(op>=76)
+            if op==73 { cc = 2 } // JB''')
+        trap = 'put(0xcc)'
+    elif target == 'emit64':
+        edit('Signed comparisons', 'Comparisons')
+        edit('(op<=72)', '(op<=73)')
+        edit('if op==72 { cc = 0x9c }', '''if op==72 { cc = 0x9c }
+        if op==73 { cc = 0x92 } // SETB''')
+        # Share the existing bounds failure ABI, including stack restoration.
+        body = '''    z = four(0x4c89dc48)
+    z = put(0xb8)
+    z = immediate(0)
+    z = immediate(1)
+    z = pair(0x5dc3)'''
+        edit(body, '    z = trap()')
+        edit('fn access(', 'fn trap() -> i32 {\n    let z = 0\n' + body +
+             '\n    return z\n}\n\nfn access(')
+        trap = 'trap()'
+    else:
+        raise ValueError(target)
+
+    # Only accept terminal unreachable in a nested void arm. Consume its
+    # mandatory end through normal control validation and branch patching.
+    edit('            if op==16 {', f'''            if !op {{
+                if !level | sp {{ z = fail(10) }}
+                z = expect(11)
+                z = {trap}
+                op = 11
+            }}
+            if op==16 {{''')
+    return text.encode()
+
+
+def build(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    for target in ('emit86', 'emit64'):
+        src = source(target)
+        (folder / f'{target}.tw').write_bytes(src)
+        (folder / f'{target}.wasm').write_bytes(stage('twc.js', src))
+
+
+if __name__ == '__main__':
+    build(ROOT / 'build/e52')
