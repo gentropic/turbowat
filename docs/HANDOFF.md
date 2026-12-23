@@ -1,4 +1,6 @@
-# Where things stand after E59
+# Where things stand after E60
+
+[E60](experiments/E60.md) builds the streaming DOS frontend as five separate units. Follow the [recovery runbook](runbooks/RECOVERY.md) for tests, disk manifests, verification and troubleshooting. The [86Box runbook](runbooks/86BOX.md) covers accelerated runs. Use GEN for the split compiler, AWN for the near linker and AWL for segmented applications. E58 remains the Linux cross-build baseline.
 
 [E59](experiments/E59.md) experiments with independent byte views. Run `node tools/view59.js <tests/fixtures/views59.tw >build/views.wasm` in a shell with binary redirection. The checked recovery kits below still use E58.
 

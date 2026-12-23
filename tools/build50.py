@@ -42,7 +42,7 @@ def boot(t,base):
         t.put('A',stem+'.BIN',(base/(stem+'.BIN')).read_bytes())
 
 
-def dos(t,base,app,*,checked=None):
+def dos(t,base,app,*,checked=None,split=None):
     boot(t,base)
     if checked:
         t.put('A','DENSE.EXE',loader('E',4,compact58=True))
@@ -57,14 +57,15 @@ def dos(t,base,app,*,checked=None):
         src = base if name.startswith('TW') else app
         if checked and name=='TWE':
             src = checked
-        t.put('B',name+'.TW',(src/(name+'.TW')).read_bytes())
+        t.put('A' if split else 'B',name+'.TW',(src/(name+'.TW')).read_bytes())
         for ext in ['WAS','BIN']:
             t.put('ref',name+'.'+ext,(src/(name+'.'+ext)).read_bytes())
         compiler = 'TWC' if name in ('TWC','TWE') else 'NEWC' if name in ('TWP','AWC') else 'AWC'
         emitter = 'TWE' if name in ('TWC','TWE') else 'NEWE'
         if checked and name=='AWC':
             emitter = 'DENSE'
-        t.step(f'A:{compiler} <{name}.TW >{name}.WAS')
+        prefix = 'A:' if split else ''
+        t.step(f'A:{compiler} <{prefix}{name}.TW >{name}.WAS')
         t.step(f'A:{emitter} <{name}.WAS >{name}.BIN')
         t.lines.append('rem tick '+name)
     # The streaming BIN needs loader hooks. Package the resident compiler
@@ -86,6 +87,8 @@ def dos(t,base,app,*,checked=None):
                 t.put('ref',out,(checked/'ref'/out).read_bytes())
                 t.step(f'A:{tool} <{name}.{src} >{out}')
             t.lines.append('rem tick '+name)
+    if split:
+        split(t)
     for name in ['LEFT.TW','RIGHT.TW','MAIN.TW','PROJECT.LST']:
         t.put('B',name,(app/name).read_bytes())
     for name in ['LEFT.WAS','RIGHT.WAS','MAIN.WAS','LINK.LST','APP.BIN','APP.EXE']:

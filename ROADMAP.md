@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E59](docs/experiments/E59.md) adds independent byte views to the experimental frontend.** Keep [E58](docs/experiments/E58.md) as the checked recovery baseline and both [E50](docs/experiments/E50.md) disk pairs as regression tests.
+**[E60](docs/experiments/E60.md) builds the DOS compiler as five independent units.** Keep [E58](docs/experiments/E58.md) as the Linux cross-build baseline and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -62,10 +62,25 @@ seed binaries. The multi-unit linkers retain their previous instruction sets.
 bounds. The compiler fits the existing DOS slot with 71 bytes left.
 Repeat both full recovery runs before promoting the experimental profile.
 
-**Proposed E60.** Start frontend type checking by distinguishing a
-scalar from a byte view. Make count access explicit, test invalid
-assignments and preserve the compact representation. Measure the cost
-before adding structures, arrays, iteration and richer function interfaces.
+### E60 · Split the compiler
+
+[The DOS frontend](docs/experiments/E60.md) has 49 definitions across
+five units. Separate compilation lifts the seed's per-unit limit for
+the whole program. The linked image still has to fit in memory.
+
+### Proposed sequence
+
+| Experiment | Question to answer |
+| --- | --- |
+| E61 · Development media | Can we prepare and verify a 1.44 MB development disk while preserving the two 360 KiB recovery disks? Test larger media on the minimal host separately. |
+| E62 · Overlays | Can a small resident loader switch code groups safely, including nested calls and returns? Measure disk traffic. |
+| E63 · Record storage | Can the same compiler use resident or disk-backed records and emit identical Wasm? Compare memory, I/O and time. |
+| E64 · Types | Distinguish scalars from views. Make count access explicit, reject invalid assignments and measure the cost. |
+| E65 · Recovery | Rebuild the expanded frontend on the 48 KiB PC and rerun the Linux cross-build. |
+
+Follow with structures, arrays, iteration and richer function interfaces.
+Keep the minimum-host goal
+separate from the current implementation limits.
 
 ### Memory64
 

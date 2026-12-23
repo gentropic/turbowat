@@ -28,7 +28,7 @@ def emitter():
     return text.encode()
 
 
-def build(folder):
+def build(folder,*,split=None):
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
         base, app, checked = work/'seed', work/'project', work/'filters'
@@ -49,7 +49,8 @@ def build(folder):
             (tools/(name+'.tw')).write_bytes(src)
             (tools/(name+'.wasm')).write_bytes(wasm)
             (tools/name).write_bytes(linux_image(tools,raw,objects=False))
-        linux(Trial(folder/'linux'),base,app)
+        if not split:
+            linux(Trial(folder/'linux'),base,app)
 
         # Keep the seed directory intact. Only the emitter built on B
         # understands both the compact load option and the DOS trap.
@@ -64,7 +65,7 @@ def build(folder):
         (app/'AWC.TW').write_bytes(src)
         (app/'AWC.WAS').write_bytes(stage('twc.js',src))
         (app/'AWC.BIN').write_bytes((checked/'A/AWC.BIN').read_bytes())
-        dos(Trial(folder/'dos'),base,app,checked=checked)
+        dos(Trial(folder/'dos'),base,app,checked=checked,split=split)
 
 
 if __name__=='__main__':

@@ -12,6 +12,10 @@ def source(stream):
     else:
         text = (ROOT/'src/backend/emit86.tw').read_text()
 
+    return share_loads(text).encode()
+
+
+def share_loads(text, *, inline=False):
     def edit(old, new):
         nonlocal text
         if text.count(old) != 1:
@@ -24,16 +28,15 @@ def source(stream):
             if (op>=79) & (op<=99) { z = getslot(4*(op-91)) }
             else { z = binary(op) }
         }''')
-    edit('fn flush(', '''fn fetchSlot(d:i32,dense:i32) -> i32 {
-    let z = 0
+    body = '''    let z = 0
     if dense & (d>=-48) { z = operation(91+(d>>2),1) }
-    else { z = getslot(d) }
-    return z
-}
-
-fn flush(''')
-    edit('    let z = getslot(d)', '    let z = fetchSlot(d,dense)')
-    return text.encode()
+    else { z = getslot(d) }'''
+    if inline:
+        edit('    let z = getslot(d)', body)
+    else:
+        edit('fn flush(', 'fn fetchSlot(d:i32,dense:i32) -> i32 {\n'+body+'\n    return z\n}\n\nfn flush(')
+        edit('    let z = getslot(d)', '    let z = fetchSlot(d,dense)')
+    return text
 
 
 def build(folder):

@@ -22,8 +22,8 @@ const args = order==='args' || order==='args-run';
 const tag = order==='tag' || order==='tag-run';
 const imports = tag || args || order==='imports' || order==='imports-run';
 const input = imports || ['read','read-run','keys','menu'].includes(order);
-const recovery = ['recover','recover58'].includes(order) ? 'dos' : ['recover64','recover58-linux'].includes(order) ? 'linux' : '';
-const recoveryRoot = order.startsWith('recover58') ? 'build/e58/' : 'build/e50/';
+const recovery = ['recover','recover58','recover60'].includes(order) ? 'dos' : ['recover64','recover58-linux'].includes(order) ? 'linux' : '';
+const recoveryRoot = order==='recover60' ? 'build/e60/' : order.startsWith('recover58') ? 'build/e58/' : 'build/e50/';
 const incremental = ['incremental','incremental-run'].includes(order);
 const library = incremental || ['library','library-run'].includes(order);
 const segmented = library || ['segments','segments-run'].includes(order);
@@ -49,7 +49,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((compiler57 && (machine!=='xt' || ram!==256)) || (speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | compact55 KiB | checked56[-run] KiB | compiler57[-reverse] 256 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64|recover58|recover58-linux KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | compact55 KiB | checked56[-run] KiB | compiler57[-reverse] 256 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64|recover58|recover58-linux|recover60 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -446,13 +446,19 @@ fs.writeFileSync(cfg,[
 const started = Date.now();
 // Only request the startup switch on builds that support it (6.0 does not).
 const boxArgs = ['-P',vm,'-L',path.join(vm,'log.txt')];
-if (process.env.BOX86_FAST_FORWARD==='1') boxArgs.push('--fast-forward');
+if (process.env.BOX86_ROMS) boxArgs.push('-R',process.env.BOX86_ROMS);
+if (process.env.BOX86_ASSETS) boxArgs.push('-A',process.env.BOX86_ASSETS);
+if (process.env.BOX86_FAST_FORWARD==='1') {
+    boxArgs.push('--fast-forward');
+    if (process.platform==='win32') boxArgs.push('--nohook');
+    console.log('Requested native fast-forward');
+}
 else console.log('Starting at normal speed. Fast-forward can be toggled during the run.');
-const box = spawn(process.env.BOX86, boxArgs,{stdio:'ignore'});
+const box = spawn(process.env.BOX86, boxArgs,{stdio:'ignore',windowsHide:true});
 console.log(machine,variant,order,vm,'PID',box.pid);
 const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
 process.once('SIGINT',stop);
-const runs = recovery ? 25 : link ? 6 : imports ? 5 : app ? 2 : small ? (probe?0:8) : bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
+const runs = order==='recover60' ? 45 : recovery ? 25 : link ? 6 : imports ? 5 : app ? 2 : small ? (probe?0:8) : bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
 const deadline = Date.now() + (compiler57 ? 3600000 : xt ? 100000+190000*runs : 30000+35000*runs);
 if (bootstrap || small) console.log('Initial data bytes',allocation(floppy));
 let times = '';

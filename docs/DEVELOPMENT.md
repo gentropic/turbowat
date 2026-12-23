@@ -1,5 +1,20 @@
 # Developing TurboWAT
 
+For the current recovery path, start with the [compiler recovery runbook](runbooks/RECOVERY.md).
+The [86Box runbook](runbooks/86BOX.md) covers unattended acceleration,
+media preparation, timing and failure diagnosis.
+
+## Where to make a change
+
+| Area | Starting points | What to preserve |
+| --- | --- | --- |
+| Language | [0.8 draft](language/TurboWAT-0.8.md), [frontend sources](../src/frontend/), [view generator](../tools/view59.js) | Keep experiments separate from the frozen compiler. Test evaluation order, diagnostics and the first trap. |
+| Module boundaries | [E60 builder](../tools/build60.py), [unit table](experiments/E60.md#unit-boundaries) | Source generation happens on the development host. Edit the generator or its source fragments. Restage generated files under build/. |
+| Native code | [backend sources](../src/backend/), [compact emitter](../tools/build55.py), [near linker](../tools/indices45.js) | Preserve calling conventions and the first two loader hooks. Compare Wasm execution with native results. |
+| DOS process layout | [loader builder](../tools/build18.py), [8086 adapter](../src/adapters/small18.s), [guarded shim](../tests/native/measure18.py) | Check code capacity, data, stack, PSP and observed largest free block separately. |
+| Recovery | [batch generator](../tools/build50.py), [checked profile](../tools/build58.py), [guest runner](../tools/bench86.mjs) | Stage from trusted seeds and sources. Keep the reference tree off the guest disks. |
+| Release and handoff | [handoff](HANDOFF.md), [roadmap](../ROADMAP.md) | Separate measured results, experimental syntax and future goals. |
+
 For a first program, use the [Node host or offline editor](../README.md). For a compiler rebuild with only C or Node, follow [Recovering the compiler](bootstrap/BOOTSTRAP.md). The tools below are for development and verification.
 
 ## Run the tests

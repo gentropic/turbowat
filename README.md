@@ -10,6 +10,8 @@ TurboWAT is an experimental systems language and compiler suite built around tha
 
 [E58](docs/experiments/E58.md) repeated both builds with checked byte views. The PC produced 57 verified files. On DOS and Linux the resulting programs summed four bytes across a 64 KiB boundary and trapped an out-of-view read.
 
+[E60](docs/experiments/E60.md) splits the DOS compiler into five independently compiled WebAssembly modules. Start with the [recovery runbook](docs/runbooks/RECOVERY.md) to rebuild it, or the [86Box runbook](docs/runbooks/86BOX.md) to measure it on a small PC.
+
 ## Try it offline
 
 Open [the compiler](web/TurboWAT-E05.html) from a local checkout. Choose **Rebuild compiler** to compile the embedded source twice and compare each generation with the original. Edit a program, run it and save the resulting Wasm.
