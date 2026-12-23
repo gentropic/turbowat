@@ -21,6 +21,7 @@ Use trusted inputs. These tests execute native programs.
 | Can DOS link the smaller structure compiler and run Point? | `tools/build66.py` | `compact66` | [Staged linker and objects](../experiments/E66.md#reproduce), both phase images and three Point outputs match, exit 127 |
 | Can DOS compile and run nested structures? | `tools/build67.py` | `nested67` | [Rectangle trial](../experiments/E67.md#reproduce), five outputs match, invalid field status 24 and exit 127 |
 | Can DOS compile and run the array example? | `tools/build68.py` | `array68` | [Staged paired overlays](../experiments/E68.md#reproduce), invalid field status 24, exit 127 at index 1 and trap 253 at index 4 |
+| Can DOS compile memory-backed arrays and emit 253 functions? | `tools/build69.py` | `frame69` | [Three overlays and wide emitter](../experiments/E69.md#reproduce), six matching files, statuses 24, 127, 253 and 252 |
 
 Use E64 for the two-phase DOS compiler and the matching typed Linux
 compiler. E60 and E58 remain available as separate baseline trials.

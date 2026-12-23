@@ -20,7 +20,9 @@ TurboWAT is an experimental systems language and compiler suite built around tha
 
 [E68](docs/experiments/E68.md) adds fixed arrays of integers or structures, checked indexing and `for` loops. A staged overlay compiler built the [four-point example](tests/fixtures/array68.tw) on the 48 KiB PC.
 
-See the [implementation limits](docs/LIMITS.md) for current language restrictions, compiler budgets and differences between the native tools.
+[E69](docs/experiments/E69.md) gives fixed arrays constant-time indexing and linear traversal in closed modules. Both experimental standalone emitters now accept 253 functions.
+
+[Unladen WAT](docs/UNLADEN.md) tracks the removal of implementation limits against the [E68 baseline](docs/LIMITS.md).
 
 ## Try it offline
 

@@ -2,7 +2,7 @@
 from build18 import ROOT, stage
 
 
-def source(target, *, text=None, dos=False, live=False):
+def source(target, *, text=None, dos=False, live=False, wide=False):
     if text is None:
         text = (ROOT / 'src/backend' / f'{target}.tw').read_text()
     if dos and target != 'emit86':
@@ -72,13 +72,22 @@ def source(target, *, text=None, dos=False, live=False):
                         }} else {{
                             {normal}
                         }}''')
+    if wide:
+        # E69 shares AWN's table layout. Bytes 292..544 hold arities,
+        # 545..1050 hold entry offsets and 1051..1206 hold dense helpers.
+        import re
+        text = text.replace('bounded(48)','bounded(253)').replace('bounded(47)','bounded(252)')
+        move = {340:545,341:546,436:1051}
+        if 'load32(592)' in text:
+            move.update({i:i+624 for i in range(592,609,4)})
+        text = re.sub(r'\b(?:'+'|'.join(map(str,move))+r')\b',lambda m:str(move[int(m[0])]),text)
     return text.encode()
 
 
-def build(folder, *, live=False):
+def build(folder, *, live=False, wide=False):
     folder.mkdir(parents=True, exist_ok=True)
     for target in ('emit86', 'emit64'):
-        src = source(target,live=live)
+        src = source(target,live=live,wide=wide)
         (folder / f'{target}.tw').write_bytes(src)
         (folder / f'{target}.wasm').write_bytes(stage('twc.js', src))
 

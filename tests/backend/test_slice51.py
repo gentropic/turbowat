@@ -28,7 +28,7 @@ def run64(image, index, memory, *, limit=1000):
     cpu = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_64)
     code, stack, data = 0x10000, 0x20000, 0x40000
     stop = code + len(image)
-    cpu.mem_map(code, 4096)
+    cpu.mem_map(code, (len(image)+4095)&~4095)
     cpu.mem_write(code, image)
     cpu.mem_map(stack, 4096)
     cpu.mem_write(stack + 4088, stop.to_bytes(8, 'little'))

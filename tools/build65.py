@@ -78,7 +78,7 @@ def frontend():
 
 
 def build(folder,*,source=linker,capacity=CAPACITY,prepare=None,language=frontend,
-          fixture='point65',overlay=None):
+          fixture='point65',overlay=None,frames=False,extra=None):
     folder = folder.resolve()
     folder.mkdir(parents=True,exist_ok=True)
     awn = folder/'AWN.WAS'
@@ -94,10 +94,10 @@ def build(folder,*,source=linker,capacity=CAPACITY,prepare=None,language=fronten
             raise ValueError('Phase exceeds compiler slot')
         (folder/(name+'.BIN')).write_bytes(raw)
     (folder/'PAGE.EXE').write_bytes(compiler(True,phase_bytes=capacity))
-    smoke(folder,prepare,fixture,overlay=overlay)
+    smoke(folder,prepare,fixture,overlay=overlay,frames=frames,extra=extra)
 
 
-def smoke(folder,prepare,fixture,*,overlay=None):
+def smoke(folder,prepare,fixture,*,overlay=None,frames=False,extra=None):
     # A staged application trial. Full recovery remains a separate test.
     t = Trial(folder/'dos')
     if overlay:
@@ -105,22 +105,28 @@ def smoke(folder,prepare,fixture,*,overlay=None):
     else:
         for name in (('PAGE.EXE',) if prepare else ('PAGE.EXE','GEN.BIN','FIN.BIN')):
             t.put('A',name,(folder/name).read_bytes())
-    t.put('A','TWE.EXE',loader('E',4,system_drive=True))
     live = overlay is not None
-    twe_raw = stage('emit86.js',stage('twc.js',emitter(live=live)),'-Oz')
-    if len(twe_raw)>=16384:
+    twe_raw = stage('emit86.js',stage('twc.js',emitter(live=live,wide=frames)),'-Oz')
+    if not frames and len(twe_raw)>=16384:
         raise ValueError('Emitter exceeds DOS slot')
+    t.put('A','TWE.EXE',loader('E',4,system_drive=True,emitter69=len(twe_raw) if frames else None))
     t.put('A','TWE.BIN',twe_raw)
-    # COM entry supplies n=1, calls the register-only fixture and exits.
+    # COM entry supplies n=1, calls the fixture and exits.
     stub = bytes.fromhex('b80100 31d2 e80400 b44c cd21')
+    if frames:
+        # Private low page for this 64-byte fixture at CS:1000h.
+        # Preserve the input in AX while setting DS via BX.
+        stub = stub[:3]+bytes.fromhex('8ccb 81c30001 8edb')+stub[3:]
     t.put('A','RUN.STB',stub)
     src = (ROOT/f'tests/fixtures/{fixture}.tw').read_bytes()
     t.put('B','POINT.TW',src)
     t.put('B','BAD.TW',src.replace(b'.x =',b'.z =',1))
     wasm = stage('struct65.js',src,'1',folder)
     twe = folder/'emit-dos.wasm'
-    twe.write_bytes(stage('twc.js',guards('emit86',dos=True,live=live)))
+    twe.write_bytes(stage('twc.js',guards('emit86',dos=True,live=live,wide=frames)))
     raw = stage('emit86.js',wasm,'-Oz',twe)
+    if frames and len(stub)+len(raw)>0xf00:
+        raise ValueError('COM code would overlap fixture data')
     for ext,data in [('WAS',wasm),('BIN',raw),('COM',stub+raw)]:
         t.put('ref','POINT.'+ext,data)
     if overlay:
@@ -146,6 +152,8 @@ def smoke(folder,prepare,fixture,*,overlay=None):
     if overlay:
         t.lines.append('rem tick NORMAL')
         t.lines.extend(['PAST','if errorlevel 254 goto fail','if not errorlevel 253 goto fail'])
+    if extra:
+        extra(t,folder,twe)
     t.finish()
 
 

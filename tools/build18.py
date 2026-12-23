@@ -16,7 +16,8 @@ STACK = 1024
 def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False,
            application_tools=False, objects=False, named=False, packed=False, wide=False,
            segmented=False, incremental=False, elf_profile=None, slice54=False, timed57=False,
-           compact58=False, phases64=False, paged64=False, phase_bytes=16896, compact66=False):
+           compact58=False, phases64=False, paged64=False, phase_bytes=16896, compact66=False,
+           emitter69=None):
     imports = application_tools and tool == 'C'
     if imports:
         if small_code or budget != 3:
@@ -40,6 +41,13 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
     with TemporaryDirectory() as wd:
         opts = []
         data_bytes,code_bytes = budget*1024,capacity*1024
+        if emitter69 is not None:
+            if tool!='E' or budget!=4 or emitter69<70:
+                raise ValueError('E69 needs the wide streaming emitter size')
+            opts.extend(['--defsym','wide69=1'])
+            base,slot = 1232,1216
+            data_bytes = base+512+32+512
+            code_bytes = (emitter69+16)&~15  # include room to read EOF
         if slice54:
             if not (imports and packed and wide):
                 raise ValueError('E54 needs the E45 application compiler layout')
@@ -108,6 +116,8 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
         cmd([binutil('ld'), '-m', 'elf_i386', '--oformat', 'binary', '-Ttext', '0',
              '-e', '0', 'host.o', '-o', 'host.bin'], wd)
         host = (Path(wd)/'host.bin').read_bytes()
+    if emitter69 is not None and 256+len(host)+data_bytes+code_bytes+STACK>23504:
+        raise ValueError('E69 emitter exceeds the tested DOS 2 process budget')
     return dos_image(host, data_bytes, code_bytes)
 
 

@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E68](docs/experiments/E68.md) adds fixed local arrays and iteration.** [E64](docs/experiments/E64.md) remains the complete recovery baseline. Keep [E60](docs/experiments/E60.md), [E58](docs/experiments/E58.md) and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
+**[E69](docs/experiments/E69.md) moves fixed arrays to memory and widens both standalone emitters.** [E64](docs/experiments/E64.md) remains the complete recovery baseline. Keep [E60](docs/experiments/E60.md), [E58](docs/experiments/E58.md) and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -121,6 +121,18 @@ five Wasm units under guarded emulation. Packaging overlays still needs
 the workstation. Keep independent recovery of this layout on the build
 roadmap and measure the cost of dynamic indexing as array sizes grow.
 
+### Unladen WAT · permanent engineering track
+
+Track the cost and removal of implementation limits alongside every
+experiment. The [open work and acceptance tests](docs/UNLADEN.md) start
+from the [E68 audit](docs/LIMITS.md). Keep measuring compiler host and
+application target separately.
+
+[E69](docs/experiments/E69.md) uses checked static array frames in closed
+modules, reuses slots after blocks and supports 253 functions through the
+standalone native emitters. Next, define frame ownership across compilation
+units before allowing multiple modules to allocate the same memory.
+
 ### Next language work
 
 Treat a 1.44 MB development disk as a distribution goal. Preserve the two
@@ -131,7 +143,7 @@ The proposed sequence puts aggregate storage ahead of the calling convention.
 
 | Experiment | Acceptance goal |
 | --- | --- |
-| E69 · Memory-backed aggregates | Reserve checked frames without colliding with raw memory or views. Demonstrate constant-time indexing, linear traversal, independent copies, bounds traps and frame exhaustion. Keep the 48 KiB host as a separate test. |
+| E69 · Memory-backed arrays | Done for closed modules. Mixed memory use, standalone structure storage and recursive frames remain on the permanent track. |
 | E70 · Structure parameters and results | Specify value passing across units, test caller independence, and verify that the linkers accept the required checks. |
 | E71 · Associated functions and methods | Resolve nested receivers statically and evaluate the receiver once. Keep composition as the object model. |
 | E72 · Compiler capacity | Revisit the emitter slot, overlay recovery, symbol tables, local budgets and output ceilings. Measure each change on both small and modern hosts. |
@@ -143,7 +155,7 @@ individually. Check each off when the compiler and tests demonstrate it.
   `copy.origin.x` and verify the original is unchanged.
 - [x] Fixed arrays and iteration. Traverse a `[4]Point`, check independent
   copies and reject or trap an out-of-bounds index.
-- [ ] Memory-backed aggregates. Demonstrate a local array wider than
+- [x] Memory-backed arrays. Demonstrate a local array wider than
   24 scalar leaves and measure indexing and traversal as length increases.
 - [ ] Structure parameters and return values. Pass a `Point` by value
   across a compilation unit boundary, return a modified point and verify

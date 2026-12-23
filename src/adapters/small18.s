@@ -44,9 +44,14 @@
 .set prefix_limit,348
 .endif
 .else
+.set block,512
+.ifdef wide69
+.set handle,base+block
+.set buffer,handle+32
+.else
 .set handle,3366
 .set buffer,3392
-.set block,512
+.endif
 .set outbase,base+block
 .set prefix_limit,181
 .endif

@@ -27,9 +27,9 @@ def tools(tmp_path_factory):
     return folder,bounds,slot
 
 
-def compile_all(tools,tmp_path,src,status=0):
+def compile_all(tools,tmp_path,src,status=0,*,capacity=CAPACITY):
     folder,bounds,slot = tools
-    wasm = compare((folder,CAPACITY),tmp_path,src,status)
+    wasm = compare((folder,capacity),tmp_path,src,status)
     d = folder/'overlay'
     out = tmp_path/'overlay.wasm'
     r = invoke('C',(d/'AWC.EXE').read_bytes(),d,tmp_path/'INPUT.TW',out,

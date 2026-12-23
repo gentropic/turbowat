@@ -1,5 +1,8 @@
 # TurboWAT implementation limits at E68
 
+This is the E68 baseline. Follow the [Unladen WAT tracker](UNLADEN.md)
+for changes since this audit, including the [E69 results](experiments/E69.md).
+
 Use this inventory to plan changes and test boundaries. It covers the
 [E68 frontend](../tools/build68.py), its two DOS builds, the experimental
 native emitters and the separate application toolchain. Older seeds,

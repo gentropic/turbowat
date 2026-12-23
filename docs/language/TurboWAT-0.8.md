@@ -81,6 +81,7 @@ packed name budget are implementation limits.
 | [E65](../experiments/E65.md) | Local structures support ordered i32 fields, literals, inferred and annotated mutable bindings, copies and field updates. Structure parameters and returns remain proposed. |
 | [E67](../experiments/E67.md) | Local fields can use earlier structure types. Nested literals, field paths, whole-field copies and assignments preserve value semantics. |
 | [E68](../experiments/E68.md) | Fixed local arrays of i32 or structures support independent copies, `.len`, checked literal and named indices, and read-only element bindings in `for p in points`. |
+| [E69](../experiments/E69.md) | Static array frames in closed modules, block-local declarations, const structures and arrays, and decimal −2147483648. Array frames currently exclude raw access, views and imports in the same module. |
 
 The [E54 fixture](../../tests/fixtures/sum54.tw) uses `view s = n`,
 `scan i,s` and `total += s[i]`. The programmer increments the index.

@@ -22,8 +22,8 @@ const args = order==='args' || order==='args-run';
 const tag = order==='tag' || order==='tag-run';
 const imports = tag || args || order==='imports' || order==='imports-run';
 const input = imports || ['read','read-run','keys','menu'].includes(order);
-const recovery = ['recover','recover58','recover60','recover64-dos','struct65','compact66','nested67','array68'].includes(order) ? 'dos' : ['recover64','recover58-linux','recover64-linux'].includes(order) ? 'linux' : '';
-const recoveryRoot = order==='array68' ? 'build/e68/' : order==='nested67' ? 'build/e67/' : order==='compact66' ? 'build/e66/' : order==='struct65' ? 'build/e65/' : order.startsWith('recover64-') ? 'build/e64/' : order==='recover60' ? 'build/e60/' : order.startsWith('recover58') ? 'build/e58/' : 'build/e50/';
+const recovery = ['recover','recover58','recover60','recover64-dos','struct65','compact66','nested67','array68','frame69'].includes(order) ? 'dos' : ['recover64','recover58-linux','recover64-linux'].includes(order) ? 'linux' : '';
+const recoveryRoot = order==='frame69' ? 'build/e69/' : order==='array68' ? 'build/e68/' : order==='nested67' ? 'build/e67/' : order==='compact66' ? 'build/e66/' : order==='struct65' ? 'build/e65/' : order.startsWith('recover64-') ? 'build/e64/' : order==='recover60' ? 'build/e60/' : order.startsWith('recover58') ? 'build/e58/' : 'build/e50/';
 const incremental = ['incremental','incremental-run'].includes(order);
 const library = incremental || ['library','library-run'].includes(order);
 const segmented = library || ['segments','segments-run'].includes(order);
@@ -49,7 +49,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((compiler57 && (machine!=='xt' || ram!==256)) || (speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | compact55 KiB | checked56[-run] KiB | compiler57[-reverse] 256 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64|recover58|recover58-linux|recover60|recover64-dos|recover64-linux|struct65|compact66|nested67|array68 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | compact55 KiB | checked56[-run] KiB | compiler57[-reverse] 256 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64|recover58|recover58-linux|recover60|recover64-dos|recover64-linux|struct65|compact66|nested67|array68|frame69 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
