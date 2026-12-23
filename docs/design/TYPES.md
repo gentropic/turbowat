@@ -1,9 +1,45 @@
 # Type system and layout
 
-This is the implementation plan. Today's lexer and statement modules still
-mix name lookup, shape, slot arithmetic and emission. The first change is
-to give the existing types a common description while preserving the
-programs in [the toolchain suite](../../tests/test_toolchain.py).
+The [LEX module](../../compiler/frontend/lexer.tw) owns the current type
+tables. The next step is array descriptors. Storage and emission still
+share code with path resolution.
+
+## Implemented queries
+
+Each unit starts with `resetTypes`. ID 0 means i32 and 2 means a byte
+view. A view is introduced by the view binding syntax. ID 1 is reserved.
+The parser normalizes its const marker before binding a type. Mutability
+is recorded on the name. `localType` and `bindType` access the existing
+local type bytes. Array locals still encode 32 plus the element ID and
+keep the count separately.
+
+`resolveType` recognizes i32 and completed record names. Record IDs are
+header positions in the 24-entry descriptor table, numbered 3 through 26.
+Each header stores a field count followed by entries carrying a type ID
+and a final-field flag. The parallel layout bytes hold the record width
+or a field's scalar offset. Names grow downward in the shared name pool.
+Committing a declaration after its fields keeps forward references and
+self references out of scope. No extra descriptor storage is allocated.
+
+`lookupName` returns an absolute descriptor ID or -1. It skips fields
+when searching headers and limits member searches to the chosen owner.
+Literals iterate fields in order using `matches`, `fieldType` and
+`lastField`. A path yields `pathType` and `pathSlot` until the next path
+is resolved. Record copies compare IDs before using `typeWidth` to copy
+leaves. Two records with identical layouts remain distinct.
+
+## Measurements
+
+Compared with 378013b, the five Wasm units grew from 15,294 to 15,593
+bytes. The 8086 overlay image fell from 24,694 to 24,590 bytes. The
+resident pair grew by 195 bytes but the largest overlay shrank by 263.
+The aligned code slot saved 64 bytes and the loader grew by 16, bringing
+the DOS process from 20,720 to 20,672 bytes. Guarded DOS 2 runs measured
+stack use of 472, 448 and 392 bytes compiling points, rectangle and views,
+respectively, each up four bytes within the 1,024-byte reservation.
+These are sample high-water marks. The [toolchain suite](../../tests/test_toolchain.py)
+also exercises the final field descriptor and the next declaration past
+capacity on both hosts.
 
 ## Semantic operations
 
@@ -36,10 +72,8 @@ information, diagnose that before linking.
 
 ## First changes and evidence
 
-1. Route declaration, lookup, copying and field selection through the same
-   queries in LEX. Start with i32, views and named structures. Preserve
-   nominal rejection, nested paths, diagnostic positions and identical
-   application Wasm. Exercise the last valid descriptor and exhaustion.
+1. Keep the implemented queries covered by nominal rejection, nested
+   paths, diagnostic positions and identical application Wasm.
 2. Add array descriptors. Check size products and sums before arithmetic
    wraps. Preserve constant-time indexing at fixed element width. Evaluate
    an index once. Stage overlapping assignments before committing writes.

@@ -288,6 +288,20 @@ def test_deepest_path(tools,tmp_path):
     single(tools,tmp_path,src,9,19)
 
 
+@pytest.mark.parametrize('count',[23,24])
+def test_descriptor_capacity(tools,tmp_path,count):
+    # A header plus 23 fields consumes all descriptors. Select the last
+    # field and use the last local slot (one parameter and 23 leaves).
+    fields = ','.join(f'x{i}:i32' for i in range(count))
+    values = ','.join(f'x{i}:n+{i}' for i in range(count))
+    src = (f'struct Entry {{ {fields} }} export fn run(n:i32) -> i32 {{ '
+           f'let e:Entry = Entry {{ {values} }} return e.x22 }}').encode()
+    if count == 23:
+        execute(tools,tmp_path,src,[(8,30)])
+    else:
+        compile_all(tools,tmp_path,src,16)
+
+
 @pytest.mark.parametrize('depth',[31,32])
 def test_arity_table_boundary(tools,tmp_path,depth):
     # The 31st call marker sits immediately before the first type width.

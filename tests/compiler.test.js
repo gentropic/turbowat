@@ -39,6 +39,32 @@ test('input chunk boundaries preserve code',()=>{
     }
 });
 
+test('field names are scoped to the owner and inferred copies are independent',()=>{
+    const text = Buffer.from('struct A { x:i32 } struct B { x:A } '+
+        'export fn run(n:i32) -> i32 { let a = A { x:n } let b:B = B { x:a } '+
+        'let c = b.x c.x = n+3 return b.x.x+c.x }');
+    const wasm = compile(text,modules,1);
+    checkpoint('NESTED.WAS',wasm);
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
+    assert.equal(run(7),17);
+});
+
+test('type diagnostics preserve the error and byte position across refills',()=>{
+    const cases = [
+        ['struct P { x:i32,x:i32 }',10,17],
+        ['struct P { x:i32 } struct P { y:i32 }',10,26],
+        ['struct A { x:i32 } struct B { x:i32 } export fn run(n:i32) -> i32 { let a:A = B { x:n } return a.x }',24,79],
+        ['export fn run(n:i32) -> i32 { let x:Missing = n return n }',9,44],
+        ['export fn run(n:i32) -> i32 { view v = [0,n] return v }',24,53]
+    ];
+    for (const [text,status,pos] of cases) {
+        for (const block of [1,64,176]) {
+            assert.throws(()=>compile(Buffer.from(text),modules,block),
+                {status,message:'Compiler error '+status+' at byte '+pos});
+        }
+    }
+});
+
 test('checked array access and DOS code',()=>{
     const wasm = compile(source('points'),modules);
     checkpoint('POINT.WAS',wasm);

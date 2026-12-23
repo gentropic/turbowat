@@ -20,7 +20,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 | Native decoder per body | 24 slots, 32 control levels, 64 operand values | Generated loops and guards also use control levels. Valid Wasm can exceed this subset. |
 | Generated Wasm per unit | 65,535 bytes in the JS and DOS drivers | Prefix and all bodies together. The underlying streaming frontend accepts a capacity up to 65,536. |
 | Application linear memory | Exactly two 64 KiB pages | One fixed wasm32 memory, including any regions managed by the program. No growth. |
-| DOS compiler | 20,720-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
+| DOS compiler | 20,672-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
 
 See the [binding parser](../compiler/frontend/statements.tw),
 [driver](../compiler/host.js) and [native emitters](../compiler/backend).
@@ -44,7 +44,7 @@ can compile successfully and exceed a resident emitter's input capacity.
 The JS host holds the input and result in memory. Its process footprint
 does not measure the DOS working set.
 
-The DOS overlay image is 24,694 bytes on disk. Its 16,608-byte code slot
+The DOS overlay image is 24,590 bytes on disk. Its 16,544-byte code slot
 holds the resident pair plus the largest overlay. The binary requires
 matching gates and loader. Rebuild them together and measure both
 working storage and disk space. The compiler process budget excludes

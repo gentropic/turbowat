@@ -54,7 +54,10 @@ The tests emulate the loaders with guarded memory and DOS file services.
 Compare status, result, traps and memory with Node and both native targets.
 
 [Checkpoint hashes](../tests/checkpoint.json) are SHA-256 of reference
-outputs from 19c4baa. Investigate differences before updating individual
+outputs. The original baseline is 19c4baa. The nested copy fixture comes
+from 378013b. LEX, EXPR, STMT, MODULE and the AWC pair reflect the
+[shared type queries](design/TYPES.md#measurements).
+Investigate differences before updating individual
 entries. Explain intentional code changes with a semantic regression test,
 the size delta and the applicable host budget. Never regenerate the
 reference automatically in a normal build.

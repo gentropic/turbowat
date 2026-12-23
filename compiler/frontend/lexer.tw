@@ -195,9 +195,46 @@ export fn functionIndex(p:i32,q:i32) -> i32 {
     return find(p,q,1312,load32(924))
 }
 
-// Type tags start at 3. Each type and field owns one 32-byte name
-// slot at the high end of the E62 pool. The next tag is at 930.
-export fn member65(p:i32,q:i32,t:i32) -> i32 {
+// Unit-local IDs: 0 i32, 2 byte view, 3..26 record headers.
+// A header and its fields occupy contiguous descriptor IDs. Only
+// completed records are visible to type lookup. No recursive descent.
+export fn resetTypes() -> i32 {
+    store32(1288,2864)
+    store8(930,3)
+    return 0
+}
+
+// A failed local lookup is safe to pass through an eager condition.
+export fn localType(i:i32) -> i32 {
+    let t = -1
+    if i>=0 { t = load8(864+i) }
+    return t
+}
+
+export fn bindType(i:i32,t:i32) -> i32 {
+    store8(864+i,t)
+    return 0
+}
+
+// Physical width in scalar slots. Only call with a resolved type ID.
+export fn typeWidth(t:i32) -> i32 {
+    let n = 1+(t==2)
+    if t>2 { n = load8(1241+t) }
+    return n
+}
+
+fn nameSlot(id:i32) -> i32 { return 2864-32*(id-2) }
+
+export fn matches(p:i32,q:i32,id:i32) -> i32 {
+    return find(p,q,nameSlot(id),1)==0
+}
+
+export fn fieldType(id:i32) -> i32 { return load8(930+id)&127 }
+export fn lastField(id:i32) -> i32 { return load8(930+id)>>7 }
+
+// Owner zero searches record headers. Otherwise search only that
+// owner's fields. Return the descriptor ID or -1 in both cases.
+fn lookupName(p:i32,q:i32,t:i32) -> i32 {
     let i = 3
     let stop = load8(930)
     let hit = -1
@@ -206,15 +243,20 @@ export fn member65(p:i32,q:i32,t:i32) -> i32 {
         stop = i+load8(930+t)
     }
     while (i<stop) & (hit<0) {
-        if find(p,q,2864-32*(i-2),1)==0 { hit = i }
+        if matches(p,q,i) { hit = i }
         if !t { i = i+load8(930+i) }
         i = i+1
     }
-    if (t!=0) & (hit>=0) { hit = hit-t-1 }
     return hit
 }
 
-export fn declare65(p:i32,end:i32) -> i32 {
+export fn resolveType(p:i32,q:i32) -> i32 {
+    let t = 0
+    if keyword(p,q)!=7 { t = lookupName(p,q,0) }
+    return t
+}
+
+export fn declareType(p:i32,end:i32) -> i32 {
     const t = load8(930)
     let i = t
     let width = 0
@@ -229,9 +271,9 @@ export fn declare65(p:i32,end:i32) -> i32 {
         q = word(p,end)
         if (i>26) | (q-p>31) { z = fail(16) }
         if !letter(peek(p,end)) | keyword(p,q) { z = fail(9) }
-        if member65(p,q,t*(i!=t))>=0 { z = fail(10) }
+        if lookupName(p,q,t*(i!=t))>=0 { z = fail(10) }
         if ok() {
-            slot = 2864-32*(i-2)
+            slot = nameSlot(i)
             store32(1288,slot)
             z = write(-slot,q-p)
             j = 0
@@ -246,14 +288,10 @@ export fn declare65(p:i32,end:i32) -> i32 {
                 store8(930+t,i-t)
                 p = skip(need(q,end,58),end)
                 q = word(p,end)
-                kind = 0
+                kind = resolveType(p,q)
                 store8(1241+i,width)
-                if keyword(p,q)==7 { width = width+1 }
-                else {
-                    kind = member65(p,q,0)
-                    if kind<0 { z = fail(24) }
-                    else { width = width+load8(1241+kind) }
-                }
+                if kind<0 { z = fail(24) }
+                else { width = width+typeWidth(kind) }
                 if width>24 { z = fail(11) }
                 p = skip(q,end)
                 done = peek(p,end)!=44
@@ -303,12 +341,6 @@ export fn reserve69(bytes:i32) -> i32 {
 export fn count68(i:i32) -> i32 { return load32(68+32*i) }
 export fn base69(i:i32) -> i32 { return load32(72+32*i) }
 
-export fn width68(t:i32) -> i32 {
-    let n = 1
-    if t { n = load8(1241+t) }
-    return n
-}
-
 export fn small68(n:i32) -> i32 {
     let z = put(65)
     while (n>=64) & ok() {
@@ -355,7 +387,7 @@ export fn position69() -> i32 { return load8(931)+256*load8(932) }
 export fn address69(leaf:i32) -> i32 {
     const a = load8(959)-1
     const k = position69()
-    const stride = 4*width68(load8(864+a)&31)
+    const stride = 4*typeWidth(localType(a)&31)
     const base = base69(a)+4*leaf
     let z = 0
     if k<32768 { z = small68(base+k*stride) }
@@ -381,8 +413,13 @@ export fn select68(i:i32) -> i32 {
     return z
 }
 
-export fn path68(p:i32,end:i32,i:i32) -> i32 {
-    let t = load8(864+i)
+// Consume the result before the next path. For an array element the
+// slot is a leaf offset relative to the saved element address.
+export fn pathSlot() -> i32 { return load8(957) }
+export fn pathType() -> i32 { return load8(958) }
+
+export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
+    let t = localType(i)
     let q = 0
     let k = 0
     let z = 0
@@ -398,7 +435,7 @@ export fn path68(p:i32,end:i32,i:i32) -> i32 {
             if letter(peek(p,end)) {
                 q = word(p,end)
                 k = lookup(p,q)
-                if (k<0) | (load8(864+k)>1) { z = fail(24) }
+                if (k<0) | (localType(k)>1) { z = fail(24) }
                 z = index69(32768+k)
                 z = emitLocal(k)
                 z = small68(n)
@@ -425,12 +462,11 @@ export fn path68(p:i32,end:i32,i:i32) -> i32 {
         q = word(p+1,end)
         if t<3 { z = fail(24) }
         else {
-            k = member65(p+1,q,t)
+            k = lookupName(p+1,q,t)
             if k<0 { z = fail(24) }
             else {
-                k = k+t+1
                 i = i+load8(1241+k)
-                t = load8(930+k)&127
+                t = fieldType(k)
             }
         }
         p = q

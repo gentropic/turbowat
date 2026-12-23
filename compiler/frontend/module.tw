@@ -17,7 +17,9 @@ import "STMT" "statements" fn statements(p:i32,end:i32) -> i32
 import "STREAM" "patchBody" fn patchBody(p:i32,x:i32) -> i32
 import "STREAM" "streamLayout" fn streamLayout(n:i32) -> i32
 import "STREAM" "probeEnd" fn probeEnd(p:i32,end:i32) -> i32
-import "LEX" "declare65" fn declare65(p:i32,end:i32) -> i32
+import "LEX" "resetTypes" fn resetTypes() -> i32
+import "LEX" "declareType" fn declareType(p:i32,end:i32) -> i32
+import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
 
 fn patch(p:i32,x:i32) -> i32 {
     store8(p,x|128)
@@ -114,7 +116,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         if args>=8 { ignore = fail(16) }
         else {
             p = symbol(p,end,32+32*args)
-            store8(864+args,0)
+            ignore = bindType(args,0)
             args = args+1
             store32(12,args)
             p = need(p,end,58)
@@ -325,12 +327,11 @@ export fn run(n:i32) -> i32 {
     store32(1280,0)
     store32(1284,1312)
     store32(1292,0)
-    store32(1288,2864)
-    store8(930,3)
+    ignore = resetTypes()
     ignore = streamLayout(n)
     if ok() { p = skip(start,end) }
     while ok() & (keyword(p,word(p,probeEnd(p,end)))==18) {
-        p = skip(declare65(p+6,end),end)
+        p = skip(declareType(p+6,end),end)
     }
     while (p<end) & ok() {
         k = keyword(p,word(p,probeEnd(p,end)))

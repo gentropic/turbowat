@@ -8,7 +8,10 @@ import "LEX" "literal" fn literal(p:i32,end:i32,negative:i32) -> i32
 import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
-import "LEX" "path68" fn path68(p:i32,end:i32,i:i32) -> i32
+import "LEX" "localType" fn localType(i:i32) -> i32
+import "LEX" "pathType" fn pathType() -> i32
+import "LEX" "pathSlot" fn pathSlot() -> i32
+import "LEX" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
 import "LEX" "functionIndex" fn functionIndex(p:i32,q:i32) -> i32
 import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
@@ -90,6 +93,7 @@ fn reduce(top:i32, strength:i32) -> i32 {
 // Stop before the next statement, block delimiter or EOF.
 export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
     let q = 0
+    let kind = 0
     let id = 0
     let arity = 0
     let k = 0
@@ -115,21 +119,22 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
                     id = lookup(p,q)
                     if id>=0 {
                         store8(959,0)
-                        if load8(864+id)>2 {
-                            q = path68(q,end,id)
-                            if load8(958) { ignore = fail(24) }
-                            id = load8(957)
+                        kind = localType(id)
+                        if kind>2 {
+                            q = resolvePath(q,end,id)
+                            if pathType() { ignore = fail(24) }
+                            id = pathSlot()
                         } else {
                             if peek(q,end)==46 {
                                 p = q+1
                                 q = word(p,end)
-                                if (load8(864+id)!=2) | (q-p!=3) { ignore = fail(24) }
+                                if (kind!=2) | (q-p!=3) { ignore = fail(24) }
                                 else {
                                     if (peek(p,end)!=108) | (peek(p+1,end)!=101) | (peek(p+2,end)!=110) {
                                         ignore = fail(24)
                                     }
                                 }
-                            } else { if load8(864+id)==2 { ignore = fail(24) } }
+                            } else { if kind==2 { ignore = fail(24) } }
                         }
                         ignore = select68(id)
                         operand = 0

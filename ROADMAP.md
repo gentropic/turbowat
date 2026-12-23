@@ -5,10 +5,10 @@ explains the compiler build and how to reproduce earlier experiments.
 
 ## Compiler and language
 
-**Next up is a common [type model](docs/design/TYPES.md).** Preserve
-nominal identity and the existing diagnostics while separating type
-queries from storage. Start with i32, byte views and named records.
-Then add array descriptors, checked layouts, frame ownership and
+The [type model](docs/design/TYPES.md) now provides shared queries for
+i32, byte views and named records. **Next up are fixed array descriptors.**
+Identify arrays by element type and count, preserving checked indexing
+and independent copies. Then add checked layouts, frame ownership and
 cross-unit signatures. Establish the calling convention before methods.
 
 Keep [Unladen WAT](docs/UNLADEN.md) running across all features. Track
