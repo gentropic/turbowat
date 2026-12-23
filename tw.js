@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const {nativeMemory} = require('./compiler/memory');
 const path = require('node:path');
-const {build,backend,compile,filter,read,units,targets} = require('./compiler');
+const {build,backend,compile,compileUnit,filter,read,units,targets} = require('./compiler');
 
 function main([command,file,...args]) {
     const modules = build();
@@ -43,8 +43,14 @@ function main([command,file,...args]) {
         if (!WebAssembly.validate(wasm)) throw Error('Invalid Wasm');
         return fs.writeFileSync(args[2],filter(backend(file,modules),wasm,args[3]));
     }
-    if (command==='compile' && file && args.length===2 && args[0]==='-o')
-        return fs.writeFileSync(args[1],compile(fs.readFileSync(file),modules));
+    if (command==='compile' && file && args[0]==='-o') {
+        if (args.length===2) return fs.writeFileSync(args[1],compile(fs.readFileSync(file),modules));
+        if (args.length===4 && args[2]==='--unit') {
+            const unit = compileUnit(args[3],fs.readFileSync(file),modules);
+            fs.writeFileSync(args[1],unit.wasm);
+            return fs.writeFileSync(args[1]+'.twi',JSON.stringify(unit.interface)+'\n');
+        }
+    }
     if (command==='check' && file && !args.length) {
         compile(fs.readFileSync(file),modules);
         return;
@@ -56,7 +62,7 @@ function main([command,file,...args]) {
         console.log(new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run(n));
         return;
     }
-    throw Error('Usage: node tw.js build [dir] | check source | compile source -o module | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-Oz|-O2]');
+    throw Error('Usage: node tw.js build [dir] | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-Oz|-O2]');
 }
 
 try { main(process.argv.slice(2)); }

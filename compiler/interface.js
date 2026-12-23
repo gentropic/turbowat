@@ -1,0 +1,221 @@
+// External tw.interface draft for the current positional, direct32 ABI.
+const {createHash} = require('node:crypto');
+const {compile} = require('./host');
+const {nativeMemory,validateOutput} = require('./memory');
+const digest = wasm=>createHash('sha256').update(wasm).digest('hex');
+
+// Read the TurboWAT subset after WebAssembly.Module has validated it.
+// JS function imports alone would silently accept a wrong parameter count.
+function inspect(bytes) {
+    const types = [], imports = [], funcs = [], exports = new Map(), indices = new Map();
+    let p = 8;
+    function uint() {
+        let n = 0, scale = 1;
+        for (;;) {
+            const b = bytes.readUInt8(p++);
+            n += (b&127)*scale;
+            if (b<128) return n;
+            scale *= 128;
+        }
+    }
+    function expect(b) {
+        if (bytes[p++]!==b) throw Error('Expected TurboWAT i32 function ABI');
+    }
+    function name() {
+        const n = uint();
+        const start = p;
+        p += n;
+        return bytes.toString('utf8',start,p);
+    }
+    while (p<bytes.length) {
+        const id = bytes[p++], length = uint(), end = p+length;
+        if ([1,2,3,7].includes(id)) {
+            for (let left=uint();left;left--) {
+                if (id===1) {
+                    expect(96);
+                    const n = uint();
+                    for (let i=0;i<n;i++) expect(127);
+                    expect(1);
+                    expect(127);
+                    types.push(n);
+                } else if (id===2) {
+                    const unit = name(), fn = name();
+                    expect(0);
+                    const arity = types[uint()];
+                    imports.push({unit,fn,arity});
+                    funcs.push(arity);
+                } else if (id===3) funcs.push(types[uint()]);
+                else {
+                    const fn = name(), kind = bytes[p++], index = uint();
+                    if (kind===0) {
+                        exports.set(fn,funcs[index]);
+                        indices.set(fn,index);
+                    }
+                }
+            }
+        } else if (id===8) throw Error('Unit startup requires a linked graph');
+        p = end;
+    }
+    return {imports,exports,indices};
+}
+
+// Consume the frontend's retained columns after emission. Source spans
+// use the input window's absolute base, even on a one-byte refill.
+function describe(unit,input,wasm,get,base) {
+    const physical = inspect(wasm);
+    const types = ['i32'], ids = new Map([[0,0]]);
+    function name(row,col) {
+        const start = get(row,col)-base;
+        return input.toString('ascii',start,start+get(row,col+4));
+    }
+    // Keep one entry per reachable shape, children before parents.
+    // No recursive descent or expansion of repeated array elements.
+    function intern(id) {
+        const stack = [id];
+        while (stack.length) {
+            const t = stack.pop();
+            if (ids.has(t)) continue;
+            let desc;
+            if (get(t,56)) {
+                const fields = [];
+                const count = get(t,64);
+                for (let i=t+1;i<=t+count;i++) fields.push([name(i,56),get(i,64)]);
+                const missing = fields.filter(([,child])=>!ids.has(child));
+                if (missing.length) {
+                    stack.push(t);
+                    for (const [,child] of missing) stack.push(child);
+                    continue;
+                }
+                desc = {record:name(t,56),fields:fields.map(([key,child])=>[key,ids.get(child)])};
+            } else {
+                const row = 0x7fffffff-t, child = get(row,96);
+                if (!ids.has(child)) { stack.push(t,child); continue; }
+                desc = {count:get(row,100),element:ids.get(child)};
+            }
+            ids.set(t,types.length);
+            types.push(desc);
+        }
+        return ids.get(id);
+    }
+    function signature(index,fn,arity) {
+        const params = [];
+        for (let p=index ? get(index-1,120) : 0;p<get(index,120);p++)
+            params.push(intern(get(p,124)));
+        return {fn,index,params,arity,result:0};
+    }
+    const imports = physical.imports.map(({unit,fn,arity},index)=>
+        ({unit,...signature(index,fn,arity)}));
+    const exports = Array.from(physical.exports,([fn,arity])=>
+        signature(physical.indices.get(fn),fn,arity));
+    return {format:'tw.interface/1.0',form:'direct32',unit,wasmSHA256:digest(wasm),
+        memory:nativeMemory(wasm),types,imports,exports};
+}
+
+function compileUnit(unit,input,modules,block=64) {
+    if (typeof unit!=='string' || !unit) throw Error('Expected a unit name');
+    let manifest;
+    const wasm = compile(input,modules,block,undefined,(wasm,get,base)=>{
+        manifest = describe(unit,input,wasm,get,base);
+    });
+    return {wasm,interface:manifest};
+}
+
+function checkUnit(name,{wasm,interface:m}) {
+    function requireMatch(condition,message) {
+        if (!condition) throw Error(name+': '+message);
+    }
+    requireMatch(m && m.unit===name,'missing or misnamed interface');
+    requireMatch(m.format==='tw.interface/1.0' && m.form==='direct32','unsupported interface version or form');
+    requireMatch(m.wasmSHA256===digest(wasm),'stale interface for this Wasm');
+    validateOutput(wasm);
+    const {min,max} = nativeMemory(wasm);
+    requireMatch(m.memory?.min===min && m.memory?.max===max,'memory declaration mismatch');
+    const physical = inspect(wasm);
+    requireMatch(Array.isArray(m.types) && m.types[0]==='i32','expected type zero to be i32');
+    const words = [1], names = new Set();
+    function width(id) {
+        requireMatch(Number.isInteger(id) && id>=0 && id<words.length,'invalid or cyclic type reference');
+        return words[id];
+    }
+    const identifier = s=>typeof s==='string' && /^[a-zA-Z_]\w*$/.test(s);
+    for (const t of m.types.slice(1)) {
+        let size = 0;
+        requireMatch(t && typeof t==='object' && Object.keys(t).length===2,'invalid type entry');
+        if (Object.hasOwn(t,'record')) {
+            requireMatch(identifier(t.record) && t.record!=='i32' && !names.has(t.record) &&
+                Array.isArray(t.fields) && t.fields.length,'invalid or duplicate record');
+            names.add(t.record);
+            const seen = new Set();
+            for (const field of t.fields) {
+                requireMatch(Array.isArray(field) && field.length===2 && identifier(field[0]) &&
+                    !seen.has(field[0]),'invalid field in '+t.record);
+                seen.add(field[0]);
+                size += width(field[1]);
+            }
+        } else {
+            requireMatch(Number.isSafeInteger(t.count) && t.count>0,'invalid array count');
+            size = t.count*width(t.element);
+        }
+        requireMatch(size<=Math.floor(0x7fffffff/4),'type exceeds signed byte layout');
+        words.push(size);
+    }
+    function verify(sig,index,fn,arity) {
+        requireMatch(sig?.fn===fn && sig.index===index && sig.result===0 &&
+            sig.arity===arity && Array.isArray(sig.params) &&
+            sig.params.reduce((n,id)=>n+width(id),0)===arity,'incompatible physical signature for '+fn);
+    }
+    requireMatch(Array.isArray(m.imports) && m.imports.length===physical.imports.length &&
+        Array.isArray(m.exports) && m.exports.length===physical.exports.size,'symbol count mismatch');
+    physical.imports.forEach(({unit,fn,arity},i)=>{
+        requireMatch(m.imports[i]?.unit===unit,'import unit mismatch for '+fn);
+        verify(m.imports[i],i,fn,arity);
+    });
+    const exports = new Map();
+    for (const [fn,arity] of physical.exports) {
+        const sig = m.exports[exports.size];
+        verify(sig,physical.indices.get(fn),fn,arity);
+        exports.set(fn,sig);
+    }
+    return {types:m.types,imports:m.imports,exports};
+}
+
+// Compare IDs only within one unit. Across an edge, record names are
+// interpreted in the provider's namespace. Visit shared subgraphs once.
+function checkCall(from,expected,to,label) {
+    const actual = to?.exports.get(expected.fn);
+    if (!actual) throw Error(label+': missing provider');
+    if (expected.params.length!==actual.params.length) throw Error(label+': parameter count mismatch');
+    const seen = new Set();
+    const kind = t=>t==='i32' ? t : t.record ?? '['+t.count+']';
+    for (const [i,id] of expected.params.entries()) {
+        const pending = [[id,actual.params[i],'argument '+(i+1)]];
+        while (pending.length) {
+            const [a,b,path] = pending.pop(), key = a+','+b;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const x = from.types[a], y = to.types[b];
+            const fail = (l,r)=>{ throw Error(label+' '+path+': expected '+l+', got '+r); };
+            if (kind(x)!==kind(y)) fail(kind(x),kind(y));
+            if (x==='i32') continue;
+            if (x.record) {
+                if (x.fields.length!==y.fields.length) fail(x.fields.length+' fields',y.fields.length+' fields');
+                for (let j=0;j<x.fields.length;j++)
+                    if (x.fields[j][0]!==y.fields[j][0]) fail(x.fields[j][0],y.fields[j][0]);
+                for (let j=x.fields.length-1;j>=0;j--) {
+                    const [field,child] = x.fields[j];
+                    pending.push([child,y.fields[j][1],path+'.'+field]);
+                }
+            } else pending.push([x.element,y.element,path+'[]']);
+        }
+    }
+}
+
+function checkUnits(specs) {
+    const graph = new Map();
+    for (const [name,spec] of Object.entries(specs)) graph.set(name,checkUnit(name,spec));
+    for (const [name,from] of graph)
+        for (const sig of from.imports)
+            checkCall(from,sig,graph.get(sig.unit),name+' -> '+sig.unit+'.'+sig.fn);
+}
+
+module.exports = {compileUnit,inspect,checkUnits};

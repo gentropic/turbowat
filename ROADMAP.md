@@ -15,9 +15,11 @@ pages, growth, Memory64, checked arenas and an explicit Node/Wasm value ABI.
 Records and fixed arrays compose and pass by value. [Nested aggregates](docs/design/TYPES.md#fixed-arrays)
 use three temporary locals per memory binding. The [ABI v1 draft](docs/design/ABI.md)
 and handwritten scene probe cover call layout and ownership.
-**Next up are generated interfaces for existing calls.** Check nominal
-types before linking, then generate aggregate results and wide calls
-following the [implementation gates](docs/design/ABI.md#implementation-gates).
+[Generated direct32 interfaces](docs/design/ABI.md#generated-direct32-interfaces)
+check nominal types on the Node host before Wasm instantiation and
+8086 linking. **Next up are aggregate results within a unit.** Test
+aliasing, failure and nested calls against the handwritten probe.
+Keep small-host interface verification on the [implementation plan](docs/design/ABI.md#implementation-gates).
 
 Keep [Unladen WAT](docs/UNLADEN.md) running across all features. Track
 [resource limits](docs/LIMITS.md), spill strategies and actionable errors.

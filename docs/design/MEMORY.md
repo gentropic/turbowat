@@ -128,7 +128,9 @@ against both Wasm signatures. The call passes values directly without
 scratch allocation. Bare Wasm and the 8086 near linker see only the
 lowered signature. A single i32 could encode either a pointer or a
 one-field value. Map authors must describe the actual source types.
-Generated interface metadata and source-level record results remain open.
+[Generated direct32 interfaces](ABI.md#generated-direct32-interfaces)
+can replace manual flat maps on the Node host. The automatic path
+does not yet cover record results or address wrappers.
 
 ## Resource evidence
 

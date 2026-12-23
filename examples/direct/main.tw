@@ -1,0 +1,6 @@
+struct Pair { x:i32, y:i32 }
+import "PAIR" "sum" fn plus(p:Pair) -> i32
+
+export fn run(n:i32) -> i32 {
+    return plus(Pair { x:n, y:2 })
+}

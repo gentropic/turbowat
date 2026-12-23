@@ -13,6 +13,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 | Names | Source file offsets and Wasm section sizes | Imported module and field strings retain the printable ASCII grammar. Near-link unit filenames follow DOS 8.3. |
 | Expression and statement depth | One record per active level | Generated Wasm is also subject to engine validation. |
 | Functions, imports and exports | Full indices and variable-length section counts | Each function needs a signature, code and metadata. The standalone emitters still require the supported import-free profile and a final run export. |
+| Generated interfaces | [Node-hosted direct32](design/ABI.md#generated-direct32-interfaces) | Validation holds the typed graph in host memory. Raw near links lack nominal type checks. DOS sidecars, Memory64 and indirect results remain open. |
 | Native generation | Workspace, signed offsets, target instructions and stack | The 8086 code and stack segments are each at most 64 KiB. x86-64 frame offsets and allocation immediates must fit signed 32 bits. Runtime stack space is independent. |
 | Generated Wasm per unit | Signed i32 offsets including 32 header bytes | The Node body buffer expands on demand. DOS patches the body on disk with 32-bit seeks. |
 | Application linear memory | [Target dependent](design/MEMORY.md) | wasm32 supports 0–65,536 pages. Memory64 declarations use signed i32 page counts. Growth depends on the host. |

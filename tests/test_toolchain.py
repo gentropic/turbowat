@@ -565,6 +565,33 @@ def test_large_names(tools,tmp_path):
     assert wasm.count(long)==3
 
 
+def test_typed_near_link(tools,tmp_path):
+    def build_unit(name,src):
+        path = tmp_path/(name+'.tw')
+        path.write_text(src,encoding='ascii')
+        subprocess.run(['node',ROOT/'tw.js','compile',path,'-o',tmp_path/(name+'.WAS'),
+                        '--unit',name],check=True)
+
+    def link_units():
+        return subprocess.run(['node',ROOT/'tools/link.js',tools[0]/'near.wasm','17','--typed'],
+                              cwd=tmp_path,input=b'LIB\r\nMAIN\r\n',capture_output=True)
+
+    decl = 'struct Pair { x:i32,y:i32 } '
+    build_unit('LIB',decl+'export fn sum(a:Pair)->i32 { return a.x+a.y }')
+    caller = decl+'import "LIB" "sum" fn plus(p:Pair)->i32 '+\
+             'export fn run(n:i32)->i32 { return plus(Pair { x:n,y:2 }) }'
+    build_unit('MAIN',caller)
+    good = link_units()
+    assert good.returncode==0,good.stderr
+    assert xt(good.stdout,40,ZERO)==(42,ZERO)
+    original = (tmp_path/'MAIN.WAS').read_bytes()
+    build_unit('MAIN',caller.replace('Pair','Other'))
+    assert (tmp_path/'MAIN.WAS').read_bytes()==original
+    bad = link_units()
+    assert bad.returncode and not bad.stdout
+    assert b'MAIN -> LIB.sum argument 1: expected Other, got Pair' in bad.stderr
+
+
 @pytest.mark.parametrize('records',[False,True])
 def test_near_link_large_interface(tools,tmp_path,records):
     name = 'x'*1800

@@ -7,7 +7,8 @@ when publishing the interface. An optimizer may change it behind that
 boundary. A consumer never has to guess a size threshold.
 
 **Status.** The compiler currently flattens source arguments and emits
-one i32 result. The [Node value bridge](MEMORY.md#cross-unit-value-abi-v1)
+one i32 result. [Generated direct32 interfaces](#generated-direct32-interfaces)
+are available on the Node host. The [Node value bridge](MEMORY.md#cross-unit-value-abi-v1)
 supports explicit maps, private copies and a leading result destination.
 The [worked example](#worked-example) uses that bridge with handwritten
 wrappers. This draft does not change existing binaries, introduce syntax
@@ -172,6 +173,82 @@ Assume those effects unless a trusted contract proves otherwise. Inlining
 and whole-program specialization may remove wrappers on private edges.
 Keep exported entry points stable.
 
+## Generated direct32 interfaces
+
+Run `node examples/direct/link.js` from the repository root. The two
+units have no handwritten signature maps. In JavaScript,
+`compileUnit(name, sourceBuffer, modules)` returns `{wasm, interface}`.
+Pass a dictionary of those objects to [link](../../compiler/link.js).
+Module keys must match the names used at compilation. A generated graph
+requires a descriptor for every unit. Legacy graphs with explicit maps
+still work separately.
+
+For separate compilation on a Node host, build the same example with
+the following commands. Use a shell with binary-safe redirection for the
+last line, such as Bash.
+
+~~~sh
+node tw.js build build/direct
+node tw.js compile examples/direct/pair.tw -o build/direct/PAIR.WAS --unit PAIR
+node tw.js compile examples/direct/main.tw -o build/direct/MAIN.WAS --unit MAIN
+cd build/direct
+printf 'PAIR\nMAIN\n' | node ../../tools/link.js near.wasm 17 --typed > pair.bin
+~~~
+
+The near linker reads providers first. The 17 selects the read window
+in bytes. The output is a raw 8086 image for the test harness. The
+[host driver](../../tools/link.js) checks all units before feeding their
+verified bytes to the [TurboWAT linker](../../compiler/backend/near.tw).
+Use `--typed` to require sidecars even if all are missing. Without it,
+finding any sidecar in a valid plan enables checking for the whole graph.
+With none present, the original streaming build remains available.
+
+### External format
+
+`--unit PAIR` writes `PAIR.WAS.twi` alongside `PAIR.WAS`. The optional
+serializer reads the frontend's retained signature, shape and source-span
+[columns](STORAGE.md#record-interface) through STREAM after compilation.
+It visits only public types and reads actual import names, export names,
+function indices and physical arities from the emitted Wasm. No second
+source parser is involved. Wasm bytes are identical with and without
+the sidecar.
+
+The experimental JSON format is `tw.interface/1.0`, form `direct32`.
+It records the unit name, Wasm SHA-256, memory minimum and maximum,
+a type table, imports and exports. Type zero is i32. An array stores
+`count` and `element`. A record stores `record` and ordered pairs of
+field name and type ID in `fields`. All child IDs must refer backward.
+Signatures carry `fn`, `index`, positional `params`, flattened `arity`
+and `result` (currently zero). Imports also carry the provider's `unit`.
+The local function alias is irrelevant. All arguments pass by value.
+
+At an import, local record declarations describe the expected types in
+the provider's namespace. For example the two spellings of `Pair` in
+the example describe `PAIR.Pair` on this edge. Compare names, ordered
+fields and every dimension, independently of each table's numbering.
+Source syntax for referring to types owned by a third unit remains open.
+The verifier checks the physical Wasm type, declared memory and recomputed
+argument width before binding. Renaming the caller's record alone leaves
+the Wasm unchanged but produces `MAIN -> PAIR.sum argument 1: expected Other, got Pair`.
+
+Treat Wasm and sidecar as one build product. The digest catches a
+different binary. It cannot distinguish sources producing the same bytes
+or authenticate a supplied description. Regenerate both after declaration
+changes. The current compiler has positional arguments only. Labels,
+defaults, Memory64, area calls and custom sections remain outside this
+format.
+
+### Host costs
+
+For the example, the provider and caller occupy 86 and 110 Wasm bytes,
+their sidecars take 312 and 382 bytes and the linked image uses 92 bytes.
+The Node build holds the checked graph in memory. Type traversal uses
+explicit work lists, with one table entry per reachable type and no
+expansion per array element. The DOS compiler and bare near linker have
+no sidecar reader or writer. Their bootstrap images and RAM budgets
+are unchanged. A portable streaming encoding and small-host verification
+remain open.
+
 ## Interface and compatibility
 
 Proposed logical fields for `tw.interface`, also usable in an external
@@ -237,9 +314,9 @@ changing any register assignment.
 
 ## Implementation gates
 
-1. Emit and validate logical interfaces for today's direct calls. Retain
-   existing bootstrap binaries. Reject a same-width nominal mismatch
-   before calling on both Node and the native linker.
+1. The Node host generates and checks direct interfaces before Wasm
+   instantiation and 8086 linking. Port verification to the small host
+   while retaining the existing bootstrap path.
 2. Generate area calls and record returns within a unit. Exercise aliasing,
    a trap during result construction, nested calls and one-word-short
    storage. Compare the generated layout with the handwritten probe.
@@ -258,5 +335,5 @@ including a one-word-short reservation and a mismatched nominal type.
 The [toolchain test](../../tests/test_toolchain.py) compiles a handwritten
 same-memory call with both compiler hosts and runs it on Wasm, 8086 and
 x86-64. Its vertex straddles the 64 KiB boundary. It exercises the physical
-layout only. Generated interfaces, source tuple returns, automatic
-rollback and native cross-unit type checks are still milestones.
+layout only. Source tuple returns, automatic rollback and standalone
+native interface verification are still milestones.

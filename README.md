@@ -34,6 +34,9 @@ Declare `memory 1 8` to start with one page and grow to eight.
 Memory64, arenas and the example in `node examples/geometry/link.js`.
 The [ABI v1 draft](docs/design/ABI.md) includes a handwritten wide call.
 Run `node examples/abi/link.js` to pass a scene and retrieve two coordinates.
+Run `node examples/direct/link.js` to compile and link two units with
+[generated interfaces](docs/design/ABI.md#generated-direct32-interfaces).
+The caller passes a `Pair` by value and prints 42.
 
 Use `check FILE` for compilation without
 writing a file. `run` expects a closed module exporting `run(i32) -> i32`.

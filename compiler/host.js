@@ -106,12 +106,13 @@ function recordStore() {
     };
 }
 
-function compile(input, modules, block=64, layout) {
+function compile(input, modules, block=64, layout, onComplete) {
+    const sourceBase = 2896;
     if (!Number.isInteger(block) || block<1) throw Error('Invalid block');
     const ranges = Object.values(modules).map(limits);
     const initial = Math.max(...ranges.map(r=>r.min));
     const maximum = Math.min(...ranges.map(r=>r.max));
-    if (ranges.some(r=>r.wide) || initial>maximum || initial*65536<2896+block)
+    if (ranges.some(r=>r.wide) || initial>maximum || initial*65536<sourceBase+block)
         throw Error('Incompatible compiler workspaces');
     const memory = new WebAssembly.Memory({initial,maximum});
     const bytes = Buffer.from(memory.buffer);
@@ -119,7 +120,7 @@ function compile(input, modules, block=64, layout) {
     const prefix = [];
     let pos = 0, used = 0;
     function refill(n) {
-        const got = input.copy(bytes,2896,pos,pos+n);
+        const got = input.copy(bytes,sourceBase,pos,pos+n);
         pos += got;
         return got;
     }
@@ -152,7 +153,7 @@ function compile(input, modules, block=64, layout) {
         if (unit==='STREAM') wasm = bind(wasm,['refill','write']);
         imports[unit] = new WebAssembly.Instance(new WebAssembly.Module(share(wasm)),imports).exports;
     }
-    bytes.writeUInt32LE(2896,0);
+    bytes.writeUInt32LE(sourceBase,0);
     bytes.writeUInt32LE(32,4);
     bytes.writeUInt32LE(0x7fffffff-32,8);
     bytes.writeUInt32LE(block,1296);
@@ -163,6 +164,7 @@ function compile(input, modules, block=64, layout) {
     const result = Buffer.concat([...prefix,bytes.subarray(32,32+tail),body.subarray(0,used)]);
     validateOutput(result);
     if (layout) layout.rawOrigin = bytes.readUInt32LE(28);
+    if (onComplete) onComplete(result,imports.STREAM.get,sourceBase);
     return result;
 }
 

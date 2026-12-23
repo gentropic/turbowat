@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {compile,units} = require('./host');
+const {compileUnit} = require('./interface');
 const read = file => fs.readFileSync(path.join(__dirname,file));
 const targets = ['i8086','x86_64','stream','dos','near','pack86','pack64','decode'];
 
@@ -53,4 +54,4 @@ function backend(name,modules) {
     return compile(read('backend/'+name+'.tw'),modules);
 }
 
-module.exports = {read,units,targets,build,compile,backend,filter};
+module.exports = {read,units,targets,build,compile,compileUnit,backend,filter};

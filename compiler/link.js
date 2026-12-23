@@ -24,57 +24,7 @@ function size(type) {
     return bytes;
 }
 
-// Read the TurboWAT subset after WebAssembly.Module has validated it.
-// JS function imports alone would silently accept a wrong parameter count.
-function inspect(bytes) {
-    const types = [], imports = [], funcs = [], exports = new Map();
-    let p = 8;
-    function uint() {
-        let n = 0, scale = 1;
-        for (;;) {
-            const b = bytes.readUInt8(p++);
-            n += (b&127)*scale;
-            if (b<128) return n;
-            scale *= 128;
-        }
-    }
-    function expect(b) {
-        if (bytes[p++]!==b) throw Error('Expected TurboWAT i32 function ABI');
-    }
-    function name() {
-        const n = uint();
-        const start = p;
-        p += n;
-        return bytes.toString('utf8',start,p);
-    }
-    while (p<bytes.length) {
-        const id = bytes[p++], length = uint(), end = p+length;
-        if ([1,2,3,7].includes(id)) {
-            for (let left=uint();left;left--) {
-                if (id===1) {
-                    expect(96);
-                    const n = uint();
-                    for (let i=0;i<n;i++) expect(127);
-                    expect(1);
-                    expect(127);
-                    types.push(n);
-                } else if (id===2) {
-                    const unit = name(), fn = name();
-                    expect(0);
-                    const arity = types[uint()];
-                    imports.push({unit,fn,arity});
-                    funcs.push(arity);
-                } else if (id===3) funcs.push(types[uint()]);
-                else {
-                    const fn = name(), kind = bytes[p++], index = uint();
-                    if (kind===0) exports.set(fn,funcs[index]);
-                }
-            }
-        } else if (id===8) throw Error('Unit startup requires a linked graph');
-        p = end;
-    }
-    return {imports,exports};
-}
+const {inspect,checkUnits} = require('./interface');
 
 function range(unit,p,n) {
     const buffer = unit.instance.exports.memory.buffer;
@@ -130,6 +80,8 @@ function bridge(from,to,fn,signature,arity) {
 }
 
 function link(units) {
+    const typed = Object.values(units).some(spec=>Object.hasOwn(spec,'interface'));
+    if (typed) checkUnits(units);
     const graph = new Map();
     for (const [name,spec] of Object.entries(units)) {
         const module = new WebAssembly.Module(spec.wasm);
@@ -143,11 +95,15 @@ function link(units) {
         for (const {unit,fn,arity} of from.imports) {
             const to = graph.get(unit);
             if (to===from) throw Error('Value imports require distinct unit memories');
+            bindings[unit] ??= Object.create(null);
+            if (typed) {
+                bindings[unit][fn] = (...args)=>to.instance.exports[fn](...args);
+                continue;
+            }
             const expected = from.spec.imports?.[unit]?.[fn];
             const provided = to?.spec.exports?.[fn];
             if (!expected || !provided || !isDeepStrictEqual(expected,provided))
                 throw Error('Incompatible or missing interface '+name+' -> '+unit+'.'+fn);
-            bindings[unit] ??= Object.create(null);
             bindings[unit][fn] = bridge(from,to,fn,expected,arity);
         }
         from.instance = new WebAssembly.Instance(from.module,bindings);

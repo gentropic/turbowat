@@ -1,0 +1,5 @@
+struct Pair { x:i32, y:i32 }
+
+export fn sum(p:Pair) -> i32 {
+    return p.x+p.y
+}

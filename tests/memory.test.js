@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {build,compile,read,filter,backend} = require('../compiler');
+const {build,compile,compileUnit,read,filter,backend} = require('../compiler');
 const {nativeMemory,limits,validateOutput} = require('../compiler/memory');
 const modules = build();
 const {link} = require('../compiler/link');
@@ -92,6 +92,54 @@ test('ELF reserves the declared maximum including the growth counter',()=>{
     const code = filter(backend('x86_64',modules),wasm('memory 2 65536'+program('return memgrow(n)')));
     const image = filter(backend('pack64',modules),code,{min:2,max:65536});
     assert.equal(image.readBigUInt64LE(160),2n**32n+4096n);
+});
+
+test('generated interfaces retain source arguments, private IDs and import aliases',()=>{
+    const decl = 'struct Point { x:i32,y:i32 } struct Line { points:[2]Point } ';
+    const provider = 'struct Hidden { n:i32 } '+decl+
+        'fn private(a:i32,b:i32)->i32 { return a+b } '+
+        'export fn sum(line:Line)->i32 { return private(line.points[0].x,line.points[1].y) }';
+    const client = decl+'import "geometry" "sum" fn total(l:Line)->i32 '+
+        program('return total(Line { points:[Point { x:n,y:0 },Point { x:0,y:2 }] })');
+    const make = (name,text)=>compileUnit(name,Buffer.from(text),modules,1);
+    const geometry = make('geometry',provider);
+    const main = make('main',client);
+    assert.deepEqual(geometry.wasm,wasm(provider));
+    assert.deepEqual(geometry,compileUnit('geometry',Buffer.from(provider),modules,64));
+    assert.equal(geometry.interface.types.length,4);
+    assert.equal(geometry.interface.exports[0].index,1);
+    assert.equal(main.interface.imports[0].params.length,1);
+    assert.equal(main.interface.imports[0].arity,4);
+    assert.equal(link({main,geometry}).main.run(40),42);
+    for (const [source,message] of [
+        [client.replaceAll('Point','Other'),/expected Other, got Point/],
+        [client.replace('x:i32,y:i32','y:i32,x:i32').replaceAll('x:n,y:0','y:0,x:n')
+            .replaceAll('x:0,y:2','y:2,x:0'),/expected y, got x/],
+        [client.replace('[2]Point','[1][2]Point')
+            .replace('points:[Point','points:[[Point').replace('2 }]','2 }]]'),/expected \[1\], got \[2\]/]
+    ]) assert.throws(()=>link({main:make('main',source),geometry}),message);
+});
+
+test('generated graphs reject stale, mixed or contradictory interfaces',()=>{
+    const src = Buffer.from('struct P { x:i32 } export fn run(p:P)->i32 { return p.x }');
+    const unit = ()=>compileUnit('main',src,modules);
+    for (const [edit,message] of [
+        [m=>m.format='tw.interface/2.0',/version/],
+        [m=>m.form='area32',/form/],
+        [m=>m.memory.max++,/memory/],
+        [m=>m.exports[0].index++,/signature/],
+        [m=>m.exports[0].params.push(0),/signature/],
+        [m=>m.types[1].fields[0][1]=1,/cyclic/]
+    ]) {
+        const main = unit();
+        edit(main.interface);
+        assert.throws(()=>link({main}),message);
+    }
+    const main = unit();
+    assert.throws(()=>link({other:main}),/misnamed/);
+    assert.throws(()=>link({main,other:{wasm:main.wasm}}),/missing/);
+    main.wasm = wasm(program('return n+1'));
+    assert.throws(()=>link({main}),/stale/);
 });
 
 test('source records cross units by value with explicit flat signatures',()=>{
