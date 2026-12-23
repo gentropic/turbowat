@@ -26,6 +26,15 @@ The language branch runs through E43–E45, native output through E46–E47, and
 
 **Proposed E52.** [Try a compact bounds check](docs/experiments/E51.md#e52-proposal--a-compact-bounds-check) for dynamic lengths using an unsigned comparison and a direct Wasm trap. Measure both the emitters and the programs they generate.
 
+### Memory64
+
+Keep [address width](docs/experiments/E51.md#address-width) independent of
+profile and CPU. E52 stays wasm32. After fixed-width integer support, test
+the same Systems and Scientific source under both memory models. Compare
+results in the shared range, then exercise a byte above 4 GiB on a capable
+host, checked narrowing and incompatible slice layouts at link time.
+Keep the BOOT1 recovery build independent of Memory64.
+
 ### Wasm custom sections
 
 Follow the [Wasm binary format](https://webassembly.github.io/spec/core/binary/modules.html) and the [BOOT1 contract](docs/language/TurboWAT-0.7.md#4-portable-binary-contract). Keep the default bootstrap output free of custom sections.
