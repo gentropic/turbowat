@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E61](docs/experiments/E61.md) runs the five-unit DOS compiler with overlays.** Keep [E60](docs/experiments/E60.md) as the DOS recovery baseline, [E58](docs/experiments/E58.md) for Linux cross-builds and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
+**[E62](docs/experiments/E62.md) runs the five-unit DOS compiler with resident or disk-backed names.** Keep [E60](docs/experiments/E60.md) as the DOS recovery baseline, [E58](docs/experiments/E58.md) for Linux cross-builds and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -75,11 +75,16 @@ DOS allocation from 23,408 to 15,584 bytes. Grouping the statement and
 expression parsers cuts reloads at a cost of 2,544 extra bytes. Keep the
 resident build wherever it fits.
 
+### E62 · Record storage
+
+[One 128-byte page](docs/experiments/E62.md) brings the DOS allocation
+to 14,720 bytes. Both adapters use identical compiler code and reproduce
+all five modules. Measure floppy latency before choosing the recovery layout.
+
 ### Proposed sequence
 
 | Experiment | Question to answer |
 | --- | --- |
-| E62 · Record storage | Can the same compiler use resident or disk-backed records and emit identical Wasm? Compare memory, I/O and time. |
 | E63 · Types | Distinguish scalars from views. Make count access explicit, reject invalid assignments and measure the cost. |
 | E64 · Recovery | Rebuild the expanded frontend on the 48 KiB PC and rerun the Linux cross-build. |
 

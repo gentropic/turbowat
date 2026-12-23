@@ -20,7 +20,7 @@ PAGE = 4096
 
 def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trace=False,
            dos=6, fail_create=False, application=False, code_bytes=None, overlay=None,
-           count_instructions=False):
+           count_instructions=False, record_io=None):
     """The DOS shim supplies files only. The 8086 adapter does all buffering."""
     header = struct.unpack_from('<14H', exe)
     host = exe[32:]
@@ -29,7 +29,8 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     assert header[7]*16+STACK == len(host)+reserve
     capacity = code_bytes if code_bytes is not None else TOOLS[key][3]*1024
     budget = reserve-capacity-STACK
-    assert budget in ((3072,) if application else (4096,8192,16384,32768,65536))
+    assert budget in ((1632,3072) if application and record_io is not None else
+                      (3072,) if application else (4096,8192,16384,32768,65536))
     code = DATA-capacity-len(host)
     m = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_16)
     start = code//PAGE*PAGE
@@ -122,6 +123,8 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
         elif op == 0x3e:
             files.pop(bx).close()
         elif op == 0x42:
+            if bx == 6 and record_io is not None:
+                record_io['seeks'] += 1
             if bx == 0 and ax == 0x4202:
                 cpu.mem_protect(start, DATA-start, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
             if bx == 5:
@@ -153,6 +156,8 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             if buf:
                 cpu.mem_write(p, buf)
             result = len(buf)
+            if bx == 6 and record_io is not None:
+                record_io['read'] += result
             if bx == 5:
                 raw += result
         elif op == 0x40:
@@ -163,6 +168,8 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                 result, error = 0, True
             else:
                 result = files[bx].write(cpu.mem_read(p,cx))
+                if bx == 6 and record_io is not None:
+                    record_io['write'] += result
                 if bx == 6:
                     scratch = max(scratch, files[bx].tell())
         else:

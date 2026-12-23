@@ -201,6 +201,9 @@ dos2:
     jmp remove_dir
 opened:
     mov [handle],ax
+    .ifdef paged
+    call init62
+    .endif
     .endif
     .ifdef objects
     // The project list and individual objects are read sequentially.
@@ -268,6 +271,11 @@ opened:
     sub cx,[written]
     .if tool==67
     // Write the final prefix, then copy the body spool sequentially.
+    .ifdef records
+    sub cx,[sent62]
+    cmp cx,1280
+    ja failed
+    .endif
     cmp cx,prefix_limit
     ja failed
     mov dx,outbase
@@ -354,6 +362,12 @@ clock57: .space 8
 // Seek BX to unsigned offset DX.
 seek:
     xor cx,cx
+    .ifdef paged
+    or bx,bx
+    jz seek32
+    add dx,1664
+    adc cx,0
+    .endif
 seek32:
     mov ax,0x4200
     int 0x21
@@ -484,6 +498,10 @@ write:
     push bp
     mov bp,sp
     mov bx,[bp+8]
+    .ifdef records
+    cmp word ptr [bp+10],-1
+    je record62
+    .endif
     .ifdef segmented
     mov dx,[bp+10]
     sub bx,outbase
@@ -541,6 +559,11 @@ accepted:
 failed_write:
     jmp failed
 
+.ifdef records
+.include "records62.s"
+// Keep gate offsets relative to raw identical across storage adapters.
+.balign 16,0
+.endif
 .ifdef overlays
 .include "overlay61.s"
 .endif

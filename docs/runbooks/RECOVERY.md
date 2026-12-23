@@ -14,6 +14,7 @@ Use trusted inputs. These tests execute native programs.
 | Can two arbitrary byte views coexist? | `tools/view59.js` | Use the E59 tests | Wasm, 8086 and x86-64 agree on traps and memory |
 | Can the compiler build its own modules? | `tools/build60.py` | `recover60` | 50 DOS files including two compiler generations |
 | Can the compiler reload code during nested calls? | `tools/build61.py` | Use the [E61 tests](../experiments/E61.md#checks-and-cost) | Five identical Wasm modules in both overlay layouts |
+| Can the same compiler page its name pool? | `tools/build62.py` | Use the [E62 tests](../experiments/E62.md#reproduce) | Identical compiler image and Wasm with both adapters |
 
 E60 builds the DOS frontend. Use E58 for the Linux cross-build.
 The same filenames can represent different programs on different kits.

@@ -70,11 +70,19 @@ def partition(raw, bounds, calls):
     return '\n'.join(gates)+'\n', patches
 
 
-def pack(folder, raw, bounds, calls):
+def pack(folder, raw, bounds, calls, *, records=None):
     gates, patches = partition(raw, bounds, calls)
     capacity = (bounds[1]+max(b-a for a,b in zip(bounds[1:], bounds[2:]))+15)&~15
     defs = dict(tool=ord('C'), base=2896, slot=1296, capacity=capacity, imports=1,
                 packed=1, wide=1, named=1, application_tools=1, overlays=1, resident=bounds[1])
+    data_bytes = 3072
+    if records is not None:
+        defs['records'] = 1
+        if records == 'disk':
+            defs.update(paged=1, base=1472)
+            data_bytes = 1632
+        elif records != 'resident':
+            raise ValueError('unknown record store')
     with TemporaryDirectory() as tmp:
         wd = Path(tmp)
         (wd/'gates.s').write_text(gates, encoding='ascii')
@@ -90,15 +98,15 @@ def pack(folder, raw, bounds, calls):
     image = bytearray(raw)
     for p,(symbol,delta) in patches.items():
         struct.pack_into('<h', image, p+1, symbols[symbol]-len(host)+delta)
-    (folder/'AWC.EXE').write_bytes(dos_image(host, 3072, capacity))
+    (folder/'AWC.EXE').write_bytes(dos_image(host, data_bytes, capacity))
     (folder/'AWC.BIN').write_bytes(image)
     return capacity
 
 
-def build(folder, *, paired=False):
+def build(folder, *, paired=False, source=None, records=None):
     folder = folder.resolve()
     folder.mkdir(parents=True, exist_ok=True)
-    modules = dict(units(frontend()))
+    modules = dict(units(frontend() if source is None else source))
     plan = ('\r\n'.join(modules)+'\r\n').encode()
     for name,src in modules.items():
         (folder/(name+'.TW')).write_bytes(src)
@@ -108,7 +116,7 @@ def build(folder, *, paired=False):
         # Keep EXPR and STMT together so parsing a statement can call the
         # expression parser repeatedly without replacing the window.
         del bounds[2]
-    capacity = pack(folder, raw, bounds, calls)
+    capacity = pack(folder, raw, bounds, calls, records=records)
     return raw, bounds, capacity
 
 
