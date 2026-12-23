@@ -106,8 +106,21 @@ in size on all three targets.
 Treat a 1.44 MB development disk as a distribution goal. Preserve the two
 360 KiB recovery disks and use a modern workstation for everyday development.
 
-Recover space in the parser before adding fixed arrays, iteration and
-richer function interfaces. E65 has 123 usable bytes left in the slot.
+Recover parser space first. E65 has 123 usable bytes left in the slot.
+Track the following [0.8 language goals](docs/language/TurboWAT-0.8.md)
+individually. Check each off when the compiler and tests demonstrate it.
+
+- [ ] Nested structures. Copy a rectangle containing two points, update
+  `copy.origin.x` and verify the original is unchanged.
+- [ ] Fixed arrays and iteration. Traverse a `[4]Point`, check independent
+  copies and reject or trap an out-of-bounds index.
+- [ ] Structure parameters and return values. Pass a `Point` by value
+  across a compilation unit boundary, return a modified point and verify
+  the caller's original is unchanged.
+- [ ] Methods. Support associated functions and uniform function call
+  syntax. Test that `p.shift(2, 3)` resolves to `Point.shift(p, 2, 3)`,
+  a matching free function works as a fallback and the receiver runs once.
+
 Keep the minimum-host goal
 separate from the current implementation limits.
 
