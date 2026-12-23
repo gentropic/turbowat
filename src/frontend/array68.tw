@@ -1,0 +1,34 @@
+// Leave the first leaf on the stack for the common binding/store code.
+// Delay all writes, including when an initializer reads the old array.
+fn array68(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
+    const n = count68(i)
+    const w = width68(t&31)
+    let j = 0
+    let q = 0
+    let z = 0
+    if (src<0) & (peek(p,end)==91) {
+        p = p+1
+        while (j<n) & ok() {
+            if j { p = need(p,end,44) }
+            if t&31 { p = record67(p,end,-1,t&31,-1) }
+            else { p = parse(p,end,44+49*(j+1==n)) }
+            j = j+1
+        }
+        p = need(p,end,93)
+    } else {
+        if src<0 {
+            q = word(p,end)
+            src = lookup(p,q)
+            p = q
+        }
+        if (src<0) | (load8(864+src)!=t) { z = fail(24) }
+        if ok() {
+            if count68(src)!=n { z = fail(24) }
+            while j<n*w {
+                z = emitLocal(src+j)
+                j = j+1
+            }
+        }
+    }
+    return stores68(i,w*n)+p
+}

@@ -18,6 +18,8 @@ TurboWAT is an experimental systems language and compiler suite built around tha
 
 [E67](docs/experiments/E67.md) adds nested local structures. The 48 KiB PC compiled and ran a [rectangle copy](tests/fixtures/rect67.tw) with the larger E65 slot.
 
+[E68](docs/experiments/E68.md) adds fixed arrays of integers or structures, checked indexing and `for` loops. A staged overlay compiler built the [four-point example](tests/fixtures/array68.tw) on the 48 KiB PC.
+
 ## Try it offline
 
 Open [the compiler](web/TurboWAT-E05.html) from a local checkout. Choose **Rebuild compiler** to compile the embedded source twice and compare each generation with the original. Edit a program, run it and save the resulting Wasm.

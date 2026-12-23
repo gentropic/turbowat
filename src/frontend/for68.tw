@@ -1,0 +1,68 @@
+// The counter lives immediately before the read-only loop binding.
+// The statement stack keeps the counter slot in its loop marker.
+fn for68(p:i32,end:i32,top:i32) -> i32 {
+    const i = load32(12)
+    let j = 0
+    let a = 0
+    let t = 0
+    let w = 0
+    let q = 0
+    let z = 0
+    p = skip(p,end)
+    if (i+2>24) | (top>=919) { z = fail(11) }
+    if ok() {
+        p = symbol(p,end,64+32*i)
+        p = skip(p,end)
+        q = word(p,end)
+        if keyword(p,q)!=20 { z = fail(9) }
+        p = skip(q,end)
+        q = word(p,end)
+        a = lookup(p,q)
+        if (a<0) | (load8(864+a)<32) { z = fail(24) }
+        p = need(q,end,123)
+    }
+    if ok() {
+        t = load8(864+a)&31
+        w = width68(t)
+        if i+1+w>24 { z = fail(11) }
+    }
+    if ok() {
+        store8(928,255)
+        store8(top,i+32)
+        if top+1>load32(920) { store32(920,top+1) }
+        store8(32+32*i,32)
+        store8(64+32*i,128+load8(64+32*i))
+        store8(865+i,t)
+        store32(12,i+1+w)
+        z = small68(0)
+        z = set68(i)
+        z = put(2)
+        z = put(64)
+        z = put(3)
+        z = put(64)
+        z = emitLocal(i)
+        z = small68(count68(a))
+        z = put(73)
+        z = put(69)
+        z = put(13)
+        z = put(1)
+        store8(959,i+1)
+        store8(931,w)
+        store8(932,count68(a))
+        while j<w {
+            if j { store8(64+32*(i+j),32) }
+            z = select68(a+j)
+            z = set68(i+1+j)
+            j = j+1
+        }
+    }
+    return p
+}
+
+fn advance68(i:i32) -> i32 {
+    let z = emitLocal(i)
+    z = small68(1)
+    z = put(106)
+    store8(64+32*i,32)
+    return set68(i)
+}

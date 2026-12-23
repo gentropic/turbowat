@@ -1,0 +1,17 @@
+struct Point { x: i32, y: i32 }
+
+export fn run(n:i32) -> i32 {
+    let points: [4]Point = [
+        Point { x: n, y: 7 },
+        Point { x: 3, y: 8 },
+        Point { x: 5, y: 9 },
+        Point { x: 7, y: 10 }
+    ]
+    let copy = points
+    let total = 0
+    copy[n].x = 14
+    for p in copy {
+        total = total+p.x
+    }
+    return points[1].x*30+total+copy[3].y
+}

@@ -10,10 +10,10 @@ from build18 import dos_image, stage
 from build60 import frontend, linker, units
 
 
-def mapped(folder, plan):
+def mapped(folder, plan, *, source=linker):
     # Report unit boundaries and every near call, including shared dense
     # operations. The six-byte entry wrapper has a separate call at +2.
-    src = linker().decode()
+    src = source().decode()
     if src.count('z = put(0xe8)') != 2:
         raise ValueError('unexpected near call emitter')
     src = src.replace('z = put(0xe8)', 'z = write(-1,load32(20))\n        z = put(0xe8)')
@@ -48,10 +48,10 @@ def partition(raw, bounds, calls):
             patches[p] = ('raw', target-site-3)
             continue
         if raw[target] == 0x5e:
-            # These shared local loads pop SI and jump through it. They
-            # cannot use an ordinary gate. Copy each once into the host.
-            code = raw[target:target+9]
-            if code[:3] != b'\x5e\xff\x76' or code[4:6] != b'\xff\x76' or code[7:] != b'\xff\xe6':
+            # Dense helpers pop SI and jump through it. The short jump
+            # immediately before each helper gives its complete length.
+            code = raw[target:target+raw[target-1]]
+            if raw[target-2]!=0xeb or code[-2:]!=b'\xff\xe6':
                 raise ValueError('unknown cross-unit dense helper')
             name = f'helper{target}'
             if target not in helpers:
@@ -103,7 +103,7 @@ def pack(folder, raw, bounds, calls, *, records=None):
     return capacity
 
 
-def build(folder, *, paired=False, source=None, records=None):
+def build(folder, *, paired=False, source=None, records=None, near=linker):
     folder = folder.resolve()
     folder.mkdir(parents=True, exist_ok=True)
     modules = dict(units(frontend() if source is None else source))
@@ -111,7 +111,7 @@ def build(folder, *, paired=False, source=None, records=None):
     for name,src in modules.items():
         (folder/(name+'.TW')).write_bytes(src)
         (folder/(name+'.WAS')).write_bytes(stage('twc.js', src))
-    raw, bounds, calls = mapped(folder, plan)
+    raw, bounds, calls = mapped(folder, plan, source=near)
     if paired:
         # Keep EXPR and STMT together so parsing a statement can call the
         # expression parser repeatedly without replacing the window.

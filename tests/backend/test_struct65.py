@@ -1,4 +1,4 @@
-"""E65–E67. Compare the shared-memory Wasm compiler with each DOS parser."""
+"""E65–E68. Compare the shared-memory Wasm compiler with each DOS parser."""
 from collections import Counter
 import subprocess
 
@@ -10,6 +10,7 @@ from build60 import link
 from build65 import build, CAPACITY
 import build66
 import build67
+import build68
 from check import MASK, ZERO, xt
 from measure18 import invoke
 from speed53 import images
@@ -30,8 +31,8 @@ SCALAR = b'''export fn run(n:i32) -> i32 {
 
 
 @pytest.fixture(scope='module',params=[(build,CAPACITY),(build66.build,build66.CAPACITY),
-                                      (build67.build,CAPACITY)],
-                ids=['struct65','compact66','nested67'])
+                                      (build67.build,CAPACITY),(build68.build,build68.CAPACITY)],
+                ids=['struct65','compact66','nested67','array68'])
 def tools(tmp_path_factory,request):
     require_tools()
     make,capacity = request.param

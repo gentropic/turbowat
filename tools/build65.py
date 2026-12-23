@@ -3,6 +3,7 @@ from textwrap import indent
 
 from build18 import ROOT, loader, stage
 from build50 import Trial
+from build52 import source as guards
 from build58 import emitter
 from build60 import link, linker
 from build62 import frontend as typed
@@ -76,7 +77,8 @@ def frontend():
     return text
 
 
-def build(folder,*,source=linker,capacity=CAPACITY,prepare=None,language=frontend,fixture='point65'):
+def build(folder,*,source=linker,capacity=CAPACITY,prepare=None,language=frontend,
+          fixture='point65',overlay=None):
     folder = folder.resolve()
     folder.mkdir(parents=True,exist_ok=True)
     awn = folder/'AWN.WAS'
@@ -92,16 +94,23 @@ def build(folder,*,source=linker,capacity=CAPACITY,prepare=None,language=fronten
             raise ValueError('Phase exceeds compiler slot')
         (folder/(name+'.BIN')).write_bytes(raw)
     (folder/'PAGE.EXE').write_bytes(compiler(True,phase_bytes=capacity))
-    smoke(folder,prepare,fixture)
+    smoke(folder,prepare,fixture,overlay=overlay)
 
 
-def smoke(folder,prepare,fixture):
+def smoke(folder,prepare,fixture,*,overlay=None):
     # A staged application trial. Full recovery remains a separate test.
     t = Trial(folder/'dos')
-    for name in (('PAGE.EXE',) if prepare else ('PAGE.EXE','GEN.BIN','FIN.BIN')):
-        t.put('A',name,(folder/name).read_bytes())
+    if overlay:
+        t.put('A','PAGE.EXE',(overlay/'AWC.EXE').read_bytes())
+    else:
+        for name in (('PAGE.EXE',) if prepare else ('PAGE.EXE','GEN.BIN','FIN.BIN')):
+            t.put('A',name,(folder/name).read_bytes())
     t.put('A','TWE.EXE',loader('E',4,system_drive=True))
-    t.put('A','TWE.BIN',stage('emit86.js',stage('twc.js',emitter()),'-Oz'))
+    live = overlay is not None
+    twe_raw = stage('emit86.js',stage('twc.js',emitter(live=live)),'-Oz')
+    if len(twe_raw)>=16384:
+        raise ValueError('Emitter exceeds DOS slot')
+    t.put('A','TWE.BIN',twe_raw)
     # COM entry supplies n=1, calls the register-only fixture and exits.
     stub = bytes.fromhex('b80100 31d2 e80400 b44c cd21')
     t.put('A','RUN.STB',stub)
@@ -109,10 +118,15 @@ def smoke(folder,prepare,fixture):
     t.put('B','POINT.TW',src)
     t.put('B','BAD.TW',src.replace(b'.x =',b'.z =',1))
     wasm = stage('struct65.js',src,'1',folder)
-    raw = stage('emit86.js',wasm,'-Oz')
+    twe = folder/'emit-dos.wasm'
+    twe.write_bytes(stage('twc.js',guards('emit86',dos=True,live=live)))
+    raw = stage('emit86.js',wasm,'-Oz',twe)
     for ext,data in [('WAS',wasm),('BIN',raw),('COM',stub+raw)]:
         t.put('ref','POINT.'+ext,data)
-    if prepare:
+    if overlay:
+        t.put('A','AWC.BIN',(overlay/'AWC.BIN').read_bytes())
+        t.step('COPY /B A:AWC.BIN AWC.BIN')
+    elif prepare:
         prepare(t,folder)
     else:
         for image in ('GEN.BIN','FIN.BIN'):
@@ -122,7 +136,16 @@ def smoke(folder,prepare,fixture):
     t.lines.append('rem tick POINT')
     t.step('A:TWE <POINT.WAS >POINT.BIN')
     t.step('COPY /B A:RUN.STB+POINT.BIN POINT.COM')
+    if overlay:
+        # Finish both COPY commands before POINT leaves ERRORLEVEL 127.
+        trap = bytes.fromhex('b80400')+stub[3:]
+        t.put('A','PAST.STB',trap)
+        t.put('ref','PAST.COM',trap+raw)
+        t.step('COPY /B A:PAST.STB+POINT.BIN PAST.COM')
     t.lines.extend(['POINT','if errorlevel 128 goto fail','if not errorlevel 127 goto fail'])
+    if overlay:
+        t.lines.append('rem tick NORMAL')
+        t.lines.extend(['PAST','if errorlevel 254 goto fail','if not errorlevel 253 goto fail'])
     t.finish()
 
 

@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E67](docs/experiments/E67.md) adds nested local structures.** [E64](docs/experiments/E64.md) remains the complete recovery baseline. Keep [E60](docs/experiments/E60.md), [E58](docs/experiments/E58.md) and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
+**[E68](docs/experiments/E68.md) adds fixed local arrays and iteration.** [E64](docs/experiments/E64.md) remains the complete recovery baseline. Keep [E60](docs/experiments/E60.md), [E58](docs/experiments/E58.md) and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -113,18 +113,26 @@ bytes of parser code when the next language feature needs them.
 The [rectangle](tests/fixtures/rect67.tw) ran on the 48 KiB PC. The
 parser uses 17,694 bytes with 1,761 usable bytes left in the E65 slot.
 
+### E68 · Fixed local arrays
+
+The [four-point example](tests/fixtures/array68.tw) compiled and ran on
+the 48 KiB PC using paired overlays. The overlay compiler rebuilt its own
+five Wasm units under guarded emulation. Packaging overlays still needs
+the workstation. Keep independent recovery of this layout on the build
+roadmap and measure the cost of dynamic indexing as array sizes grow.
+
 ### Next language work
 
 Treat a 1.44 MB development disk as a distribution goal. Preserve the two
 360 KiB recovery disks and use a modern workstation for everyday development.
 
-Build on E67 for fixed arrays and iteration.
+Next, define how structure parameters and results cross unit boundaries.
 Track the following [0.8 language goals](docs/language/TurboWAT-0.8.md)
 individually. Check each off when the compiler and tests demonstrate it.
 
 - [x] Nested structures. Copy a rectangle containing two points, update
   `copy.origin.x` and verify the original is unchanged.
-- [ ] Fixed arrays and iteration. Traverse a `[4]Point`, check independent
+- [x] Fixed arrays and iteration. Traverse a `[4]Point`, check independent
   copies and reject or trap an out-of-bounds index.
 - [ ] Structure parameters and return values. Pass a `Point` by value
   across a compilation unit boundary, return a modified point and verify

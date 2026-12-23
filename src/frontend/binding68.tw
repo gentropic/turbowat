@@ -1,0 +1,86 @@
+// An aggregate occupies consecutive locals. Keep the binding invisible until
+// the last initializer has succeeded, including for inferred copies.
+fn binding(p:i32,end:i32,fixed:i32) -> i32 {
+    const i = load32(12)
+    let stop = 0
+    let z = 0
+    let t = 0
+    let src = -1
+    let n = 0
+    let width = 1+(fixed==2)
+    p = skip(p,end)
+    if i+width>24 { z = fail(11) }
+    if ok() { stop = symbol(p,end,32+i*32) }
+    if ok() {
+        p = skip(stop,end)
+        if peek(p,end)==58 {
+            p = skip(p+1,end)
+            if peek(p,end)==91 {
+                if fixed { z = fail(24) }
+                p = number68(skip(p+1,end),end)
+                n = load8(959)
+                if !n { z = fail(25) }
+                p = skip(need(p,end,93),end)
+            }
+            t = word(p,end)
+            if fixed==2 { z = fail(24) }
+            if keyword(p,t)!=7 {
+                if fixed { z = fail(24) }
+                fixed = member65(p,t,0)
+                if fixed<0 { z = fail(9) }
+            }
+            if n { fixed = fixed+32+32*(n==1) }
+            p = t
+        }
+        p = skip(need(p,end,61),end)
+        // Consume a whole path once. A scalar leaf may start a longer expression.
+        if !t & !fixed & letter(peek(p,end)) {
+            stop = word(p,end)
+            if stop-p>31 { z = fail(10) }
+            t = lookup(p,stop)
+            if t>=0 {
+                if load8(864+t)>2 {
+                    p = path68(stop,end,t)
+                    src = load8(957)
+                    fixed = load8(958)
+                }
+            } else {
+                t = member65(p,stop,0)
+                if t>2 { fixed = t }
+            }
+        }
+        if fixed>2 {
+            width = width68(fixed&31)
+            if fixed>=32 {
+                if src>=0 { n = count68(src) }
+                width = width*n
+            }
+            if i+width>24 { z = fail(11) }
+            else { if n>1 { store8(865+i,n) } }
+        }
+        store8(864+i,fixed)
+        if ok() {
+            if fixed>=32 { p = array68(p,end,i,fixed,src) }
+            else {
+                if src<0 { p = value63(p,end,i,fixed) }
+                else {
+                    if fixed { p = record67(p,end,i,fixed,src) }
+                    else {
+                        z = select68(src)
+                        p = parse(p,end,-1)
+                    }
+                }
+            }
+        }
+        if ok() {
+            z = put(33)
+            z = put(i)
+            if fixed==2 {
+                store8(64+i*32,32)
+                z = checkView(i)
+            }
+            store32(12,i+width)
+        }
+    }
+    return p
+}

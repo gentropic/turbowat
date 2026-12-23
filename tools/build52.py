@@ -2,7 +2,7 @@
 from build18 import ROOT, stage
 
 
-def source(target, *, text=None, dos=False):
+def source(target, *, text=None, dos=False, live=False):
     if text is None:
         text = (ROOT / 'src/backend' / f'{target}.tw').read_text()
     if dos and target != 'emit86':
@@ -49,13 +49,36 @@ def source(target, *, text=None, dos=False):
                 op = 11
             }}
             if op==16 {{''')
+    if live:
+        # E68 allows this exact void guard above live expression operands.
+        # Consume the whole pattern so neither arm can touch those operands.
+        hot = ',hot' if target=='emit86' else ''
+        cold = ',0' if hot else ''
+        clear = 'hot = 0' if hot else ''
+        call = 'level = control(op,level,sp'+hot+')'
+        start = text.index(call)
+        stop = text.index('sp = 0',start)+len('sp = 0')
+        normal = text[start:stop]
+        edit(normal, f'''if (op==4) & (sp>1) {{
+                            level = control(4,level,1{hot})
+                            z = expect(5)
+                            level = control(5,level,0{cold})
+                            z = expect(0)
+                            z = expect(11)
+                            z = {trap}
+                            level = control(11,level,0{cold})
+                            {clear}
+                            sp = sp-1
+                        }} else {{
+                            {normal}
+                        }}''')
     return text.encode()
 
 
-def build(folder):
+def build(folder, *, live=False):
     folder.mkdir(parents=True, exist_ok=True)
     for target in ('emit86', 'emit64'):
-        src = source(target)
+        src = source(target,live=live)
         (folder / f'{target}.tw').write_bytes(src)
         (folder / f'{target}.wasm').write_bytes(stage('twc.js', src))
 

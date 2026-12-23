@@ -11,10 +11,10 @@ from build55 import source as shared
 from build56 import build as filters
 
 
-def emitter():
+def emitter(*,live=False):
     # Private -Oc selects E55's shared loads. Keep -Oz byte-compatible
     # with the resident compiler fixture and both E56 applications.
-    text = guards('emit86', text=shared(True).decode(), dos=True).decode()
+    text = guards('emit86', text=shared(True).decode(), dos=True,live=live).decode()
     for before, after in [
         ('3*(flag==0x324f2d)', '3*(flag==0x324f2d)+4*(flag==0x634f2d)'),
         ('mode==2', '((mode==2) | (mode==4))'),
