@@ -99,6 +99,7 @@ function describe(unit,input,wasm,get,base,frameBytes) {
     }
     const mixed = physical.imports.some((_,i)=>get(i,32)<0) ||
         Array.from(physical.indices.values()).some(i=>get(i,32)===2);
+    let multiple = false;
     function signature(index,fn,arity) {
         const params = [];
         for (let p=index ? get(index-1,120) : 0;p<get(index,120);p++)
@@ -107,7 +108,12 @@ function describe(unit,input,wasm,get,base,frameBytes) {
         if (mixed) {
             const mode = get(index,32);
             entry.form = mode===1 ? 'direct32' : 'area32';
-            entry.result = intern(mode<0 ? ~mode : get(index,36));
+            const id = mode<0 ? ~mode : get(index,36);
+            if (id>2 && get(id,56)===-1) {
+                multiple = true;
+                delete entry.result;
+                entry.results = Array.from({length:get(id,64)},(_,i)=>intern(get(id+1+i,64)));
+            } else entry.result = intern(id);
         }
         return entry;
     }
@@ -115,7 +121,7 @@ function describe(unit,input,wasm,get,base,frameBytes) {
         ({unit,...signature(index,fn,arity)}));
     const exports = Array.from(physical.exports,([fn,arity])=>
         signature(physical.indices.get(fn),fn,arity));
-    const abi = mixed ? {format:'tw.interface/2.0',frameBytes} :
+    const abi = mixed ? {format:multiple ? 'tw.interface/2.1' : 'tw.interface/2.0',frameBytes} :
         {format:'tw.interface/1.0',form:'direct32'};
     return {...abi,unit,wasmSHA256:digest(wasm),
         memory:nativeMemory(wasm),types,imports,exports};
@@ -135,7 +141,7 @@ function checkUnit(name,{wasm,interface:m}) {
         if (!condition) throw Error(name+': '+message);
     }
     requireMatch(m && m.unit===name,'missing or misnamed interface');
-    const mixed = m.format==='tw.interface/2.0';
+    const mixed = m.format==='tw.interface/2.0' || m.format==='tw.interface/2.1';
     requireMatch(mixed ? m.form===undefined :
         m.format==='tw.interface/1.0' && m.form==='direct32','unsupported interface version or form');
     requireMatch(m.wasmSHA256===digest(wasm),'stale interface for this Wasm');
@@ -180,14 +186,18 @@ function checkUnit(name,{wasm,interface:m}) {
             Array.isArray(sig.params),message);
         const inputs = sig.params.reduce((n,id)=>n+width(id),0);
         if (mixed && sig.form==='area32') {
-            const output = width(sig.result);
+            const list = Object.hasOwn(sig,'results');
+            if (list) requireMatch(m.format==='tw.interface/2.1' && Array.isArray(sig.results) &&
+                sig.results.length>=2 && !Object.hasOwn(sig,'result'),message);
+            const results = list ? sig.results : [sig.result];
+            const output = results.reduce((n,id)=>n+width(id),0);
             requireMatch(arity===2,message);
             requireMatch((inputs+output)*4<=frameBytes,'insufficient frame storage for '+fn);
-            return {...sig,inputBytes:inputs*4,outputBytes:output*4};
+            return {...sig,results,inputBytes:inputs*4,outputBytes:output*4};
         }
         requireMatch((mixed ? sig.form==='direct32' && index>=physical.imports.length :
-            sig.form===undefined) && sig.result===0 && inputs===arity,message);
-        return {...sig,form:'direct32'};
+            sig.form===undefined) && !Object.hasOwn(sig,'results') && sig.result===0 && inputs===arity,message);
+        return {...sig,results:[sig.result],form:'direct32'};
     }
     requireMatch(Array.isArray(m.imports) && m.imports.length===physical.imports.length &&
         Array.isArray(m.exports) && m.exports.length===physical.exports.size,'symbol count mismatch');
@@ -210,10 +220,13 @@ function checkCall(from,expected,to,label) {
     if (!actual) throw Error(label+': missing provider');
     if (expected.form!==actual.form) throw Error(label+': calling convention mismatch');
     if (expected.params.length!==actual.params.length) throw Error(label+': parameter count mismatch');
+    if (expected.results.length!==actual.results.length) throw Error(label+': result count mismatch');
     const seen = new Set();
     const kind = t=>t==='i32' ? t : t.record ?? '['+t.count+']';
-    for (let i=0;i<=expected.params.length;i++) {
-        const pending = i===expected.params.length ? [[expected.result,actual.result,'result']] :
+    for (let i=0;i<expected.params.length+expected.results.length;i++) {
+        const j = i-expected.params.length;
+        const pending = j>=0 ? [[expected.results[j],actual.results[j],
+            expected.results.length===1 ? 'result' : 'result '+(j+1)]] :
             [[expected.params[i],actual.params[i],'argument '+(i+1)]];
         while (pending.length) {
             const [a,b,path] = pending.pop(), key = a+','+b;

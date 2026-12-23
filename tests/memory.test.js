@@ -535,3 +535,67 @@ test('reentrant cross-unit calls use disjoint storage and unwind after exhaustio
     assert.throws(()=>main.run(4),/exhausted/);
     assert.equal(main.run(3),6);
 });
+
+test('destructuring evaluates one call and its components left to right',()=>{
+    for (const mode of ['frames','frames auto','frames area32','memory64 2 frames']) {
+        const app = instantiate(mode+`
+            fn tick(n:i32)->i32 {
+                store32(0,load32(0)+1)
+                return n+load32(0)
+            }
+            fn pair(n:i32)->(i32,i32) { return tick(n),tick(n) }
+        `+program('const a,b=pair(n) return a*10+b'));
+        assert.equal(app.run(1),23);
+        assert.equal(app.run(0),34);
+    }
+});
+
+test('wide result lists use growable storage and multi-byte indices',()=>{
+    const a = Array.from({length:270},(_,i)=>'v'+i);
+    const app = instantiate('fn many()->('+a.map(()=>'i32')+') { return '+
+        a.map((_,i)=>i)+' }'+program('let '+a+'=many() return v128+v269'));
+    assert.equal(app.run(0),397);
+});
+
+test('result lists require complete, fresh bindings and matching returns',()=>{
+    const pair = 'fn pair(n:i32)->(i32,i32) { return n,n } ';
+    for (const body of ['let a=pair(n)','let a,b,c=pair(n)','let a,a=pair(n)',
+        'let a,b=pair(a)','const a,b=pair(n) b=1','let a,b=n','let a,b=pair']) {
+        assert.throws(()=>wasm(pair+program(body+' return n')),undefined,body);
+    }
+    for (const decl of ['(i32) { return n }','(i32,i32) { return n }',
+        '(i32,i32) { return n,n,n }','(i32,[1]i32) { return pair(n) }',
+        '(i32,i32,i32) { return pair(n) }']) {
+        assert.throws(()=>wasm(pair+'fn bad(n:i32)->'+decl+program('return n')),undefined,decl);
+    }
+});
+
+test('area32 checks result order and count across separate memories',()=>{
+    const a = unit('a','frames area32 import "b" "split" fn split(n:i32)->(i32,[1]i32) '+
+        program('let x,y=split(n) return x+y[0]'));
+    const provider = decl=>unit('b','frames area32 export area32 fn split(n:i32)->'+decl);
+    const b = provider('(i32,[1]i32) { return n,[2] }');
+    assert.equal(b.interface.format,'tw.interface/2.1');
+    assert.equal(link({a,b}).a.run(40),42);
+    assert.throws(()=>link({a,b:provider('(i32,i32) { return n,2 }')}),/result 2/);
+    assert.throws(()=>link({a,b:provider('[2]i32 { return [n,2] }')}),/result count/);
+    b.interface.exports[0].result = 0;
+    assert.throws(()=>link({a,b}),/physical signature/);
+});
+
+test('nested result copies survive recursion and subsequent calls',()=>{
+    for (const mode of ['frames','frames auto','frames area32']) {
+        const app = instantiate(mode+`
+            fn count(n:i32)->([1]i32,[1]i32) {
+                let a:[1]i32=[0]
+                if n>0 {
+                    let left,right=count(n-1)
+                    left[0]=left[0]+1
+                    a[0]=left[0]+right[0]
+                }
+                return a,a
+            }
+        `+program('let x,y=count(n) let a,b=count(1) x[0]=0 return y[0]+b[0]'));
+        assert.equal(app.run(5),32);
+    }
+});

@@ -255,11 +255,16 @@ Recursion and local storage remain subject to runtime checks.
 
 ### Interface version 2
 
-An area import or export selects `tw.interface/2.0`. The sidecar declares
+An area import or export normally selects `tw.interface/2.0`. The sidecar declares
 `frameBytes` and each symbol carries its own `form`, logical parameter
 IDs, single result type ID and physical arity. The verifier derives byte
 counts from the type graph, checks the partition against initial memory
 and compares the result as well as the arguments across every edge.
+An area import or export with multiple results selects `tw.interface/2.1`
+for its unit. That symbol carries `results`, an ordered array of at least
+two type IDs, in place of `result`. Single results keep their old encoding.
+The bridge copies one output block with components laid out consecutively.
+Check the count and each type before linking, even for equal byte totals.
 Calling forms must agree even when both core signatures are identical.
 Direct-only units retain version 1. The typed 8086 near linker rejects
 version 2 until it can transfer values across memories. Running a raw
@@ -540,8 +545,8 @@ changing any register assignment.
    while retaining the existing bootstrap path.
 2. Private area calls now cover records and arrays. Retain the scene
    layout and failure cases as checks when adding separate-unit adapters.
-3. The generated separate-unit bridge handles one result on Node.
-   Extend it to native links and bind multiple results together.
+3. Extend the Node bridge's single and multiple result checks and
+   transfer semantics to native area32 links.
 4. [Measured direct and area calls](ABI-BENCH.md) cover a point through
    a 100-polygon scene. The [selection sweep](ABI-BENCH.md#automatic-selection)
    covers one and three call sites. Check real workloads before changing defaults.

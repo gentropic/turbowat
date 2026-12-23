@@ -77,6 +77,48 @@ fn appendField(id:i32,t:i32,offset:i32) -> i32 {
     return offset
 }
 
+// Anonymous result lists share the record layout, but have no name
+// in the type lookup chain. A negative span marks a list header.
+export fn resultCount(t:i32) -> i32 {
+    let n = 0
+    if (t>2) & (t<load32(932)) {
+        if get(t,56)==-1 { n = get(t,64) }
+    }
+    return n
+}
+
+export fn resultName(p:i32,end:i32) -> i32 {
+    const t = load32(932)
+    let i = t
+    let bytes = 0
+    let kind = 0
+    let more = 1
+    let z = 0
+    if peek(p,end)==40 {
+        while more & ok() {
+            p = typeName(skip(p+1,end),end)
+            kind = load32(952)
+            if kind<0 { z = fail(9) }
+            i = i+1
+            if ok() {
+                bytes = appendField(i,kind,bytes)
+                z = save(i,64,kind)
+                p = skip(p,end)
+                more = peek(p,end)==44
+            }
+        }
+        if i-t<2 { z = fail(24) }
+        p = need(p,end,41)
+        z = save(t,56,-1)
+        z = save(t,64,i-t)
+        z = save(t,68,bytes)
+        z = save(t,72,1)
+        store32(932,i+1)
+        store32(952,t)
+    } else { p = typeName(p,end) }
+    return p
+}
+
 export fn declareType(p:i32,end:i32) -> i32 {
     const t = load32(932)
     let i = t

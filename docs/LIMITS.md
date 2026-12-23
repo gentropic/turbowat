@@ -8,7 +8,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 
 | Resource | Current boundary | What consumes it |
 | --- | --- | --- |
-| Parameters and live values | Growable descriptors and Wasm indices | [Record and array arguments](design/TYPES.md#record-parameters) default to one i32 per leaf. Generated area32 calls use two offsets and a status word. View parameters and multiple results remain open. The engine can reject oversized signatures or bodies. |
+| Parameters and live values | Growable descriptors and Wasm indices | [Record and array arguments](design/TYPES.md#record-parameters) default to one i32 per leaf. Generated area32 calls use two offsets and a status word. Result lists use checked aggregate storage with no fixed arity. View parameters remain open. The engine can reject oversized signatures or bodies. |
 | Types, fields and literal depth | [Paged records](design/STORAGE.md) | Record widths and array byte sizes use checked signed i32 arithmetic. |
 | Names | Source file offsets and Wasm section sizes | Imported module and field strings retain the printable ASCII grammar. Near-link unit filenames follow DOS 8.3. |
 | Expression and statement depth | One record per active level plus one per active area call | Generated Wasm is also subject to engine validation. |
@@ -17,7 +17,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 | Native generation | Workspace, signed offsets, target instructions and stack | The 8086 code and stack segments are each at most 64 KiB. x86-64 frame offsets and allocation immediates must fit signed 32 bits. Runtime stack space is independent. |
 | Generated Wasm per unit | Signed i32 offsets including 32 header bytes | The Node body buffer expands on demand. DOS patches the body on disk with 32-bit seeks. |
 | Application linear memory | [Target dependent](design/MEMORY.md) | wasm32 supports 0–65,536 pages. Memory64 declarations use signed i32 page counts. Growth depends on the host. |
-| DOS compiler | 22,592-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
+| DOS compiler | 22,800-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
 
 See the [binding parser](../compiler/frontend/statements.tw),
 [driver](../compiler/host.js) and [native emitters](../compiler/backend).
@@ -59,7 +59,7 @@ The Node and DOS compiler drivers default to 64-byte refills.
 The JS host holds the input and result in memory. Its process footprint
 does not measure the DOS working set.
 
-The DOS overlay image is 38,237 bytes on disk. Its 17,632-byte code slot
+The DOS overlay image is 40,789 bytes on disk. Its 17,632-byte code slot
 holds the resident pair plus the largest overlay. The binary requires
 matching gates and loader. Rebuild them together and measure both
 working storage and disk space. The compiler process budget excludes

@@ -71,6 +71,19 @@ image and its stack still need to fit their respective segments.
 
 ## Measurements
 
+### Multiple results
+
+Relative to baa6e4b, frontend Wasm grew from 25,361 to 26,963 bytes
+and AWC.BIN from 38,237 to 40,789 bytes. The slot stayed at 17,632
+bytes. The loader grew from 2,048 to 2,256 bytes, bringing the process
+to 22,800 bytes. Compiling `examples/results.tw` under emulated DOS 2
+used 548 stack bytes and 91 overlay loads to produce 453 Wasm bytes.
+
+SHAPE uses an anonymous record header with a negative name span for
+each result list. Its fields hold types and checked offsets in order.
+STMT saves binding name spans in scratch column 92 until VALUE has
+assigned local slots. This scratch is free again before parsing arguments.
+
 ### Automatic private calls
 
 Byte 861 enables automatic planning. The module parser temporarily uses

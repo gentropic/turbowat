@@ -1,0 +1,16 @@
+frames auto
+struct Point { x:i32, y:i32 }
+
+fn split(n:i32) -> (i32, Point, [2]i32) {
+    return n, Point { x:n, y:1 }, [2, 3]
+}
+
+fn area32 forward(n:i32) -> (i32, Point, [2]i32) {
+    return split(n)
+}
+
+export fn run(n:i32) -> i32 {
+    let original, p, a = forward(n)
+    p.x = p.x + a[1]
+    return original + p.x + p.y - a[0]
+}

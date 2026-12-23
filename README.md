@@ -35,6 +35,8 @@ an area call and the individual points through [direct helpers](docs/design/ABI.
 Both examples print 2442.
 Try `node tw.js run examples/abi/auto.tw 20` for [automatic private
 calls](docs/design/ABI.md#automatic-private-calls). It prints 68.
+[results.tw](examples/results.tw) returns an integer, a point and an array
+in one call. Try `node tw.js run examples/results.tw 20` for 42.
 [returns.tw](examples/returns.tw) returns an array of points and swaps
 one point's coordinates while preserving the original copy.
 [polygons.tw](examples/polygons.tw)

@@ -23,6 +23,7 @@ import "LEX" "localSlots" fn localSlots(t:i32) -> i32
 import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "LEX" "pathType" fn pathType() -> i32
 import "SHAPE" "typeName" fn typeName(p:i32,end:i32) -> i32
+import "SHAPE" "resultName" fn resultName(p:i32,end:i32) -> i32
 import "LEX" "useRawMemory" fn useRawMemory() -> i32
 import "SHAPE" "declareType" fn declareType(p:i32,end:i32) -> i32
 import "SHAPE" "bindArea" fn bindArea() -> i32
@@ -197,7 +198,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     if ok() {
         if peek(p,end)!=62 { ignore = fail(9) }
         else {
-            p = typeName(skip(p+1,end),end)
+            p = resultName(skip(p+1,end),end)
             t = pathType()
             if t<0 { ignore = fail(9) }
             if (pub!=0) & !area & (t!=0) { ignore = fail(30) }

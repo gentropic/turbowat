@@ -27,7 +27,11 @@ let small and wide helpers coexist. [Automatic selection](docs/design/ABI.md#aut
 is opt-in for framed wasm32. Measure real programs with repeated call
 sites and nested frame pressure before changing defaults. Preserve
 explicit overrides and published signatures.
-Keep native area linking and multiple source results as separate milestones.
+[Multiple results](docs/design/TYPES.md#multiple-results) now work in private
+calls and across Node area32 links. Next add named arguments and defaults,
+then methods and uniform call syntax. Extend area32 linking to native
+units before reviewing compiler organization, peak memory and speed.
+Keep checking the DOS process budget at each step.
 Follow the [interface decisions](docs/design/ABI.md#interface-decisions-for-area32)
 and keep the [running component example](docs/design/ABI.md#one-function-two-boundaries)
 as a comparison for generated adapters.

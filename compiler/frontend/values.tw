@@ -2,6 +2,7 @@ import "LEX" "memoryType" fn memoryType(t:i32) -> i32
 import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
 import "SHAPE" "transfer" fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32
 import "SHAPE" "destination" fn destination(i:i32,dst:i32) -> i32
+import "SHAPE" "resultCount" fn resultCount(t:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
@@ -13,6 +14,7 @@ import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
 import "LEX" "functionIndex" fn functionIndex(p:i32,q:i32) -> i32
+import "LEX" "resultType" fn resultType(f:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
 import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
 import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
@@ -273,6 +275,108 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
     return p
 }
 
+// Reserve all destinations before the call. Their names remain outside
+// the lookup range until the entire result has been unpacked.
+export fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32 {
+    const t = resultType(functionIndex(p,word(p,end)))
+    const first = load32(12)
+    let dst = first
+    let j = 0
+    let k = 0
+    let kind = 0
+    let width = 0
+    let z = 0
+    let base = 0
+    if resultCount(t)!=n { z = fail(24) }
+    while (j<n) & ok() {
+        kind = fieldType(t+1+j)
+        width = localSlots(kind)
+        if width>2147483647-dst { z = fail(11) }
+        z = save(dst,0,get(2*j,92))
+        z = save(dst,4,get(2*j+1,92))
+        z = save(dst,16,fixed)
+        z = bindType(dst,kind)
+        if memoryType(kind) { z = allocateArray(dst,kind) }
+        else {
+            k = 1
+            while (k<width) & ok() { z = save(dst+k,0,0) k = k+1 }
+        }
+        dst = dst+width
+        j = j+1
+    }
+    base = dst
+    if base>2147483644 { z = fail(11) }
+    if ok() {
+        p = aggregateCall(p,end,t)
+        z = set68(base)
+        store32(956,base)
+        if load32(856)<base+3 { store32(856,base+3) }
+    }
+    dst = first
+    j = 0
+    while (j<n) & ok() {
+        kind = fieldType(t+1+j)
+        width = localSlots(kind)
+        store32(948,get(t+1+j,68)>>2)
+        if memoryType(kind) {
+            z = transfer(base,arrayBase(dst),-2,layoutBytes(kind))
+        } else {
+            k = 0
+            while (k<width) & ok() {
+                z = select68(pathSlot()+k)
+                z = set68(dst+k)
+                k = k+1
+            }
+        }
+        dst = dst+width
+        j = j+1
+    }
+    store32(12,dst)
+    return p
+}
+
+// Stage components in declaration order. A forwarded list has a distinct
+// anonymous header, so compare the ordered component types explicitly.
+fn returnList(p:i32,end:i32,t:i32) -> i32 {
+    const i = load32(12)
+    const n = resultCount(t)
+    const src = resultType(functionIndex(p,word(p,end)))
+    let field = 0
+    let kind = 0
+    let j = 0
+    let base = 0
+    let z = 0
+    if resultCount(src) {
+        if resultCount(src)!=n { z = fail(24) }
+        while (j<n) & ok() {
+            j = j+1
+            if fieldType(t+j)!=fieldType(src+j) { z = fail(24) }
+        }
+        if ok() { p = aggregateCall(p,end,src) }
+    } else {
+        z = allocateArray(i,t)
+        base = arrayBase(i)
+        if load32(856)<i+3 { store32(856,i+3) }
+        while (j<n) & ok() {
+            if j { p = skip(need(p,end,44),end) }
+            j = j+1
+            field = t+j
+            kind = fieldType(field)
+            if kind {
+                z = save(i,12,base+get(field,68))
+                p = memoryValue(p,end,i,kind,-1)
+            } else {
+                z = frameAddress(base+get(field,68))
+                if load8(863) { z = put(173) }
+                p = parse(p,end,44+81*(j==n))
+                z = memory69(54)
+            }
+        }
+        z = frameAddress(base)
+    }
+    return p
+}
+
 // A returned address lives until the caller's next call. Forward a
 // completed result or an addressable local without another frame copy.
 // Literal construction and flat records need private result storage.
@@ -283,7 +387,8 @@ export fn returnValue(p:i32,end:i32,t:i32) -> i32 {
     let z = 0
     p = skip(p,end)
     q = word(p,end)
-    if functionIndex(p,q)>=0 { p = aggregateCall(p,end,t) }
+    if resultCount(t) { p = returnList(p,end,t) }
+    else { if functionIndex(p,q)>=0 { p = aggregateCall(p,end,t) }
     else {
         src = lookup(p,q)
         if src>=0 {
@@ -299,7 +404,7 @@ export fn returnValue(p:i32,end:i32,t:i32) -> i32 {
             if load32(856)<i+3 { store32(856,i+3) }
             z = frameAddress(arrayBase(i))
         }
-    }
+    } }
     return p
 }
 

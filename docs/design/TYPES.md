@@ -68,6 +68,25 @@ The offset never becomes a source-level pointer. Direct imports and exports
 require an i32 result. [Cross-unit area32](ABI.md#generated-cross-unit-area32)
 transfers records and arrays between separate memories.
 
+## Multiple results
+
+A function can declare two or more ordered results. Each component
+can be an i32, named record or fixed array. See [results.tw](../../examples/results.tw).
+The final return evaluates components left to right into one contiguous
+block. A function may also forward a call with exactly the same ordered
+types. The compiler compares each type, including record identity and
+array dimensions, without requiring the anonymous headers to match.
+
+`let original, p, a = forward(n)` reserves fresh destinations, evaluates
+the call once and copies each result by value before exposing any names.
+`const` makes all bindings immutable. The number of names must match.
+There is no first-class tuple or assignment to a list of existing names.
+
+Private calls use the same temporary offset or area32 output storage as
+other aggregate results. The [area32 interface](ABI.md#interface-version-2)
+preserves result boundaries across units. No fixed result count is
+reserved. Layout, available frame space and engine limits still apply.
+
 ## Fixed arrays
 
 [SHAPE](../../compiler/frontend/shapes.tw) reads dimensions into paged

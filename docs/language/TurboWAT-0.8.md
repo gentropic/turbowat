@@ -50,9 +50,9 @@ Use ASCII identifiers, braces, whitespace and `//` comments. Declare locals
 in the block that uses them. Parameters and `let` bindings are mutable. A `const`
 binding accepts a runtime initializer and forbids reassignment. Calls take
 positional arguments of exact arity. Functions have a single final return
-and one result. Private functions can return i32, records or fixed arrays.
+with one or more results. Private functions can return i32, records or fixed arrays.
 Direct imports and exports return i32. Experimental [area32 entries](../design/ABI.md#generated-cross-unit-area32)
-can also return records and fixed arrays. A unit can export several functions.
+can also return records, fixed arrays and result lists. A unit can export several functions.
 Framed wasm32 units support [private calling convention overrides](../design/ABI.md#mixed-private-calls)
 with `fn direct32 name(...)` and `fn area32 name(...)`.
 Use [`frames auto`](../design/ABI.md#automatic-private-calls) to select
@@ -226,26 +226,26 @@ ambiguous qualification. A later definition cannot retroactively change a
 call. Lower resolved calls directly. No implicit receiver conversion,
 allocation, signature search or virtual dispatch is required.
 
-#### Multiple results
+#### Multiple results (implemented)
 
 ~~~text
 fn ordered(a: i32, b: i32) -> (i32, i32) {
-    if a > b { return b, a }
+    if a > b {
+        let tmp = a
+        a = b
+        b = tmp
+    }
     return a, b
 }
 
 let low, high = ordered(9, 2)
 ~~~
 
-This example also assumes proposed early returns. Evaluate the call once.
-Match result count, order and types exactly. Bind both results together.
-Prefer standard Wasm multi-value results. A streaming consumer can store
-stack results into locals in reverse order. A native backend may use
-registers or caller storage. Describe the choice in its ABI. Keep BOOT1
-single-result. A separate portable fallback using explicit result storage
-would need its own declared signature and lifetime rules. The
-[ABI v1 draft](../design/ABI.md) proposes these rules and includes
-a runnable example using handwritten wrappers.
+Evaluate the call once. Bind every result to a fresh name in order
+with `let` or `const`. The final return can also forward a matching call.
+[Result storage](../design/TYPES.md#multiple-results) keeps the core
+Wasm signature single-result. Standard Wasm multi-value lowering remains
+an option for future profiles.
 
 ### Open for discussion
 
@@ -380,7 +380,7 @@ stack and time. Keep the baseline single-pass for fixed resource limits.
 | Promote the slice experiment | Preserve E55's measured fit and check the entire recovery chain with the new operations. |
 | Adopt named calls | Compare explicit and defaulted calls byte for byte. Change an imported default and rebuild affected callers. |
 | Adopt receiver syntax | Check collisions, receiver side effects, chained results and exact agreement with direct calls. |
-| Adopt multiple results | Test mixed result types, mismatched arity, native stack restoration and independent Wasm execution. |
+| Extend multiple results | Compare core Wasm multi-value lowering with the existing storage convention. |
 | Extend addressing | Cross the 4 GiB boundary on a capable host and reject incompatible layouts and narrowing. |
 | Promote a bootstrap change | Rebuild from the prior recovery set, repeat both E50 trials and compare artifacts. |
 

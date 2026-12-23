@@ -37,6 +37,8 @@ import "LEX" "pathSlot" fn pathSlot() -> i32
 import "LEX" "pathType" fn pathType() -> i32
 import "LEX" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
 import "SHAPE" "typeName" fn typeName(p:i32,end:i32) -> i32
+import "SHAPE" "resultCount" fn resultCount(t:i32) -> i32
+import "VALUE" "bindResults" fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32
 import "SHAPE" "finishArea" fn finishArea(t:i32) -> i32
 import "EXPR" "parse" fn parse(p:i32,end:i32,delimiter:i32) -> i32
 import "EXPR" "expression" fn expression(p:i32,end:i32) -> i32
@@ -172,6 +174,30 @@ fn sliceOp(p:i32,end:i32,dst:i32) -> i32 {
     return p
 }
 
+// Check names together, then hide them again during argument evaluation.
+// Column 92 is free between literals. Save the spans there so expanding
+// an aggregate binding cannot overwrite the next name.
+fn names(p:i32,end:i32,fixed:i32) -> i32 {
+    const first = load32(12)
+    let i = first
+    let n = 0
+    let z = 0
+    while (peek(p,end)==44) & ok() {
+        z = save(n,92,get(i,0))
+        z = save(n+1,92,get(i,4))
+        n = n+2
+        i = i+1
+        store32(12,i)
+        p = skip(symbol(skip(p+1,end),end,i),end)
+    }
+    z = save(n,92,get(i,0))
+    z = save(n+1,92,get(i,4))
+    store32(12,first)
+    p = skip(need(p,end,61),end)
+    if ok() { p = bindResults(p,end,i-first+1,fixed) }
+    return p
+}
+
 // Keep the binding invisible until
 // the last initializer has succeeded, including for inferred copies.
 fn binding(p:i32,end:i32,fixed:i32) -> i32 {
@@ -188,8 +214,10 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
     p = skip(p,end)
     if fixed==2 { z = useRawMemory() }
     if ok() { stop = symbol(p,end,i) }
-    if ok() {
-        p = skip(stop,end)
+    if ok() { p = skip(stop,end) }
+    if ok() & (peek(p,end)==44) & !fixed {
+        p = names(p,end,immutable)
+    } else { if ok() {
         if peek(p,end)==58 {
             p = skip(p+1,end)
             t = typeName(p,end)
@@ -217,6 +245,7 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
             }
         }
         if fixed>2 {
+            if resultCount(fixed) { z = fail(24) }
             width = localSlots(fixed)
             if width>2147483647-i { z = fail(11) }
         }
@@ -246,7 +275,7 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
             if immutable { z = save(i,16,1) }
             store32(12,i+width)
         }
-    }
+    } }
     return p
 }
 
