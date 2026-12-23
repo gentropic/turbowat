@@ -271,6 +271,28 @@ The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2
 
 Plan a [four-disk 1.44 MB edition and three printed books](docs/design/WORKSTATION.md). Preserve the 360 KiB recovery path. Test the distribution with a USB floppy drive and verify the documented procedures offline. Start with LuaLaTeX and evaluate ConTeXt for the print edition.
 
+## TWMAKE · Build from local and published Wasm
+
+Use **TWMAKE** as the public name for the planned build driver. Preserve
+the [MKWAT](docs/experiments/E49.md) commands on existing media and test
+compatibility with generated batch files before migrating. Keep local
+projects and offline builds usable without a registry or network client.
+
+On modern hosts, let the same build accept a local Wasm file, an HTTPS
+asset such as a GitHub Release download, or an OCI reference such as a
+package in GitHub Container Registry. Start with a local file. Separate
+retrieval from compilation so the compiler always consumes verified local
+bytes. Record the resolved artifact digest, target, toolchain and adapter
+versions. Test an offline rebuild from the cache after the remote tag moves.
+Building a downloaded program must never implicitly execute it.
+
+Inspect the artifact before choosing a backend. Distinguish a core module
+from a component or an interface package. Report missing Wasm operations,
+entry points and host services by name. Compare the same supported input
+from disk, HTTPS and the registry for identical native output. Explore
+[wkg registry discovery](https://github.com/bytecodealliance/wasm-pkg-tools/blob/main/docs/registry-metadata.md)
+for named packages after direct references work.
+
 ## Long-term goal · Compile prebuilt WASI programs to native code
 
 Use Wasm as a distribution format. Given a supported precompiled module,
@@ -283,6 +305,11 @@ output adapter to support `fd_write`, then add `fd_read` and `proc_exit`.
 Track the Wasm features required by each fixture separately from the host
 calls it needs. Test binaries from other toolchains against a reference
 WASI runtime and publish supported features and resource limits per target.
+
+Evaluate WASIX separately on Linux x86-64. Inventory required imports
+per program, including threads, processes, sockets and filesystem access.
+Reject unavailable services explicitly. Keep component-model support a
+separate milestone from core WASI Preview 1 and WASIX modules.
 
 ## Native scripts and the GSLIB port
 
