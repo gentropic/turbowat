@@ -15,7 +15,7 @@ function filter(tool,input,option,capacity=65536) {
         try { memory.grow(pages-current); }
         catch { throw Error('Cannot reserve '+pages+' pages for this resident tool'); }
     }
-    const bytes = Buffer.from(memory.buffer);
+    let bytes = Buffer.from(memory.buffer);
     [4096,out,capacity].forEach((v,i)=>bytes.writeUInt32LE(v,4*i));
     if (option && typeof option==='object') {
         const {min,max} = option;
@@ -32,6 +32,7 @@ function filter(tool,input,option,capacity=65536) {
     }
     input.copy(bytes,4096);
     const n = run(input.length);
+    bytes = Buffer.from(memory.buffer);
     if (n===-15 && require('./memory').nativeMemory(tool).max>pages) {
         const next = Math.min(capacity*2,32767*65536-out);
         if (next>capacity) return filter(tool,input,option,next);

@@ -102,6 +102,21 @@ fn requireCount(n:i32) -> i32 {
     return check(bounded(n)!=n,7)
 }
 
+// Host scratch follows both live buffers. Eight bytes per function,
+// then eight per open control. Temporary signatures reuse entry cells.
+fn reserve(base:i32,n:i32) -> i32 {
+    let z = 0
+    let pages = 0
+    if (base<0) | (n<0) | (n>((2147483647-base)>>3)) { z = fail(1) }
+    else {
+        pages = ((base+8*n-1)>>16)+1
+        if pages>memsize() {
+            if memgrow(pages-memsize())==-1 { z = fail(1) }
+        }
+    }
+    return z
+}
+
 fn header(end:i32) -> i32 {
     let z = expectFour(0x6d736100) // Wasm magic
     let i = 0
@@ -114,14 +129,17 @@ fn header(end:i32) -> i32 {
     z = expect(1)
     z = region()
     // Borrow the control stack until all signatures have been resolved.
-    types = bounded(253)
+    store32(168,load32(4)+load32(8))
+    if end>load32(168) { store32(168,end) }
+    types = bounded(end-load32(12))
+    z = reserve(load32(168),types)
     z = check(!types,7)
     while (i<types) & ok() {
         z = expect(96)
-        a = bounded(8)
-        store8(36+i,a)
+        a = bounded(16382)
+        store32(load32(168)+8*i+4,a)
         j = 0
-        while j<a {
+        while (j<a) & !load32(16) {
             z = expect(127)
             j = j+1
         }
@@ -130,14 +148,16 @@ fn header(end:i32) -> i32 {
         i = i+1
     }
     z = nextSection(3,end)
-    count = bounded(253)
+    count = bounded(end-load32(12))
+    z = reserve(load32(168),count)
+    store32(172,load32(168)+8*count)
     z = check(!count,7)
     i = 0
     while (i<count) & ok() {
-        store8(292+i,load8(36+bounded(types-1)))
+        store32(load32(168)+8*i,load32(load32(168)+8*bounded(types-1)+4))
         i = i+1
     }
-    z = check(load8(291+count)!=1,7)
+    z = check(load32(load32(172)-8)!=1,7)
     z = nextSection(5,end)
     z = requireCount(1)
     z = expect(1)
@@ -160,13 +180,13 @@ fn header(end:i32) -> i32 {
         } else {
             z = check((a!=3) | ((seen&2)!=0),7)
             z = expectFour(0x006e7572) // run, function
-            z = check(bounded(252)!=count-1,7)
+            z = check(bounded(count-1)!=count-1,7)
             seen = seen+2
         }
         i = i+1
     }
     z = nextSection(10,end)
-    z = check(bounded(253)!=count,7)
+    z = check(bounded(count)!=count,7)
     return count
 }
 
@@ -214,20 +234,27 @@ fn literal(x:i32,dense:i32) -> i32 {
     return z
 }
 
-// Two BP-relative instructions, one for each half of a slot.
+// BP displacement uses the short encoding whenever it fits.
+fn atSlot(op:i32,d:i32) -> i32 {
+    let z = 0
+    if (d>=-128) & (d<=127) {
+        z = pair(op)
+        z = put(d)
+    } else {
+        z = pair(op+64)
+        z = word(d)
+    }
+    return z
+}
+
 fn slotPair(lo:i32,hi:i32,d:i32) -> i32 {
-    let z = pair(lo)
-    z = put(d)
-    z = pair(hi)
-    return put(d+2)
+    let z = atSlot(lo,d)
+    return atSlot(hi,d+2)
 }
 
 fn getslot(d:i32) -> i32 {
-    // Push the high half first.
-    let z = pair(0xff76)
-    z = put(d+2)
-    z = pair(0xff76)
-    return put(d)
+    let z = atSlot(0xff76,d+2)
+    return atSlot(0xff76,d)
 }
 
 fn setslot(d:i32,dense:i32,hot:i32) -> i32 {
@@ -248,14 +275,14 @@ fn frame(args:i32,slots:i32,dense:i32) -> i32 {
         // Arguments already occupy writable slots above BP.
         if slots>args { z = pair(0x31c0) }
         i = args
-        while i<slots {
+        while (i<slots) & !load32(16) {
             z = pair(0x5050)
             i = i+1
         }
     } else {
-        z = pair(0x83ec)
-        z = put(4*slots)
-        while i<slots {
+        if slots<32 { z = pair(0x83ec) z = put(4*slots) }
+        else { z = pair(0x81ec) z = word(4*slots) }
+        while (i<slots) & !load32(16) {
             if i<args { z = getslot(4*(args-i)) }
             else { z = literal(0,0) }
             z = setslot(-4*(i+1),0,0)
@@ -496,7 +523,7 @@ fn checkStack(invalid:i32) -> i32 {
 // Frame: 1 for then, 2 for else, or the absolute loop head (always >=36).
 // The second field is the exit patch, zero while reading a loop test.
 fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
-    const p = 36+8*level
+    const p = load32(172)+8*level
     let tag = 0
     let exit = 0
     let z = 0
@@ -505,7 +532,8 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
         exit = load32(p-4)
     }
     if (op==2) | (op==4) {
-        z = check((level>=32) | ((tag>2) & !exit),10)
+        z = reserve(load32(172),level+1)
+        z = check((tag>2) & !exit,10)
         z = checkStack(sp!=(op==4))
         z = expect(64)
         if op==2 {
@@ -561,12 +589,12 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
 fn invoke(f:i32,sp:i32,fast:i32) -> i32 {
     // The current entry is recorded before decoding its body.
     const callee = bounded(f)
-    const args = load8(292+callee)
-    const p = 545+2*callee
+    const args = load32(load32(168)+8*callee)
+    const p = load32(168)+8*callee+4
     let z = checkStack(sp<args)
     if ok() {
         z = put(0xe8)
-        z = word(load32(4)+load8(p)+256*load8(p+1)-cursor()-2)
+        z = word(load32(4)+load32(p)-cursor()-2)
         if !fast { z = pair(0x5250) }
     }
     return sp-args+1
@@ -583,11 +611,9 @@ fn flush(state:i32,d:i32,dense:i32) -> i32 {
 
 fn increment(d:i32) -> i32 {
     // ADD word [bp+d],1 then ADC word [bp+d+2],0.
-    let z = pair(0x8346)
-    z = put(d)
+    let z = atSlot(0x8346,d)
     z = put(1)
-    z = pair(0x8356)
-    z = put(d+2)
+    z = atSlot(0x8356,d+2)
     return put(0)
 }
 
@@ -626,10 +652,10 @@ fn body(f:i32,mode:i32) -> i32 {
     const dense = mode==2
     const fast = mode==3
     const parent = load32(24)
-    const args = load8(292+f)
+    const args = load32(load32(168)+8*f)
     const entry = cursor()-load32(4)
     let z = region()
-    let groups = bounded(24)
+    let groups = bounded(parent-load32(12))
     let slots = args
     let sp = 0
     let op = 0
@@ -645,12 +671,11 @@ fn body(f:i32,mode:i32) -> i32 {
     let left = 0
     let right = 0
     while (groups>0) & ok() {
-        slots = slots+bounded(24-slots)
+        slots = slots+bounded(16382-slots)
         z = expect(127)
         groups = groups-1
     }
-    store8(545+2*f,entry)
-    store8(546+2*f,entry>>8)
+    store32(load32(168)+8*f+4,entry)
     z = frame(args,slots,mode>=2)
     while (level>=0) & ok() {
         op = pending
@@ -807,7 +832,7 @@ fn body(f:i32,mode:i32) -> i32 {
                         }
                     } else {
                         if op==69 {
-                            z = checkStack(!sp | (sp==64))
+                            z = checkStack(!sp)
                             z = literal(0,dense)
                             z = operation(70,dense)
                         } else {
@@ -846,7 +871,7 @@ fn body(f:i32,mode:i32) -> i32 {
             }
         }
         }
-        z = checkStack(sp>64)
+        z = checkStack(sp>16382-slots)
         if sp>load32(32) { store32(32,sp) }
     }
     z = checkStack(sp!=1)

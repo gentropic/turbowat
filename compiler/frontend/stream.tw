@@ -1,6 +1,17 @@
 
 fn refill(n:i32) -> i32 { return -1 }
 export fn write(p:i32,b:i32) -> i32 { return -1 }
+// Read a column directly or select a row before storing a full word.
+export fn get(i:i32,c:i32) -> i32 {
+    let x = 0
+    if i>=0 { x = write(-4-c,i) }
+    return x
+}
+export fn save(i:i32,c:i32,x:i32) -> i32 {
+    let z = write(-2,i)
+    return write(-5-c,x)
+}
+
 // Reserve both five-byte LEB fields, then patch them at function close.
 export fn ok() -> i32 { return !load32(16) }
 export fn beginBody(p:i32) -> i32 {
@@ -52,7 +63,7 @@ export fn sourceByte(p:i32) -> i32 {
             store32(1304,stop)
         }
     }
-    if (p<start-32) & ok() { store32(16,21) }
+    if (p<start-32) & ok() { x = write(0,p-base) }
     if (p>=start-32) & (p<stop) { x = load8(base+(p-start)) }
     return x
 }

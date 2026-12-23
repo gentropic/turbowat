@@ -46,6 +46,8 @@ Wasm profile, and provide no sandbox for arbitrary third-party modules.
   [Language 0.8](docs/language/TurboWAT-0.8.md) is a draft.
 - [Current limits](docs/LIMITS.md) and [Unladen WAT](docs/UNLADEN.md)
   track implementation constraints separately from language semantics.
+- [Compiler storage](docs/design/STORAGE.md) explains how Node and DOS
+  compile the same 10,002-function program and what that costs on disk.
 - The [roadmap](ROADMAP.md) covers longer-term goals.
 
 The historical experiments through commit `19c4baa` have a separate

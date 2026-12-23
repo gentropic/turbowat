@@ -1,3 +1,6 @@
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
+import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
@@ -30,25 +33,26 @@ fn highWord() -> i32 {
 
 fn emitCall(id:i32) -> i32 {
     let ignore = 0
-    if (id==255) | (id==256) {
-        if (id==256) & load8(863) { ignore = put(173) }
-        ignore = put(id-192)
-        ignore = put(0)
-        if load8(863) { ignore = put(167) }
-    } else { if id<253 {
-        store8(928,255)
-        if load8(919) { ignore = frameAddress(load32(920)) }
+    if id>=0 {
+        store32(940,-1)
+        if load32(916) { ignore = frameAddress(load32(920)) }
         ignore = put(16)
-        ignore = put(id)
-        if id>=128 { ignore = put(1) }
+        ignore = emitIndex(id)
     } else {
-        if load8(863) { ignore = put(173) }
-        if id>=257 { ignore = put(132) id = id-4 }
-        if id==253 { ignore = put(45) }
-        else { ignore = put(40) }
-        ignore = put(0)
-        ignore = rawOffset()
-    } }
+        if (id==-255) | (id==-256) {
+            if (id==-256) & load8(863) { ignore = put(173) }
+            ignore = put(-id-192)
+            ignore = put(0)
+            if load8(863) { ignore = put(167) }
+        } else {
+            if load8(863) { ignore = put(173) }
+            if id<=-257 { ignore = put(132) id = id+4 }
+            if id==-253 { ignore = put(45) }
+            else { ignore = put(40) }
+            ignore = put(0)
+            ignore = rawOffset()
+        }
+    }
     return 0
 }
 
@@ -76,13 +80,9 @@ fn binary(c:i32,b:i32) -> i32 {
 
 fn pushop(top:i32, op:i32) -> i32 {
     let ignore = 0
-    if top>=862 { ignore = fail(5) }
-    else {
-        store8(top,op)
-        store8(top+1,op>>8)
-        top = top+2
-    }
-    return top
+    ignore = save(top,76,op)
+    if !op { ignore = save(top,108,-1) }
+    return top+1
 }
 
 fn reduce(top:i32, strength:i32) -> i32 {
@@ -90,13 +90,13 @@ fn reduce(top:i32, strength:i32) -> i32 {
     let rank = 0
     let more = 1
     let ignore = 0
-    while (top>800) & more & ok() {
-        rank = load8(top-1)
+    while (top>0) & more & ok() {
+        rank = get(top-1,76)>>8
         if (rank==0) | (rank<strength) { more = 0 }
         else {
             if (rank==1) & (strength==1) { ignore = fail(7) }
-            top = top-2
-            op = load8(top)
+            top = top-1
+            op = get(top,76)&255
             if (rank==8) & (op==115) {
                 ignore = put(65)
                 ignore = put(127)
@@ -114,7 +114,7 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
     let id = 0
     let arity = 0
     let k = 0
-    let top = 800
+    let top = 0
     let operand = delimiter>=0
     let done = 0
     let c = 0
@@ -128,14 +128,14 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
         b = peek(p+1,end)
         if operand {
             if digit(c) {
-                p = literal(p,end,(top>800) & (load8(top-2)==107) & (load8(top-1)==8))
+                p = literal(p,end,(top>0) & (get(top-1,76)==0x086b))
                 operand = 0
             } else {
                 if letter(c) {
                     q = word(p,end)
                     id = lookup(p,q)
                     if id>=0 {
-                        store8(959,0)
+                        store32(956,0)
                         kind = localType(id)
                         if kind>2 {
                             q = resolvePath(q,end,id)
@@ -159,29 +159,28 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
                     } else {
                         id = functionIndex(p,q)
                         k = keyword(p,q)
-                        if (k==10) | (k==11) { ignore = useRawMemory() id = k+243 }
-                        if (k==23) | (k==24) { id = k+232 }
+                        if (k==10) | (k==11) { ignore = useRawMemory() id = -243-k }
+                        if (k==23) | (k==24) { id = -232-k }
                         if (k==26) | (k==27) {
                             if !load8(863) { ignore = fail(29) }
                             ignore = useRawMemory()
-                            id = k+227
+                            id = -231-k
                         }
-                        if id<0 { ignore = fail(3) }
+                        if id==-1 { ignore = fail(3) }
                         else {
                             p = need(q,end,40)
                             arity = 1
-                            if (k==26) | (k==27) { arity = 66 }
-                            if id==255 { arity = 0 }
-                            if id<253 { arity = load8(960+id)-(load8(919)!=0) }
+                            if (k==26) | (k==27) { arity = 2 }
+                            if id==-255 { arity = 0 }
+                            if id>=0 { arity = get(id,28)-(load32(916)!=0) }
                             if !arity {
                                 p = need(p,end,41)
                                 ignore = emitCall(id)
                                 operand = 0
                             } else {
-                                // Grow shares the load32 marker with an arity flag.
-                                if id==256 { id = 254 arity = 129 }
-                                top = pushop(top,id+1)
-                                if ok() { store8(812+(top>>1),arity) }
+                                top = pushop(top,0)
+                                ignore = save(top-1,108,id)
+                                ignore = save(top-1,80,arity)
                             }
                         }
                     }
@@ -203,33 +202,30 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
         } else {
             if (c==256) | (c==41) | (c==44) | (c==93) | letter(c) | (c==123) | (c==125) {
                 top = reduce(top,0)
-                if (top==800) | ((c!=41) & (c!=44)) {
+                if (top==0) | ((c!=41) & (c!=44)) {
                     done = 1
-                    if top!=800 { ignore = fail(2) }
+                    if top!=0 { ignore = fail(2) }
                     if (delimiter!=0) & (c!=delimiter) { ignore = fail(2) }
                     if !delimiter & ((c==41) | (c==44)) { ignore = fail(2) }
                 } else {
-                    id = load8(top-2)-1
-                    if id<0 {
+                    id = get(top-1,108)
+                    if id==-1 {
                         if c!=41 { ignore = fail(17) }
-                        else { top = top-2 }
+                        else { top = top-1 }
                     } else {
-                        q = 812+(top>>1)
-                        arity = load8(q)
+                        arity = get(top-1,80)
                         if c==44 {
-                            if (arity&63)<=1 { ignore = fail(17) }
+                            if arity<=1 { ignore = fail(17) }
                             else {
-                                if arity==66 { ignore = highWord() }
-                                store8(q,arity-1)
+                                if id<=-257 { ignore = highWord() }
+                                ignore = save(top-1,80,arity-1)
                                 operand = 1
                             }
                         } else {
-                            if (arity&63)!=1 { ignore = fail(17) }
+                            if arity!=1 { ignore = fail(17) }
                             else {
-                                if arity==129 { id = 256 }
-                                if arity==65 { id = id+4 }
                                 ignore = emitCall(id)
-                                top = top-2
+                                top = top-1
                             }
                         }
                     }

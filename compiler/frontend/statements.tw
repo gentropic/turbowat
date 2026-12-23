@@ -1,3 +1,5 @@
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
@@ -51,19 +53,17 @@ import "EXPR" "writeMemory" fn writeMemory(p:i32,end:i32,k:i32) -> i32
 export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
     const valid = letter(peek(p,end))
     const q = word(p,end)
-    let j = 0
     let ignore = 0
-    if slot>=1312 {
-        store32(1284,slot+1+q-p)
-        if load32(1284)>load32(1288) { ignore = fail(16) }
-    }
-    if !valid | (q-p>31) | (keyword(p,q)!=0) |
+    if !valid | (keyword(p,q)!=0) |
        (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (resolveType(p,q)>=0) { ignore = fail(10) }
     if ok() {
-        ignore = write(-(slot),q-p)
-        while j<q-p {
-            ignore = write(-(slot+1+j),sourceByte(p+j))
-            j = j+1
+        if slot<0 {
+            ignore = save(~slot,20,p)
+            ignore = save(~slot,24,q-p)
+        } else {
+            ignore = save(slot,0,p)
+            ignore = save(slot,4,q-p)
+            ignore = save(slot,16,0)
         }
     }
     return q
@@ -136,14 +136,14 @@ fn storeFields(i:i32,j:i32) -> i32 {
     while (j>1) & ok() {
         j = j-1
         z = set68(i+j)
-        store8(32+32*(i+j),32)
+        z = save(i+j,0,0)
     }
     return 0
 }
 
 fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
     const width = localSlots(t)
-    let top = 1268
+    let top = 0
     let field = 0
     let j = 0
     let q = 0
@@ -174,27 +174,27 @@ fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                 if resolveType(p,q)!=t { z = fail(24) }
                 p = need(q,end,123)
                 // Earlier types only. Each level costs at least two tags.
-                store8(top,t+1)
+                z = save(top,92,t+1)
                 top = top+1
                 next = 1
             }
         } else {
             p = parse(p,end,44+81*lastField(field))
         }
-        while (top>1268) & !next & ok() {
-            field = load8(top-1)
+        while (top>0) & !next & ok() {
+            field = get(top-1,92)
             if lastField(field) {
                 p = need(p,end,125)
                 top = top-1
             } else {
                 p = need(p,end,44)
-                store8(top-1,field+1)
+                z = save(top-1,92,field+1)
                 next = 1
             }
         }
-        done = top==1268
+        done = top==0
         if next & ok() {
-            field = load8(top-1)
+            field = get(top-1,92)
             p = skip(p,end)
             q = word(p,end)
             if !matches(p,q,field) { z = fail(24) }
@@ -295,7 +295,7 @@ fn arrayValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
         p = need(p,end,93)
         if base!=arrayBase(i) {
             z = copyArray(i,base,bytes)
-            if load8(919) { store32(920,base) }
+            if load32(916) { store32(920,base) }
         }
     } else {
         if src<0 {
@@ -310,7 +310,7 @@ fn arrayValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
 }
 
 fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32 {
-    const a = load8(959)-1
+    const a = load32(956)-1
     let z = address69(i)
     p = skip(p,end)
     if t {
@@ -334,8 +334,7 @@ fn localValue(p:i32,end:i32,i:i32,kind:i32) -> i32 {
         if (peek(p,end)==91)!=(kind==2) { z = fail(24) }
         if kind==2 {
             p = parse(p+1,end,44)+1
-            z = put(33)
-            z = put(i+1)
+            z = set68(i+1)
             delimiter = 93
         }
         if ok() { p = parse(p,end,delimiter)+(delimiter!=0) }
@@ -366,15 +365,15 @@ fn sliceOp(p:i32,end:i32,dst:i32) -> i32 {
     }
     if (i<0) | (s<0) { z = fail(3) }
     else { if (localType(i)>=2) | (localType(s)!=2) { z = fail(24) } }
-    if (dst<0) | (load8(928)!=i) | (load8(929)!=s) {
+    if (dst<0) | (load32(940)!=i) | (load32(944)!=s) {
         z = emitLocal(i)
         z = emitLocal(s)
         if dst<0 { z = put(73) }
         else { z = guard54() }
     }
     if dst<0 {
-        store8(928,i)
-        store8(929,s)
+        store32(940,i)
+        store32(944,s)
     } else {
         z = emitLocal(dst)
         z = emitLocal(s+1)
@@ -398,6 +397,7 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
     let z = 0
     let t = 0
     let src = -1
+    let consumed = 0
     let n = 0
     const immutable = fixed==1
     let width = 0
@@ -405,8 +405,7 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
     width = localSlots(fixed)
     p = skip(p,end)
     if fixed==2 { z = useRawMemory() }
-    if i+width>24 { z = fail(11) }
-    if ok() { stop = symbol(p,end,32+i*32) }
+    if ok() { stop = symbol(p,end,i) }
     if ok() {
         p = skip(stop,end)
         if peek(p,end)==58 {
@@ -429,12 +428,12 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
         // Consume a whole path once. A scalar leaf may start a longer expression.
         if !t & !fixed & letter(peek(p,end)) {
             stop = word(p,end)
-            if stop-p>31 { z = fail(10) }
             t = lookup(p,stop)
             if t>=0 {
                 if localType(t)>2 {
                     p = resolvePath(stop,end,t)
                     src = pathSlot()
+                    consumed = 1
                     fixed = pathType()
                 }
             } else {
@@ -444,7 +443,7 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
         }
         if fixed>2 {
             width = localSlots(fixed)
-            if i+width>24 { z = fail(11) }
+            if width>2147483647-i { z = fail(11) }
         }
         if ok() {
             z = bindType(i,fixed)
@@ -453,7 +452,7 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
                 if ok() { p = arrayValue(p,end,i,fixed,src) }
             }
             else {
-                if src<0 { p = localValue(p,end,i,fixed) }
+                if !consumed { p = localValue(p,end,i,fixed) }
                 else {
                     if fixed { p = recordValue(p,end,i,fixed,src) }
                     else {
@@ -466,10 +465,10 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
         if ok() {
             if !isArray(fixed) { z = set68(i) }
             if fixed==2 {
-                store8(64+i*32,32)
+                z = save(i+1,0,0)
                 z = checkView(i)
             }
-            if immutable { store8(32+32*i,128+load8(32+32*i)) }
+            if immutable { z = save(i,16,1) }
             store32(12,i+width)
         }
     }
@@ -482,17 +481,17 @@ fn assign(p:i32,stop:i32,end:i32) -> i32 {
     let ignore = 0
     if i<0 { ignore = fail(3) }
     else {
-        if (kind==1) | (load8(32+i*32)>=128) { ignore = fail(12) }
+        if (kind==1) | (get(i,16)) { ignore = fail(12) }
         else {
             p = skip(stop,end)
-            store8(959,0)
+            store32(956,0)
             if (peek(p,end)==46) | (peek(p,end)==91) {
                 p = skip(resolvePath(p,end,i),end)
                 i = pathSlot()
                 kind = pathType()
-                if (i>=32) | (peek(p,end)==91) { ignore = fail(24) }
+                if (i<0) | (peek(p,end)==91) { ignore = fail(24) }
             }
-            if load8(959) {
+            if load32(956) {
                 p = updateArray(need(p,end,61),end,i,kind)
             } else {
                 if peek(p,end)==43 {
@@ -505,7 +504,7 @@ fn assign(p:i32,stop:i32,end:i32) -> i32 {
                         else { p = localValue(p,end,i,kind) }
                     }
                 }
-                if (load8(928)==i) | (load8(929)==i) { store8(928,255) }
+                if (load32(940)==i) | (load32(944)==i) { store32(940,-1) }
                 if !isArray(kind) { ignore = set68(i) }
                 if kind==2 { ignore = checkView(i) }
             }
@@ -525,9 +524,8 @@ fn beginFor(p:i32,end:i32,top:i32) -> i32 {
     let q = 0
     let z = 0
     p = skip(p,end)
-    if (i+2>24) | (top>=919) { z = fail(11) }
     if ok() {
-        p = symbol(p,end,64+32*i)
+        p = symbol(p,end,i+1)
         p = skip(p,end)
         q = word(p,end)
         if keyword(p,q)!=20 { z = fail(9) }
@@ -540,13 +538,14 @@ fn beginFor(p:i32,end:i32,top:i32) -> i32 {
     if ok() {
         t = arrayElement(localType(a))
         w = localSlots(t)
-        if i+1+w>24 { z = fail(11) }
+        if w>2147483646-i { z = fail(11) }
     }
     if ok() {
-        store8(928,255)
-        store8(top,8*i+6)
-        store8(32+32*i,32)
-        store8(64+32*i,128+load8(64+32*i))
+        store32(940,-1)
+        z = save(top,84,6)
+        z = save(top,88,i)
+        z = save(i,0,0)
+        z = save(i+1,16,1)
         z = bindType(i+1,t)
         store32(12,i+1+w)
         z = small68(0)
@@ -561,10 +560,10 @@ fn beginFor(p:i32,end:i32,top:i32) -> i32 {
         z = put(69)
         z = put(13)
         z = put(1)
-        store8(959,a+1)
+        store32(956,a+1)
         z = index69(~i)
         while j<w {
-            if j { store8(64+32*(i+j),32) }
+            if j { z = save(i+1+j,0,0) }
             z = select68(j)
             z = set68(i+1+j)
             j = j+1
@@ -584,15 +583,15 @@ fn advanceFor(i:i32) -> i32 {
 // until the next token tells us whether there is an else.
 export fn statements(p:i32,end:i32) -> i32 {
     let scanLoop = 0
-    let top = 888
+    let top = 0
     let pending = 0
     let done = 0
     let c = 0
     let stop = 0
     let k = 0
     let ignore = 0
-    store8(862,0)
-    store8(928,255)
+    store32(856,0)
+    store32(940,-1)
     while !done & ok() {
         p = skip(p,end)
         c = peek(p,end)
@@ -613,11 +612,11 @@ export fn statements(p:i32,end:i32) -> i32 {
             if k==0 { p = assign(p,stop,end) }
             if (k>=3) & (k<=5) {
                 if (k==5) & !pending { ignore = fail(13) }
-                if top>=919 { ignore = fail(14) }
                 if ok() {
                     pending = 0
-                    store8(928,255)
-                    store8(top,8*load32(12)+k)
+                    store32(940,-1)
+                    ignore = save(top,84,k)
+                    ignore = save(top,88,load32(12))
                     top = top+1
                     p = stop
                     if k==4 {
@@ -642,7 +641,7 @@ export fn statements(p:i32,end:i32) -> i32 {
                 }
             }
             if k==6 {
-                if top!=888 { ignore = fail(13) }
+                if top!=0 { ignore = fail(13) }
                 else {
                     p = expression(stop,end)
                     p = need(p,end,125)
@@ -661,13 +660,13 @@ export fn statements(p:i32,end:i32) -> i32 {
                 } else { if k>6 { ignore = fail(13) } }
             }
             if k<0 {
-                if (c!=125) | (top==888) { ignore = fail(13) }
+                if (c!=125) | (top==0) { ignore = fail(13) }
                 else {
                     top = top-1
-                    store8(928,255)
-                    k = load8(top)&7
-                    if load32(12)>load8(862) { store8(862,load32(12)) }
-                    ignore = releaseScope(load8(top)>>3)
+                    store32(940,-1)
+                    k = get(top,84)
+                    if load32(12)>load32(856) { store32(856,load32(12)) }
+                    ignore = releaseScope(get(top,88))
                     pending = k==3
                     if k==6 {
                         ignore = advanceFor(load32(12))

@@ -56,15 +56,18 @@ Set AS, LD and NM to the tool paths when necessary. On zero-gravitas,
 load the local settings with `. ./build/zero-gravitas.ps1` in PowerShell.
 The DOS builder writes build/dos. The near linker reports calls and unit
 boundaries. Python partitions the image, assembles overlay gates and
-packages the loader. AWC uses disk records. TWE streams Wasm to 8086.
+packages the loader. AWC and TWE use [paged records](design/STORAGE.md).
+Redirect stdin from an ordinary file and keep the working directory
+writable. The storage notes include the full DOS stress test command.
 The tests emulate the loaders with guarded memory and DOS file services.
 Compare status, result, traps and memory with Node and both native targets.
 
 [Checkpoint hashes](../tests/checkpoint.json) are SHA-256 of reference
 outputs. The original baseline is 19c4baa. The nested copy fixture comes
 from 378013b. The frontend, native emitters, near linker and DOS tools
-reflect [frame ownership](design/TYPES.md#measurements) and the
-[memory changes](design/MEMORY.md#resource-evidence). The frozen
+reflect [frame ownership](design/TYPES.md#measurements), the
+[memory changes](design/MEMORY.md#resource-evidence) and
+[growable tables](design/STORAGE.md#measurements). The frozen
 bootstrap decoder still recognizes only its earlier call subset.
 Investigate differences before updating individual
 entries. Explain intentional code changes with a semantic regression test,

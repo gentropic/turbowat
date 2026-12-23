@@ -1,0 +1,100 @@
+# Compiler record storage
+
+The compiler keeps counters, a rolling input window and a prefix buffer
+resident. The amount of program metadata follows the input. The same
+frontend runs with lazily allocated pages in [Node](../../compiler/host.js)
+and a disk cache in [DOS](../../runtime/dos/records.s).
+
+## Record interface
+
+`get(row,column)` and `save(row,column,value)` in
+[STREAM](../../compiler/frontend/stream.tw) transfer i32 words. The
+column number is a byte offset in the DOS row. Each column has an
+independent logical length. A row number can be a local slot in one
+column and a function ID in another.
+
+| Columns | Contents |
+| --- | --- |
+| 0–16 | Local source span, type, array base, immutability |
+| 20–52 | Function source span, arity, export flag, two import spans, signature index |
+| 56–72 | Record or field span, count or field type, byte size or offset, final-field flag |
+| 76–92 | Operator, remaining arguments, control kind, saved local count, literal field stack |
+| 96–108 | Array element ID, array count, signature arity, call ID |
+| 112–116 | Previous record or function in a lookup chain |
+
+The host hook retains its two-argument signature. A read uses selector
+`-4-column` and a row. A write selects a row with -2 and uses
+`-5-column` with a value. The near linker uses -3 for selection because
+-2 reports unit boundaries. The compiler uses -1 to flush a prefix chunk
+and zero to read an absolute source byte outside its rolling history.
+Positive output positions include the 32-byte driver header.
+
+Names consist of a source position and length. The driver needs stable,
+seekable input for the duration of a compilation. A reread restores the
+sequential cursor. Function and record lookups use resident bucket heads
+and exact comparisons along collision chains. Local names are searched
+backwards. Releasing a scope changes the live count. A zero source pointer
+hides a temporary. Only completed records and published functions enter
+the lookup chains. See [type layout](TYPES.md) for array identity.
+
+Wasm section counts, lengths, call targets and local indices use unsigned
+LEB encodings. The output prefix is emitted in chunks, even within a
+single name or signature. The body spool still supports earlier patches.
+
+## Host costs
+
+Node allocates 256-word pages per column on first write. The page size
+affects allocation granularity. The standalone native emitters grow
+linear memory beyond the input and output to hold eight bytes per
+function and eight per active control. The temporary type table reuses
+the code-entry column. Wider BP displacements and larger stack adjustments
+are emitted when the short encodings cannot represent a frame.
+
+DOS keeps two rows resident and one replaceable 128-byte row. In the
+compiler scratch file each 256-byte pair holds 128 bytes of body followed
+by 128 bytes of metadata. A patch, a cache miss and the final sequential
+copy all use the same translation. Only body bytes go to stdout. The
+streaming emitter uses the same scratch creation and cleanup protocol
+for its tables while writing code directly to the output file. Both
+programs require a writable working directory. DOS 2 creates its own
+directory before using a truncating create call. Later versions use
+exclusive creation. A failed allocation or I/O operation fails the build.
+
+Offsets must fit signed 32-bit file positions. With this layout the
+body stream can occupy up to 1 GiB and stored row indices must be below
+2²³. Disk space can run out much earlier. Compact column storage and
+fewer seeks would help on real floppy hardware. The DOS compiler can
+emit Wasm for programs larger than an 8086 can execute. A near native
+image and its stack still need to fit their respective segments.
+
+## Measurements
+
+Relative to 0b9b8ab the five frontend modules fell from 18,617 to 18,524
+bytes. AWC.BIN fell from 29,269 to 28,971 bytes. The DOS compiler process
+grew from 23,280 to 23,392 bytes, leaving 112 bytes in the 23,504-byte
+budget. This includes a 256-byte PSP, 1,408-byte loader, 1,632 bytes of
+data, a 19,072-byte overlay slot and a 1,024-byte stack. Sample stack
+peaks for points, rectangle, views and frames were 484, 458, 402 and
+430 bytes. The streaming emitter process uses 21,952 bytes.
+
+The [scale test](../../tests/test_toolchain.py) combines 10,000 helpers,
+a 100-argument function, a run entry, 1,000 structures, 256 individual
+local declarations, a 1,000-character name and 100 levels each of
+statements and parentheses. Wasm and x86-64 both returned 10,101 for
+input 1. Node and the emulated DOS 2 compiler produced identical
+173,870-byte Wasm from 316,465 source bytes. The DOS scratch file peaked
+at 2,560,000 bytes. The shim counted 1,102,703 scratch seeks, 129,975,019
+bytes read and 3,490,929 bytes written. The measured 261 seconds were
+emulator wall time. Physical hardware timing remains unknown.
+
+For a faster daily check the suite exercises both 8086 emitters with
+260 helpers, 130 individual local declarations and 100 arguments.
+A separate near-link test resolves a 1,800-character field and executes
+a call across compilation units. Run the full DOS comparison with GNU
+ELF binutils configured in PowerShell.
+
+~~~powershell
+$env:TURBOWAT_FULL_DOS = '1'
+uv run --locked python -m pytest -p no:faulthandler -q -s -k workstation_scale
+Remove-Item Env:TURBOWAT_FULL_DOS
+~~~

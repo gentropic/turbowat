@@ -1,3 +1,5 @@
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
 import "STREAM" "write" fn write(p:i32,b:i32) -> i32
@@ -14,7 +16,6 @@ fn space(c: i32) -> i32 {
     return (c == 32) | (c == 9) | (c == 10) | (c == 13)
 }
 
-// E45. Packed names begin at 1312. See docs/experiments/E45.md.
 // No sentinel byte is required at the end of the source.
 export fn peek(p:i32, end:i32) -> i32 {
     let c = 256
@@ -78,10 +79,10 @@ export fn literal(p:i32,end:i32,negative:i32) -> i32 {
         else { if !digit(c) { more = 0 } }
         if more {
             if hex {
-                if p-start >= 10 { ignore = fail(4) }
+                if x&0xf0000000 { ignore = fail(4) }
                 x = x*16+d
             } else {
-                if (x<0) | (p-start>=31) | (x>214748364) | ((x==214748364) & (d>7+negative)) {
+                if (x<0) | (x>214748364) | ((x==214748364) & (d>7+negative)) {
                     ignore = fail(4)
                 }
                 x = x*10+d
@@ -108,33 +109,31 @@ export fn word(p:i32,end:i32) -> i32 {
     return p
 }
 
-// Imports contain module, field and alias. Definitions just have a name.
-export fn nameByte(p:i32) -> i32 { return write(-p,-1) }
-
-export fn nameWord(p:i32) -> i32 {
-    return nameByte(p)+nameByte(p+1)*256+nameByte(p+2)*65536+nameByte(p+3)*16777216
+// Source spans survive refills through the host's random-read path.
+export fn same(p:i32,q:i32,n:i32) -> i32 {
+    let i = 0
+    while (i<n) & ok() {
+        if sourceByte(p+i)!=sourceByte(q+i) { i = n+1 }
+        else { i = i+1 }
+    }
+    return i==n
 }
 
-export fn after(p:i32) -> i32 { return p+1+(nameByte(p)&127) }
-export fn alias(p:i32) -> i32 { return after(after(p)) }
+fn matchName(i:i32,c:i32,p:i32,q:i32) -> i32 {
+    let hit = 0
+    const s = get(i,c)
+    if (s!=0) & (get(i,c+4)==q-p) { hit = same(p,s,q-p) }
+    return hit
+}
 
-export fn find(start:i32,p:i32,base:i32,count:i32) -> i32 {
-    let i = 0
-    let j = 0
-    let slot = base
-    let found = -1
-    while (i<count) & (found<0) & (p-start<=31) {
-        if base==32 { slot = base+i*32 }
-        else { if (base==1312) & (i<load32(1280)) { slot = alias(slot) } }
-        if (nameByte(slot)&127)==p-start {
-            j = 0
-            while (j<p-start) & (peek(start+j,p)==nameByte(slot+1+j)) { j = j+1 }
-            if j==p-start { found = i }
-        }
-        slot = after(slot)
-        i = i+1
+// Buckets accelerate lookup. Linked collision chains have no fixed length.
+export fn bucket(p:i32,q:i32) -> i32 {
+    let h = 0
+    while p<q {
+        h = 33*h+sourceByte(p)
+        p = p+1
     }
-    return found
+    return 256+4*(h&127)
 }
 
 // Exact ASCII matches, up to four characters per little-endian word.
@@ -163,9 +162,9 @@ export fn keyword(p:i32,stop:i32) -> i32 {
         } else {
             if (lo==0x75727473) & (hi==0x7463) { k = 18 } // struct
             // Only the initial module probe treats frames as a directive.
-            if (load8(919)==255) & (lo==0x6d617266) & (hi==0x7365) { k = 21 }
-            if (load8(919)==255) & (lo==0x6f6d656d) & (hi==0x7972) { k = 22 } // memory
-            if (load8(919)==255) & (lo==0x6f6d656d) & (hi==0x34367972) { k = 25 } // memory64
+            if (load32(916)==-2) & (lo==0x6d617266) & (hi==0x7365) { k = 21 }
+            if (load32(916)==-2) & (lo==0x6f6d656d) & (hi==0x7972) { k = 22 } // memory
+            if (load32(916)==-2) & (lo==0x6f6d656d) & (hi==0x34367972) { k = 25 } // memory64
             if lo==0x736d656d { if hi==0x657a69 { k = 23 } } // memsize
             if lo==0x676d656d { if hi==0x776f72 { k = 24 } } // memgrow
             if (lo==0x736e6f63) & (hi==0x74) { k = 2 } // const
@@ -198,54 +197,62 @@ export fn need(p:i32,end:i32,c:i32) -> i32 {
 }
 
 export fn lookup(p:i32,q:i32) -> i32 {
-    return find(p,q,32,load32(12))
+    let i = load32(12)
+    let found = -1
+    while (i>0) & (found<0) {
+        i = i-1
+        if matchName(i,0,p,q) { found = i }
+    }
+    return found
 }
 
 export fn functionIndex(p:i32,q:i32) -> i32 {
-    return find(p,q,1312,load32(924))
+    let i = load32(bucket(p,q))-1
+    let found = -1
+    while (i>=0) & (found<0) {
+        if matchName(i,20,p,q) { found = i }
+        i = get(i,116)-1
+    }
+    return found
 }
 
-// Unit-local IDs: 0 i32, 2 byte view, 3..26 record headers.
-// A header and its fields occupy contiguous descriptor IDs. Only
-// completed records are visible to type lookup. No recursive descent.
+// Nominal descriptor range ends when functions begin. Array shapes
+// are interned in declaration order after the last nominal descriptor.
 export fn resetTypes() -> i32 {
-    store32(1288,2864)
-    store8(930,3)
+    let i = 32
+    while i<768 { store32(i,0) i = i+4 }
+    store32(932,3)
+    store32(936,0)
     return 0
 }
 
-// A positive count and a five-bit scalar or record ID form a unique
-// array ID. Equal shapes share an ID without a table or a search.
-export fn isArray(t:i32) -> i32 { return t>=32 }
-export fn arrayElement(t:i32) -> i32 { return t&31 }
-export fn arrayCount(t:i32) -> i32 { return t>>5 }
+export fn isArray(t:i32) -> i32 { return t>=load32(932) }
+export fn arrayElement(t:i32) -> i32 { return get(t,96) }
+export fn arrayCount(t:i32) -> i32 { return get(t,100) }
 
 export fn arrayType(element:i32,n:i32) -> i32 {
     let z = 0
+    let t = load32(932)
+    const end = t+load32(936)
     if n<1 { z = fail(25) }
-    if (element!=0) & ((element<3) | (element>=load8(930))) { z = fail(24) }
-    return 32*n+element
-}
-
-// An array binding has a marker in the local tag table. Its hidden
-// name record holds the full ID and a separate per-binding address.
-// A failed local lookup is safe to pass through an eager condition.
-export fn localType(i:i32) -> i32 {
-    let t = -1
-    if i>=0 {
-        t = load8(864+i)
-        if t==32 { t = load32(68+32*i) }
+    if (element!=0) & ((element<3) | (element>=t)) { z = fail(24) }
+    while (t<end) & ((arrayElement(t)!=element) | (arrayCount(t)!=n)) { t = t+1 }
+    if t==end {
+        z = save(t,96,element)
+        z = save(t,100,n)
+        store32(936,load32(936)+1)
     }
     return t
 }
 
+export fn localType(i:i32) -> i32 {
+    let t = -1
+    if i>=0 { t = get(i,8) }
+    return t
+}
+
 export fn bindType(i:i32,t:i32) -> i32 {
-    if isArray(t) {
-        store32(68+32*i,t)
-        t = 32
-    }
-    store8(864+i,t)
-    return 0
+    return save(i,8,t)
 }
 
 // Bootstrap layout. All leaves are four-byte aligned. The layout
@@ -253,18 +260,18 @@ export fn bindType(i:i32,t:i32) -> i32 {
 fn flatBytes(t:i32) -> i32 {
     let n = 4
     if t==2 { n = 8 }
-    if t>2 { n = load8(1241+t) }
+    if t>2 { n = get(t,68) }
     return n
 }
 
-fn fieldOffset(id:i32) -> i32 { return load8(1241+id) }
+fn fieldOffset(id:i32) -> i32 { return get(id,68) }
 
 fn appendField(id:i32,t:i32,offset:i32) -> i32 {
     const size = flatBytes(t)
     let z = 0
-    if (offset&3) | (size&3) | (size<4) | (size>96-offset) { z = fail(11) }
+    if (offset&3) | (size&3) | (size<4) | (size>2147483647-offset) { z = fail(11) }
     else {
-        store8(1241+id,offset)
+        z = save(id,68,offset)
         offset = offset+size
     }
     return offset
@@ -289,36 +296,49 @@ export fn layoutBytes(t:i32) -> i32 {
     if isArray(t) {
         count = arrayCount(t)
         stride = arrayStride(t)
-        // A 26-bit count times at most 24 words fits signed i32.
-        if (count*(stride>>2)>536870911) | (stride<4) | (stride>96) | (stride&3) { z = fail(27) }
-        else { size = count*stride }
+        // Check each addition before it happens. Only double the stride
+        // if there is another significant bit in the element count.
+        while (count>0) & ok() {
+            if count&1 {
+                if stride>2147483647-size { z = fail(27) }
+                else { size = size+stride }
+            }
+            count = count>>1
+            if count {
+                if stride>1073741823 { z = fail(27) }
+                else { stride = stride+stride }
+            }
+        }
     } else { size = flatBytes(t) }
     return size
 }
 
-fn nameSlot(id:i32) -> i32 { return 2864-32*(id-2) }
-
 export fn matches(p:i32,q:i32,id:i32) -> i32 {
-    return find(p,q,nameSlot(id),1)==0
+    return matchName(id,56,p,q)
 }
 
-export fn fieldType(id:i32) -> i32 { return load8(930+id)&127 }
-export fn lastField(id:i32) -> i32 { return load8(930+id)>>7 }
+export fn fieldType(id:i32) -> i32 { return get(id,64) }
+export fn lastField(id:i32) -> i32 { return get(id,72) }
 
 // Owner zero searches record headers. Otherwise search only that
 // owner's fields. Return the descriptor ID or -1 in both cases.
 fn lookupName(p:i32,q:i32,t:i32) -> i32 {
-    let i = 3
-    let stop = load8(930)
+    let i = 0
+    let stop = 0
     let hit = -1
     if t {
         i = t+1
-        stop = i+load8(930+t)
-    }
-    while (i<stop) & (hit<0) {
-        if matches(p,q,i) { hit = i }
-        if !t { i = i+load8(930+i) }
-        i = i+1
+        stop = i+get(t,64)
+        while (i<stop) & (hit<0) {
+            if matches(p,q,i) { hit = i }
+            i = i+1
+        }
+    } else {
+        i = load32(32+(bucket(p,q)&127))
+        while (i!=0) & (hit<0) {
+            if matches(p,q,i) { hit = i }
+            i = get(i,112)
+        }
     }
     return hit
 }
@@ -330,35 +350,28 @@ export fn resolveType(p:i32,q:i32) -> i32 {
 }
 
 export fn declareType(p:i32,end:i32) -> i32 {
-    const t = load8(930)
+    const t = load32(932)
     let i = t
+    let chain = 0
     let bytes = 0
     let kind = 0
     let q = 0
-    let j = 0
-    let slot = 0
     let z = 0
     let done = 0
     while !done & ok() {
         p = skip(p,end)
         q = word(p,end)
-        if (i>26) | (q-p>31) { z = fail(16) }
         if !letter(peek(p,end)) | keyword(p,q) { z = fail(9) }
         if lookupName(p,q,t*(i!=t))>=0 { z = fail(10) }
         if ok() {
-            slot = nameSlot(i)
-            store32(1288,slot)
-            z = write(-slot,q-p)
-            j = 0
-            while j<q-p {
-                z = write(-(slot+1+j),sourceByte(p+j))
-                j = j+1
-            }
+            z = save(i,56,p)
+            z = save(i,60,q-p)
             if i==t {
+                chain = 32+(bucket(p,q)&127)
                 p = need(q,end,123)
-                store8(930+t,0)
+                z = save(t,64,0)
             } else {
-                store8(930+t,i-t)
+                z = save(t,64,i-t)
                 p = skip(need(q,end,58),end)
                 q = word(p,end)
                 kind = resolveType(p,q)
@@ -366,20 +379,34 @@ export fn declareType(p:i32,end:i32) -> i32 {
                 else { bytes = appendField(i,kind,bytes) }
                 p = skip(q,end)
                 done = peek(p,end)!=44
-                store8(930+i,kind+128*done)
+                z = save(i,64,kind)
+                z = save(i,72,done)
                 if !done { p = p+1 }
             }
             i = i+1
         }
     }
-    store8(1241+t,bytes)
-    store8(930,i)
+    z = save(t,68,bytes)
+    if ok() {
+        z = save(t,112,load32(chain))
+        store32(chain,t)
+    }
+    store32(932,i)
     return need(p,end,125)
+}
+
+export fn emitIndex(i:i32) -> i32 {
+    let z = 0
+    while (i>=128) & ok() {
+        z = put(i|128)
+        i = i>>7
+    }
+    return put(i)
 }
 
 export fn emitLocal(i:i32) -> i32 {
     let z = put(32)
-    return put(i)
+    return emitIndex(i)
 }
 
 export fn guard54() -> i32 {
@@ -400,12 +427,12 @@ export fn small68(n:i32) -> i32 {
     return put(n&127)
 }
 
-// Byte 919 is zero for legacy modules, 9 for the public entry, or
+// Word 916 is zero for legacy modules, -1 for the public entry, or
 // one plus the index of the private function's hidden base parameter.
 export fn frameAddress(offset:i32) -> i32 {
-    const base = load8(919)
+    const base = load32(916)
     let z = small68(offset)
-    if (base>0) & (base!=9) { z = emitLocal(base-1) z = put(106) }
+    if base>0 { z = emitLocal(base-1) z = put(106) }
     return z
 }
 
@@ -425,7 +452,7 @@ export fn rawOffset() -> i32 {
 // cursor to mark the unpartitioned raw interface.
 export fn useRawMemory() -> i32 {
     let z = 0
-    if !load8(919) {
+    if !load32(916) {
         if load32(920)>0 { z = fail(26) }
         else { store32(920,-1) }
     }
@@ -435,7 +462,7 @@ export fn useRawMemory() -> i32 {
 export fn reserveFrame(t:i32) -> i32 {
     const p = load32(920)
     const bytes = layoutBytes(t)
-    const base = load8(919)
+    const base = load32(916)
     let limit = 2147483647
     let z = 0
     if load32(28)<32768 { limit = load32(28)*65536 }
@@ -445,7 +472,7 @@ export fn reserveFrame(t:i32) -> i32 {
         if (bytes<4) | ((p|bytes)&3) | (bytes>limit-p) { z = fail(27) }
         else {
             store32(920,p+bytes)
-            if (base>0) & (base!=9) {
+            if base>0 {
                 z = emitLocal(base-1)
                 z = small68(limit-p-bytes+1)
                 z = guard54()
@@ -455,23 +482,23 @@ export fn reserveFrame(t:i32) -> i32 {
     return p
 }
 
-export fn arrayBase(i:i32) -> i32 { return load32(72+32*i) }
+export fn arrayBase(i:i32) -> i32 { return get(i,12) }
 
 export fn allocateArray(i:i32,t:i32) -> i32 {
-    store8(64+32*i,32)
-    store32(72+32*i,reserveFrame(t))
+    let z = save(i+1,0,0)
+    z = save(i,12,reserveFrame(t))
     return 0
 }
 
 // Discard the first array leaving scope and everything above it.
-// Hidden names have length 32 and may carry stale local tags.
+// Hidden names have a zero source pointer and may carry stale tags.
 export fn releaseScope(first:i32) -> i32 {
     let i = first
-    if load8(919) {
+    if load32(916) {
         while i<load32(12) {
-            if (load8(32+32*i)!=32) & isArray(localType(i)) {
+            if (get(i,0)!=0) & isArray(localType(i)) {
                 store32(920,arrayBase(i))
-                i = 24
+                i = load32(12)
             }
             i = i+1
         }
@@ -482,7 +509,7 @@ export fn releaseScope(first:i32) -> i32 {
 
 export fn set68(i:i32) -> i32 {
     let z = put(33)
-    return put(i)
+    return emitIndex(i)
 }
 
 export fn memory69(op:i32) -> i32 {
@@ -505,8 +532,11 @@ export fn number68(p:i32,end:i32) -> i32 {
     let z = 0
     if !digit(peek(p,end)) { z = fail(25) }
     while digit(peek(p,end)) & ok() {
-        n = n*10+peek(p,end)-48
-        if n>67108863 { z = fail(25) }
+        if n>53687091 { z = fail(25) }
+        else {
+            n = n*10+peek(p,end)-48
+            if n>536870911 { z = fail(25) }
+        }
         p = p+1
     }
     z = index69(n)
@@ -516,7 +546,7 @@ export fn number68(p:i32,end:i32) -> i32 {
 export fn position69() -> i32 { return load32(4) }
 
 export fn address69(leaf:i32) -> i32 {
-    const a = load8(959)-1
+    const a = load32(956)-1
     const k = position69()
     const stride = arrayStride(localType(a))
     const base = arrayBase(a)+4*leaf
@@ -534,9 +564,9 @@ export fn address69(leaf:i32) -> i32 {
 
 export fn select68(i:i32) -> i32 {
     let z = 0
-    if i>=32 { z = small68(arrayCount(localType(i-32))) }
+    if i<0 { z = small68(arrayCount(localType(~i))) }
     else {
-        if load8(959) {
+        if load32(956) {
             z = address69(i)
             z = memory69(40)
         } else { z = emitLocal(i) }
@@ -546,12 +576,8 @@ export fn select68(i:i32) -> i32 {
 
 // Consume the result before the next path. For an array element the
 // slot is a leaf offset relative to the saved element address.
-export fn pathSlot() -> i32 { return load8(957) }
-export fn pathType() -> i32 {
-    let t = load8(958)
-    if t==32 { t = localType(pathSlot()) }
-    return t
-}
+export fn pathSlot() -> i32 { return load32(948) }
+export fn pathType() -> i32 { return load32(952) }
 
 export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
     let t = localType(i)
@@ -559,12 +585,12 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
     let k = 0
     let z = 0
     let n = 0
-    store8(959,0)
+    store32(956,0)
     if isArray(t) {
         n = arrayCount(t)
         if peek(p,end)==91 {
             t = arrayElement(t)
-            store8(959,i+1)
+            store32(956,i+1)
             i = 0
             p = skip(p+1,end)
             if letter(peek(p,end)) {
@@ -588,7 +614,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                     z = fail(24)
                 }
                 p = q
-                i = i+32
+                i = ~i
                 t = 0
             }
         }
@@ -606,8 +632,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
         }
         p = q
     }
-    store8(957,i)
-    if isArray(t) { t = 32 }
-    store8(958,t)
+    store32(948,i)
+    store32(952,t)
     return p
 }

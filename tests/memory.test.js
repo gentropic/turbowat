@@ -68,7 +68,7 @@ test('large array indices and compact zero fill',()=>{
     assert.equal(run(39999),42);
     assert.throws(()=>run(40000),WebAssembly.RuntimeError);
     assert.throws(()=>wasm('memory 65536 struct P { x:i32,y:i32,z:i32 }'+
-        program('let a:[67108864]P=[] return 1')),{status:25});
+        program('let a:[178956971]P=[] return 1')),{status:27});
 });
 
 test('host grows its body store past 64 KiB',()=>{

@@ -192,7 +192,7 @@ loaded:
     .endif
     .endif
     .endif
-    .if tool==67
+    .ifdef records
     // E20. The zeroed workspace holds "TW18\TW18.$$$". Only DOS 2
     // uses the directory. Its separator doubles as the ownership flag.
     mov word ptr [spool],0x5754
@@ -228,10 +228,11 @@ dos2:
     push ax
     jmp remove_dir
 opened:
-    mov [handle],ax
+    mov [handle+30],ax
     .ifdef paged
-    call init62
+    mov [handle],ax
     .endif
+
     .endif
     .ifdef objects
     // The project list and individual objects are read sequentially.
@@ -312,6 +313,10 @@ opened:
     pop dx
     sub cx,[written]
     sbb dx,[written_hi]
+    .ifdef records
+    sub cx,[sent62]
+    sbb dx,[sent62+2]
+    .endif
     jne failed
     .else
     sub cx,[written]
@@ -319,8 +324,7 @@ opened:
     .if tool==67
     // Write the final prefix, then copy the body spool sequentially.
     .ifdef records
-    sub cx,[sent62]
-    cmp cx,1280
+    cmp cx,928
     ja failed
     .endif
     cmp cx,prefix_limit
@@ -328,6 +332,41 @@ opened:
     mov dx,outbase
     mov bx,1
     call send
+    .ifdef paged
+    xor si,si
+    xor di,di
+copy_body:
+    mov bx,[handle]
+    mov cx,di
+    mov dx,si
+    call seek_body
+    mov cx,[written]
+    mov ax,[written_hi]
+    sub cx,si
+    sbb ax,di
+    jc failed
+    or ax,ax
+    jnz full_block
+    jcxz copied_body
+    cmp cx,block
+    jbe read_body
+full_block:
+    mov cx,block
+read_body:
+    mov dx,buffer
+    push cx
+    call read61
+    pop cx
+    jc failed
+    add si,cx
+    adc di,0
+    mov dx,buffer
+    mov bx,1
+    call send
+    jmp copy_body
+copied_body:
+    xor ax,ax
+    .else
     mov bx,[handle]
     xor dx,dx
     call seek
@@ -357,15 +396,16 @@ copied:
     or si,si
     .endif
     .endif
+    .endif
     jnz failed
     xor al,al
     jmp done
 failed:
     mov al,255
 done:
-    .if tool==67
+    .ifdef records
     push ax
-    mov bx,[handle]
+    mov bx,[handle+30]
     mov ah,0x3e
     int 0x21
     jc bad_exit
@@ -420,8 +460,14 @@ seek:
     or bx,bx
     jz seek32
 seek_body:
-    add dx,1664
-    adc cx,0
+    // Double the page number, keeping the byte offset within the page.
+    mov al,dl
+    and al,127
+    shl dx,1
+    rcl cx,1
+    test cx,0x8000
+    jnz failed
+    mov dl,al
     .endif
 seek32:
     mov ax,0x4200
@@ -443,6 +489,11 @@ sent:
     ret
 flush:
     mov bx,[handle]
+    .ifdef paged
+    mov dx,[written]
+    mov cx,[written_hi]
+    call seek_body
+    .endif
     mov dx,buffer
     mov cx,[used]
     add [written],cx
@@ -556,6 +607,11 @@ write:
     .ifdef records
     cmp word ptr [bp+10],-1
     je record62
+    or bx,bx
+    jnz body_write
+    cmp word ptr [bp+10],0
+    je source_byte
+body_write:
     .endif
     .ifdef segmented
     mov dx,[bp+10]

@@ -12,12 +12,12 @@ The parser normalizes its const marker before binding a type. Mutability
 is recorded on the name. `localType` and `bindType` map local slots to IDs.
 
 `resolveType` recognizes i32 and completed record names. Record IDs are
-header positions in the 24-entry descriptor table, numbered 3 through 26.
+header positions starting at 3 in the [record store](STORAGE.md).
 Each header stores a field count followed by entries carrying a type ID
 and a final-field flag. The parallel layout table holds the record size
-or a field's offset in bytes. Names grow downward in the shared name pool.
+or a field's offset in bytes. Source spans identify names.
 Committing a declaration after its fields keeps forward references and
-self references out of scope. No extra descriptor storage is allocated.
+self references out of scope.
 
 `lookupName` returns an absolute descriptor ID or -1. It skips fields
 when searching headers and limits member searches to the chosen owner.
@@ -28,18 +28,12 @@ leaves. Two records with identical layouts remain distinct.
 
 ### Fixed arrays
 
-`arrayType` encodes a nonempty fixed array as `32 * count + element`.
-The low five bits hold the unit-local i32 or nominal record ID. Counts
-occupy the remaining 26 positive bits. This gives each supported shape one canonical ID
-without allocating a lookup table. A copy checks ID equality even when
-the source and destination occupy different frames. Equal byte sizes alone
-do not imply compatible types.
-
-The single-byte local and path tags use 32 as an array marker. The hidden
-local name record stores the full ID at offset 4 and the frame base at
-offset 8. A whole-array path recovers its ID from the binding. Indexing
-and iteration recover the element ID. Array IDs cannot serve as five-bit
-element IDs. Nested arrays need a more general encoding.
+`arrayType` interns a pair of full-width values, the unit-local element
+ID and a positive count. Shape IDs start after the last record field.
+The parser completes all record declarations before interning arrays.
+`localType` and `pathType` retain the full ID. A binding stores its frame
+base independently. Equal byte sizes alone do not imply compatibility.
+Nested arrays and arrays in records still need recursive storage semantics.
 
 ### Checked bootstrap layout
 
@@ -47,7 +41,7 @@ element IDs. Nested arrays need a more general encoding.
 | --- | --- | --- |
 | i32 | 1 | 4 |
 | Byte view | 2 | 8 for the descriptor, excluding the referenced bytes |
-| Record | One per scalar leaf | Sum of field sizes, at most 96 |
+| Record | One per scalar leaf | Checked sum of field sizes |
 | Fixed array | 2 temporaries | Count times element stride in a separate frame |
 
 `localSlots` answers the binding question. `layoutBytes` gives the size
@@ -57,9 +51,9 @@ and remaining record space before adding a field. Path resolution
 converts the byte offset to an i32 leaf index for the existing emitter.
 Different field alignments will require padding and new lowering rules.
 
-The compiler multiplies count by the stride in words first. At most
-24 words per element keeps this product in signed i32. It checks the
-byte conversion before multiplying by four. `reserveFrame` checks the remaining
+The compiler multiplies count by stride with checked shifts and additions.
+A doubling or addition that would exceed signed byte addressing fails
+before the operation. `reserveFrame` checks the remaining
 space before advancing the aligned cursor. Literal replacements use
 the same allocator for scratch space. In the default mode `useRawMemory`
 records the mutual exclusion between arrays and raw memory.
@@ -91,7 +85,7 @@ signature before parsing its body so a direct self-call is legal. Calls to
 later definitions, mutual recursion and recursive exported entries remain
 unsupported. Imports and definitions following the export fail with error 28.
 
-The compiler tracks the live byte count at 920. Byte 919 identifies the
+The compiler tracks the live byte count at 920. Word 916 identifies the
 base parameter or the entry. The caller includes storage being initialized
 and any live assignment scratch when passing the next base. A private
 allocation checks the base against the remaining page capacity before
@@ -109,7 +103,7 @@ separate unframed memories and an explicit interface on Node.
 
 ## Measurements
 
-See [current memory measurements](MEMORY.md#resource-evidence).
+See [current storage measurements](STORAGE.md#measurements).
 
 Compared with b72da58, frame support grew frontend Wasm from 16,169 to
 16,836 bytes and the DOS compiler image from 25,126 to 26,055 bytes.
@@ -135,8 +129,7 @@ the DOS process from 20,720 to 20,672 bytes. Guarded DOS 2 runs measured
 stack use of 472, 448 and 392 bytes compiling points, rectangle and views,
 respectively, each up four bytes within the 1,024-byte reservation.
 These are sample high-water marks. The [toolchain suite](../../tests/test_toolchain.py)
-also exercises the final field descriptor and the next declaration past
-capacity on both hosts.
+now exercises 100-field records and 64-level paths on both hosts.
 
 ## Semantic operations
 
@@ -184,5 +177,5 @@ information, diagnose that before linking.
 
 At each step compare Wasm, 8086 and x86-64 results, code size, peak live
 storage and DOS process size. Keep the general model independent of the
-24-slot implementation. A capacity error should identify the exhausted
+current storage implementation. A capacity error should identify the exhausted
 resource separately from an invalid program.

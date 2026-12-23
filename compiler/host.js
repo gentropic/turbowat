@@ -79,8 +79,31 @@ function share(wasm) {
     return Buffer.concat(parts);
 }
 
+function recordStore() {
+    // Allocate each column independently in pages. Missing cells read zero.
+    const columns = new Map();
+    let selected = 0;
+    return function access(p,b) {
+        if (p===-3) {
+            if (b<0) throw Error('Invalid record row');
+            selected = b;
+        } else if (p<0) {
+            const col = (-p-4)>>>2, row = p&1 ? selected : b;
+            if (row<0) throw Error('Invalid record row');
+            const key = row>>>8;
+            let pages = columns.get(col);
+            if (!(p&1)) return pages?.get(key)?.[row&255] ?? 0;
+            if (!pages) columns.set(col,pages=new Map());
+            let page = pages.get(key);
+            if (!page) pages.set(key,page=new Int32Array(256));
+            page[row&255] = b;
+        }
+        return 0;
+    };
+}
+
 function compile(input, modules, block=64, layout) {
-    if (!Number.isInteger(block) || block<1 || block>176) throw Error('Invalid block');
+    if (!Number.isInteger(block) || block<1) throw Error('Invalid block');
     const ranges = Object.values(modules).map(limits);
     const initial = Math.max(...ranges.map(r=>r.min));
     const maximum = Math.min(...ranges.map(r=>r.max));
@@ -96,15 +119,17 @@ function compile(input, modules, block=64, layout) {
         pos += got;
         return got;
     }
+    const records = recordStore();
     function write(p,b) {
         if (p===-1) {
             if (b<0 || b>1280) throw Error('Invalid prefix');
             prefix.push(Buffer.from(bytes.subarray(32,32+b)));
+        } else if (p===0) {
+            return input.readUInt8(b);
+        } else if (p===-2) {
+            return records(-3,b);
         } else if (p<0) {
-            if (p===-2864 && b===-1) return 0;
-            if (-p<32 || -p>=2864) throw Error('Invalid name offset');
-            if (b===-1) return bytes[-p];
-            bytes[-p] = b;
+            return records(p,b);
         } else {
             if (p<32 || p-32>used) throw Error('Invalid patch');
             if (p-32===body.length) {
@@ -137,4 +162,4 @@ function compile(input, modules, block=64, layout) {
     return result;
 }
 
-module.exports = {bind,compile};
+module.exports = {bind,compile,recordStore};

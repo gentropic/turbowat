@@ -1,5 +1,6 @@
 from contextlib import ExitStack
 from pathlib import Path
+from time import monotonic
 import struct
 import unicorn as uc
 from unicorn import x86_const as reg
@@ -12,7 +13,7 @@ PAGE = 4096
 
 def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trace=False,
            dos=6, fail_create=False, application=False, code_bytes=None, overlay=None,
-           count_instructions=False, record_io=None, phases=False):
+           count_instructions=False, record_io=None, phases=False, timeout_us=60_000_000):
     """The DOS shim supplies files only. The 8086 adapter does all buffering."""
     header = struct.unpack_from('<14H', exe)
     host = exe[32:]
@@ -21,7 +22,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     assert header[7]*16+STACK == len(host)+reserve
     capacity = code_bytes
     budget = reserve-capacity-STACK
-    assert budget in ((1632,3072) if application and record_io is not None else
+    assert budget in ((2288,) if key=='E' else (1632,3072) if application and record_io is not None else
                       (3072,) if application else (4096,8192,16384,32768,65536))
     code = DATA-capacity-len(host)
     m = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_16)
@@ -50,6 +51,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     files = {}
     loads = []
     images = []
+    restart = False
 
     def stack_write(cpu, access, addr, size, value, unused):
         nonlocal low
@@ -58,7 +60,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
         low = min(low, addr-SS)
 
     def interrupt(cpu, number, unused):
-        nonlocal raw, low, scratch, status, exited, version_queries, made_dir
+        nonlocal raw, low, scratch, status, exited, version_queries, made_dir, restart
         if number != 0x21:
             raise ValueError(f'unexpected interrupt {number}')
         # Unicorn callbacks omit the CPU-pushed FLAGS, CS and IP.
@@ -80,6 +82,9 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             return
         if op == 0x3d:
             name = ('AW' if application else 'TW')+key+'.BIN'
+            if key=='E':
+                assert bytes(cpu.mem_read(p,3))==bytes([65,58,92])
+                p+=3
             if phases:
                 name = ('GEN.BIN','FIN.BIN')[len(images)]
                 images.append(name)
@@ -147,7 +152,13 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                         assert p+cx <= DATA and files[5].tell()+cx == end
                         # DOS replaces code outside Unicorn's instruction stream.
                         if files[5].tell() == offset:
-                            cpu.ctl_remove_cache(p, DATA)
+                            # Repeatedly translating overlays eventually fills
+                            # Unicorn's code cache. Flush between emulation
+                            # calls, after DOS returns to the resident loader.
+                            if len(loads)%512==0:
+                                restart = True
+                            else:
+                                cpu.ctl_remove_cache(p, DATA)
                     else:
                         assert p == base+raw and raw+cx == overlay[1]
                 else:
@@ -180,6 +191,8 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             raise ValueError(f'unexpected DOS service {ax:x}')
         cpu.reg_write(reg.UC_X86_REG_AX, result & 65535)
         cpu.reg_write(reg.UC_X86_REG_EFLAGS, (cpu.reg_read(reg.UC_X86_REG_EFLAGS)&~1) | error)
+        if restart:
+            cpu.emu_stop()
 
     m.hook_add(uc.UC_HOOK_INTR, interrupt)
     if count_instructions:
@@ -193,10 +206,21 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     with ExitStack() as opened:
         files[0] = opened.enter_context(source.open('rb', buffering=0))
         files[1] = opened.enter_context(dest.open('xb', buffering=0))
-        m.emu_start(code, DATA, timeout=60_000_000)
+        deadline = monotonic()+timeout_us/1e6
+        resume = code
+        while True:
+            restart = False
+            remaining = int((deadline-monotonic())*1e6)
+            if remaining<=0:
+                break
+            m.emu_start(resume, DATA, timeout=remaining)
+            if not restart:
+                break
+            m.ctl_flush_tb()
+            resume = (m.reg_read(reg.UC_X86_REG_CS)<<4)+m.reg_read(reg.UC_X86_REG_IP)
         if not exited:
             raise RuntimeError('DOS filter did not exit')
-    assert version_queries == int(key=='C') and not made_dir
+    assert version_queries == int(key in ('C','E')) and not made_dir
     return dict(tool=key, status=status, data=budget, stack=STACK, stack_used=STACK-low if trace else None,
                 loader=len(host), code=raw, slot=capacity, psp=256,
                 total=256+len(host)+reserve, scratch=scratch, output=dest.stat().st_size,

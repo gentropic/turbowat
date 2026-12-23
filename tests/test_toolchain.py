@@ -2,6 +2,7 @@
 from collections import Counter
 from hashlib import sha256
 import json
+import os
 import struct
 import subprocess
 import pytest
@@ -230,8 +231,6 @@ def test_frame_view_bounds(tools,tmp_path):
     (program(b'let a:[16385]i32=[1] return n'),27),
     (b'import "M" "f" fn f() -> i32 '+program(b'return n'),28),
     (program(b'return n')+b' fn f() -> i32 { return 1 }',28),
-    (b'fn f(a:i32,b:i32,c:i32,d:i32,e:i32,g:i32,h:i32,i:i32) -> i32 { return a } '+
-     program(b'return n'),16),
 ])
 def test_frame_reject(tools,tmp_path,src,status):
     compile_all(tools,tmp_path,b'frames '+src,status)
@@ -345,7 +344,7 @@ def test_distinct_array_types(tools,tmp_path,body):
 
 
 def test_stream_import_names(tools,tmp_path):
-    # Five maximum-length pairs force multiple prefix writes.
+    # Five long pairs force multiple prefix writes.
     imports = b''.join(b'import "'+bytes([65+i])*127+b'" "'+b'f'*127+
                        b'" fn f%d(x:i32) -> i32\n'%i for i in range(5))
     compile_all(tools,tmp_path,imports+program(b'return f4(n)'))
@@ -378,10 +377,103 @@ def test_points(tools,tmp_path):
 
 @pytest.mark.parametrize('count',[49,253,254])
 def test_function_table(tools,tmp_path,count):
-    if count==254:
-        compile_all(tools,tmp_path,wide_source(count),16)
-    else:
-        execute(tools,tmp_path,wide_source(count),[(1,count-1)])
+    execute(tools,tmp_path,wide_source(count),[(1,count-1)])
+
+
+def stream_image(tools,tmp_path,wasm):
+    folder = tools[0]
+    src = tmp_path/'GUEST.WAS'
+    src.write_bytes(wasm)
+    dest = tmp_path/'GUEST.BIN'
+    exe = (folder/'TWE.EXE').read_bytes()
+    r = invoke('E',exe,folder,src,dest,code_bytes=16*struct.unpack_from('<H',exe,10)[0]-2288-1024,
+               short=True,dos=2,record_io=Counter())
+    assert r['total']<=23504 and r['status']==0
+    return dest.read_bytes()
+
+
+def scale_source(functions,types,locals_count,params,depth):
+    name = 'x'*1000
+    fields = ''.join(f'struct P{i} {{ x:i32 }} ' for i in range(types))
+    helpers = ''.join(f'fn f{i}()->i32{{return {i}}} ' for i in range(functions))
+    signature = ','.join(f'a{i}:i32' for i in range(params))
+    actual = ','.join(map(str,range(params)))
+    locals_ = ''.join(f'let b{i}=n ' for i in range(locals_count))
+    code = (fields+helpers+f'fn test({signature})->i32{{return a0+a{params-1}}} '+
+            'export fn run(n:i32)->i32{ '+locals_+
+            f'let {name}=P{types-1} {{ x:b{locals_count-1} }} '+
+            'if n {'*depth+'n=n+1'+'}'*depth+'return '+'('*depth+name+'.x'+')'*depth+
+            f'+f{functions-1}()+test({actual})+n }}')
+    return code.encode()
+
+
+def test_workstation_scale(tools,tmp_path):
+    src = tmp_path/'scale.tw'
+    src.write_bytes(scale_source(10000,1000,256,100,100))
+    wasm = tmp_path/'scale.wasm'
+    image = tmp_path/'scale.bin'
+    subprocess.run(['node',ROOT/'tw.js','compile',src,'-o',wasm],check=True)
+    subprocess.run(['node',ROOT/'tw.js','emit','x86_64',wasm,'-o',image],check=True)
+    assert host(js(wasm),1,ZERO)==(10101,ZERO)
+    assert run64(image.read_bytes(),1,ZERO,limit=100000)==(10101,ZERO)
+    if os.environ.get('TURBOWAT_FULL_DOS'):
+        folder,bounds,slot = tools
+        output = tmp_path/'scale-dos.wasm'
+        io = Counter()
+        r = invoke('C',(folder/'AWC.EXE').read_bytes(),folder,src,output,application=True,
+                   overlay=bounds,code_bytes=slot,dos=2,record_io=io,timeout_us=900_000_000)
+        assert r['total']<=23504 and r['status']==0
+        assert output.read_bytes()==wasm.read_bytes()
+        print(r['total'],r['scratch'],io)
+
+
+@pytest.mark.parametrize('dos',[2,6])
+def test_record_exhaustion_cleanup(tools,tmp_path,dos):
+    folder,bounds,slot = tools
+    src = tmp_path/'disk.tw'
+    src.write_bytes(wide_source(16))
+    r = invoke('C',(folder/'AWC.EXE').read_bytes(),folder,src,tmp_path/'disk.wasm',
+               application=True,overlay=bounds,code_bytes=slot,dos=dos,record_io=Counter(),
+               disk_limit=100)
+    assert r['status']==255
+    assert not (folder/'TW18.$$$').exists()
+    assert not (folder/'TW18').exists()
+
+
+def test_dos_scale(tools,tmp_path):
+    src = scale_source(260,36,130,100,40)
+    wasm = compile_all(tools,tmp_path,src)
+    expected = (361,ZERO)
+    assert host(js(tmp_path/'OUT.WAS'),1,ZERO)==expected
+    dos,linux = images(tools[0],wasm)
+    assert run64(linux,1,ZERO,limit=100000)==expected
+    assert xt(dos,1,ZERO)==expected
+    assert xt(stream_image(tools,tmp_path,wasm),1,ZERO)==expected
+
+
+def test_large_names(tools,tmp_path):
+    long = b'x'*1000
+    src = (b'import "'+long+b'" "'+long+b'" fn '+long+b'(n:i32)->i32 '+
+           b'export fn '+long+b'Y(n:i32)->i32 {return '+long+b'(n)}')
+    wasm = compile_all(tools,tmp_path,src)
+    assert wasm.count(long)==3
+
+
+def test_near_link_large_interface(tools,tmp_path):
+    name = 'x'*1800
+    params = ','.join(f'a{i}:i32' for i in range(100))
+    args = ','.join(map(str,range(100)))
+    lib = ''.join(f'fn f{i}()->i32{{return {i}}} ' for i in range(260))
+    lib += f'export fn {name}({params})->i32{{return a99+f259()}}'
+    main = (f'import "LIB" "{name}" fn sum({params})->i32 '+
+            f'export fn run(n:i32)->i32{{return sum({args})+n}}')
+    for unit,src in [('LIB',lib),('MAIN',main)]:
+        path = tmp_path/(unit+'.tw')
+        path.write_text(src,encoding='ascii')
+        subprocess.run(['node',ROOT/'tw.js','compile',path,'-o',tmp_path/(unit+'.WAS')],check=True)
+    image = subprocess.run(['node',ROOT/'tools/link.js',tools[0]/'near.wasm','17','65535'],
+                           cwd=tmp_path,input=b'LIB\nMAIN\n',capture_output=True,check=True).stdout
+    assert xt(image,1,ZERO)==(359,ZERO)
 
 
 @pytest.mark.parametrize('count',[4,32,64])
@@ -512,47 +604,39 @@ def test_nested_order(tools,tmp_path):
     single(tools,tmp_path,src,1,312,bytes([108])+ZERO[1:])
 
 
-def test_deepest_path(tools,tmp_path):
+@pytest.mark.parametrize('depth',[12,64])
+def test_deep_path(tools,tmp_path,depth):
     ty,val = 'i32','n'
     decl = ''
-    for i in range(12):
+    for i in range(depth):
         decl += f'struct T{i} {{ child:{ty} }}\n'
         ty = f'T{i}'
         val = f'{ty} {{ child:{val} }}'
-    path = 'a'+'.child'*12
+    path = 'a'+'.child'*depth
     src = (decl+f'''export fn run(n:i32) -> i32 {{
         let a = {val}
         let b = {path}+1
-        let c = a.child.child.child.child.child.child.child
+        let c = a{'.child'*(depth-5)}
         {path} = b
         return {path}+c.child.child.child.child.child
     }}''').encode()
     single(tools,tmp_path,src,9,19)
 
 
-@pytest.mark.parametrize('count',[23,24])
+@pytest.mark.parametrize('count',[23,24,100])
 def test_descriptor_capacity(tools,tmp_path,count):
-    # A header plus 23 fields consumes all descriptors. Select the last
-    # field and use the last local slot (one parameter and 23 leaves).
     fields = ','.join(f'x{i}:i32' for i in range(count))
     values = ','.join(f'x{i}:n+{i}' for i in range(count))
     src = (f'struct Entry {{ {fields} }} export fn run(n:i32) -> i32 {{ '
            f'let e:Entry = Entry {{ {values} }} return e.x22 }}').encode()
-    if count == 23:
-        execute(tools,tmp_path,src,[(8,30)])
-    else:
-        compile_all(tools,tmp_path,src,16)
+    execute(tools,tmp_path,src,[(8,30)])
 
 
 @pytest.mark.parametrize('depth',[31,32])
 def test_arity_table_boundary(tools,tmp_path,depth):
-    # The 31st call marker sits immediately before the first type width.
     src = RECT.replace(b'export fn',b'fn id(x:i32) -> i32 { return x }\nexport fn')
     src = src.replace(b'x: n,',b'x: '+b'id('*depth+b'n'+b')'*depth+b',')
-    if depth==31:
-        single(tools,tmp_path,src,1,127)
-    else:
-        compile_all(tools,tmp_path,src,5)
+    single(tools,tmp_path,src,1,127)
 
 
 @pytest.mark.parametrize('src,status',[
@@ -564,9 +648,7 @@ def test_arity_table_boundary(tools,tmp_path,depth):
     (RECT.replace(b'copy.origin.x+1',b'r.size'),24),
     (RECT.replace(b'copy.origin.x = copy.origin.x+1',b'copy.origin = r'),24),
     (b'struct Other { x:i32,y:i32 }\n'+RECT.replace(b'let copy = r',b'let p:Other = r.origin'),24),
-    (b'struct P { x:i32,y:i32 } struct R { a:P,b:P } struct S { a:R,b:R } '
-     b'struct Big { a:S,b:S,c:S,x:i32 } export fn run(n:i32) -> i32 { return n }',11),
-],ids=['recursive','forward','scalar','missing','aggregate','expression','wrong-copy','nominal','width'])
+],ids=['recursive','forward','scalar','missing','aggregate','expression','wrong-copy','nominal'])
 def test_record_reject(tools,tmp_path,src,status):
     compile_all(tools,tmp_path,src,status)
 

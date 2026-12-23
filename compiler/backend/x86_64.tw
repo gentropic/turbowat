@@ -84,6 +84,21 @@ fn section(id:i32) -> i32 {
     return region()
 }
 
+// Host scratch follows both live buffers. Eight bytes per function,
+// then eight per open control. Temporary signatures reuse entry cells.
+fn reserve(base:i32,n:i32) -> i32 {
+    let z = 0
+    let pages = 0
+    if (base<0) | (n<0) | (n>((2147483647-base)>>3)) { z = fail(1) }
+    else {
+        pages = ((base+8*n-1)>>16)+1
+        if pages>memsize() {
+            if memgrow(pages-memsize())==-1 { z = fail(1) }
+        }
+    }
+    return z
+}
+
 fn header(end:i32) -> i32 {
     let z = expect(0)
     let i = 0
@@ -101,14 +116,17 @@ fn header(end:i32) -> i32 {
     z = expect(0)
     z = section(1)
     // Borrow the control stack until all signatures have been resolved.
-    types = bounded(253)
+    store32(168,load32(4)+load32(8))
+    if end>load32(168) { store32(168,end) }
+    types = bounded(end-load32(12))
+    z = reserve(load32(168),types)
     if !types { z = fail(7) }
     while (i<types) & !load32(16) {
         z = expect(96)
-        a = bounded(8)
-        store8(36+i,a)
+        a = bounded(268435454)
+        store32(load32(168)+8*i+4,a)
         j = 0
-        while j<a {
+        while (j<a) & !load32(16) {
             z = expect(127)
             j = j+1
         }
@@ -118,14 +136,16 @@ fn header(end:i32) -> i32 {
     }
     z = leave(end)
     z = section(3)
-    count = bounded(253)
+    count = bounded(end-load32(12))
+    z = reserve(load32(168),count)
+    store32(172,load32(168)+8*count)
     if !count { z = fail(7) }
     i = 0
     while (i<count) & !load32(16) {
-        store8(292+i,load8(36+bounded(types-1)))
+        store32(load32(168)+8*i,load32(load32(168)+8*bounded(types-1)+4))
         i = i+1
     }
-    if load8(291+count)!=1 { z = fail(7) }
+    if load32(load32(172)-8)!=1 { z = fail(7) }
     z = leave(end)
     z = section(5)
     if bounded(1)!=1 { z = fail(7) }
@@ -155,14 +175,14 @@ fn header(end:i32) -> i32 {
             z = expect(117)
             z = expect(110)
             z = expect(0)
-            if bounded(252)!=count-1 { z = fail(7) }
+            if bounded(count-1)!=count-1 { z = fail(7) }
             seen = seen+2
         }
         i = i+1
     }
     z = leave(end)
     z = section(10)
-    if bounded(253)!=count { z = fail(7) }
+    if bounded(count)!=count { z = fail(7) }
     return count
 }
 
@@ -203,26 +223,43 @@ fn literal(x:i32) -> i32 {
     return immediate(x)
 }
 
+fn atSlot(d:i32) -> i32 {
+    let z = 0
+    if (d>=-128) & (d<=127) {
+        z = put(0x45)
+        z = put(d)
+    } else {
+        z = put(0x85)
+        z = immediate(d)
+    }
+    return z
+}
+
 fn getslot(d:i32) -> i32 {
-    let z = pair(0x8b45)
-    z = put(d)
+    let z = put(0x8b)
+    z = atSlot(d)
     return put(0x50)
 }
 
 fn setslot(d:i32) -> i32 {
     let z = pair(0x5889)
-    z = put(0x45)
-    return put(d)
+    return atSlot(d)
 }
 
 fn frame(args:i32,slots:i32) -> i32 {
     // The last argument is nearest RBP. Copy arguments to writable i32 slots.
     let z = four(0x554889e5)
     let i = 0
-    z = pair(0x4883)
-    z = put(0xec)
-    z = put(4*slots)
-    while i<slots {
+    if slots<32 {
+        z = pair(0x4883)
+        z = put(0xec)
+        z = put(4*slots)
+    } else {
+        z = pair(0x4881)
+        z = put(0xec)
+        z = immediate(4*slots)
+    }
+    while (i<slots) & !load32(16) {
         if i<args { z = getslot(16+8*(args-1-i)) }
         else { z = literal(0) }
         z = setslot(-4*(i+1))
@@ -369,7 +406,7 @@ fn patch(p:i32,target:i32) -> i32 {
 // Frame: 1 for then, 2 for else, or the absolute loop head (always >=36).
 // The second field is the exit patch, zero while reading a loop test.
 fn control(op:i32,level:i32,sp:i32) -> i32 {
-    const p = 36+8*level
+    const p = load32(172)+8*level
     let tag = 0
     let exit = 0
     let z = 0
@@ -379,7 +416,8 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
         exit = load32(p-4)
     }
     if (op==2) | (op==4) {
-        if (level>=32) | ((tag>2) & !exit) { z = fail(10) }
+        z = reserve(load32(172),level+1)
+        if (tag>2) & !exit { z = fail(10) }
         if sp!=(op==4) { z = fail(9) }
         z = expect(64)
         if op==2 {
@@ -435,8 +473,8 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
 fn invoke(f:i32,sp:i32) -> i32 {
     // The current entry is recorded before decoding its body.
     const callee = bounded(f)
-    const args = load8(292+callee)
-    const p = 1059+4*callee
+    const args = load32(load32(168)+8*callee)
+    const p = load32(168)+8*callee+4
     let z = 0
     if sp<args { z = fail(9) }
     if !load32(16) {
@@ -449,10 +487,10 @@ fn invoke(f:i32,sp:i32) -> i32 {
 
 fn body(f:i32) -> i32 {
     const parent = load32(24)
-    const args = load8(292+f)
+    const args = load32(load32(168)+8*f)
     const entry = load32(20)-load32(4)
     let z = region()
-    let groups = bounded(24)
+    let groups = bounded(parent-load32(12))
     let slots = args
     let sp = 0
     let op = 0
@@ -462,11 +500,11 @@ fn body(f:i32) -> i32 {
     let pending = -1
     let wr = 0
     while (groups>0) & !load32(16) {
-        slots = slots+bounded(24-slots)
+        slots = slots+bounded(536870911-slots)
         z = expect(127)
         groups = groups-1
     }
-    store32(1059+4*f,entry)
+    store32(load32(168)+8*f+4,entry)
     z = frame(args,slots)
     while !done & !load32(16) {
         if pending<0 { op = read() }
@@ -538,7 +576,7 @@ fn body(f:i32) -> i32 {
                                 level = control(13,level,sp)
                                 sp = 0
                             } else {
-                                if !sp | (sp==64) { z = fail(9) }
+                                if !sp { z = fail(9) }
                                 z = literal(0)
                                 z = binary(70)
                             }
@@ -554,16 +592,23 @@ fn body(f:i32) -> i32 {
                 }
             }
         }
-        if sp>64 { z = fail(9) }
         if sp>load32(32) { store32(32,sp) }
     }
     if sp!=1 { z = fail(9) }
     z = leave(parent)
     // Zero-extend the i32 result, leave and discard the stack arguments.
     z = four(0x5889c0c9)
-    z = put(0xc2)
-    z = put(8*args)
-    return put(0)
+    if args<8192 {
+        z = put(0xc2)
+        z = put(8*args)
+        z = put(args>>5)
+    } else {
+        // RET imm16 cannot discard this many bytes.
+        z = four(0x594881c4)
+        z = immediate(8*args)
+        z = pair(0xffe1)
+    }
+    return z
 }
 
 export fn run(n:i32) -> i32 {
@@ -571,7 +616,7 @@ export fn run(n:i32) -> i32 {
     const out = load32(4)
     const cap = load32(8)
     const end = src+n
-    const floor = 1059+4*253
+    const floor = 1059
     let count = 0
     let f = 0
     let call = 0

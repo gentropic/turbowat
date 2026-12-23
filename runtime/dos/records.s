@@ -1,116 +1,161 @@
-// E62. Negative write addresses access name bytes. Value -1 reads.
-// Local names stay resident. The global pool starts at logical byte 1312.
 .set sent62,handle+22
+.set dirty62,handle+26
+.ifdef paged
+.set row,1216
+.set hot_rows,960
+.set cache,1312
+.else
+.set row,200
+.set hot_rows,256
+.set cache,512
+.endif
+.set selected,row+4
+
+// Negative addresses select a word column. Even selectors read the
+// supplied row, odd selectors store a value in the previously selected row.
 record62:
     neg bx
     cmp bx,1
     je prefix62
-    cmp bx,32
-    jb failed_write
-    cmp bx,2864
-    ja failed_write
-    jb in_range62
-    // The eager last comparison in find may probe one byte past a name.
-    // Return zero at the end of the pool without touching input history.
-    cmp word ptr [bp+4],-1
-    je accepted
-    jmp failed_write
-in_range62:
-    .ifdef paged
-    cmp bx,1312
-    jb direct62
-    sub bx,1312
-    mov ax,bx
-    and ax,0xff80
-    and bx,127
-    add bx,1312
-    cmp ax,[page62]
-    je direct62
-    call switch62
-    .endif
-direct62:
     mov ax,[bp+4]
-    cmp ax,-1
-    je get62
-    mov [bx],al
-    .ifdef paged
-    cmp bx,1312
-    jb accepted
-    mov byte ptr [dirty62],1
-    .endif
+    mov dx,[bp+6]
+    cmp bx,2
+    jne cell
+    mov [selected],ax
+    mov [selected+2],dx
     jmp accepted
-get62:
-    xor ax,ax
-    mov al,[bx]
-    cwd
+cell:
+    sub bx,4
+    cmp bx,125
+    ja bad_record
+    test bl,1
+    jz locate
+    mov ax,[selected]
+    mov dx,[selected+2]
+locate:
+    // First two rows are resident. The remaining rows use a cache.
+    cmp dx,0x80
+    jae bad_record
+    or dx,dx
+    jnz disk_row
+    cmp ax,2
+    jae disk_row
+    mov cl,7
+    shl ax,cl
+    add bx,ax
+    add bx,hot_rows
+    jmp access_cell
+disk_row:
+    cmp ax,[row]
+    jne replace
+    cmp dx,[row+2]
+    je row_loaded
+replace:
+    call switch62
+row_loaded:
+    add bx,cache
+access_cell:
+    test bl,1
+    jz read_cell
+    mov ax,[bp+4]
+    mov dx,[bp+6]
+    mov [bx-1],ax
+    mov [bx+1],dx
+    cmp bx,cache
+    jb accepted62
+    mov byte ptr [dirty62],1
+accepted62:
+    jmp accepted
+read_cell:
+    mov ax,[bx]
+    mov dx,[bx+2]
     pop bp
     ret 8
+bad_record:
+    jmp failed
 
-// Drain import and export chunks before the prefix reaches live data.
 prefix62:
     mov cx,[bp+4]
-    cmp cx,1280
-    ja failed_write
+    cmp cx,928
+    ja bad_record
     add [sent62],cx
+    adc word ptr [sent62+2],0
     mov dx,outbase
     mov bx,1
     call send
     jmp accepted
 
-.ifdef paged
-.set page62,handle+24
-.set dirty62,handle+26
-init62:
-    // The workspace is zeroed. Reserve 13 complete pages before bodies.
-    mov bx,[handle]
-    mov si,13
-1:
-    mov dx,1312
-    mov cx,128
-    call send
-    dec si
-    jnz 1b
-    ret
+// Spool pairs contain 128 bytes of body then 128 bytes of records.
+// Their logical offsets stay stable as either stream grows.
+seek_row:
+    mov dx,[row]
+    mov cx,[row+2]
+    sub dx,2
+    sbb cx,0
+    mov ch,cl
+    mov cl,dh
+    mov dh,dl
+    mov dl,128
+    jmp seek32
 
 switch62:
     push bx
+    push dx
     push ax
-    mov bx,[handle]
+    mov bx,[handle+30]
     cmp byte ptr [dirty62],0
     je clean62
-    mov dx,[page62]
-    xor cx,cx
-    call seek32
+    call seek_row
+    mov dx,cache
     mov cx,128
-    mov dx,1312
     call send
     mov byte ptr [dirty62],0
 clean62:
-    pop dx
-    mov [page62],dx
-    xor cx,cx
-    call seek32
-    mov dx,1312
+    pop word ptr [row]
+    pop word ptr [row+2]
+    call seek_row
+    mov dx,cache
     mov cx,128
 read62:
     mov ah,0x3f
     int 0x21
-    jc failed62
+    jc bad_record
     or ax,ax
-    jz failed62
+    jz empty_tail
     add dx,ax
     sub cx,ax
     jnz read62
-    // Restore the body cursor. Partial output remains in its own buffer.
-    mov dx,[written]
-    .ifdef segmented
-    mov cx,[written_hi]
-    call seek_body
-    .else
-    call seek
-    .endif
     pop bx
     ret
-failed62:
-    jmp failed
-.endif
+empty_tail:
+    mov bx,dx
+    mov byte ptr [bx],0
+    inc dx
+    loop empty_tail
+    pop bx
+    ret
+
+// Reread a source byte outside the rolling history. Preserve the
+// sequential refill cursor, including after a short read.
+source_byte:
+    xor bx,bx
+    mov dx,[bp+4]
+    mov cx,[bp+6]
+    call seek32
+    mov dx,patchbyte
+    mov cx,1
+    mov ah,0x3f
+    int 0x21
+    jc bad_record
+    cmp ax,1
+    jne bad_record
+    mov dx,[1304]
+    mov cx,[1306]
+    sub dx,base
+    sbb cx,0
+    call seek32
+    xor ax,ax
+    mov al,[patchbyte]
+    cwd
+    pop bp
+    ret 8

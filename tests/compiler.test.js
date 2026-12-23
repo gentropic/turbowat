@@ -35,7 +35,7 @@ test('input chunk boundaries preserve code',()=>{
     for (const name of ['points','rectangle','sum','slice','views','point']) {
         const input = source(name);
         const wasm = compile(input,modules);
-        for (const block of [1,2,17,176]) assert.deepEqual(compile(input,modules,block),wasm);
+        for (const block of [1,2,17,176,8192]) assert.deepEqual(compile(input,modules,block),wasm);
     }
 });
 
@@ -95,6 +95,27 @@ test('streamed import names preserve signatures and exported code',()=>{
     assert.deepEqual(compile(input,modules,176),wasm);
     const {run} = new WebAssembly.Instance(new WebAssembly.Module(wasm),imports).exports;
     assert.equal(run(32),42);
+});
+
+test('source spans survive tiny refills, long shared prefixes and collisions',()=>{
+    const stem = 'letter'.repeat(200);
+    const code = Buffer.from('fn '+stem+'A(x:i32)->i32{return x+1} '+
+        'fn '+stem+'B(x:i32)->i32{return x+2} '+
+        'export fn run(n:i32)->i32 { let '+stem+'=n return '+stem+'A('+stem+'B('+stem+')) }');
+    const binary = compile(code,modules,1);
+    assert.deepEqual(compile(code,modules,8192),binary);
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(binary)).exports.run(39),42);
+    const pair = 'import "'+stem+'" "'+stem+'" fn ';
+    assert.throws(()=>compile(Buffer.from(pair+'a()->i32 '+pair+'b()->i32'),modules,1),{status:23});
+});
+
+test('array identity and lengths survive wide type IDs and large counts',()=>{
+    const src = Array.from({length:150},(_,i)=>'struct P'+i+' { x:i32 } ').join('')+
+        'export fn run(n:i32)->i32 { let a:[2]P149=[] let b=a let count=b.len return count+n }';
+    const code = compile(Buffer.from(src),modules);
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(code)).exports.run(40),42);
+    assert.throws(()=>compile(Buffer.from(src.replace('let b=a','let b:[2]P21=a')),modules),{status:24});
+    compile(Buffer.from('memory 65536 export fn run(n:i32)->i32 { let a:[67108864]i32=[] return a.len }'),modules);
 });
 
 test('resident filter packaging',t=>{

@@ -1,7 +1,8 @@
 // Run the near linker. Map records go to stderr and binary code to stdout.
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
-const {bind} = require('../compiler/host');
+const {bind,recordStore} = require('../compiler/host');
+const records = recordStore();
 const plan = fs.readFileSync(0), width = Number(process.argv[3]);
 const wasm = bind(fs.readFileSync(process.argv[2]),['refill','write']);
 const out = Buffer.alloc(Number(process.argv[4] || 65535));
@@ -30,6 +31,7 @@ function refill(n) {
     return got;
 }
 function write(p,b) {
+    if (p<=-3) return records(p,b);
     if ((p===-1 || p===-2)) {
         console.error(p,b-2912);
         return 0;

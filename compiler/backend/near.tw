@@ -133,7 +133,7 @@ fn reserved(n:i32) -> i32 {
               (key==0x585541) | (key==0x4c554e)
     }
     if n==4 {
-        bad = ((key==0x4d4f43) | (key==0x54504c)) & (load8(2659)>=48) & (load8(67)<=57)
+        bad = ((key==0x4d4f43) | (key==0x54504c)) & (load8(2659)>=48) & (load8(2659)<=57)
     }
     return bad
 }
@@ -172,47 +172,60 @@ fn nextObject() -> i32 {
     return n
 }
 
-// Scratch [1232,1264). Directory [1264,2656). Both kinds of record
-// store a word of metadata followed by a length-prefixed name.
-// Unit metadata points past its members. Member metadata holds a
-// function index until the end of the object, then arity and address.
+// The host provides independent, growable columns for symbols,
+// signatures, code entries and structured branches.
+fn save(i:i32,c:i32,x:i32) -> i32 {
+    let z = write(-3,i)
+    return write(-5-c,x)
+}
+
+fn dir(i:i32) -> i32 { return write(-20,i) }
+
 fn name(n:i32) -> i32 {
     let i = 0
+    let b = 0
     let z = check(!n,17)
-    store8(1232,n)
+    store32(1244,n)
+    // Keep just the short discriminator for memory, platform and unit.
+    store8(1232,0)
+    if n<=8 { store8(1232,n) }
     while (i<n) & ok() {
-        store8(1233+i,read())
+        b = read()
+        z = save(i,20,b)
+        if i<8 { store8(1233+i,b) }
         i = i+1
     }
     return n
 }
 
 fn find(p:i32,end:i32,units:i32) -> i32 {
-    const n = load8(1232)
+    const n = load32(1244)
     let hit = 0
     let i = 0
     while (p<end) & !hit & ok() {
         i = 0
-        if load8(p+4)==n {
-            while (i<n) & (load8(1233+i)==load8(p+5+i)) { i = i+1 }
+        if dir(p+1)==n {
+            while (i<n) & (write(-24,i)==dir(p+2+i)) { i = i+1 }
             if i==n { hit = p }
         }
-        if units { p = load32(p) }
-        else { p = p+5+load8(p+4) }
+        if units { p = dir(p) }
+        else { p = p+2+dir(p+1) }
     }
     return hit
 }
 
 fn append(p:i32,x:i32) -> i32 {
-    let i = load8(1232)+1
-    let z = check(p+4+i>2656,17)
+    let i = 0
+    const n = load32(1244)
+    let z = check(n>2147483645-p,17)
     if ok() {
-        store32(p,x)
-        p = p+4+i
-        while i {
-            store8(p-i,load8(1233+load8(1232)-i))
-            i = i-1
+        z = save(p,16,x)
+        z = save(p+1,16,n)
+        while i<n {
+            z = save(p+2+i,16,write(-24,i))
+            i = i+1
         }
+        p = p+2+n
     }
     return p
 }
@@ -223,26 +236,31 @@ fn resolve(limit:i32) -> i32 {
     let z = 0
     let entry = 0
     if legacy { z = name(bounded(8)) }
-    p = find(1264,limit,1)
+    p = find(1,limit,1)
     z = check(!p,21)
-    if legacy { store32(1232,0x6e757203) }
-    else { z = name(bounded(31)) }
+    if legacy {
+        store32(1244,3)
+        z = save(0,20,114)
+        z = save(1,20,117)
+        z = save(2,20,110)
+    }
+    else { z = name(bounded(load32(24)-load32(12))) }
     if ok() {
-        p = find(p+5+load8(p+4),load32(p),0)
+        p = find(p+2+dir(p+1),dir(p),0)
         z = check(!p,22)
-        if p { entry = load32(p) }
+        if p { entry = dir(p) }
     }
     return entry
 }
 
 fn exports(count:i32,imports:i32,base:i32) -> i32 {
-    let n = bounded(254)
+    let n = bounded(count+1)
     let p = base
     let seen = 0
     let k = 0
     let z = 0
     while (n>0) & ok() {
-        z = name(bounded(31))
+        z = name(bounded(load32(24)-load32(12)))
         if (load32(1232)==0x6d656d06) & ((load32(1236)&0xffffff)==0x79726f) {
             z = check(seen,23)
             z = expect(2)
@@ -262,17 +280,18 @@ fn exports(count:i32,imports:i32,base:i32) -> i32 {
 }
 
 fn publish(p:i32) -> i32 {
-    const end = load32(p)
+    const end = dir(p)
     let entry = 0
     let k = 0
     let a = 0
-    p = p+5+load8(p+4)
+    let z = 0
+    p = p+2+dir(p+1)
     while p<end {
-        k = load32(p)
-        a = load8(545+2*k)+256*load8(546+2*k)
-        store32(p,a+65536*load8(292+k))
-        if (load32(p+4)==0x6e757203) & (load8(292+k)==1) { entry = a }
-        p = p+5+load8(p+4)
+        k = dir(p)
+        a = write(-4,k)
+        z = save(p,16,a+65536*write(-8,k))
+        if (dir(p+1)==3) & (dir(p+2)==114) & (dir(p+3)==117) & (dir(p+4)==110) & (write(-8,k)==1) { entry = a }
+        p = p+2+dir(p+1)
     }
     store32(1228,end)
     return entry
@@ -291,13 +310,12 @@ fn header(end:i32,base:i32) -> i32 {
     z = expectFour(1) // version
     z = expect(1)
     z = region()
-    // Borrow the control stack until all signatures have been resolved.
-    types = bounded(253)
+    types = bounded(load32(24)-load32(12))
     z = check(!types,7)
     while (i<types) & ok() {
         z = expect(96)
-        a = bounded(8)
-        store8(36+i,a)
+        a = bounded(16382)
+        z = save(i,24,a)
         j = 0
         while j<a {
             z = expect(127)
@@ -313,7 +331,7 @@ fn header(end:i32,base:i32) -> i32 {
     j = 0
     if a==2 {
         z = region()
-        j = bounded(252)
+        j = bounded(load32(24)-load32(12))
         while (i<j) & ok() {
             a = name(bounded(8))
             if (a==8) & (load32(1233)==0x74616c70) & (load32(1237)==0x6d726f66) {
@@ -347,10 +365,9 @@ fn header(end:i32,base:i32) -> i32 {
                 argc = a>>16
             }
             z = expect(0)
-            z = check(load8(36+bounded(types-1))!=argc,24)
-            store8(292+i,argc)
-            store8(545+2*i,a)
-            store8(546+2*i,a>>8)
+            z = check(write(-28,bounded(types-1))!=argc,24)
+            z = save(i,4,argc)
+            z = save(i,0,a&65535)
             i = i+1
         }
         z = leave(end)
@@ -359,10 +376,10 @@ fn header(end:i32,base:i32) -> i32 {
     seen = 0
     z = check(a!=3,3)
     z = region()
-    count = bounded(253-j)+j
+    count = bounded(load32(24)-load32(12))+j
     z = check(count==j,7)
     while (i<count) & ok() {
-        store8(292+i,load8(36+bounded(types-1)))
+        z = save(i,4,write(-28,bounded(types-1)))
         i = i+1
     }
     z = nextSection(5,end)
@@ -371,10 +388,10 @@ fn header(end:i32,base:i32) -> i32 {
     z = requireCount(2)
     z = requireCount(2)
     z = nextSection(7,end)
-    if ok() { store32(load32(1228),exports(count,j,base)) }
+    if ok() { z = save(load32(1228),16,exports(count,j,base)) }
     z = nextSection(10,end)
-    z = check(bounded(253-j)!=count-j,7)
-    store8(36,j)
+    z = check(bounded(load32(24)-load32(12))!=count-j,7)
+    store32(36,j)
     return count
 }
 
@@ -420,20 +437,27 @@ fn literal(x:i32,dense:i32) -> i32 {
     return z
 }
 
-// Two BP-relative instructions, one for each half of a slot.
+// BP displacement uses the short encoding whenever it fits.
+fn atSlot(op:i32,d:i32) -> i32 {
+    let z = 0
+    if (d>=-128) & (d<=127) {
+        z = pair(op)
+        z = put(d)
+    } else {
+        z = pair(op+64)
+        z = word(d)
+    }
+    return z
+}
+
 fn slotPair(lo:i32,hi:i32,d:i32) -> i32 {
-    let z = pair(lo)
-    z = put(d)
-    z = pair(hi)
-    return put(d+2)
+    let z = atSlot(lo,d)
+    return atSlot(hi,d+2)
 }
 
 fn getslot(d:i32) -> i32 {
-    // Push the high half first.
-    let z = pair(0xff76)
-    z = put(d+2)
-    z = pair(0xff76)
-    return put(d)
+    let z = atSlot(0xff76,d+2)
+    return atSlot(0xff76,d)
 }
 
 fn setslot(d:i32,dense:i32,hot:i32) -> i32 {
@@ -453,7 +477,7 @@ fn frame(args:i32,slots:i32,dense:i32) -> i32 {
     // Arguments already occupy writable slots above BP.
     if slots>args { z = pair(0x31c0) }
     i = args
-    while i<slots {
+    while (i<slots) & ok() {
         z = pair(0x5050)
         i = i+1
     }
@@ -654,16 +678,16 @@ fn checkStack(invalid:i32) -> i32 {
 // Frame: 1 for then, 2 for else, or the absolute loop head (always >=36).
 // The second field is the exit patch, zero while reading a loop test.
 fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
-    const p = 36+8*level
+    const p = level-1
     let tag = 0
     let exit = 0
     let z = 0
     if level {
-        tag = load32(p-8)
-        exit = load32(p-4)
+        tag = write(-12,p)
+        exit = write(-16,p)
     }
     if (op==2) | (op==4) {
-        z = check((level>=32) | ((tag>2) & !exit),10)
+        z = check((tag>2) & !exit,10)
         z = checkStack(sp!=(op==4))
         z = expect(64)
         if op==2 {
@@ -672,11 +696,11 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
         }
         if ok() {
             if op==2 {
-                store32(p,load32(20))
-                store32(p+4,0)
+                z = save(level,8,load32(20))
+                z = save(level,12,0)
             } else {
-                store32(p,1)
-                store32(p+4,branch(hot))
+                z = save(level,8,1)
+                z = save(level,12,branch(hot))
             }
             level = level+1
         }
@@ -686,15 +710,15 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
             if (tag<=2) | exit | (sp!=1) { z = fail(10) }
             else {
                 z = expect(1)
-                store32(p-4,branch(hot))
+                z = save(p,12,branch(hot))
             }
         } else {
             z = checkStack(sp)
             if op==5 {
                 if tag!=1 { z = fail(10) }
                 else {
-                    store32(p-8,2)
-                    store32(p-4,branch(-1))
+                    z = save(p,8,2)
+                    z = save(p,12,branch(-1))
                     z = patch(exit,load32(20))
                 }
             } else {
@@ -719,13 +743,13 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
 fn invoke(f:i32,sp:i32,fast:i32) -> i32 {
     // The current entry is recorded before decoding its body.
     const callee = bounded(f)
-    const args = load8(292+callee)
-    const p = 545+2*callee
+    const args = write(-8,callee)
+    const entry = write(-4,callee)
     let z = checkStack(sp<args)
     if ok() {
         z = write(-1,load32(20))
         z = put(0xe8)
-        z = word(load32(4)+load8(p)+256*load8(p+1)-load32(20)-2)
+        z = word(load32(4)+entry-load32(20)-2)
     }
     return sp-args+1
 }
@@ -734,7 +758,7 @@ fn invoke(f:i32,sp:i32,fast:i32) -> i32 {
 // consumed these operations, so replaying a prefix only emits bytes.
 fn flush(state:i32,d:i32,dense:i32) -> i32 {
     let z = 0
-    if dense & (d>=-48) { z = operation(91+(d>>2),1) }
+    if dense & (d>=-48) & (d<=32) { z = operation(91+(d>>2),1) }
     else { z = getslot(d) }
     if state>=2 { z = operation(195,1) }
     if state==3 { z = operation(106,dense) }
@@ -743,11 +767,9 @@ fn flush(state:i32,d:i32,dense:i32) -> i32 {
 
 fn increment(d:i32) -> i32 {
     // ADD word [bp+d],1 then ADC word [bp+d+2],0.
-    let z = pair(0x8346)
-    z = put(d)
+    let z = atSlot(0x8346,d)
     z = put(1)
-    z = pair(0x8356)
-    z = put(d+2)
+    z = atSlot(0x8356,d+2)
     return put(0)
 }
 
@@ -755,10 +777,10 @@ fn body(f:i32,mode:i32) -> i32 {
     const dense = mode==2
     const fast = mode==3
     const parent = load32(24)
-    const args = load8(292+f)
+    const args = write(-8,f)
     const entry = load32(20)-load32(4)
     let z = region()
-    let groups = bounded(24)
+    let groups = bounded(parent-load32(12))
     let slots = args
     let sp = 0
     let op = 0
@@ -771,12 +793,11 @@ fn body(f:i32,mode:i32) -> i32 {
     let value = 0
     let hot = 0
     while (groups>0) & ok() {
-        slots = slots+bounded(24-slots)
+        slots = slots+bounded(16382-slots)
         z = expect(127)
         groups = groups-1
     }
-    store8(545+2*f,entry)
-    store8(546+2*f,entry>>8)
+    z = save(f,0,entry)
     z = frame(args,slots,mode>=2)
     while (level>=0) & ok() {
         op = pending
@@ -856,7 +877,7 @@ fn body(f:i32,mode:i32) -> i32 {
                         }
                     } else {
                         if op==69 {
-                            z = checkStack(!sp | (sp==64))
+                            z = checkStack(!sp)
                             z = operation(194,1)
                             z = operation(70,dense)
                         } else {
@@ -876,7 +897,7 @@ fn body(f:i32,mode:i32) -> i32 {
                 }
             }
         }
-        z = checkStack(sp>64)
+        z = checkStack(sp>16382-slots)
         if sp>load32(32) { store32(32,sp) }
     }
     z = checkStack(sp!=1)
@@ -917,7 +938,7 @@ export fn run(n:i32) -> i32 {
             store32(i,0)
             i = i+4
         }
-        store32(1228,1264)
+        store32(1228,1)
         // Push DX:AX, call the final unit's run, return to the host.
         z = four(0x5250e800)
         z = pair(0x00c3)
@@ -928,9 +949,9 @@ export fn run(n:i32) -> i32 {
         z = write(-2,load32(20))
         z = name(n)
         z = expect(10)
-        z = check(find(1264,load32(1228),1),18)
+        z = check(find(1,load32(1228),1),18)
         count = header(end,append(load32(1228),0))
-        f = load8(36)
+        f = load32(36)
         while (f<count) & ok() {
             z = body(f,mode)
             f = f+1

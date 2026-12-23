@@ -123,12 +123,10 @@ linking and automatic lifetime enforcement are still open.
 The [tests](../../tests/memory.test.js) exercise Memory64 beyond 4 GiB,
 larger arrays, growth failure, stale handles and nested value calls.
 The [DOS tests](../../tests/test_toolchain.py) compare emitted bytes
-with Node. File positions include the 1,664-byte name-cache area on
-disk. The streamed body and prefix use signed i32 offsets with 32 bytes
-reserved for the driver header. Available disk, file APIs and runtime
-validation can constrain a build earlier.
+with Node. See the [record store](STORAGE.md) for the current disk
+layout, working set and stress tests.
 
-Relative to 64cc2d5, frontend Wasm grew from 16,836 to 18,617 bytes.
+At 0b9b8ab, relative to 64cc2d5, frontend Wasm grew from 16,836 to 18,617 bytes.
 AWC.BIN grew from 26,055 to 29,269 bytes. The DOS process uses 23,280
 bytes including the PSP, 1,248-byte loader, 1,632 bytes of data, a
 19,120-byte overlay slot and 1,024-byte stack. The 23,504-byte process
