@@ -27,7 +27,7 @@ def units(repetitions=4500,increment=1):
     }
 
 
-def build(folder):
+def toolset(folder):
     tools = folder/'linux'
     subprocess.run(['node',ROOT/'tools/build37.js',tools,folder,'--args','--tools','--indices'],check=True)
     for name,fn in [('awl64','linker()'),('awp64','packager()')]:
@@ -39,6 +39,10 @@ def build(folder):
         (tools/(name+'.wasm')).write_bytes(wasm)
         (tools/name).write_bytes(image)
         (tools/name).chmod(0o755)
+
+
+def build(folder):
+    toolset(folder)
     sources = units()
     for name,src in sources.items():
         (folder/(name+'.TW')).write_bytes(src)

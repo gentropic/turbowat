@@ -102,21 +102,24 @@ def test_dos(project,tmp_path):
     dos_project(project,tmp_path)
 
 
-def dos_project(project,tmp_path,missing=None,packager=False):
+def dos_project(project,tmp_path,missing=None,packager=False,libraries=False):
     prefix = dosbox()
     if not shutil.which(prefix[0]):
         pytest.skip('set DOSBOX')
     workstation(tmp_path)
     system,disk = tmp_path/'A',tmp_path/'B'
-    for tool in ['AWC','AWL','AWP','MKWAT']:
+    for tool in ['AWC','AWL','AWP','MKWAT']+(['AWS'] if libraries else []):
         for ext in ['.EXE','.BIN']:
             shutil.copy(project/(tool+ext),system)
-    for name in ['LEFT.TW','RIGHT.TW','MAIN.TW','PROJECT.LST','AWL.TW','MKWAT.TW']:
+    members = ['LEFT.WAS','RIGHT.WAS','UNUSED.WAS'] if libraries else ['LEFT.TW','RIGHT.TW']
+    for name in members+['MAIN.TW','PROJECT.LST']:
         shutil.copy(project/name,disk)
     batch = ['B:']
+    rebuild = ['AWS','MKWAT'] if libraries else ['AWL','MKWAT']
     if packager:
-        shutil.copy(project/'AWP.TW',disk)
-    for name in (['AWL','MKWAT','AWP'] if packager else ['AWL','MKWAT']):
+        rebuild.append('AWP')
+    for name in rebuild:
+        shutil.copy(project/(name+'.TW'),disk)
         batch.extend([f'A:AWC <{name}.TW >{name}.WAS','if errorlevel 1 goto fail',
                       f'A:TWE <{name}.WAS >{name}.BIN','if errorlevel 1 goto fail'])
     batch.extend(['A:MKWAT <PROJECT.LST >BUILD.BAT','if errorlevel 1 goto fail',
@@ -135,10 +138,10 @@ def dos_project(project,tmp_path,missing=None,packager=False):
     subprocess.run([*prefix,'-c',f'mount a "{system}"','-c',f'mount b "{disk}"',
                     '-c','cycles max','-c','ver set 2 00','-c','a:','-c','run.bat'],
                    cwd=tmp_path,env=env,capture_output=True,check=True,timeout=255)
-    for name in ['AWL.WAS','AWL.BIN','MKWAT.WAS','MKWAT.BIN','BUILD.BAT','APP.BIN','APP.EXE','APP.TXT']:
+    expected = [tool+ext for tool in rebuild for ext in ['.WAS','.BIN']]
+    if libraries:
+        expected += members+['LINK.LST']
+    for name in expected+['BUILD.BAT','APP.BIN','APP.EXE','APP.TXT']:
         assert (disk/name).read_bytes()==(project/name).read_bytes()
-    if packager:
-        for name in ['AWP.WAS','AWP.BIN']:
-            assert (disk/name).read_bytes()==(project/name).read_bytes()
     assert (disk/'AGAIN.BIN').read_bytes()==(project/'APP.BIN').read_bytes()
     assert not list(disk.glob('*.LNK')) and not (disk/'UNIT.ID').exists()

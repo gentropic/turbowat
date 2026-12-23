@@ -22,10 +22,10 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
             raise ValueError('AWC has a fixed code and data layout')
     elif budget not in (4, 8, 16, 32, 64):
         raise ValueError('unsupported data budget in KiB')
-    if tool in ('L','M'):
+    if tool in ('L','S','M'):
         # AWL keeps its public symbols below the input block. MKWAT
         # reads the project list one byte at a time.
-        base, slot, capacity = (2656,592,17) if tool=='L' else (512,32,4)
+        base, slot, capacity = (512,32,4) if tool=='M' else (2656,592,17)
     else:
         _, base, slot, capacity = TOOLS[tool]
     if small_code and tool == 'C':
@@ -44,10 +44,10 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
         if named or packed:
             opts.extend(['--defsym','named=1'])
         if objects:
-            if tool!='L' or budget!=4:
-                raise ValueError('E42 layout is specific to AWL')
+            if tool not in ('L','S') or budget!=4:
+                raise ValueError('Object input requires AWL or AWS')
             opts.extend(['--defsym','objects=1'])
-            data_bytes,code_bytes = 3200,18240
+            data_bytes,code_bytes = 3200,6144 if tool=='S' else 18240
         if segmented:
             if tool not in ('L','P') or budget!=4 or not named:
                 raise ValueError('E47 requires a named AWL or AWP loader')

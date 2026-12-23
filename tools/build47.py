@@ -7,19 +7,26 @@ from build42 import source
 from build46 import units
 
 
-def build(folder):
+def toolset(folder,libraries=False):
     compiler(folder,profile='indices45')
-    for name,key,src,cap in [('AWL','L',source('linker()','segments47'),17408),
-                             ('AWP','P',source('packager()','segments47'),8192),
-                             ('MKWAT','M',source('mkwat()'),4096)]:
+    tools = [('AWL','L',source('linker()','segments47'),17408),
+             ('AWP','P',source('packager()','segments47'),8192),
+             ('MKWAT','M',source('mkwat()','library48' if libraries else 'files42'),4096)]
+    if libraries:
+        tools.append(('AWS','S',source('selector()','library48'),6144))
+    for name,key,src,cap in tools:
         wasm = stage('twc.js',src,ROOT/'bootstrap/module.wasm')
         raw = stage('emit86.js',wasm,'-Oz')
-        exe = loader(key,4,system_drive=True,application_tools=True,objects=key=='L',
-                     named=key!='M',segmented=key!='M')
-        if len(raw)>cap:
+        exe = loader(key,4,system_drive=True,application_tools=True,objects=key in ('L','S'),
+                     named=key!='M',segmented=key in ('L','P'))
+        if len(raw)>=cap:
             raise ValueError(name+' exceeds code allocation')
         for ext,data in [('TW',src),('WAS',wasm),('BIN',raw),('EXE',exe)]:
             (folder/(name+'.'+ext)).write_bytes(data)
+
+
+def build(folder):
+    toolset(folder)
     sources = units(1580,2)
     plan = ('\r\n'.join(sources)+'\r\n').encode()
     (folder/'PROJECT.LST').write_bytes(plan)

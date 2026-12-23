@@ -1,6 +1,8 @@
-# Where things stand after E47
+# Where things stand after E48
 
-[E47](experiments/E47.md) links 8086 applications across code segments. Run `uv run --locked python tools/build47.py`. Pair the segmented AWL and AWP with their matching BINs. The 48 KiB DOS 2 PC built the example and the 256 KiB XT ran it. E45 still provides compact near calls. Next on the [roadmap](../ROADMAP.md#development-plan) is E48, static libraries.
+[E48](experiments/E48.md) selects precompiled Wasm library members on DOS and Linux. Run `uv run --locked python tools/build48.py`. E48 MKWAT invokes AWS before AWL. The last project entry is the application. Keep library members in the working directory. Next on the [roadmap](../ROADMAP.md#development-plan) is E49, incremental MKWAT.
+
+[E47](experiments/E47.md) links 8086 applications across code segments. Run `uv run --locked python tools/build47.py`. Pair the segmented AWL and AWP with their matching BINs. The 48 KiB DOS 2 PC built the example and the 256 KiB XT ran it. E45 still provides compact near calls.
 
 [E46](experiments/E46.md) links and packages Linux x86-64 programs past 64 KiB. Run `uv run --locked python tools/build46.py`. The example produces a 162,914-byte ELF. AWL requires O_TMPFILE support in /tmp.
 

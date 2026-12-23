@@ -21,7 +21,8 @@ const args = order==='args' || order==='args-run';
 const tag = order==='tag' || order==='tag-run';
 const imports = tag || args || order==='imports' || order==='imports-run';
 const input = imports || ['read','read-run','keys','menu'].includes(order);
-const segmented = ['segments','segments-run'].includes(order);
+const library = ['library','library-run'].includes(order);
+const segmented = library || ['segments','segments-run'].includes(order);
 const wide = segmented || ['indices','indices-run'].includes(order);
 const packed = wide || ['packed','packed-run'].includes(order);
 const named = packed || ['exports','exports-run'].includes(order);
@@ -42,7 +43,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -157,18 +158,22 @@ if (small) {
                    'A:AWP <BIG.BIN >BIG.EXE','if errorlevel 1 goto fail');
         for (const name of ['BIG.BIN','BIG.EXE']) outputs.push([name,dir+(direct?'big/':'')+name]);
     } else if (link) {
-        const dir = segmented?'build/e47/':wide?'build/e45/':packed?'build/e44/':named?'build/e43/':direct?'build/e42/':'build/e41/';
+        const dir = library?'build/e48/':segmented?'build/e47/':wide?'build/e45/':packed?'build/e44/':named?'build/e43/':direct?'build/e42/':'build/e41/';
         const plan = direct?'PROJECT.LST':'DEMO.LST';
-        for (const tool of ['MKWAT','AWC','AWL','AWP'])
+        const tools = ['MKWAT','AWC','AWL','AWP'];
+        if (library) tools.push('AWS');
+        for (const tool of tools)
             for (const ext of ['.EXE','.BIN'])
                 files.push({name:tool+ext,data:read(dir+tool+ext)});
-        for (const name of [plan,'LEFT.TW','RIGHT.TW','MAIN.TW'])
+        const members = library?['LEFT.WAS','RIGHT.WAS','UNUSED.WAS']:['LEFT.TW','RIGHT.TW'];
+        for (const name of [plan,...members,'MAIN.TW'])
             work.push({name,data:read(dir+name)});
         // DOS 2 chains batch files. Append a timing tail to the actual
         // guest-generated build without keeping another shell in RAM.
         batch.push('B:','A:MKWAT <'+plan+' >BUILD.BAT','if errorlevel 1 goto fail',
                    'COPY /B BUILD.BAT+TAIL.BAT GO.BAT','if errorlevel 1 goto fail','GO.BAT');
         const tail = ['IF NOT EXIST APP.EXE GOTO BAD'];
+        if (library) outputs.push(['LINK.LST',dir+'LINK.LST'],['UNUSED.WAS',dir+'UNUSED.WAS']);
         if (!direct) outputs.push(['MK1.LNK',dir+'MK1.LNK']);
         for (const name of ['BUILD.BAT','LEFT.WAS','RIGHT.WAS','MAIN.WAS','APP.BIN','APP.EXE'])
             outputs.push([name,dir+name]);

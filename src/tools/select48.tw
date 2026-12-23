@@ -1,0 +1,176 @@
+// A project lists compilation inputs. Its final stem is the link root.
+// 40 next free record, 44 first record, 48 limit, 64..71 scratch name.
+// Records hold name[8], length, parent.
+// A negative parent marks a completed unit. Only one file is open.
+fn valid(c:i32) -> i32 {
+    return ((c>=65) & (c<=90)) | ((c>=48) & (c<=57)) | (c==95)
+}
+
+fn root() -> i32 {
+    let c = refill(-1)
+    let n = 0
+    let z = 0
+    while (c!=-1) & ok() {
+        n = 0
+        if c==61 { c = refill(-1) }
+        while (c!=-1) & (c!=10) & (c!=13) & ok() {
+            z = check((n>=8) | !valid(c),19)
+            if ok() {
+                store8(64+n,c)
+                n = n+1
+                c = refill(-1)
+            }
+        }
+        if c==13 { z = check(refill(-1)!=10,19) }
+        z = check(!n | reserved(n),19)
+        if c!=-1 { c = refill(-1) }
+    }
+    z = check(!n,19)
+    return n
+}
+
+// Return the next child to visit, or zero for an already emitted unit.
+fn visit(n:i32,parent:i32) -> i32 {
+    const end = load32(40)
+    let p = load32(44)
+    let i = 0
+    let z = check(!n | reserved(n),19)
+    while (i<n) & ok() {
+        z = check(!valid(load8(64+i)),19)
+        i = i+1
+    }
+    while (p!=0) & (p<end) & ok() {
+        i = 0
+        if load32(p+8)==n {
+            while (i<n) & (load8(p+i)==load8(64+i)) { i = i+1 }
+        }
+        if i==n {
+            z = check(load32(p+12)!=-1,29)
+            p = 0
+        } else { p = p+16 }
+    }
+    z = check(p+16>load32(48),30)
+    if (p!=0) & ok() {
+        store32(p,load32(64))
+        store32(p+4,load32(68))
+        store32(p+8,n)
+        store32(p+12,parent)
+        store32(40,p+16)
+    }
+    return p
+}
+
+fn stem(n:i32) -> i32 {
+    let i = 0
+    while (i<n) & ok() {
+        store8(64+i,read())
+        i = i+1
+    }
+    return n
+}
+
+// Restart at the header after each newly completed child. AWL remains
+// responsible for checking types, public names and function bodies.
+fn scan(parent:i32) -> i32 {
+    const end = 2147483647
+    let z = 0
+    let n = 0
+    let i = 0
+    let count = 0
+    let child = 0
+    let legacy = 0
+    let host = 0
+    store32(12,2656)
+    store32(32,2656)
+    store32(36,2656)
+    store32(24,end)
+    z = expectFour(0x6d736100)
+    z = expectFour(1)
+    z = expect(1)
+    z = region()
+    while (load32(12)<load32(24)) & ok() { z = read() }
+    z = leave(end)
+    i = read()
+    z = check((i!=2) & (i!=3),7)
+    if i==2 {
+        z = region()
+        count = bounded(252)
+        while (count>0) & !child & ok() {
+            n = stem(bounded(8))
+            host = (n==8) & (load32(64)==0x74616c70) & (load32(68)==0x6d726f66)
+            legacy = (n==4) & (load32(64)==0x74696e75)
+            if legacy { n = stem(bounded(8)) }
+            else {
+                i = bounded(31)
+                while (i>0) & ok() {
+                    z = read()
+                    i = i-1
+                }
+            }
+            z = expect(0)
+            z = bounded(252)
+            if !host & ok() { child = visit(n,parent) }
+            count = count-1
+        }
+        if !child { z = leave(end) }
+    }
+    return child
+}
+
+fn emit(b:i32) -> i32 {
+    const p = load32(20)
+    let z = check(p-load32(4)>=load32(8),12)
+    if ok() {
+        z = write(p,b)
+        store32(20,p+1)
+    }
+    return z
+}
+
+export fn run(n:i32) -> i32 {
+    let p = 0
+    let i = 0
+    let child = 0
+    let z = 0
+    store32(16,0)
+    store32(20,load32(4))
+    // DOS uses the space before the input window. Linux has a larger
+    // gap between the file adapter's list byte and the output buffer.
+    store32(44,80)
+    store32(48,2656)
+    if load32(4)==65536 {
+        store32(44,2928)
+        store32(48,65536)
+    }
+    store32(40,load32(44))
+    z = check((load32(0)!=2656) | ((load32(4)!=2912) & (load32(4)!=65536)),1)
+    p = visit(root(),0)
+    while (p!=0) & ok() {
+        n = load32(p+8)
+        store32(2656,load32(p))
+        store32(2660,load32(p+4))
+        store32(2656+n,0x5341572e)
+        store8(2660+n,0)
+        z = check(refill(0)!=0,20)
+        if ok() {
+            child = scan(p)
+            z = check(refill(-2)!=0,20)
+            if child { p = child }
+            else {
+                i = 0
+                while (i<n) & ok() {
+                    z = emit(load8(p+i))
+                    i = i+1
+                }
+                z = emit(13)
+                z = emit(10)
+                i = load32(p+12)
+                store32(p+12,-1)
+                p = i
+            }
+        }
+    }
+    n = load32(20)-load32(4)
+    if !ok() { n = -load32(16) }
+    return n
+}

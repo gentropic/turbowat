@@ -48,17 +48,20 @@ function files(linux=false) {
     return text;
 }
 // The linker rereads the project list. No per-unit COPY, ID or LNK file.
-function mkwat() {
+function mkwat(commands=['A:AWL <PROJECT.LST >APP.BIN']) {
     const mk = read('tools/mkwat');
     const start = mk.indexOf('    // ECHO\n');
     const marker = mk.indexOf('// .LNK >APP.BIN');
     const end = mk.indexOf('    z = guard()',marker);
     if (start<0 || marker<start || end<marker) throw Error('Missing E41 batch commands');
-    const command = Buffer.from('A:AWL <PROJECT.LST >APP.BIN\0');
-    let text = mk.slice(0,start)+'    return 1\n}\n\nfn finish(disk:i32) -> i32 {\n    let z = 0\n'+
-               '    // A:AWL <PROJECT.LST >APP.BIN\n';
-    for (let i=0;i<command.length;i+=4)
-        text += '    z = emit(0x'+command.readUInt32LE(i).toString(16)+')\n';
+    let text = mk.slice(0,start)+'    return 1\n}\n\nfn finish(disk:i32) -> i32 {\n    let z = 0\n';
+    for (const [index,line] of commands.entries()) {
+        if (index) text += '    z = guard()\n';
+        text += '    // '+line+'\n';
+        const command = Buffer.from(line+'\0\0\0');
+        for (let i=0;i<line.length;i+=4)
+            text += '    z = emit(0x'+command.readUInt32LE(i).toString(16)+')\n';
+    }
     return text+mk.slice(end);
 }
 module.exports = {files,mkwat};

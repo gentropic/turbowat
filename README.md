@@ -91,6 +91,10 @@ With Node and GNU ELF binutils configured, run `uv run --locked python tools/bui
 
 Run `uv run --locked python tools/build43.py` to stage the [three-unit example](examples/exports/). The [E43 guide](docs/experiments/E43.md) shows how to call named functions across units on DOS and Linux and interpret linker errors.
 
+## Use precompiled libraries
+
+Run `uv run --locked python tools/build48.py` to stage [E48](docs/experiments/E48.md). List just `MAIN` in PROJECT.LST. The selector follows imports through precompiled Wasm files and writes the required modules to LINK.LST for DOS or Linux.
+
 ## Build a large Linux application
 
 Run `uv run --locked python tools/build46.py` to stage [E46](docs/experiments/E46.md). On Linux x86-64, the streaming linker and packager produce a 162,914-byte executable that prints `A`. The linker uses an unnamed scratch file in `/tmp`.
