@@ -118,16 +118,39 @@ operation with an aggregate result, unlike the scalar timing cases above.
 
 The all-direct version exceeds Node's signature limit for the scene.
 
-## Selection policy to try next
+## Automatic selection
 
-1. Exclude forms that cannot preserve the signature, fit the frame or run
-   on the target. Keep a clear error when neither fits. A smaller code
-   image can still cost extra live frame bytes at every recursion level.
-2. Estimate direct expansion from scalar leaves and area expansion from
-   copy loops, checks and bytes staged. Start with the one-call-site
-   estimate available during signature parsing. Keep a deterministic
-   override for size or speed experiments.
-3. Before changing defaults, compare several call sites per function,
-   recursive depth and aggregate results.
-   Keep the published form stable across compiler versions. A link
-   requiring a different convention needs a declared adapter.
+The opt-in [planner](../../compiler/frontend/shapes.tw) estimates the
+difference in Wasm bytes for one call site. Let W be the number of i32
+words in aggregate parameters, G the number of aggregate parameters, S
+the scalar parameter count, and R one for an aggregate result or zero
+for i32. Prefer area32 when
+
+~~~text
+22 × W > 23 + 49 × G + 30 × S + 37 × R
+~~~
+
+The coefficients come from changing one feature at a time in small
+fixtures. Each extra flattened word added about 22 bytes relative to
+loop copying. Another aggregate at fixed total width cost about 49
+bytes for a separate copy loop. The fixed overhead was about 23 bytes.
+Staging a scalar argument added about 30 bytes, and copying an aggregate
+result added about 37. The estimate favors direct calls on ties.
+
+The tuple needs W + S input words and the full result width. If it
+cannot fit, choose direct. If it fits and W + S reaches 1,000, prefer
+area32 because the hidden base takes an additional parameter on the
+tested Node engine. This is a compatibility preference. Explicit direct
+calls remain available. For smaller signatures, budget another W words
+for live originals before applying the estimate. There is no guarantee
+that a particular engine accepts the fallback or that deeper calls fit.
+
+Run `node tools/bench-abi.js --selection` to compare the automatic bytes
+against both forced versions for one and three call sites. The sweep
+varies array width, one or two arrays, zero through two scalars and
+scalar or record results. On this calibration set, the planner matched
+the smaller binary in 120 of 120 single-site cases and 103 of 120
+three-site cases. The largest excess was 107 bytes. Repeating a call
+duplicates caller packing code while sharing the callee prologue.
+These are size comparisons on synthetic inputs, not speed predictions.
+The full scene compiled byte-for-byte like the manually mixed version.

@@ -55,6 +55,8 @@ Direct imports and exports return i32. Experimental [area32 entries](../design/A
 can also return records and fixed arrays. A unit can export several functions.
 Framed wasm32 units support [private calling convention overrides](../design/ABI.md#mixed-private-calls)
 with `fn direct32 name(...)` and `fn area32 name(...)`.
+Use [`frames auto`](../design/ABI.md#automatic-private-calls) to select
+unannotated private calls by estimated code size and available storage.
 
 The core uses wrapping i32 addition, subtraction and multiplication, bitwise
 operations, arithmetic right shift, comparisons, `if`/`else` and `while`.

@@ -150,6 +150,7 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             else { lo = lo*256+sourceByte(i) }
         }
         if !hi {
+            if (load32(916)==-2) & (lo==0x6f747561) { k = 32 } // auto
             if lo==0x726f66 { k = 19 } // for
             if lo==0x6e69 { k = 20 } // in
             if lo==0x77656976 { k = 16 } // view

@@ -33,6 +33,8 @@ compiled Wasm modules with [independent memories](docs/design/ABI.md#generated-c
 Run `node tw.js run examples/abi/mixed.tw 5` to pass the scene through
 an area call and the individual points through [direct helpers](docs/design/ABI.md#mixed-private-calls).
 Both examples print 2442.
+Try `node tw.js run examples/abi/auto.tw 20` for [automatic private
+calls](docs/design/ABI.md#automatic-private-calls). It prints 68.
 [returns.tw](examples/returns.tw) returns an array of points and swaps
 one point's coordinates while preserving the original copy.
 [polygons.tw](examples/polygons.tw)

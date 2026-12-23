@@ -17,7 +17,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 | Native generation | Workspace, signed offsets, target instructions and stack | The 8086 code and stack segments are each at most 64 KiB. x86-64 frame offsets and allocation immediates must fit signed 32 bits. Runtime stack space is independent. |
 | Generated Wasm per unit | Signed i32 offsets including 32 header bytes | The Node body buffer expands on demand. DOS patches the body on disk with 32-bit seeks. |
 | Application linear memory | [Target dependent](design/MEMORY.md) | wasm32 supports 0–65,536 pages. Memory64 declarations use signed i32 page counts. Growth depends on the host. |
-| DOS compiler | 22,512-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
+| DOS compiler | 22,592-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
 
 See the [binding parser](../compiler/frontend/statements.tw),
 [driver](../compiler/host.js) and [native emitters](../compiler/backend).
@@ -42,6 +42,8 @@ use a trailing frame base by default. With [area32](design/ABI.md#generated-priv
 the input snapshot doubles as the frame base. Area imports and exports
 can precede one optional final direct entry. Framed wasm32 modules
 can [override the default per private function](design/ABI.md#mixed-private-calls).
+Optional [automatic selection](design/ABI.md#automatic-private-calls)
+estimates size and storage from the signature before seeing the caller.
 Native call stack space limits recursion independently of array storage.
 Dynamic access checks bounds. Constant out-of-range
 indices fail at compile time. Explicit literals emit code per element.
@@ -57,7 +59,7 @@ The Node and DOS compiler drivers default to 64-byte refills.
 The JS host holds the input and result in memory. Its process footprint
 does not measure the DOS working set.
 
-The DOS overlay image is 37,040 bytes on disk. Its 17,584-byte code slot
+The DOS overlay image is 38,237 bytes on disk. Its 17,632-byte code slot
 holds the resident pair plus the largest overlay. The binary requires
 matching gates and loader. Rebuild them together and measure both
 working storage and disk space. The compiler process budget excludes

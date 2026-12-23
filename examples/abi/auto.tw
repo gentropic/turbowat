@@ -1,0 +1,22 @@
+frames auto
+struct Point { x:i32, y:i32 }
+
+fn point(n:i32) -> Point {
+    return Point { x:n, y:1 }
+}
+
+fn update(line:[8]Point, delta:Point) -> Point {
+    line[7].x = line[7].x+delta.x
+    line[7].y = line[7].y+delta.y
+    return line[7]
+}
+
+fn sum(p:Point) -> i32 {
+    return p.x+p.y
+}
+
+export fn run(n:i32) -> i32 {
+    let line:[8]Point = []
+    line[7] = point(n)
+    return sum(update(line,point(1)))+sum(update(line,point(3)))+line[7].x
+}

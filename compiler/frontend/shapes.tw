@@ -174,6 +174,78 @@ export fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32 {
     return put(11)
 }
 
+// One-call-site size estimate from docs/design/ABI-BENCH.md. Count
+// words before multiplying by costs. Beyond the measured Node signature
+// range prefer an area whenever the tuple fits, even for scalar lists.
+fn preferArea(words:i32,groups:i32,scalars:i32,result:i32) -> i32 {
+    const capacity = load32(8)>>2
+    const out = layoutBytes(result)>>2
+    let area = 0
+    if words<=capacity-scalars-out {
+        if words+scalars>=1000 { area = 1 }
+        else {
+            // Budget one live original per aggregate as well as the
+            // snapshot. Deeper call chains still need runtime guards.
+            if words<=capacity-words-scalars-out {
+                area = 22*words>23+49*groups+30*scalars+37*(result!=0)
+            }
+        }
+    }
+    return area
+}
+
+// Expand compact parameter rows backwards, so each name and type is
+// consumed before a later physical slot can overwrite its source.
+export fn planCall(n:i32,result:i32) -> i32 {
+    let words = 0
+    let groups = 0
+    let i = 0
+    let t = 0
+    let width = 0
+    let z = 0
+    let area = 0
+    let dst = 0
+    while (i<n) & ok() {
+        t = get(i,8)
+        if t {
+            width = layoutBytes(t)>>2
+            if width>(load32(8)>>2)-words { z = fail(27) }
+            words = words+width
+            groups = groups+1
+        }
+        i = i+1
+    }
+    if ok() {
+        area = preferArea(words,groups,n-groups,result)
+        dst = words+(n-groups)
+        if area { dst = 2+n+2*groups }
+        store32(12,dst)
+    }
+    while (i>0) & ok() {
+        i = i-1
+        t = get(i,8)
+        if area { width = localSlots(t) }
+        else { width = layoutBytes(t)>>2 }
+        while (width>1) & ok() {
+            dst = dst-1
+            z = save(dst,0,0)
+            width = width-1
+        }
+        dst = dst-1
+        if dst!=i {
+            z = save(dst,0,get(i,0))
+            z = save(dst,4,get(i,4))
+            z = save(dst,8,t)
+            z = save(dst,16,0)
+        }
+    }
+    if area {
+        z = save(0,0,0)
+        z = save(1,0,0)
+    }
+    return area
+}
+
 // A public caller must supply the same contiguous placement as a local
 // call. Check the result before adding its width. reserveFrame checks
 // the complete inputs one parameter at a time before the body runs.

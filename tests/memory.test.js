@@ -147,6 +147,88 @@ test('area32 uses two offsets even when an argument spans a page',()=>{
     }
 });
 
+test('automatic calls price aggregate width, scalar packing and return copies',()=>{
+    for (const [width,delta,record,choice] of [
+        [2,false,false,'direct32'], [4,false,false,'area32'],
+        [4,true,false,'direct32'], [5,true,false,'area32'],
+        [5,true,true,'direct32'], [8,true,true,'area32']
+    ]) {
+        const shape = '['+width+']i32';
+        const head = 'frames auto struct P { x:i32 } fn f(a:'+shape+
+            (delta?',d:i32':'')+')->'+(record?'P':'i32')+' { let x=a[0]'+(delta?'+d':'')+
+            ' return '+(record?'P { x:x }':'x')+' }';
+        const source = head+program('let a:'+shape+'=[] a[0]=n let r=f(a'+(delta?',1':'')+
+            ') return r'+(record?'.x':''));
+        assert.deepEqual(wasm(source),wasm(source.replace('fn f','fn '+choice+' f')));
+        assert.equal(instantiate(source).run(41),delta?42:41);
+    }
+});
+
+test('auto accounts for a separate copy loop per aggregate',()=>{
+    const src = 'frames auto fn pick(a:[3]i32,b:[3]i32,d:i32)->i32 { return a[1]+b[2]+d }'+
+        program('let v:[3]i32=[1,2,3] return pick(v,v,n)');
+    assert.deepEqual(wasm(src),wasm(src.replace('fn pick','fn direct32 pick')));
+    assert.equal(instantiate(src).run(37),42);
+});
+
+test('auto leaves room for the original and honors forced calls',()=>{
+    const src = 'frames 64 auto fn f(x:[8]i32)->i32 { return x[7] }'+
+        program('let a:[8]i32=[] a[7]=n return f(a)');
+    assert.deepEqual(wasm(src),wasm(src.replace('fn f','fn direct32 f')));
+    assert.equal(instantiate(src).run(42),42);
+    const roomy = src.replace('64 auto','68 auto');
+    assert.deepEqual(wasm(roomy),wasm(roomy.replace('fn f','fn area32 f')));
+    assert.deepEqual(wasm(roomy.replace('fn f','fn direct32 f')),wasm(roomy.replace(' auto','')));
+    assert.throws(()=>wasm(src.replace('fn f','fn area32 f')),{status:27});
+    assert.throws(()=>wasm(src.replace('64 auto','28 auto')),{status:27});
+    assert.throws(()=>wasm('memory64 2 '+src),{status:29});
+});
+
+test('automatic recursive calls keep one convention and recover after exhaustion',()=>{
+    const src = `frames 112 auto
+        fn descend(a:[8]i32,n:i32)->i32 {
+            let x=a[0]
+            if n { x=x+descend(a,n-1) }
+            return x
+        }`+program('let a:[8]i32=[] a[0]=21 return descend(a,n)');
+    assert.deepEqual(wasm(src),wasm(src.replace('fn descend','fn area32 descend')));
+    const {run} = instantiate(src);
+    assert.equal(run(1),42);
+    assert.throws(()=>run(2),WebAssembly.RuntimeError);
+    assert.equal(run(0),21);
+});
+
+test('auto keeps only two physical parameters for long scalar lists',()=>{
+    const params = Array.from({length:1000},(_,i)=>'p'+i+':i32');
+    const src = 'frames auto fn ends('+params.join(',')+')->i32 { return p0+p999 }'+
+        program('return ends('+params.map((_,i)=>i===999?'2':'n').join(',')+')');
+    assert.deepEqual(wasm(src),wasm(src.replace('fn ends','fn area32 ends')));
+    assert.equal(instantiate(src).run(40),42);
+});
+
+test('auto lays out compact rows in both directions and preserves published entries',()=>{
+    const text = `frames area32 auto struct P { x:i32,y:i32 }
+        fn auto(a:i32,p:P,b:i32)->i32 { return a+p.x+p.y+b }
+        fn pick(x:i32,a:[8]P,y:i32,p:P)->i32 { return auto(x,a[7],y)+p.x }
+        export area32 fn total(a:[8]P)->i32 { return pick(1,a,2,a[0]) }
+        export fn run(n:i32)->i32 { let a:[8]P=[] a[7].x=n return total(a) }`;
+    const automatic = unit('a',text);
+    const manual = unit('a',text.replace('area32 auto','area32')
+        .replace('fn auto','fn direct32 auto').replace('fn pick','fn area32 pick'));
+    assert.deepEqual(automatic,manual);
+    assert.equal(link({a:automatic}).a.run(39),42);
+});
+
+test('auto preserves area imports and exports even for scalar signatures',()=>{
+    const client = 'frames area32 auto import "lib" "inc" fn inc(n:i32)->i32 '+
+        'fn twice(n:i32)->i32 { return inc(inc(n)) }'+program('return twice(n)');
+    const provider = 'frames area32 auto export area32 fn inc(n:i32)->i32 { return n+1 }';
+    const main = unit('main',client), lib = unit('lib',provider);
+    assert.deepEqual(main,unit('main',client.replace(' auto','').replace('fn twice','fn direct32 twice')));
+    assert.deepEqual(lib,unit('lib',provider.replace(' auto','')));
+    assert.equal(link({main,lib}).main.run(40),42);
+});
+
 test('the same scene operation works with every combination of four private forms',()=>{
     const text = read('../examples/abi/mixed.tw').toString().replaceAll('[100]','[4]');
     for (let mask=0;mask<16;mask++) {

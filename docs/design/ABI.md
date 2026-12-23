@@ -174,8 +174,7 @@ In a framed wasm32 module, put `direct32` or `area32` between `fn` and
 the private function name to override the module default. A bare
 `frames` defaults to direct calls and `frames area32` defaults to area
 calls. The declaration fixes all calls to that helper, including
-recursive calls. The compiler does not yet choose based on argument
-size. A function named `area32` or `direct32` followed by an opening
+recursive calls. A function named `area32` or `direct32` followed by an opening
 parenthesis keeps its original meaning.
 
 ~~~text
@@ -198,6 +197,28 @@ Private direct calls retain their trailing frame base and can return a
 temporary offset. They can still exceed an engine's parameter limit if
 given a wide input. The overrides leave imports, exports and interface
 formats unchanged. An exported area entry still uses `export area32 fn`.
+
+## Automatic private calls
+
+Use `frames auto` to let the compiler select a convention per private
+function in a wasm32 module. An optional frame size comes first, as in
+`frames 4096 auto`. Use `frames area32 auto` when the module also needs
+area imports or exports. Published signatures follow the same rules
+as without `auto`. Explicit `fn direct32` and `fn area32` choices win.
+Memory64 rejects automatic selection with diagnostic 29.
+
+In [auto.tw](../../examples/abi/auto.tw), the compiler passes the small
+point helpers' inputs directly and packs the line and delta for `update`.
+The decision is made after reading the result type and before compiling
+the body, so self-calls use the same signature. The compiler never needs
+to reread the source or flatten a large argument just to price it.
+
+The [size estimate](ABI-BENCH.md#automatic-selection) assumes one call
+site and checks the declared frame partition. It cannot see other live
+caller locals, later calls or recursion depth. Static allocation checks
+and runtime guards still apply. If a program needs the space consumed
+by a staged tuple, try a direct override on a helper whose flattened
+signature fits the target, or increase the frame partition.
 
 ## Generated cross-unit area32
 
@@ -522,8 +543,8 @@ changing any register assignment.
 3. The generated separate-unit bridge handles one result on Node.
    Extend it to native links and bind multiple results together.
 4. [Measured direct and area calls](ABI-BENCH.md) cover a point through
-   a 100-polygon scene. Compare repeated call sites under mixed private
-   lowering before changing defaults.
+   a 100-polygon scene. The [selection sweep](ABI-BENCH.md#automatic-selection)
+   covers one and three call sites. Check real workloads before changing defaults.
 5. Add foreign and optional feature adapters only with independent
    conformance tests. Keep the [Wasm core specification](https://www.w3.org/TR/wasm-core/)
    and target ABI documents as the physical references.

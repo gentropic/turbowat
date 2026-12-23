@@ -310,6 +310,22 @@ def test_generated_area32_units(tools,tmp_path,name):
     compile_all(tools,tmp_path,(ROOT/f'examples/abi/{name}.tw').read_bytes())
 
 
+def test_auto_private_calls(tools,tmp_path):
+    src = (ROOT/'examples/abi/auto.tw').read_bytes()
+    execute(tools,tmp_path,src,[(0,8),(11,41),(20,68)])
+    stream = stream_image(tools,tmp_path,(tmp_path/'OUT.WAS').read_bytes())
+    assert xt(stream,20,ZERO)[0]==68
+
+
+def test_auto_scene(tools,tmp_path):
+    src = (ROOT/'examples/abi/mixed.tw').read_bytes()
+    auto = src.replace(b'fn direct32 ',b'fn ').replace(b'fn area32 ',b'fn ')
+    binary = compile_all(tools,tmp_path,auto.replace(b'frames',b'frames auto'))
+    manual = tmp_path/'manual'
+    manual.mkdir()
+    assert binary==compile_all(tools,manual,src)
+
+
 def test_mixed_private_calls(tools,tmp_path):
     src = (ROOT/'examples/abi/mixed.tw').read_bytes()
     wasm = compile_all(tools,tmp_path,src)

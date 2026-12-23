@@ -64,6 +64,8 @@ For [calling convention measurements](design/ABI-BENCH.md), run
 `uv run --locked python tools/bench_abi.py` with the DOS prerequisites
 below to compare native code, stack writes and compiler I/O. Both print
 JSON. The test suite checks the fixture results without timing thresholds.
+Use `node tools/bench-abi.js --selection` to compare automatic lowering
+against both explicit forms across 240 signatures and call patterns.
 
 For DOS use Python 3.11+, Unicorn and GNU ELF binutils supporting i386.
 Set AS, LD and NM to the tool paths when necessary. On zero-gravitas,

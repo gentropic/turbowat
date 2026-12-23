@@ -111,7 +111,38 @@ function cases(modules) {
     return results;
 }
 
-if (require.main===module) {
+// Compare exact Wasm bytes, including repeated call sites that the
+// single-pass selector cannot see when it publishes a signature.
+function selection(modules) {
+    const rows = [];
+    for (const sites of [1,3]) for (const record of [false,true])
+    for (const groups of [1,2]) for (const scalars of [0,1,2])
+    for (const width of [1,2,3,4,5,6,7,8,10,16]) {
+        const array = '['+width+']i32';
+        const params = Array.from({length:groups},(_,i)=>'v'+i+':'+array)
+            .concat(Array.from({length:scalars},(_,i)=>'d'+i+':i32'));
+        const args = Array(groups).fill('a').concat(Array(scalars).fill('n'));
+        const call = 'r=f('+args.join(',')+') ';
+        const body = ' struct P { x:i32,y:i32 } fn f('+params.join(',')+')->'+
+            (record?'P':'i32')+' { let y=v0[0]'+(scalars?'+d0':'')+
+            ' return '+(record?'P { x:y,y:0 }':'y')+' }'+
+            ' export fn run(n:i32)->i32 { let a:'+array+'=[] let '+call.repeat(sites)+
+            'return r'+(record?'.x':'')+' }';
+        const [direct,area,auto] = ['frames','frames area32','frames auto']
+            .map(head=>compile(Buffer.from(head+body),modules));
+        const selected = auto.equals(direct) ? 'direct32' : 'area32';
+        if (selected==='area32') assert.deepEqual(auto,area);
+        const {run} = new WebAssembly.Instance(new WebAssembly.Module(auto)).exports;
+        assert.equal(run(42),scalars?42:0);
+        rows.push({sites,record,groups,scalars,width,selected,
+            direct:direct.length,area:area.length,extra:auto.length-Math.min(direct.length,area.length)});
+    }
+    return rows;
+}
+
+if (require.main===module && process.argv.includes('--selection')) {
+    console.log(JSON.stringify(selection(build()),null,2));
+} else if (require.main===module) {
     const all = cases(build());
     if (process.argv.includes('--fixtures')) {
         console.log(JSON.stringify(all.filter(c=>c.row.scope==='private').map(c=>({

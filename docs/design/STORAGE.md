@@ -71,6 +71,21 @@ image and its stack still need to fit their respective segments.
 
 ## Measurements
 
+### Automatic private calls
+
+Byte 861 enables automatic planning. The module parser temporarily uses
+one local row per source parameter. After reading the result type,
+SHAPE calculates the cost and expands those rows backwards in place.
+Only direct calls expand to scalar parameter slots. VALUE materializes
+direct aggregate parameters and the driver skips that overlay for
+scalar-only signatures.
+
+Relative to 0814465, frontend Wasm grew from 24,700 to 25,361 bytes
+and AWC.BIN from 37,040 to 38,237 bytes. The 17,632-byte slot and
+2,048-byte loader bring the process to 22,592 bytes. Compiling
+`examples/abi/auto.tw` under emulated DOS 2 used 526 stack bytes
+and 111 overlay loads to produce 806 Wasm bytes.
+
 ### Mixed private calls
 
 Byte 862 sets the module default. Each definition records its own

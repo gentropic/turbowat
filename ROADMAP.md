@@ -23,9 +23,10 @@ carry wide arguments and results within a framed wasm32 module.
 transfers records and arrays between independent Wasm memories on Node.
 [Direct and area measurements](docs/design/ABI-BENCH.md) cover small
 and wide values. [Mixed private calls](docs/design/ABI.md#mixed-private-calls)
-let small and wide helpers coexist. **Next up is automatic selection**
-for private functions. Compare repeated call sites and account for the
-frame budget. Keep explicit overrides and published signatures stable.
+let small and wide helpers coexist. [Automatic selection](docs/design/ABI.md#automatic-private-calls)
+is opt-in for framed wasm32. Measure real programs with repeated call
+sites and nested frame pressure before changing defaults. Preserve
+explicit overrides and published signatures.
 Keep native area linking and multiple source results as separate milestones.
 Follow the [interface decisions](docs/design/ABI.md#interface-decisions-for-area32)
 and keep the [running component example](docs/design/ABI.md#one-function-two-boundaries)
