@@ -46,6 +46,8 @@ parameters. This keeps writes private but still costs a Wasm parameter
 per leaf. Wide arguments can exhaust the engine's signature or stack
 capacity. View parameters and aggregate results remain open.
 See [link conventions](MEMORY.md#cross-unit-value-abi-v1) for calls across units.
+The [ABI v1 draft](ABI.md#physical-forms) proposes a two-offset entry
+for wide values and result tuples.
 
 ## Fixed arrays
 

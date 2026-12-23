@@ -1,0 +1,9 @@
+// Hand-lowered caller. A fresh instance starts with a zeroed scene.
+import "geometry" "probe" fn probe(out:i32, args:i32) -> i32
+export fn run(delta:i32) -> i32 {
+    store32(516,19)
+    store32(520,23)
+    store32(13264,delta)
+    let status = probe(16,64)
+    return status
+}

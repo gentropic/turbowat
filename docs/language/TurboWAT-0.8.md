@@ -237,7 +237,9 @@ Prefer standard Wasm multi-value results. A streaming consumer can store
 stack results into locals in reverse order. A native backend may use
 registers or caller storage. Describe the choice in its ABI. Keep BOOT1
 single-result. A separate portable fallback using explicit result storage
-would need its own declared signature and lifetime rules.
+would need its own declared signature and lifetime rules. The
+[ABI v1 draft](../design/ABI.md) proposes these rules and includes
+a runnable example using handwritten wrappers.
 
 ### Open for discussion
 

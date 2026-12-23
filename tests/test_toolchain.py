@@ -303,6 +303,17 @@ def test_record(tools,tmp_path):
     execute(tools,tmp_path,src,[(0,21),(1,43),(2,TRAP)])
 
 
+def test_area32_physical_call(tools,tmp_path):
+    # Exercise just the physical call within one memory. The caller owns
+    # this disposable argument copy. The two coordinates straddle 64 KiB.
+    probe = (ROOT/'examples/abi/probe.tw').read_bytes().replace(b'export fn',b'fn')
+    src = probe+b'\n'+program(b'''
+        store32(65532,19) store32(65536,23) store32(78280,n)
+        let status = probe(16,65080)
+        return status+100*load32(16)+load32(20)+load32(65532)''')
+    execute(tools,tmp_path,src,[(5,2423),(0,1923)])
+
+
 def test_polygons(tools,tmp_path):
     src = (ROOT/'examples/polygons.tw').read_bytes()
     wasm = compile_all(tools,tmp_path,src)

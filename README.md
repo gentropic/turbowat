@@ -32,6 +32,8 @@ It opts into [separate memory pages](docs/design/TYPES.md#frame-ownership).
 Declare `memory 1 8` to start with one page and grow to eight.
 [Memory and value calls](docs/design/MEMORY.md) covers target support,
 Memory64, arenas and the example in `node examples/geometry/link.js`.
+The [ABI v1 draft](docs/design/ABI.md) includes a handwritten wide call.
+Run `node examples/abi/link.js` to pass a scene and retrieve two coordinates.
 
 Use `check FILE` for compilation without
 writing a file. `run` expects a closed module exporting `run(i32) -> i32`.

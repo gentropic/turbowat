@@ -144,6 +144,20 @@ test('record linkage checks nominal identity, order and physical signatures',()=
     assert.throws(()=>link(specs),/arity/);
 });
 
+test('area32 draft passes a scene and returns two words through the existing bridge',()=>{
+    const specs = require('../examples/abi/link').units(modules);
+    const {main} = link(specs);
+    const data = new DataView(main.memory.buffer);
+    assert.equal(main.run(5),0);
+    assert.deepEqual([16,20,516,520].map(p=>data.getInt32(p,true)),[24,23,19,23]);
+    specs.geometry.scratch[1]-=4;
+    assert.throws(()=>link(specs),/Insufficient call storage/);
+    specs.geometry.scratch[1]+=4;
+    const fields = specs.main.imports.geometry.probe.params[0].fields;
+    fields[0][1].element.name = 'other.Polygon';
+    assert.throws(()=>link(specs),/Incompatible/);
+});
+
 test('record calls recover after traps and commit only successful results',()=>{
     const specs = units();
     specs.main.wasm = wasm('import "geometry" "move" fn move(o:i32,p:i32,x:i32)->i32'+

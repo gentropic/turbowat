@@ -1,0 +1,11 @@
+// Hand-lowered area32 callee. Polygon 3, vertex 7 starts at 3*132+7*8.
+// The adapter supplied a private input copy. Mutate it to test isolation.
+export fn probe(out:i32, args:i32) -> i32 {
+    let x = load32(args+452)
+    let y = load32(args+456)
+    let delta = load32(args+13200)
+    store32(args+452,0)
+    store32(out,x+delta)
+    store32(out+4,y)
+    return 0
+}

@@ -13,9 +13,11 @@ supports mixed memory and recursive private calls in closed modules.
 [Memory and value calls](docs/design/MEMORY.md) covers configurable
 pages, growth, Memory64, checked arenas and an explicit Node/Wasm value ABI.
 Records and fixed arrays compose and pass by value. [Nested aggregates](docs/design/TYPES.md#fixed-arrays)
-use three temporary locals per memory binding. **Next up are aggregate
-results and generated interfaces.** Reduce wide calls' stack costs and
-bring type checks to native links before enabling methods.
+use three temporary locals per memory binding. The [ABI v1 draft](docs/design/ABI.md)
+and handwritten scene probe cover call layout and ownership.
+**Next up are generated interfaces for existing calls.** Check nominal
+types before linking, then generate aggregate results and wide calls
+following the [implementation gates](docs/design/ABI.md#implementation-gates).
 
 Keep [Unladen WAT](docs/UNLADEN.md) running across all features. Track
 [resource limits](docs/LIMITS.md), spill strategies and actionable errors.

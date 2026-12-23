@@ -96,6 +96,10 @@ the cursor, limit, epoch and bias. Protect it from application writes.
 
 ## Cross-unit value ABI v1
 
+This section describes the current Node bridge. The [ABI v1 review
+draft](ABI.md) proposes a portable convention for generated interfaces.
+Its [worked example](ABI.md#worked-example) reuses this bridge explicitly.
+
 Run `node examples/geometry/link.js` for a call returning 42. Each
 [unit](../../examples/geometry) supplies Wasm, a signature map and
 optionally an aligned half-open scratch range in its own memory.

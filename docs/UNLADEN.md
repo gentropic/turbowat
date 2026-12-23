@@ -47,7 +47,7 @@ the feature being built. A milestone can advance several rows.
 | Frame ownership and reuse | Extend the closed-module model to imports and host callbacks. Guard native stack depth separately. Test cross-unit exhaustion, reentry and adjustable memory partitions. |
 | Live values and layout | Independent nested copies and staged replacements are covered. Reduce scratch space when a replacement cannot read its destination. |
 | Indexing and iteration | Evaluate a computed index once, including effects and traps. Exercise ranges, pairs, loop exits, zero lengths and array-to-view conversion. |
-| Calls and structure ABI | [Record parameters](design/TYPES.md#record-parameters) work by value. Test generated nominal interfaces, aggregate results, multiple results and void next. Track stack and engine signature costs for wide records. |
+| Calls and structure ABI | [Record parameters](design/TYPES.md#record-parameters) work by value. A [handwritten two-offset call](design/ABI.md#worked-example) handles 3,301 input words. Generate checked interfaces and results next. Track argument bytes, stack and engine signature costs separately. |
 | Function order and scope | Resolve forward and recursive calls with bounded compiler memory. Test early returns, stack exhaustion and intentional shadowing rules. |
 | Methods and ergonomics | Test associated functions and ordinary function fallback on a nested receiver evaluated once. Test named and default arguments, and keep composition as the object model. |
 | Scalar language | Test division, remainder, shifts, signedness, overflow, short-circuit effects, conversions and literal boundaries on each backend. Specify the traps before optimizing. |
