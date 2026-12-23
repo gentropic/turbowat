@@ -82,6 +82,20 @@ Follow with structures, arrays, iteration and richer function interfaces.
 Keep the minimum-host goal
 separate from the current implementation limits.
 
+### Windows GUI reference
+
+Target Windows for Workgroups 3.11 with Win32s 1.30c. Skip a separate Win16
+backend. Follow StarStereo 93 (`auditable/tools/starstereo/build.mjs` and
+`win/`) for an i386 PE32 GUI executable with subsystem version 3.10 and
+base relocations. Check imports against Win32s exports and separately flag
+known stubs. Keep an ANSI path and enable newer APIs only on systems that
+implement them.
+
+Test the same executable on Win32s in QEMU and on modern Windows. Start
+with a window, repaint, menu command and clean exit. Later try STAR93's
+dual DOS/Windows layout. Keep the PE header near the start and place the
+DOS load image after the PE so a large DOS program still works with Win32s.
+
 ### Memory64
 
 Keep [address width](docs/experiments/E51.md#address-width) independent of
