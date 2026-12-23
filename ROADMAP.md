@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E64](docs/experiments/E64.md) recovers typed views on the 48 KiB PC.** Keep [E60](docs/experiments/E60.md), [E58](docs/experiments/E58.md) and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
+**[E65](docs/experiments/E65.md) adds local structures with i32 fields.** [E64](docs/experiments/E64.md) remains the complete recovery baseline. Keep [E60](docs/experiments/E60.md), [E58](docs/experiments/E58.md) and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -94,12 +94,20 @@ parsing. The PC linked and reproduced both phases from source, ran typed
 programs and cross-built six Linux tools. All 59 outputs matched. The
 parser has 344 usable bytes left in its code slot.
 
+### E65 · Local structures
+
+The [Point example](docs/experiments/E65.md) compiled and ran on the
+48 KiB PC with a staged compiler. Its fields occupy scalar locals.
+Copies are independent and the example matches handwritten scalar code
+in size on all three targets.
+
 ### Next language work
 
 Treat a 1.44 MB development disk as a distribution goal. Preserve the two
 360 KiB recovery disks and use a modern workstation for everyday development.
 
-Follow with structures, arrays, iteration and richer function interfaces.
+Recover space in the parser before adding fixed arrays, iteration and
+richer function interfaces. E65 has 123 usable bytes left in the slot.
 Keep the minimum-host goal
 separate from the current implementation limits.
 

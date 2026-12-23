@@ -17,6 +17,7 @@ Use trusted inputs. These tests execute native programs.
 | Can the same compiler page its name pool? | `tools/build62.py` | Use the [E62 tests](../experiments/E62.md#reproduce) | Identical compiler image and Wasm with both adapters |
 | Do typed views fit the same process? | `tools/build63.py` | Use the [E63 tests](../experiments/E63.md#reproduce) | 14,720 bytes paged, 16,000 resident names and error 24 on type mismatch |
 | Can DOS link both phases and recover typed tools? | `tools/build64.py` | `recover64-dos`, `recover64-linux` | 37 DOS outputs and 22 Linux cross-build outputs |
+| Can DOS compile and run local structures? | `tools/build65.py` | `struct65` | [Staged compiler](../experiments/E65.md#reproduce), error 24 for an unknown field, three matching outputs and exit 127 |
 
 Use E64 for the two-phase DOS compiler and the matching typed Linux
 compiler. E60 and E58 remain available as separate baseline trials.

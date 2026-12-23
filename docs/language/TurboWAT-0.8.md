@@ -78,6 +78,7 @@ packed name budget are implementation limits.
 | [E54](../experiments/E54.md) | The streaming frontend compiled a fixed-base byte sum and tracked one index/view pair in two workspace bytes. |
 | [E56](../experiments/E56.md) | A 48 KiB PC built two native DOS filters. The XT ran the sum and trapped on a read beyond the view. |
 | [E63](../experiments/E63.md) | The experimental frontend distinguishes byte views from i32 locals. It requires `view s = [base,count]`, exposes `s.len` and rejects scalar/view mismatches. |
+| [E65](../experiments/E65.md) | Local structures support ordered i32 fields, literals, inferred and annotated mutable bindings, copies and field updates. Structure parameters and returns remain proposed. |
 
 The [E54 fixture](../../tests/fixtures/sum54.tw) uses `view s = n`,
 `scan i,s` and `total += s[i]`. The programmer increments the index.

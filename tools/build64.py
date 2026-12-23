@@ -7,8 +7,9 @@ from build60 import units, link, linker
 from build62 import frontend
 
 
-def phases():
-    text = frontend('types63')
+def phases(text=None):
+    if text is None:
+        text = frontend('types63')
     # Keep the prefix writer's input live across the return from parse.
     # In particular [24] still holds the output limit.
     patch = text[text.index('fn patch('):text.index('fn take(')]
@@ -40,9 +41,9 @@ def phases():
     return modules, {'PREFIX':tail.encode()}
 
 
-def compiler(paged):
+def compiler(paged, *, phase_bytes=16896):
     exe = loader('C',3,application_tools=True,named=True,packed=True,wide=True,
-                 phases64=True,paged64=paged)
+                 phases64=True,paged64=paged,phase_bytes=phase_bytes)
     return exe.replace(b'AWC.BIN',b'GEN.BIN')
 
 

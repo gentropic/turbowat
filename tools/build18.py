@@ -16,7 +16,7 @@ STACK = 1024
 def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False,
            application_tools=False, objects=False, named=False, packed=False, wide=False,
            segmented=False, incremental=False, elf_profile=None, slice54=False, timed57=False,
-           compact58=False, phases64=False, paged64=False):
+           compact58=False, phases64=False, paged64=False, phase_bytes=16896):
     imports = application_tools and tool == 'C'
     if imports:
         if small_code or budget != 3:
@@ -88,8 +88,10 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
         if phases64:
             if not (imports and packed and wide and named):
                 raise ValueError('E64 needs the E45 compiler ABI')
+            if phase_bytes<=0 or phase_bytes%16:
+                raise ValueError('Phase slot must contain whole DOS paragraphs')
             opts.extend(['-I',ROOT/'src/adapters','--defsym','records=1','--defsym','phases64=1'])
-            code_bytes = 16896
+            code_bytes = phase_bytes
             if paged64:
                 opts.extend(['--defsym','paged=1'])
                 base,data_bytes = 1472,1632

@@ -1,0 +1,8 @@
+struct Point { x: i32, y: i32 }
+
+export fn run(n:i32) -> i32 {
+    let p: Point = Point { x: n, y: 7 }
+    let q = p
+    q.x = q.x+1
+    return p.x*100+q.x*10+q.y
+}
