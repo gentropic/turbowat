@@ -21,11 +21,14 @@ NAMES = ['STREAM','LEX','EXPR','STMT','MODULE']
 
 @pytest.fixture(scope='module')
 def stores(tmp_path_factory):
+    return make_stores(tmp_path_factory.mktemp('records'), build)
+
+
+def make_stores(root, builder):
     require_tools()
     if not shutil.which(binutil('nm')):
         pytest.skip('set NM')
-    root = tmp_path_factory.mktemp('records')
-    builds = build(root)
+    builds = builder(root)
     assert builds['resident'] == builds['disk']
     assert (root/'resident/AWC.BIN').read_bytes() == (root/'disk/AWC.BIN').read_bytes()
     return {name:(root/name, *info) for name,info in builds.items()}
@@ -43,6 +46,15 @@ def compile_unit(store, src, out, stats, **opts):
 
 
 def test_rebuild(stores, tmp_path):
+    results = rebuild(stores, tmp_path)
+    ram, disk = results['resident'], results['disk']
+    assert disk['total'] < ram['total'] and disk['total'] < 15000
+    assert disk['code'] == ram['code']
+    for key in ('read','write','seeks'):
+        assert disk[key] > ram[key]
+
+
+def rebuild(stores, tmp_path):
     results = {}
     awn = tmp_path/'AWN.WAS'
     awn.write_bytes(stage('twc.js', linker(), ROOT/'bootstrap/module.wasm'))
@@ -62,11 +74,7 @@ def test_rebuild(stores, tmp_path):
         stats['total'] = r['total']
         print(name, dict(stats))
         results[name] = stats
-    ram, disk = results['resident'], results['disk']
-    assert disk['total'] < ram['total'] and disk['total'] < 15000
-    assert disk['code'] == ram['code']
-    for key in ('read','write','seeks'):
-        assert disk[key] > ram[key]
+    return results
 
 
 def exports(extra=0):

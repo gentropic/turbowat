@@ -15,6 +15,7 @@ Use trusted inputs. These tests execute native programs.
 | Can the compiler build its own modules? | `tools/build60.py` | `recover60` | 50 DOS files including two compiler generations |
 | Can the compiler reload code during nested calls? | `tools/build61.py` | Use the [E61 tests](../experiments/E61.md#checks-and-cost) | Five identical Wasm modules in both overlay layouts |
 | Can the same compiler page its name pool? | `tools/build62.py` | Use the [E62 tests](../experiments/E62.md#reproduce) | Identical compiler image and Wasm with both adapters |
+| Do typed views fit the same process? | `tools/build63.py` | Use the [E63 tests](../experiments/E63.md#reproduce) | 14,720 bytes paged, 16,000 resident names and error 24 on type mismatch |
 
 E60 builds the DOS frontend. Use E58 for the Linux cross-build.
 The same filenames can represent different programs on different kits.

@@ -4,8 +4,8 @@ from build60 import frontend as split_source
 from build61 import build as overlay
 
 
-def frontend():
-    text = split_source()
+def frontend(profile='view59'):
+    text = split_source(profile)
 
     def edit(old, new, count=1):
         nonlocal text
@@ -48,8 +48,8 @@ fn after(''')
     return text
 
 
-def build(folder):
-    source = frontend()
+def build(folder, profile='view59'):
+    source = frontend(profile)
     return {mode: overlay(folder/mode, source=source, records=mode)
             for mode in ('resident','disk')}
 

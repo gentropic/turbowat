@@ -8,8 +8,8 @@ from build55 import share_loads
 from build58 import build as recovery
 
 
-def frontend():
-    text = source('frontend()','view59').decode()
+def frontend(profile='view59'):
+    text = source('frontend()',profile).decode()
     # Give the repeated local.get encoding its own function. This brings
     # the program past the bootstrap's 48-definition limit.
     start = text.index('fn guard54(')

@@ -6,7 +6,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
 
-**[E62](docs/experiments/E62.md) runs the five-unit DOS compiler with resident or disk-backed names.** Keep [E60](docs/experiments/E60.md) as the DOS recovery baseline, [E58](docs/experiments/E58.md) for Linux cross-builds and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
+**[E63](docs/experiments/E63.md) distinguishes scalar locals from byte views.** Keep [E60](docs/experiments/E60.md) as the DOS recovery baseline, [E58](docs/experiments/E58.md) for Linux cross-builds and both [E50](docs/experiments/E50.md) disk pairs as regression tests. See the [recovery runbook](docs/runbooks/RECOVERY.md).
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -81,11 +81,16 @@ resident build wherever it fits.
 to 14,720 bytes. Both adapters use identical compiler code and reproduce
 all five modules. Measure floppy latency before choosing the recovery layout.
 
+### E63 · Types
+
+[Explicit view lengths](docs/experiments/E63.md) use `s.len`. Both DOS
+adapters reject incompatible assignments and reproduce the compiler.
+The extra 410 native bytes fit in the existing overlay window.
+
 ### Proposed sequence
 
 | Experiment | Question to answer |
 | --- | --- |
-| E63 · Types | Distinguish scalars from views. Make count access explicit, reject invalid assignments and measure the cost. |
 | E64 · Recovery | Rebuild the expanded frontend on the 48 KiB PC and rerun the Linux cross-build. |
 
 Treat a 1.44 MB development disk as a distribution goal. Preserve the two

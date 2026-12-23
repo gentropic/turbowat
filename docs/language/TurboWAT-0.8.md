@@ -77,6 +77,7 @@ packed name budget are implementation limits.
 | [E53](../experiments/E53.md) | Hand-built loops isolated the cost of a redundant guard. |
 | [E54](../experiments/E54.md) | The streaming frontend compiled a fixed-base byte sum and tracked one index/view pair in two workspace bytes. |
 | [E56](../experiments/E56.md) | A 48 KiB PC built two native DOS filters. The XT ran the sum and trapped on a read beyond the view. |
+| [E63](../experiments/E63.md) | The experimental frontend distinguishes byte views from i32 locals. It requires `view s = [base,count]`, exposes `s.len` and rejects scalar/view mismatches. |
 
 The [E54 fixture](../../tests/fixtures/sum54.tw) uses `view s = n`,
 `scan i,s` and `total += s[i]`. The programmer increments the index.
