@@ -4,7 +4,7 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 ## Development plan
 
-**[E52](docs/experiments/E52.md) measures compact slice checks.** Keep both [E50](docs/experiments/E50.md) recovery disk pairs as a regression test for language, native output and build-tool changes.
+**[E53](docs/experiments/E53.md) measures bounds checks in loops.** Keep both [E50](docs/experiments/E50.md) recovery disk pairs as a regression test for language, native output and build-tool changes.
 
 | Experiment | Depends on | What demonstrates success |
 | --- | --- | --- |
@@ -28,7 +28,11 @@ The language branch runs through E43–E45, native output through E46–E47, and
 
 [Experimental wasm32 emitters](docs/experiments/E52.md) cut a dynamic checked read from 214 to 130 bytes on 8086 and from 188 to 157 on x86-64. Keep BOOT1 unchanged while evaluating the cost of adopting the two operations.
 
-**Proposed E53.** [Measure checks in loops](docs/experiments/E52.md#e53-proposal) where the loop condition can prove a byte access safe.
+### E53 · Bounds checks in loops
+
+[Reusing the loop condition](docs/experiments/E53.md) cut the emulated XT byte sum from 195.67 to 147.61 ms. The lookahead case still needs its own guard to preserve the first trap and earlier writes.
+
+**Proposed E54.** [Try the rule in a streaming frontend](docs/experiments/E53.md#e54-proposal), including when to discard the proof and how much state each active loop needs.
 
 ### Memory64
 

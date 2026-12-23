@@ -8,6 +8,19 @@
     mov ds,ax
     add ax,0x1000
     mov es,ax
+.ifdef slice53
+    // Seed the two bytes before the page boundary and the rest in ES.
+    // The timed kernel only reads these bytes.
+    mov word ptr ds:[65534],0x0100
+    xor bx,bx
+    mov al,2
+fill53:
+    mov es:[bx],al
+    inc al
+    inc bx
+    cmp bx,input-2
+    jb fill53
+.endif
     mov word ptr cs:[iterations],1
     mov word ptr cs:[cursor],offset pilot
 again:

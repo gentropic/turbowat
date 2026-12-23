@@ -12,10 +12,11 @@ const [machine, order='CD', argument, ...extra] = process.argv.slice(2);
 const calls = order==='calls';
 const bootstrap = order==='bootstrap';
 const bounds = order==='bounds' || order==='bounds-reverse';
-const reverse = order==='speed-reverse' || order==='bounds-reverse';
+const slices = order==='slices' || order==='slices-reverse';
+const reverse = order==='speed-reverse' || order==='bounds-reverse' || order==='slices-reverse';
 const study = order==='speed-calls';
-const speed = bounds || order==='speed' || reverse || study;
-const bench = bounds ? 'build/e33/timing/' : study ? 'build/e26/calls/' : 'build/e26/';
+const speed = slices || bounds || order==='speed' || reverse || study;
+const bench = slices ? 'build/e53/' : bounds ? 'build/e33/timing/' : study ? 'build/e26/calls/' : 'build/e26/';
 const cross = order==='linux64';
 const args = order==='args' || order==='args-run';
 const tag = order==='tag' || order==='tag-run';
@@ -45,7 +46,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | slices[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';

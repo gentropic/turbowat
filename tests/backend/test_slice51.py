@@ -23,7 +23,7 @@ CHECKED = b"""export fn run(i:i32) -> i32 {
 """
 
 
-def run64(image, index, memory):
+def run64(image, index, memory, *, limit=1000):
     """Call the trusted E22 System V image with a synthetic return address."""
     cpu = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_64)
     code, stack, data = 0x10000, 0x20000, 0x40000
@@ -37,7 +37,7 @@ def run64(image, index, memory):
     cpu.reg_write(reg.UC_X86_REG_RSP, stack + 4088)
     cpu.reg_write(reg.UC_X86_REG_RDI, index)
     cpu.reg_write(reg.UC_X86_REG_RSI, data)
-    cpu.emu_start(code, stop, count=1000)
+    cpu.emu_start(code, stop, count=limit)
     assert cpu.reg_read(reg.UC_X86_REG_RIP) == stop
     return cpu.reg_read(reg.UC_X86_REG_RAX), bytes(cpu.mem_read(data, len(memory)))
 

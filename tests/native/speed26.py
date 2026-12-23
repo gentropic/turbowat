@@ -135,11 +135,15 @@ def build(out, include_c=True, study=False, bounds=False):
 
 
 def smoke(folder):
+    build(folder, include_c=False)
+    check_timers(folder)
+
+
+def check_timers(folder):
     """Exercise all portable COMs with synthetic BIOS ticks. Never use these for timing."""
     import unicorn as uc
     from unicorn import x86_const as reg
 
-    build(folder, include_c=False)
     for row in json.loads((folder/'cases.json').read_text()):
         data = (folder/(row['stem']+'.COM')).read_bytes()
         machine = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_16)
