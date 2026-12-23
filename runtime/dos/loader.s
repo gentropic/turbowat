@@ -57,7 +57,8 @@
 .endif
 .endif
 .set written,handle+2
-.set written_hi,handle+12
+// Keep the DOS 2 scratch path intact.
+.set written_hi,handle+28
 .set used,handle+4
 .set patchbyte,handle+6
 .set scratch,handle+8
@@ -167,8 +168,9 @@ loaded:
     mov word ptr [0],base
     mov word ptr [4],outbase
     .ifdef segmented
-    // 640 KiB logical stream
-    mov word ptr [10],10
+    // Positive i32 stream positions include outbase.
+    mov word ptr [8],-1-outbase
+    mov word ptr [10],0x7fff
     .else
     mov word ptr [8],65535
     .endif
@@ -308,10 +310,12 @@ opened:
     pop cx
     .ifdef segmented
     pop dx
-    cmp dx,[written_hi]
-    jne failed
-    .endif
     sub cx,[written]
+    sbb dx,[written_hi]
+    jne failed
+    .else
+    sub cx,[written]
+    .endif
     .if tool==67
     // Write the final prefix, then copy the body spool sequentially.
     .ifdef records
@@ -338,13 +342,20 @@ copy:
     or ax,ax
     jz copied
     sub si,ax
+    .ifdef segmented
+    sbb word ptr [written_hi],0
+    .endif
     jc failed
     mov cx,ax
     mov bx,1
     call send
     jmp copy
 copied:
+    .ifdef segmented
+    or si,[written_hi]
+    .else
     or si,si
+    .endif
     .endif
     jnz failed
     xor al,al
@@ -408,6 +419,7 @@ seek:
     .ifdef paged
     or bx,bx
     jz seek32
+seek_body:
     add dx,1664
     adc cx,0
     .endif
@@ -580,7 +592,11 @@ earlier:
     mov dx,bx
     mov bx,[handle]
     .ifdef segmented
+    .ifdef paged
+    call seek_body
+    .else
     call seek32
+    .endif
     .else
     call seek
     .endif
@@ -590,7 +606,11 @@ earlier:
     mov dx,[written]
     .ifdef segmented
     mov cx,[written_hi]
+    .ifdef paged
+    call seek_body
+    .else
     call seek32
+    .endif
     .else
     call seek
     .endif

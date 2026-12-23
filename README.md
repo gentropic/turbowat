@@ -17,12 +17,16 @@ node tw.js compile examples/points.tw -o build/points.wasm
 node tw.js emit i8086 build/points.wasm -o build/points.bin -Oz
 node tw.js filter dos examples/upper.tw -o build/upper.exe
 node tw.js filter linux examples/upper.tw -o build/upper
-node --test tests/compiler.test.js
+node --test tests/compiler.test.js tests/memory.test.js
 ~~~
 
 The three runs print 144, 129 and 29. [frames.tw](examples/frames.tw)
 mixes a recursive array calculation with raw bytes and a checked view.
 It opts into [separate memory pages](docs/design/TYPES.md#frame-ownership).
+Declare `memory 1 8` to start with one page and grow to eight.
+[Memory and value calls](docs/design/MEMORY.md) covers target support,
+Memory64, arenas and the example in `node examples/geometry/link.js`.
+
 Use `check FILE` for compilation without
 writing a file. `run` expects a closed module exporting `run(i32) -> i32`.
 `emit` writes raw code for a host adapter. `filter` makes a DOS MZ or

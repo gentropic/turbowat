@@ -30,7 +30,7 @@ leaves. Two records with identical layouts remain distinct.
 
 `arrayType` encodes a nonempty fixed array as `32 * count + element`.
 The low five bits hold the unit-local i32 or nominal record ID. Counts
-range from 1 to 32,768. This gives each supported shape one canonical ID
+occupy the remaining 26 positive bits. This gives each supported shape one canonical ID
 without allocating a lookup table. A copy checks ID equality even when
 the source and destination occupy different frames. Equal byte sizes alone
 do not imply compatible types.
@@ -57,16 +57,18 @@ and remaining record space before adding a field. Path resolution
 converts the byte offset to an i32 leaf index for the existing emitter.
 Different field alignments will require padding and new lowering rules.
 
-Before multiplication the compiler bounds count at 32,768 and stride at
-96 bytes. Their product fits in i32. `reserveFrame` checks the remaining
+The compiler multiplies count by the stride in words first. At most
+24 words per element keeps this product in signed i32. It checks the
+byte conversion before multiplying by four. `reserveFrame` checks the remaining
 space before advancing the aligned cursor. Literal replacements use
 the same allocator for scratch space. In the default mode `useRawMemory`
 records the mutual exclusion between arrays and raw memory.
-The final i32 fits at offset 131,068. A further word fails with error 27.
+With default memory the last i32 starts at 131,068. A further word fails with error 27.
 
 ## Frame ownership
 
-Put `frames` first in a closed module, before any structure declarations.
+Put `frames` after the optional [memory declaration](MEMORY.md) in a closed
+module, before any structure declarations. The table shows default sizes.
 See [the recursive example](../../examples/frames.tw). The directive is
 contextual. Existing programs can still use that spelling as an identifier.
 
@@ -78,7 +80,7 @@ contextual. Existing programs can still use that spelling as an identifier.
 A host writes input at physical byte 65,536 plus the program offset. Raw
 loads, stores and view reads use a Wasm memory immediate of 65,536. This
 keeps the effective address check intact even for a negative i32 address.
-Views must fit entirely in the raw page. The existing resident filter
+Views must fit entirely in the current raw region. The existing resident filter
 adapters expect their headers at physical address zero and use the
 default mode.
 
@@ -101,10 +103,13 @@ At block exit the compiler rewinds to the first departing array. Replacement
 scratch is released immediately after the copy. A return or trap leaves
 no global cursor to reset. Released bytes can be overwritten and are not
 cleared. The tests cover independent Wasm instances, a second call after a
-trap, both native targets and a sentinel across the raw page. Cross-module
-ownership and host callbacks still need an interface contract.
+trap, both native targets and a sentinel across the raw page.
+[Cross-unit calls](MEMORY.md#cross-unit-value-abi-v1) currently use
+separate unframed memories and an explicit interface on Node.
 
 ## Measurements
+
+See [current memory measurements](MEMORY.md#resource-evidence).
 
 Compared with b72da58, frame support grew frontend Wasm from 16,169 to
 16,836 bytes and the DOS compiler image from 25,126 to 26,055 bytes.

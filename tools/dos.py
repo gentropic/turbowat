@@ -82,7 +82,7 @@ def pack(folder, raw, bounds, calls):
     defs = dict(tool=ord('C'), base=2896, slot=1296, capacity=capacity, imports=1,
                 packed=1, wide=1, named=1, application_tools=1, overlays=1, resident=bounds[1])
     data_bytes = 1632
-    defs.update(records=1, paged=1, base=1472)
+    defs.update(records=1, paged=1, segmented=1, base=1472)
     host, symbols = assemble(defs, gates)
     assert symbols['raw'] == len(host)
     image = bytearray(raw)

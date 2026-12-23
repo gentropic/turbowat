@@ -1,0 +1,138 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {build,compile,read,filter,backend} = require('../compiler');
+const {nativeMemory,limits,validateOutput} = require('../compiler/memory');
+const modules = build();
+const {link} = require('../compiler/link');
+const {units} = require('../examples/geometry/link');
+const wasm = text=>compile(Buffer.from(text),modules,1);
+const instantiate = text=>new WebAssembly.Instance(new WebAssembly.Module(wasm(text))).exports;
+const program = body=>' export fn run(n:i32) -> i32 { '+body+' }';
+
+test('the compiler workspace and application declaration are independent',()=>{
+    const small = {};
+    for (const [name,code] of Object.entries(modules)) {
+        const {end} = limits(code);
+        small[name] = Buffer.from(code);
+        small[name].fill(1,end-2,end);
+    }
+    const source = Buffer.from('memory 65536'+program('return memsize()'));
+    assert.deepEqual(compile(source,small),compile(source,modules));
+});
+
+test('page declarations use full LEBs and preserve fixed defaults',()=>{
+    const body = program('return memsize()');
+    assert.deepEqual(wasm(body),wasm('memory 2 2'+body));
+    for (const min of [0,1,127,128,16383,16384,65536])
+        assert.deepEqual(nativeMemory(wasm('memory '+min+' 65536'+body)),{min,max:65536});
+    for (const decl of ['memory','memory 3 2','memory 65537','memory 2147483648',
+                        'memory 0 frames','memory 1 frames 3','memory 1 frames 65540'])
+        assert.throws(()=>wasm(decl+body),{status:29});
+});
+
+test('zero initial pages, failure atomicity and persistent growth',()=>{
+    const {run,memory} = instantiate('memory 0 3'+program('return memgrow(n)'));
+    for (const [delta,old] of [[0,0],[1,0],[-1,-1],[3,-1],[2,1],[1,-1],[0,3]])
+        assert.equal(run(delta),old);
+    assert.equal(memory.buffer.byteLength,196608);
+});
+
+test('frames and views respect the current size and raw origin',()=>{
+    for (const kind of ['memory','memory64']) {
+        const {run,memory} = instantiate(kind+' 1 2 frames 400'+program(
+            'let a:[100]i32=[] a[99]=9 let old=memgrow(1) view v=[n,1] '+
+            'store8(n,a[99]) let i=0 let x=0 x+=v[i] return x'));
+        assert.equal(run(131071-400),9);
+        assert.equal(new Uint8Array(memory.buffer)[131071],9);
+        for (const p of [131072-400,-1]) assert.throws(()=>run(p),WebAssembly.RuntimeError);
+    }
+});
+
+test('Memory64 uses high and low words above 4 GiB',()=>{
+    const src = 'memory64 1 65537'+program(
+        'let old=memgrow(65536) store32p(1,4,n) store8p(1,8,3) return load32p(1,4)+load8p(1,8)');
+    assert.throws(()=>nativeMemory(wasm(src)),/Memory64/);
+    assert.equal(instantiate(src).run(39),42);
+});
+
+test('cross compilation preserves Memory64 limits beyond engine capacity',()=>{
+    const bytes = wasm('memory64 1 2147483647'+program('return memsize()'));
+    assert.equal(limits(bytes).max,2147483647);
+    bytes[bytes.length-1] = 255;
+    assert.throws(()=>validateOutput(bytes),/Invalid Wasm/);
+});
+
+test('large array indices and compact zero fill',()=>{
+    const {run} = instantiate('memory 3'+program(
+        'let a:[40000]i32=[] a[39999]=42 let r=a[n] a=[] return r+a[39999]'));
+    assert.equal(run(39999),42);
+    assert.throws(()=>run(40000),WebAssembly.RuntimeError);
+    assert.throws(()=>wasm('memory 65536 struct P { x:i32,y:i32,z:i32 }'+
+        program('let a:[67108864]P=[] return 1')),{status:25});
+});
+
+test('host grows its body store past 64 KiB',()=>{
+    const code = compile(Buffer.from(program('n=n+1 '.repeat(12000)+'return n')),modules);
+    assert.ok(code.length>65536);
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(code)).exports.run(1),12001);
+});
+
+test('arena checks growth, alignment, overflow and stale handles',()=>{
+    const {run} = instantiate('memory 1 3 frames 4096\n'+read('../src/libwat/arena.tw')+
+        program('let ok=arenaInit(0,300000,4096) let mark=arenaMark(0) let e=arenaEpoch(0) '+
+        'let p=arenaAlloc(0,70000,64) ok=ok & (p==64) & arenaLive(0,p,70000,e) '+
+        'ok=ok & (arenaAlloc(0,130000,4)==-1) & (arenaMark(0)==70064) '+
+        'ok=ok & (arenaAlloc(0,-1,4)==-1) & (arenaAlloc(0,4,3)==-1) '+
+        'ok=ok & arenaRewind(0,mark,e) & (arenaAlloc(0,70000,64)==64) '+
+        'return ok & !arenaLive(0,p,4,e) & !arenaRewind(0,mark,e)'));
+    assert.equal(run(0),1);
+});
+
+test('ELF reserves the declared maximum including the growth counter',()=>{
+    const code = filter(backend('x86_64',modules),wasm('memory 2 65536'+program('return memgrow(n)')));
+    const image = filter(backend('pack64',modules),code,{min:2,max:65536});
+    assert.equal(image.readBigUInt64LE(160),2n**32n+4096n);
+});
+
+test('record linkage checks nominal identity, order and physical signatures',()=>{
+    const specs = units();
+    assert.equal(link(specs).main.run(18),42);
+    const desc = specs.geometry.exports.move;
+    const other = structuredClone(desc);
+    specs.main.imports.geometry.move = other;
+    other.params[0].name = 'other.Point';
+    assert.throws(()=>link(specs),/Incompatible/);
+    other.params[0].name = 'geometry.Point';
+    other.params[0].fields.reverse();
+    assert.throws(()=>link(specs),/Incompatible/);
+    specs.main.imports.geometry.move = desc;
+    specs.main.wasm = wasm('import "geometry" "move" fn move(x:i32)->i32'+program('return move(n)'));
+    assert.throws(()=>link(specs),/arity/);
+});
+
+test('record calls recover after traps and commit only successful results',()=>{
+    const specs = units();
+    specs.main.wasm = wasm('import "geometry" "move" fn move(o:i32,p:i32,x:i32)->i32'+
+        program('store32(0,19) let s=move(0,0,n) return load32(0)'));
+    specs.geometry.wasm = wasm('memory 1 2 export fn move(o:i32,p:i32,x:i32)->i32 { '+
+        'if x<0 { store32(-1,0) } let old=memgrow(1) store32(o,load32(p)+23) return x }');
+    const {main} = link(specs);
+    assert.throws(()=>main.run(-1),WebAssembly.RuntimeError);
+    assert.equal(main.run(1),19);
+    assert.equal(main.run(0),42);
+});
+
+test('reentrant cross-unit calls use disjoint storage and unwind after exhaustion',()=>{
+    const step = {params:[{name:'main.Value',fields:[['n','i32']]}],result:'i32'};
+    const unit = peer=>({
+        wasm:wasm('import "'+peer+'" "step" fn next(p:i32)->i32 '+
+            'export fn step(p:i32)->i32 { let n=load32(p) let r=0 if n { '+
+            'store32(p,n-1) r=next(p)+load32(p)+1 } return r }'+
+            program('store32(0,n) return next(0)')),
+        scratch:[4,12],imports:{[peer]:{step}},exports:{step}
+    });
+    const {main} = link({main:unit('other'),other:unit('main')});
+    assert.equal(main.run(3),6);
+    assert.throws(()=>main.run(4),/exhausted/);
+    assert.equal(main.run(3),6);
+});

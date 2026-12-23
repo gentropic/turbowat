@@ -19,14 +19,16 @@ import "STREAM" "streamLayout" fn streamLayout(n:i32) -> i32
 import "STREAM" "probeEnd" fn probeEnd(p:i32,end:i32) -> i32
 import "LEX" "resetTypes" fn resetTypes() -> i32
 import "LEX" "declareType" fn declareType(p:i32,end:i32) -> i32
+import "LEX" "digit" fn digit(c:i32) -> i32
+import "LEX" "letter" fn letter(c:i32) -> i32
 import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
 
 fn patch(p:i32,x:i32) -> i32 {
     store8(p,x|128)
     store8(p+1,(x>>7)|128)
     store8(p+2,(x>>14)|128)
-    store8(p+3,128)
-    store8(p+4,0)
+    store8(p+3,(x>>21)|128)
+    store8(p+4,x>>28)
     return 0
 }
 
@@ -79,7 +81,6 @@ fn external(p:i32,end:i32) -> i32 {
         if !i { ignore = fail(23) }
         c = after(alias(c))
     }
-    store32(1292,load32(1292)+q-base)
     store32(1284,q)
     store32(1280,f+1)
     return p
@@ -152,7 +153,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             }
         }
         body = load32(20)
-        if body+12>load32(24) { ignore = fail(6) }
+        if body>load32(24)-12 { ignore = fail(6) }
         if ok() {
             store32(20,body+12)
             ignore = beginBody(body)
@@ -190,6 +191,20 @@ fn section(p:i32,id:i32,size:i32,count:i32) -> i32 {
     return index(p+6,count)
 }
 
+fn pageWidth(n:i32) -> i32 {
+    return 1+(n>=128)+(n>=16384)+(n>=2097152)+(n>=268435456)
+}
+
+fn pages(p:i32,n:i32) -> i32 {
+    while n>=128 {
+        store8(p,n|128)
+        n = n>>7
+        p = p+1
+    }
+    store8(p,n)
+    return p+1
+}
+
 fn finish(out:i32) -> i32 {
     const nf = load32(924)
     const ni = load32(1280)
@@ -205,6 +220,9 @@ fn finish(out:i32) -> i32 {
     let slot = 1312
     let prefix = 0
     let sent = 0
+    let names = 0
+    const flags = 1+4*load8(863)
+    const widths = pageWidth(load32(28))+pageWidth(load32(1292))
     let ignore = 0
     while i<9 {
         store8(1216+i,255)
@@ -212,7 +230,11 @@ fn finish(out:i32) -> i32 {
     }
     i = 0
     while i<nf {
-        if i<ni { slot = alias(slot) }
+        if i<ni {
+            j = alias(slot)
+            names = names+j-slot
+            slot = j
+        }
         j = nameByte(slot)
         slot = after(slot)
         if j>=128 {
@@ -228,12 +250,12 @@ fn finish(out:i32) -> i32 {
         }
         i = i+1
     }
-    // 8 magic, 6+length types, 7+nf functions, 10 memory,
+    // 8 magic, 6+length types, 7+nf functions, 8+widths memory,
     // 16+size exports and 7 code, plus import overhead.
     if !ne { ignore = fail(18) }
-    prefix = 54+size+length+nf+7*(ni!=0)+load32(1292)+ni
+    prefix = 52+widths+size+length+nf+7*(ni!=0)+names+ni
     prefix = prefix+(ni>=128)+2*(nf-ni>=128)+(ne>=127)
-    if out+prefix+bodies>load32(24) { ignore = fail(6) }
+    if bodies>load32(24)-out-prefix { ignore = fail(6) }
     else {
 
         store32(out,0x6d736100)
@@ -261,7 +283,7 @@ fn finish(out:i32) -> i32 {
         // or all 253 function indices and the fixed section headers.
         slot = 1312
         if ni {
-            p = section(p,2,1+load32(1292)+2*ni,ni)
+            p = section(p,2,1+names+2*ni,ni)
             i = 0
             while i<ni {
                 j = alias(slot)
@@ -289,9 +311,11 @@ fn finish(out:i32) -> i32 {
             p = p+1
             i = i+1
         }
-        p = section(p,5,4,1)
-        store32(p,0x020201)
-        p = section(p+3,7,10+size,1+ne)
+        p = section(p,5,2+widths,1)
+        store8(p,flags)
+        p = pages(p+1,load32(28))
+        p = pages(p,load32(1292))
+        p = section(p,7,10+size,1+ne)
         // Memory first, then public functions in definition order.
         store32(p,0x6d656d06)
         store32(p+4,0x0279726f)
@@ -324,6 +348,24 @@ fn finish(out:i32) -> i32 {
     return 0
 }
 
+// Decimal limits are parsed before any body. Bytes 8, 28 and 1292
+// hold the frame partition in bytes, minimum and maximum pages.
+fn amount(p:i32,end:i32,slot:i32) -> i32 {
+    let x = 0
+    let c = peek(p,end)
+    let z = 0
+    if !digit(c) { z = fail(29) }
+    while digit(c) & ok() {
+        if (x>214748364) | ((x==214748364) & (c>55)) { z = fail(29) }
+        else { x = x*10+(c-48) }
+        p = p+1
+        c = peek(p,end)
+    }
+    if letter(c) { z = fail(29) }
+    store32(slot,x)
+    return skip(p,end)
+}
+
 export fn run(n:i32) -> i32 {
     const start = load32(0)
     const out = load32(4)
@@ -338,19 +380,33 @@ export fn run(n:i32) -> i32 {
     store32(16,0)
     store32(20,out)
     store32(24,out+cap)
-    store32(28,800)
+    store32(28,2)
     store8(919,255)
+    store8(863,0)
     store32(920,0)
     store32(924,0)
     store32(1280,0)
     store32(1284,1312)
-    store32(1292,0)
+    store32(1292,2)
     ignore = resetTypes()
     ignore = streamLayout(n)
+    store32(8,0)
     if ok() { p = skip(start,end) }
+    k = keyword(p,word(p,probeEnd(p,end)))
+    if (k==22) | (k==25) {
+        store8(863,k==25)
+        p = amount(skip(p+6+2*(k==25),end),end,28)
+        store32(1292,load32(28))
+        if digit(peek(p,end)) { p = amount(p,end,1292) }
+        if (load32(28)>load32(1292)) | ((k==22) & (load32(1292)>65536)) { ignore = fail(29) }
+    }
     if keyword(p,word(p,probeEnd(p,end)))==21 {
         store8(919,1)
         p = skip(p+6,end)
+        store32(8,65536)
+        if digit(peek(p,end)) { p = amount(p,end,8) }
+        if (load32(8)&3) | (load32(8)<4) |
+           ((load32(28)<32768) & (load32(8)>load32(28)*65536)) { ignore = fail(29) }
     } else { store8(919,0) }
     while ok() & (keyword(p,word(p,probeEnd(p,end)))==18) {
         p = skip(declareType(p+6,end),end)
@@ -367,6 +423,10 @@ export fn run(n:i32) -> i32 {
     if (load32(16)==19) | (load32(16)==20) { p = load32(1304) }
     store32(24,p-start)
     result = load32(20)-out
+    // Report the raw origin for host adapters that own physical byte zero.
+    store32(28,load32(8))
+    store32(4,out)
+    store32(8,cap)
     if load32(16) { result = -load32(16) }
     return result
 }

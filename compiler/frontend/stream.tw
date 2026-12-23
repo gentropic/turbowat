@@ -17,8 +17,8 @@ export fn patchBody(p:i32,x:i32) -> i32 {
     let z = write(p,x|128)
     z = write(p+1,(x>>7)|128)
     z = write(p+2,(x>>14)|128)
-    z = write(p+3,128)
-    return write(p+4,0)
+    z = write(p+3,(x>>21)|128)
+    return write(p+4,x>>28)
 }
 
 
@@ -64,16 +64,16 @@ export fn streamLayout(n:i32) -> i32 {
     const block = load32(1296)
     if (base<1472) | (base>131072) | (n<0) | (n>2147483646-base) |
        (block<1) | (block>131072-base) |
-       (out!=32) | (cap<0) | (cap>65536) { store32(16,8) }
+       (out!=32) | (cap<0) | (cap>2147483615) { store32(16,8) }
     store32(1300,base)
     store32(1304,base)
     store32(1308,base+n)
     return 0
 }
 
-// Only "export" needs a second scan. Bound the probe even for invalid words.
+// Include memory64 and one following byte to reject longer identifiers.
 export fn probeEnd(p:i32,end:i32) -> i32 {
-    if end-p>7 { end = p+7 }
+    if end-p>9 { end = p+9 }
     return end
 }
 

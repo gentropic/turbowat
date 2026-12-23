@@ -4,6 +4,13 @@ Name work after the behavior it changes. Start with a small valid program,
 a diagnostic or trap case and an observable result. Keep each change
 reviewable. Update limits, design decisions and measurements with the code.
 
+Derive capacities from the target format, available storage or a caller's
+explicit budget. A starting buffer size is a tuning choice. Grow, stream
+or spill when it fills. Keep bootstrap workspace sizes out of application
+semantics. For a real boundary, name the resource, show the calculation
+and test the last valid case and the first failure. Track any temporary
+implementation restriction in [Unladen WAT](UNLADEN.md).
+
 ## Source and bootstrap
 
 Edit the [frontend](../compiler/frontend) and [backend](../compiler/backend)
@@ -33,7 +40,7 @@ file access and platform adapters outside the language implementation.
 
 ~~~sh
 node tw.js build
-node --test tests/compiler.test.js
+node --test tests/compiler.test.js tests/memory.test.js
 node tools/bench.js
 uv sync --locked
 uv run --locked python tools/dos.py
@@ -56,7 +63,8 @@ Compare status, result, traps and memory with Node and both native targets.
 [Checkpoint hashes](../tests/checkpoint.json) are SHA-256 of reference
 outputs. The original baseline is 19c4baa. The nested copy fixture comes
 from 378013b. The frontend, native emitters, near linker and DOS tools
-reflect [frame ownership](design/TYPES.md#measurements). The frozen
+reflect [frame ownership](design/TYPES.md#measurements) and the
+[memory changes](design/MEMORY.md#resource-evidence). The frozen
 bootstrap decoder still recognizes only its earlier call subset.
 Investigate differences before updating individual
 entries. Explain intentional code changes with a semantic regression test,

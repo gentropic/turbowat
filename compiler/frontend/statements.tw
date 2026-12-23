@@ -69,17 +69,62 @@ export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
     return q
 }
 
-// A view's visible slot holds the count. The next slot holds its base.
+// Check base first, then count against the remaining raw bytes. At
+// exactly 4 GiB the byte limit wraps to zero only when nothing has
+// been subtracted. In that case every unsigned i32 fits.
 fn checkView(i:i32) -> i32 {
-    const limit = 131073-65536*(load8(919)!=0)
-    let z = emitLocal(i+1)
-    z = small68(limit)
-    z = guard54()
-    z = emitLocal(i)
-    z = small68(limit)
-    z = emitLocal(i+1)
-    z = put(107) // count <u limit - base
-    return guard54()
+    let part = 0
+    let z = 0
+    if load8(863) {
+        // Compare the 64-bit end with memory.size in bytes.
+        z = put(63)
+        z = put(0)
+        z = put(66)
+        z = put(16)
+        z = put(134)
+        z = emitLocal(i+1)
+        z = put(173)
+        z = emitLocal(i)
+        z = put(173)
+        z = put(124)
+        z = small68(load32(8))
+        z = put(173)
+        z = put(124)
+        z = put(84)
+        z = small68(1)
+        z = guard54()
+        part = 2
+    }
+    while part<2 {
+        if (load32(28)==load32(1292)) & (load32(28)<32768) {
+            z = emitLocal(i+1-part)
+            z = small68(load32(28)*65536-load32(8)+1)
+            if part { z = emitLocal(i+1) z = put(107) }
+        } else {
+            z = put(63)
+            z = put(0)
+            z = small68(65536)
+            z = put(108)
+            z = small68(load32(8))
+            z = put(107)
+            if part { z = emitLocal(i+1) z = put(107) }
+            z = emitLocal(i+1-part)
+            z = put(73)
+            if (load32(1292)==65536) & !load32(8) {
+                z = put(63)
+                z = put(0)
+                z = small68(65536)
+                z = put(70)
+                if part { z = emitLocal(i+1) z = put(69) z = put(113) }
+                z = put(69)
+                z = put(113)
+            }
+            z = small68(1)
+        }
+        z = guard54()
+        part = part+1
+    }
+    return z
 }
 
 // The pair is the only view constructor. Evaluate each operand once.
@@ -171,6 +216,7 @@ fn commitArray(a:i32,bytes:i32) -> i32 {
         z = emitLocal(a)
         z = small68(bytes)
         z = put(106)
+        if load8(863) { z = put(173) }
         z = emitLocal(a+1)
         z = memory69(54)
     }
@@ -195,10 +241,14 @@ fn copyArray(i:i32,src:i32,bytes:i32) -> i32 {
     z = frameAddress(arrayBase(i))
     z = emitLocal(i)
     z = put(106)
-    z = frameAddress(src)
-    z = emitLocal(i)
-    z = put(106)
-    z = memory69(40)
+    if load8(863) { z = put(173) }
+    if src<0 { z = small68(0) }
+    else {
+        z = frameAddress(src)
+        z = emitLocal(i)
+        z = put(106)
+        z = memory69(40)
+    }
     z = memory69(54)
     z = emitLocal(i)
     z = small68(4)
@@ -220,10 +270,14 @@ fn arrayValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
     let q = 0
     let z = 0
     if (src<0) & (peek(p,end)==91) {
+        p = skip(p+1,end)
+        if peek(p,end)==93 {
+            z = copyArray(i,-1,bytes)
+            j = n
+        }
         // A replacement literal may read any old element. Stage it in
         // a separate range. A declaration cannot see its own binding.
-        if i<load32(12) { base = reserveFrame(t) }
-        p = p+1
+        if !j & (i<load32(12)) { base = reserveFrame(t) }
         while (j<n) & ok() {
             if j { p = need(p,end,44) }
             z = frameAddress(base+j*stride)
@@ -232,6 +286,7 @@ fn arrayValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                 p = recordValue(p,end,-1,element,-1)
                 z = commitArray(i,stride)
             } else {
+                if load8(863) { z = put(173) }
                 p = parse(p,end,44+49*(j+1==n))
                 z = memory69(54)
             }
@@ -263,6 +318,7 @@ fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32 {
         p = recordValue(p,end,-1,t,-1)
         z = commitArray(a,layoutBytes(t))
     } else {
+        if load8(863) { z = put(173) }
         p = parse(p,end,0)
         z = memory69(54)
     }
@@ -322,8 +378,10 @@ fn sliceOp(p:i32,end:i32,dst:i32) -> i32 {
     } else {
         z = emitLocal(dst)
         z = emitLocal(s+1)
+        if load8(863) { z = put(173) }
         z = emitLocal(i)
-        z = put(106)
+        if load8(863) { z = put(173) z = put(124) }
+        else { z = put(106) }
         z = put(45)
         z = put(0)
         z = rawOffset()
@@ -504,7 +562,7 @@ fn beginFor(p:i32,end:i32,top:i32) -> i32 {
         z = put(13)
         z = put(1)
         store8(959,a+1)
-        z = index69(32768+i)
+        z = index69(~i)
         while j<w {
             if j { store8(64+32*(i+j),32) }
             z = select68(j)
@@ -592,7 +650,10 @@ export fn statements(p:i32,end:i32) -> i32 {
                     done = 1
                 }
             }
-            if (k==12) | (k==13) { ignore = useRawMemory() p = writeMemory(stop,end,k) }
+            if (k==12) | (k==13) | (k==28) | (k==29) {
+                ignore = useRawMemory()
+                p = writeMemory(stop,end,k)
+            }
             else {
                 if k==19 {
                     p = beginFor(stop,end,top)
@@ -625,5 +686,3 @@ export fn statements(p:i32,end:i32) -> i32 {
     }
     return p
 }
-
-// The two fixed-width patches fit in three significant LEB groups.

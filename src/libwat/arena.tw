@@ -1,0 +1,58 @@
+// A wasm32 arena owns [a,end) in raw offsets. bias is the frame
+// partition in bytes (zero without frames). Keep the header private.
+fn below(x:i32,y:i32) -> i32 {
+    return (x^0x80000000)<(y^0x80000000)
+}
+
+fn ensureBytes(end:i32,bias:i32) -> i32 {
+    let pages = (((end+bias-1)>>16)&65535)+1
+    let ok = !below(end+bias,end)
+    if ok & (pages>memsize()) {
+        ok = memgrow(pages-memsize())!=-1
+    }
+    return ok
+}
+
+// Initialize once. Reset through rewind so stale handles stay invalid.
+fn arenaInit(a:i32,end:i32,bias:i32) -> i32 {
+    let ok = !(a&3) & !below(a+16,a) & !below(end,a+16) & !below(end+bias,end)
+    if ok { ok = ensureBytes(a+16,bias) }
+    if ok {
+        store32(a,a+16)
+        store32(a+4,end)
+        store32(a+8,1)
+        store32(a+12,bias)
+    }
+    return ok
+}
+
+fn arenaAlloc(a:i32,n:i32,align:i32) -> i32 {
+    let cursor = load32(a)
+    let p = (cursor+align-1)&(~(align-1))
+    let end = p+n
+    let ok = (align!=0) & !(align&(align-1)) & (n!=0)
+    ok = ok & !below(p,cursor) & !below(end,p) & !below(load32(a+4),end)
+    if ok { ok = ensureBytes(end,load32(a+12)) }
+    if ok { store32(a,end) }
+    else { p = -1 }
+    return p
+}
+
+fn arenaMark(a:i32) -> i32 { return load32(a) }
+fn arenaEpoch(a:i32) -> i32 { return load32(a+8) }
+
+// Rewinding invalidates all checked handles. Refuse epoch wraparound.
+fn arenaRewind(a:i32,mark:i32,epoch:i32) -> i32 {
+    let ok = (epoch==arenaEpoch(a)) & (epoch!=-1)
+    ok = ok & !below(mark,a+16) & !below(arenaMark(a),mark)
+    if ok {
+        store32(a,mark)
+        store32(a+8,epoch+1)
+    }
+    return ok
+}
+
+fn arenaLive(a:i32,p:i32,n:i32,epoch:i32) -> i32 {
+    return (arenaEpoch(a)==epoch) & !below(p,a+16) &
+           !below(p+n,p) & !below(arenaMark(a),p+n)
+}

@@ -5,12 +5,26 @@ const read = file => fs.readFileSync(path.join(__dirname,file));
 const units = {STREAM:'stream', LEX:'lexer', EXPR:'expressions', STMT:'statements', MODULE:'module'};
 const targets = ['i8086','x86_64','stream','dos','near','pack86','pack64','decode'];
 
-function filter(tool,input,option) {
+function filter(tool,input,option,capacity=65536) {
     const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(tool)).exports;
+    const out = Math.max(65536,4096+input.length);
+    const pages = Math.ceil((out+capacity)/65536);
+    if (pages>=32768) throw Error('Resident workspace exceeds signed byte offsets');
+    const current = memory.buffer.byteLength/65536;
+    if (pages>current) {
+        try { memory.grow(pages-current); }
+        catch { throw Error('Cannot reserve '+pages+' pages for this resident tool'); }
+    }
     const bytes = Buffer.from(memory.buffer);
-    if (input.length > 61440) throw Error('Resident input exceeds 61440 bytes');
-    [4096,65536,65536].forEach((v,i)=>bytes.writeUInt32LE(v,4*i));
-    if (option) {
+    [4096,out,capacity].forEach((v,i)=>bytes.writeUInt32LE(v,4*i));
+    if (option && typeof option==='object') {
+        const {min,max} = option;
+        if (!Number.isInteger(min) || !Number.isInteger(max) || min<2 || max<min || max>65536)
+            throw Error('Resident filters require at least two initial pages');
+        bytes.writeUInt32LE(0x4d454d,12);
+        bytes.writeUInt32LE(min,16);
+        bytes.writeUInt32LE(max,20);
+    } else if (option) {
         if (!['-Oz','-O2'].includes(option)) throw Error('Unknown optimization');
         bytes.writeUInt32LE(0x4f540000,12);
         bytes[36] = option.length;
@@ -18,8 +32,12 @@ function filter(tool,input,option) {
     }
     input.copy(bytes,4096);
     const n = run(input.length);
+    if (n===-15 && require('./memory').nativeMemory(tool).max>pages) {
+        const next = Math.min(capacity*2,32767*65536-out);
+        if (next>capacity) return filter(tool,input,option,next);
+    }
     if (n<0) throw Object.assign(Error('Filter error '+(-n)+' at byte '+bytes.readUInt32LE(24)),{status:-n});
-    return bytes.subarray(65536,65536+n);
+    return bytes.subarray(out,out+n);
 }
 
 function build() {

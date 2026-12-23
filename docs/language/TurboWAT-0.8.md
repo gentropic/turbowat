@@ -280,8 +280,13 @@ checked reference before promising identical code.
 
 ## 7. Storage and lifetimes
 
-**Implemented for closed modules.** An optional leading `frames` directive
-gives arrays and raw data separate pages. Private functions may call
+**Implemented.** Optional `memory MIN [MAX]` and `memory64 MIN [MAX]`
+select page counts. `memsize()` and `memgrow(delta)` expose the live size
+and fallible growth. See [memory and value calls](../design/MEMORY.md)
+for addressing, the explicit arena library and target constraints.
+
+**Implemented for closed modules.** An optional `frames [BYTES]` directive
+gives arrays and raw data separate regions. Private functions may call
 themselves. Arrays live until block exit, including across nested calls.
 See [frame ownership](../design/TYPES.md#frame-ownership) for the host
 layout, calling convention and current restrictions.

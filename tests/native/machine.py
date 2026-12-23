@@ -21,11 +21,12 @@ def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE,stack_trace=None
     # Nonadjacent page mappings. The gap has no valid physical memory.
     m=uc.Uc(uc.UC_ARCH_X86,uc.UC_MODE_16)
     code,stack,a,b=0x10000,0x20000,0x40000,0x70000
-    assert linear_limit in (PAGE//2, PAGE, 2*PAGE)
+    if linear_limit>2*PAGE:
+        b=a+PAGE
     for page in (code,stack): m.mem_map(page,PAGE)
     low_size=min(PAGE,linear_limit)
     m.mem_map(a,low_size)
-    if linear_limit>PAGE: m.mem_map(b,PAGE)
+    if linear_limit>PAGE: m.mem_map(b,linear_limit-PAGE)
     assert len(blob)<=PAGE
     # For full segments, stop at the harness RET instead of reserving an IP.
     stop=5 if len(blob)>=0xf000 else 0xf000
@@ -73,20 +74,27 @@ def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE,stack_trace=None
     if measure:
         print(' ',measure,'stack bytes below entry SP',stack+0xfffc-low[0])
     data=m.mem_read(a,low_size)
-    if linear_limit>PAGE: data+=m.mem_read(b,PAGE)
+    if linear_limit>PAGE: data+=m.mem_read(b,linear_limit-PAGE)
     return r,bytes(data)
 
-def run64(image, index, memory, *, limit=1000):
+def run64(image, index, memory, *, limit=1000, growth=None):
     """Call the trusted System V image with a synthetic return address."""
     cpu = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_64)
     code, stack, data = 0x10000, 0x20000, 0x40000
     stop = code + len(image)
+    if stop>=stack:
+        stack=(stop+4096)&~4095
+        data=stack+8192
     cpu.mem_map(code, (len(image)+4095)&~4095)
     cpu.mem_write(code, image)
     cpu.mem_map(stack, 4096)
     cpu.mem_write(stack + 4088, stop.to_bytes(8, 'little'))
-    cpu.mem_map(data, len(memory))
-    cpu.mem_write(data, memory)
+    if growth is not None:
+        cpu.mem_map(data-4096,4096)
+        cpu.mem_write(data-4,struct.pack('<I',growth))
+    if memory:
+        cpu.mem_map(data, len(memory))
+        cpu.mem_write(data, memory)
     cpu.reg_write(reg.UC_X86_REG_RSP, stack + 4088)
     cpu.reg_write(reg.UC_X86_REG_RDI, index)
     cpu.reg_write(reg.UC_X86_REG_RSI, data)

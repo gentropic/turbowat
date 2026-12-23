@@ -10,9 +10,11 @@ i32, byte views, named records and fixed arrays. Array identity includes
 element type and count. Checked layout separates local slots from byte
 sizes, field offsets and strides. [Frame ownership](docs/design/TYPES.md#frame-ownership)
 supports mixed memory and recursive private calls in closed modules.
-**Next up are cross-unit signatures and the calling convention.** Define
-how to pass and return structures by value and check imported types
-before enabling methods.
+[Memory and value calls](docs/design/MEMORY.md) covers configurable
+pages, growth, Memory64, checked arenas and an explicit Node/Wasm value ABI.
+**Next up are source-level record signatures.** Generate the interface
+from declarations, lower parameters and results automatically and bring
+the same checks to native links before enabling methods.
 
 Keep [Unladen WAT](docs/UNLADEN.md) running across all features. Track
 [resource limits](docs/LIMITS.md), spill strategies and actionable errors.

@@ -103,7 +103,12 @@ read62:
     jnz read62
     // Restore the body cursor. Partial output remains in its own buffer.
     mov dx,[written]
+    .ifdef segmented
+    mov cx,[written_hi]
+    call seek_body
+    .else
     call seek
+    .endif
     pop bx
     ret
 failed62:

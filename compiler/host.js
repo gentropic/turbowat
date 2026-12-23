@@ -1,3 +1,9 @@
+const {limits,validateOutput} = require('./memory');
+
+function lengthSlot(n) {
+    return Buffer.of(n|128,(n>>>7)|128,(n>>>14)|128,(n>>>21)|128,n>>>28);
+}
+
 function bind(wasm, names=['refill']) {
     let pos = 8;
     const chunks = [wasm.subarray(0,pos)];
@@ -11,8 +17,7 @@ function bind(wasm, names=['refill']) {
         return n;
     }
     function section(id, bytes) {
-        const n = bytes.length;
-        chunks.push(Buffer.from([id, n|128, (n>>7)|128, (n>>14)|128, 128, 0]),bytes);
+        chunks.push(Buffer.of(id),lengthSlot(bytes.length),bytes);
     }
     for (const id of [1,3,5,7,10]) {
         if (wasm[pos++]!==id) throw Error('Unexpected bootstrap section');
@@ -43,22 +48,30 @@ function bind(wasm, names=['refill']) {
 // Append a shared memory import without changing function indices.
 function share(wasm) {
     const parts = [wasm.subarray(0,8)];
+    const {start,end} = limits(wasm);
     let added = false;
     for (let p=8; p<wasm.length;) {
         const id = wasm[p];
-        if (wasm[p+3]!==128 || wasm[p+4]!==128 || wasm[p+5]!==0)
-            throw Error('Unexpected section size');
-        const n = (wasm[p+1]&127)+128*(wasm[p+2]&127);
+        let n = 0;
+        for (let i=0;i<5;i++) {
+            const b = wasm.readUInt8(p+1+i);
+            if ((b<128)!==(i===4)) throw Error('Unexpected section size');
+            n += (b&127)*2**(7*i);
+        }
         const next = p+6+n;
         if (id===2) {
-            const entry = Buffer.from('\x08platform\x06memory\x02\x01\x02\x02');
-            const size = n+entry.length;
-            if (wasm[p+6]>=127 || size>=16384) throw Error('import table overflow');
-            parts.push(Buffer.of(2,size|128,(size>>7)|128,128,128,0,wasm[p+6]+1),
-                       wasm.subarray(p+7,next),entry);
+            const entry = Buffer.concat([Buffer.from('\x08platform\x06memory\x02'),
+                wasm.subarray(start+7,end)]);
+            let first = p+6;
+            let count = wasm[first++];
+            if (count>=128) count = (count&127)+128*wasm[first++];
+            count++;
+            const encoded = count<128 ? Buffer.of(count) : Buffer.of(count|128,count>>>7);
+            parts.push(Buffer.of(2),lengthSlot(next-first+encoded.length+entry.length),
+                       encoded,wasm.subarray(first,next),entry);
             added = true;
         } else if (id===5) {
-            if (!added || !wasm.subarray(p+6,next).equals(Buffer.of(1,1,2,2)))
+            if (!added || p!==start || next!==end)
                 throw Error('Unexpected memory declaration');
         } else parts.push(wasm.subarray(p,next));
         p = next;
@@ -66,11 +79,16 @@ function share(wasm) {
     return Buffer.concat(parts);
 }
 
-function compile(input, modules, block=64) {
+function compile(input, modules, block=64, layout) {
     if (!Number.isInteger(block) || block<1 || block>176) throw Error('Invalid block');
-    const memory = new WebAssembly.Memory({initial:2,maximum:2});
+    const ranges = Object.values(modules).map(limits);
+    const initial = Math.max(...ranges.map(r=>r.min));
+    const maximum = Math.min(...ranges.map(r=>r.max));
+    if (ranges.some(r=>r.wide) || initial>maximum || initial*65536<2896+block)
+        throw Error('Incompatible compiler workspaces');
+    const memory = new WebAssembly.Memory({initial,maximum});
     const bytes = Buffer.from(memory.buffer);
-    const body = Buffer.alloc(65536);
+    let body = Buffer.alloc(4096);
     const prefix = [];
     let pos = 0, used = 0;
     function refill(n) {
@@ -88,7 +106,12 @@ function compile(input, modules, block=64) {
             if (b===-1) return bytes[-p];
             bytes[-p] = b;
         } else {
-            if (p<32 || p-32>used || p-32>=body.length) throw Error('Invalid patch');
+            if (p<32 || p-32>used) throw Error('Invalid patch');
+            if (p-32===body.length) {
+                const next = Buffer.alloc(body.length*2);
+                body.copy(next);
+                body = next;
+            }
             body[p-32] = b;
             used = Math.max(used,p-31);
         }
@@ -102,14 +125,15 @@ function compile(input, modules, block=64) {
     }
     bytes.writeUInt32LE(2896,0);
     bytes.writeUInt32LE(32,4);
-    bytes.writeUInt32LE(65535,8);
+    bytes.writeUInt32LE(0x7fffffff-32,8);
     bytes.writeUInt32LE(block,1296);
     let n = imports.MODULE.run(input.length);
     if (n<0) throw Object.assign(Error('Compiler error '+(-n)+' at byte '+bytes.readUInt32LE(24)),{status:-n});
     const tail = n-used-prefix.reduce((sum,b)=>sum+b.length,0);
     if (pos!==input.length || tail<0 || tail>1280) throw Error('Invalid output');
     const result = Buffer.concat([...prefix,bytes.subarray(32,32+tail),body.subarray(0,used)]);
-    if (!WebAssembly.validate(result)) throw Error('Invalid Wasm');
+    validateOutput(result);
+    if (layout) layout.rawOrigin = bytes.readUInt32LE(28);
     return result;
 }
 

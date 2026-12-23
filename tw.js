@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 const fs = require('node:fs');
+const {nativeMemory} = require('./compiler/memory');
 const path = require('node:path');
 const {build,backend,compile,filter,read,units,targets} = require('./compiler');
 
@@ -25,15 +26,20 @@ function main([command,file,...args]) {
         return;
     }
     if (command==='filter' && ['dos','linux'].includes(file) && args.length===3 && args[1]==='-o') {
-        const wasm = compile(fs.readFileSync(args[0]),modules);
+        const layout = {};
+        const wasm = compile(fs.readFileSync(args[0]),modules,64,layout);
+        if (layout.rawOrigin) throw Error('Resident filter headers require raw origin zero');
         const dos = file==='dos';
+        const limits = nativeMemory(wasm);
         const code = filter(backend(dos?'i8086':'x86_64',modules),wasm,dos?'-Oz':undefined);
-        const image = filter(backend(dos?'pack86':'pack64',modules),code);
+        const image = filter(backend(dos?'pack86':'pack64',modules),code,
+            limits.max===2 && limits.min===2 ? undefined : limits);
         return fs.writeFileSync(args[2],image,{mode:0o755});
     }
     if (command==='emit' && ['i8086','x86_64','dos'].includes(file) && args[0] && args[1]==='-o' &&
         (args.length===3 || (args.length===4 && file!=='x86_64'))) {
         const wasm = fs.readFileSync(args[0]);
+        nativeMemory(wasm);
         if (!WebAssembly.validate(wasm)) throw Error('Invalid Wasm');
         return fs.writeFileSync(args[2],filter(backend(file,modules),wasm,args[3]));
     }

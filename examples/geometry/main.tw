@@ -1,0 +1,8 @@
+memory 1
+import "geometry" "move" fn move(out:i32,src:i32,dx:i32) -> i32
+export fn run(n:i32) -> i32 {
+    store32(0,n)
+    store32(4,2)
+    let status = move(8,0,4)
+    return load32(0)+load32(8)+load32(12)
+}

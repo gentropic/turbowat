@@ -1,0 +1,12 @@
+memory 1 2
+struct Point { x:i32, y:i32 }
+
+// The linker gives us our own argument copy and an output destination.
+export fn move(out:i32,src:i32,dx:i32) -> i32 {
+    let p = Point { x:load32(src), y:load32(src+4) }
+    p.x = p.x+dx
+    store32(src,0)
+    store32(out,p.x)
+    store32(out+4,p.y)
+    return 0
+}

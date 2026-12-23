@@ -5,6 +5,8 @@ import json
 import struct
 import subprocess
 import pytest
+import unicorn as uc
+from unicorn import x86_const as reg
 
 from dos import build
 from machine import MASK, TRAP, ZERO, ROOT, xt, run64, host, js
@@ -63,6 +65,107 @@ def execute(tools,tmp_path,src,cases,*,bounds_trap=False):
         assert xt(dos,n,ZERO)==expected
         assert run64(linux,n,ZERO,limit=100000)==expected
     return dos
+
+
+@pytest.mark.parametrize('pages',[1,2,3])
+def test_declared_memory(tools,tmp_path,pages):
+    src = f'memory {pages} 5 '.encode()+program(
+        b'store32(n,42) let old=memgrow(0) return load32(n)+old+memsize()+memgrow(1)')
+    dos,linux = images(tools[0],compile_all(tools,tmp_path,src))
+    size = pages*65536
+    for addr in (size-4,size-3,0xffffffff):
+        valid = addr==size-4
+        assert xt(dos,addr,bytes(size),linear_limit=size)[0]==(41+2*pages if valid else TRAP)
+        assert run64(linux,addr,bytes(5*65536),growth=0)[0]==(42+3*pages if valid else TRAP)
+
+
+def test_growth(tools,tmp_path):
+    src = b'memory 1 4 '+program(
+        b'let old=memgrow(n) store32(131072,old) return load32(131072)+memsize()')
+    dos,linux = images(tools[0],compile_all(tools,tmp_path,src))
+    assert xt(dos,2,bytes(65536),linear_limit=65536)[0]==TRAP
+    for n,result in [(2,4),(3,5),(4,TRAP),(0xffffffff,TRAP)]:
+        assert run64(linux,n,bytes(4*65536),growth=0)[0]==result
+    assert run64(linux,2,bytes(4*65536),growth=2)[0]==2
+
+
+def test_dos_large_spool(tools,tmp_path):
+    body = b'let a:[1]i32=[] '+b'a[n]=n '*3100+b'return a[n]'
+    wasm = compile_all(tools,tmp_path,b'fn first(n:i32)->i32 { '+body+b' } '+program(b'return first(n)'))
+    assert len(wasm)>65536
+
+
+@pytest.mark.parametrize('decl',[b'memory 65536 ',b'memory64 1 65537 ',b'memory64 1 2147483647 '])
+def test_dos_large_target(tools,tmp_path,decl):
+    compile_all(tools,tmp_path,decl+program(b'return memsize()'))
+
+
+def test_dos_filter_extended_memory(tmp_path):
+    src = tmp_path/'more.tw'
+    src.write_bytes(b'memory 4 8 '+program(
+        b'store8(65536,load8(262143)+memsize()) store8(131072,38) '
+        b'store8(65537,load8(131072)+load8(65536)) return 2'))
+    dest = tmp_path/'more.exe'
+    subprocess.run(['node',ROOT/'tw.js','filter','dos',src,'-o',dest],check=True)
+    exe = dest.read_bytes()
+    reserve,_,ss,sp = struct.unpack_from('<4H',exe,10)
+    cpu = uc.Uc(uc.UC_ARCH_X86,uc.UC_MODE_16)
+    base = 0x10000
+    size = len(exe)-32+16*reserve
+    cpu.mem_map(base-4096,(size+8191)&~4095)
+    cpu.mem_write(base,exe[32:]+bytes([0xaa])*(reserve*16))
+    for r,v in [(reg.UC_X86_REG_CS,base>>4),(reg.UC_X86_REG_DS,(base>>4)-16),
+                (reg.UC_X86_REG_SS,(base>>4)+ss),(reg.UC_X86_REG_SP,sp)]:
+        cpu.reg_write(r,v)
+    output = bytearray()
+    def interrupt(m,num,_):
+        assert num==0x21
+        ax = m.reg_read(reg.UC_X86_REG_AX)
+        if ax==0x4c00:
+            m.emu_stop()
+            return
+        assert ax>>8 in (0x3f,0x40)
+        n = 0
+        if ax>>8==0x40:
+            n = m.reg_read(reg.UC_X86_REG_CX)
+            output.extend(m.mem_read((m.reg_read(reg.UC_X86_REG_DS)<<4)+m.reg_read(reg.UC_X86_REG_DX),n))
+        m.reg_write(reg.UC_X86_REG_AX,n)
+        m.reg_write(reg.UC_X86_REG_EFLAGS,m.reg_read(reg.UC_X86_REG_EFLAGS)&~1)
+    cpu.hook_add(uc.UC_HOOK_INTR,interrupt)
+    cpu.emu_start(base,base+size,count=300000)
+    assert output==bytes([4,42])
+
+
+def test_large_array(tools,tmp_path):
+    src = b'memory 3 '+program(b'let a:[40000]i32=[] a[39999]=42 return a[n]')
+    dos,linux = images(tools[0],compile_all(tools,tmp_path,src))
+    mem = bytes(3*65536)
+    assert xt(dos,39999,mem,linear_limit=len(mem))[0]==42
+    assert run64(linux,39999,mem,limit=2000000)[0]==42
+
+
+def test_arena_native(tools,tmp_path):
+    src = b'memory 1 3 frames 1024\n'+(ROOT/'src/libwat/arena.tw').read_bytes()+program(
+        b'let ok=arenaInit(0,190000,1024) let e=arenaEpoch(0) let m=arenaMark(0) '
+        b'let p=arenaAlloc(0,4,4) ok=ok & arenaRewind(0,m,e) '
+        b'let q=arenaAlloc(0,4,4) ok=ok & (p==q) & !arenaLive(0,p,4,e) '
+        b'let big=arenaAlloc(0,n,64) return ok+big')
+    dos,linux = images(tools[0],compile_all(tools,tmp_path,src))
+    for n,result in [(20,65),(70000,0)]:
+        assert xt(dos,n,bytes(65536),linear_limit=65536)[0]==result
+        assert run64(linux,n,bytes(3*65536),growth=0,limit=100000)[0]==65
+
+
+def test_large_native_calls(tools,tmp_path):
+    src = tmp_path/'big.tw'
+    src.write_bytes(b'fn big(n:i32)->i32 {'+b'n=n+1 '*12000+b'return n} '+
+                    b'fn plus(n:i32)->i32 { return n+1 } '+program(b'return plus(n)'))
+    dest = tmp_path/'big.elf'
+    subprocess.run(['node',ROOT/'tw.js','filter','linux',src,'-o',dest],check=True)
+    image = dest.read_bytes()
+    data = struct.unpack_from('<Q',image,136)[0]
+    assert data>=0x400000+len(image)>0x420000
+    assert run64(image[404:],41,ZERO)[0]==42
 
 
 def test_recursive_frames(tools,tmp_path):

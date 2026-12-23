@@ -1,5 +1,6 @@
 // E32. Wasm to 8086. Modes 0..2 match back.c. Mode 3 optimizes for speed.
 // Standalone E07 reader: first error wins, subranges cannot cross their parent.
+memory 2 65536
 fn ok() -> i32 { return !load32(16) }
 
 fn fail(code:i32) -> i32 {
@@ -140,8 +141,10 @@ fn header(end:i32) -> i32 {
     z = nextSection(5,end)
     z = requireCount(1)
     z = expect(1)
-    z = requireCount(2)
-    z = requireCount(2)
+    // The host supplies the initial extent. Real mode has 16 pages
+    // in total and code and stack need space outside linear memory.
+    store32(28,bounded(15))
+    z = check(bounded(65536)<load32(28),7)
     z = nextSection(7,end)
     z = requireCount(2)
     i = 0
@@ -366,10 +369,33 @@ fn byteAccess(wr:i32,hot:i32,imm:i32,x:i32) -> i32 {
 fn access(wide:i32,wr:i32,offset:i32) -> i32 {
     let z = 0
     const mov = 0x8a-2*wr
+    const pages = load32(28)
     // Address DX:BX, value CX:AX. Catch carry before selecting a page.
     if wr { z = pair(0x5859) }
     z = pair(0x5b5a)
     z = addOffset(offset)
+    if pages!=2 {
+        // Guard the high word and the last possible straddling access.
+        z = pair(0x83fa)
+        z = put(pages)
+        z = pair(0x7201)
+        z = put(0xcc)
+        if wide {
+            z = pair(0x83fa)
+            z = put(pages-1)
+            z = pair(0x7507)
+            z = four(0x81fbfcff)
+            z = pair(0x7601)
+            z = put(0xcc)
+        }
+        // Contiguous memory: normalize DX:BX to DS:low_nibble.
+        z = four(0x1e5157b1)
+        z = four(0x04d3ca89)
+        z = four(0xdfd3ef83)
+        z = four(0xe30f01d7)
+        z = four(0x8cda01fa)
+        z = four(0x8eda5f59)
+    } else {
     // Save DS. Page 1 ends at FFFC for a four-byte access.
     z = four(0x1e09d274)
     z = put(8+7*wide)
@@ -381,6 +407,7 @@ fn access(wide:i32,wr:i32,offset:i32) -> i32 {
         z = put(0xcc)
     }
     z = pair(0x061f)
+    }
     if !wr { z = four(0x31c031c9) }
     z = put(mov)
     z = put(7)
@@ -407,7 +434,8 @@ fn operation(op:i32,dense:i32) -> i32 {
     let z = 0
     if op<70 {
         z = bounded(2*wide)
-        offset = bounded(131071-3*wide)
+        offset = leb(0)
+        if (offset<0) | (offset>=load32(28)*65536) { z = put(0xcc) offset = 0 }
     }
     dense = dense & !offset
     if dense {
@@ -633,6 +661,7 @@ fn body(f:i32,mode:i32) -> i32 {
             d = -4*(d+(d>=0))
         }
         if op==65 { value = leb(1) }
+        if op==63 { z = expect(0) value = load32(28) op = 65 }
         // State 1 can feed a fast ADD/SUB. States 2 and 3 track increments.
         if state {
             if !(((state==1) & (((op==65) & (value==1)) | (fast & ((op&-2)==106)))) |
@@ -677,12 +706,23 @@ fn body(f:i32,mode:i32) -> i32 {
         if op==69 { pending = read() }
         if (op!=4) & (pending!=13) {
             if hot>1 { hot = materialize(hot) }
-            if hot & ((op==16) | isWide(op) | (op==69)) {
+            if hot & ((op==16) | isWide(op) | (op==69) | (op==64)) {
                 z = pair(0x5250)
                 hot = 0
             }
         }
-        if (op<=16) | (pending==13) {
+        if op==64 {
+            // Fixed backing. Grow by zero returns the current size.
+            z = expect(0)
+            z = checkStack(!sp)
+            z = four(0x585a09d0)
+            z = put(0xb8)
+            z = word(load32(28))
+            z = four(0xba000074)
+            z = put(4)
+            z = four(0xb8ffff99)
+            z = pair(0x5250)
+        } else { if (op<=16) | (pending==13) {
             if !op {
                 if !level | sp { z = fail(10) }
                 z = expect(11)
@@ -805,6 +845,7 @@ fn body(f:i32,mode:i32) -> i32 {
                 }
             }
         }
+        }
         z = checkStack(sp>64)
         if sp>load32(32) { store32(32,sp) }
     }
@@ -848,7 +889,7 @@ export fn run(n:i32) -> i32 {
     const out = load32(4)
     const cap = load32(8)
     const end = src+n
-    const mode = options()
+    let mode = options()
     const floor = 1051+156*(mode==2)
     let i = 1051
     let count = 0
@@ -861,8 +902,9 @@ export fn run(n:i32) -> i32 {
     store32(28,0)
     store32(32,0)
     // BEGIN resident layout
-    if (src<floor) | (n<0) | (n>131072-src) |
-       (out<floor) | (cap<0) | (cap>65536) | (cap>131072-out) |
+    const room = memsize()*65536
+    if (src<floor) | (n<0) | (n>room-src) |
+       (out<floor) | (cap<0) | (cap>65536) | (cap>room-out) |
        ((src<out+cap) & (out<end)) { z = fail(1) }
     // END resident layout
     z = check(mode<0,13)
@@ -872,6 +914,7 @@ export fn run(n:i32) -> i32 {
             i = i+4
         }
         count = header(end)
+        if (mode==3) & (load32(28)!=2) { mode = 0 }
         // Push DX:AX, call the final function, return to the host.
         z = four(0x5250e800)
         z = pair(0x00c3)

@@ -1,6 +1,7 @@
 // Wrap one trusted near-call filter in the command-tail DOS adapter (src/adapters/twc.s).
 // Little-endian instruction bytes. Only ADD AX,pages depends on image size.
 
+memory 2 65536
 // Share the six address calculations for each 24-byte chunk.
 fn chunk(p:i32,a:i32,b:i32,c:i32,d:i32,e:i32,f:i32) -> i32 {
     store32(p,a)
@@ -16,23 +17,26 @@ export fn run(n:i32) -> i32 {
     const src = load32(0)
     const out = load32(4)
     const cap = load32(8)
-    const size = (218+n+15) & -16
+    const extra = (load32(16)-2)*(load32(12)==0x4d454d)
+    const reserve = 0x2400+4096*extra
+    const size = (218+n+36*(extra>0)+15) & -16
     const pages = (size-32) >> 4
     let p = 0
     let i = 0
     let result = size
     // BEGIN resident layout
-    if (src<12) | (n<1) | (n>131072-src) |
-       (out<12) | (cap<0) | (cap>65536) | (cap>131072-out) |
+    const room = memsize()*65536
+    if (src<12) | (n<1) | (n>room-src) |
+       (out<12) | (cap<0) | (cap>65536) | (cap>room-out) |
        ((src<out+cap) & (out<src+n)) {
         // END resident layout
         result = -1
     } else {
-        if size>cap { result = -2 }
+        if (size>cap) | (extra<0) | (extra>13) | (pages+reserve>=65536) { result = -2 }
         else {
-            // MZ header. Two paragraphs, 128 KiB of data and 16 KiB of stack.
-            p = chunk(out,0x5a4d | ((size & 511)*65536),(size+511) >> 9,0x24000002,
-                      0x2400 | ((pages+0x2000)*65536),0x4000,0)
+            // MZ header. The resident filter ABI needs two pages plus stack.
+            p = chunk(out,0x5a4d | ((size & 511)*65536),(size+511) >> 9,2 | (reserve*65536),
+                      reserve | ((pages+reserve-1024)*65536),0x4000,0)
             // Finish the header. Clear both pages, set up stdin and read.
             p = chunk(p,28,0,0x05c88cfc,
                       0xd88e0000 | pages,0xc031c08e,0x00b9ff31)
@@ -56,6 +60,16 @@ export fn run(n:i32) -> i32 {
             store8(p,0x54)
             store8(p+1,0x4f)
             p = p+2
+            if extra {
+                // Preserve AX, DX and ES. Starting at DS+2000h, clear
+                // 32768 words per segment, advancing ES by 1000h.
+                p = chunk(p,0x8c065250,0x200005d8,0x8e0000ba+extra*256,
+                          0xc03150c0,0x00b9ff31,0x58abf380)
+                store32(p,0x4a100005)
+                store32(p+4,0x5a07ed75)
+                store32(p+8,0x90909058)
+                p = p+12
+            }
             // BEGIN resident copy
             while i<n {
                 store8(p,load8(src+i))

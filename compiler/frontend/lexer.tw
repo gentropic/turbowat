@@ -164,12 +164,20 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             if (lo==0x75727473) & (hi==0x7463) { k = 18 } // struct
             // Only the initial module probe treats frames as a directive.
             if (load8(919)==255) & (lo==0x6d617266) & (hi==0x7365) { k = 21 }
+            if (load8(919)==255) & (lo==0x6f6d656d) & (hi==0x7972) { k = 22 } // memory
+            if (load8(919)==255) & (lo==0x6f6d656d) & (hi==0x34367972) { k = 25 } // memory64
+            if lo==0x736d656d { if hi==0x657a69 { k = 23 } } // memsize
+            if lo==0x676d656d { if hi==0x776f72 { k = 24 } } // memgrow
             if (lo==0x736e6f63) & (hi==0x74) { k = 2 } // const
             if (lo==0x6c696877) & (hi==0x65) { k = 4 } // while
             if (lo==0x75746572) & (hi==0x6e72) { k = 6 } // return
             if (lo==0x6f707865) & (hi==0x7472) { k = 9 } // export
             if (lo==0x64616f6c) & (hi==0x38) { k = 10 } // load8
             if (lo==0x64616f6c) & (hi==0x3233) { k = 11 } // load32
+            if (lo==0x64616f6c) & (hi==0x7038) { k = 26 } // load8p
+            if (lo==0x64616f6c) & (hi==0x703233) { k = 27 } // load32p
+            if (lo==0x726f7473) & (hi==0x703865) { k = 28 } // store8p
+            if (lo==0x726f7473) & (hi==0x70323365) { k = 29 } // store32p
             if (lo==0x726f7473) & (hi==0x3865) { k = 12 } // store8
             if (lo==0x726f7473) & (hi==0x323365) { k = 13 } // store32
             if (lo==0x6f706d69) & (hi==0x7472) { k = 14 } // import
@@ -214,7 +222,7 @@ export fn arrayCount(t:i32) -> i32 { return t>>5 }
 
 export fn arrayType(element:i32,n:i32) -> i32 {
     let z = 0
-    if (n<1) | (n>32768) { z = fail(25) }
+    if n<1 { z = fail(25) }
     if (element!=0) & ((element<3) | (element>=load8(930))) { z = fail(24) }
     return 32*n+element
 }
@@ -281,8 +289,8 @@ export fn layoutBytes(t:i32) -> i32 {
     if isArray(t) {
         count = arrayCount(t)
         stride = arrayStride(t)
-        // Check the factors first. The maximum product is 3145728.
-        if (count>32768) | (stride<4) | (stride>96) | (stride&3) { z = fail(27) }
+        // A 26-bit count times at most 24 words fits signed i32.
+        if (count*(stride>>2)>536870911) | (stride<4) | (stride>96) | (stride&3) { z = fail(27) }
         else { size = count*stride }
     } else { size = flatBytes(t) }
     return size
@@ -404,13 +412,13 @@ export fn frameAddress(offset:i32) -> i32 {
 // Use Wasm's checked memory immediate, so an unsigned address cannot
 // wrap back into the array page. The alignment byte is already emitted.
 export fn rawOffset() -> i32 {
+    let offset = load32(8)
     let z = 0
-    if load8(919) {
-        z = put(128)
-        z = put(128)
-        z = put(4)
-    } else { z = put(0) }
-    return z
+    while offset>=128 {
+        z = put(offset|128)
+        offset = offset>>7
+    }
+    return put(offset)
 }
 
 // Bytes 920..923 hold the live extent. Legacy modules use a negative
@@ -428,9 +436,10 @@ export fn reserveFrame(t:i32) -> i32 {
     const p = load32(920)
     const bytes = layoutBytes(t)
     const base = load8(919)
-    let limit = 131072
+    let limit = 2147483647
     let z = 0
-    if base { limit = 65536 }
+    if load32(28)<32768 { limit = load32(28)*65536 }
+    if base { limit = load32(8) }
     if p<0 { z = fail(26) }
     else {
         if (bytes<4) | ((p|bytes)&3) | (bytes>limit-p) { z = fail(27) }
@@ -477,16 +486,17 @@ export fn set68(i:i32) -> i32 {
 }
 
 export fn memory69(op:i32) -> i32 {
-    let z = put(op)
+    let z = 0
+    if (op==40) & load8(863) { z = put(173) }
+    z = put(op)
     z = put(2)
     return put(0)
 }
 
-// The low 15 bits hold an element number or a local number.
-// A set high bit denotes an already checked, dynamic subscript.
+// The driver keeps out in a local after validation. Borrow its header
+// word for an index. Negative values encode checked local subscripts.
 export fn index69(n:i32) -> i32 {
-    store8(931,n)
-    store8(932,n>>8)
+    store32(4,n)
     return 0
 }
 
@@ -496,14 +506,14 @@ export fn number68(p:i32,end:i32) -> i32 {
     if !digit(peek(p,end)) { z = fail(25) }
     while digit(peek(p,end)) & ok() {
         n = n*10+peek(p,end)-48
-        if n>32768 { z = fail(25) }
+        if n>67108863 { z = fail(25) }
         p = p+1
     }
     z = index69(n)
     return p
 }
 
-export fn position69() -> i32 { return load8(931)+256*load8(932) }
+export fn position69() -> i32 { return load32(4) }
 
 export fn address69(leaf:i32) -> i32 {
     const a = load8(959)-1
@@ -511,9 +521,9 @@ export fn address69(leaf:i32) -> i32 {
     const stride = arrayStride(localType(a))
     const base = arrayBase(a)+4*leaf
     let z = 0
-    if k<32768 { z = frameAddress(base+k*stride) }
+    if k>=0 { z = frameAddress(base+k*stride) }
     else {
-        z = emitLocal(k-32768)
+        z = emitLocal(~k)
         z = small68(stride)
         z = put(108)
         z = frameAddress(base)
@@ -561,7 +571,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                 q = word(p,end)
                 k = lookup(p,q)
                 if (k<0) | (localType(k)>1) { z = fail(24) }
-                z = index69(32768+k)
+                z = index69(~k)
                 z = emitLocal(k)
                 z = small68(n)
                 z = guard54()
