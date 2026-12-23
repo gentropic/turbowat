@@ -6,6 +6,8 @@ TurboWAT is an experimental systems language and compiler suite built around tha
 
 **The baseline DOS toolchain can rebuild itself.** On an emulated IBM XT with a single 360 KiB floppy, TurboWAT rebuilt its compiler, 8086 emitter and DOS packager from source. All three executables matched byte for byte. The rebuilt tools then packaged the packager again and compiled a working program. [Three-mode XT comparison](docs/experiments/E14.md) · [What works today](docs/HANDOFF.md) · [Where this is going](ROADMAP.md)
 
+[The E50 recovery rehearsal](docs/experiments/E50.md) took this further. Starting with two seed programs and fixed loaders, an emulated 48 KiB IBM PC running DOS 2 rebuilt the expanded DOS tools and cross-compiled six Linux x86-64 executables. The recovered Linux compiler reproduced all eight Wasm modules from its work disk.
+
 ## Try it offline
 
 Open [the compiler](web/TurboWAT-E05.html) from a local checkout. Choose **Rebuild compiler** to compile the embedded source twice and compare each generation with the original. Edit a program, run it and save the resulting Wasm.

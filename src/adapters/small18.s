@@ -139,6 +139,9 @@ loaded:
     .else
     mov word ptr [8],65535
     .endif
+    .ifdef elf_profile
+    mov word ptr [24],elf_profile
+    .endif
     mov word ptr [slot],block
     mov word ptr [handle],1
     .if tool==69

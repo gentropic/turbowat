@@ -1,0 +1,38 @@
+// E50. The DOS loader chooses the adapter at offset 24. The adapter
+// sets offset 20 to the signed displacement of a private refill stub,
+// or zero when the filter needs no file services.
+export fn run(n:i32) -> i32 {
+    const out = load32(4)
+    let p = 0
+    let i = 0
+    let size = 0
+    let z = 0
+    if streamLayout(n) | (out!=548) | (load32(24)<0) | (load32(24)>4) {
+        size = -1
+    } else {
+        store32(20,0)
+        p = adapter(out+232)
+        size = p-out+n
+        if (n<17) | (size>load32(8)) | (size<0) { size = -2 }
+        else {
+            z = header(out,size)
+            while out+i<p {
+                z = write(out+i,load8(out+i))
+                i = i+1
+            }
+            i = copyImage(p,n)
+            if i { size = -i }
+            else {
+                if load32(20) {
+                    z = write(p+12,0xe9)
+                    i = 0
+                    while i<4 {
+                        z = write(p+13+i,load8(20+i))
+                        i = i+1
+                    }
+                }
+            }
+        }
+    }
+    return size
+}

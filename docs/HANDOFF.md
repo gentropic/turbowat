@@ -1,6 +1,8 @@
-# Where things stand after E49
+# Where things stand after E50
 
-[E49](experiments/E49.md) adds incremental MKWAT on DOS and Linux. Run `uv run --locked python tools/build49.py`. Regenerate the batch or shell script for each build. Clear generated .C49 snapshots after changing compilers. Next on the [roadmap](../ROADMAP.md#development-plan) is E50, the 48 KiB recovery rehearsal.
+[E50](experiments/E50.md) rehearses DOS recovery and Linux cross-compilation on a 48 KiB DOS 2 PC. Run `uv run --locked python tools/build50.py` to stage the two disk pairs. Keep their B disks separate. Use the verification scripts on the extracted programs, and keep the host references off the guest disks.
+
+[E49](experiments/E49.md) adds incremental MKWAT on DOS and Linux. Run `uv run --locked python tools/build49.py`. Regenerate the batch or shell script for each build. Clear generated .C49 snapshots after changing compilers.
 
 [E48](experiments/E48.md) selects precompiled Wasm library members on DOS and Linux. Run `uv run --locked python tools/build48.py`. E48 MKWAT invokes AWS before AWL. The last project entry is the application. Keep library members in the working directory.
 

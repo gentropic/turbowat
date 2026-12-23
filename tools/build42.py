@@ -16,10 +16,7 @@ def source(tool,profile='files42'):
         "process.stdout.write(require('./tools/"+profile+"')."+tool+")"],cwd=ROOT)
 
 
-def linux_image(folder,raw,*,large=False,objects=True,incremental=False):
-    # Bind only the first private function. Keep the E24 ELF layout.
-    if objects and raw[12:17]!=bytes.fromhex('554889e548'):
-        raise ValueError('unexpected Linux refill entry')
+def linux_adapter(*,large=False,objects=True,incremental=False):
     with TemporaryDirectory() as wd:
         flags = ['--defsym','objects=1'] if objects else []
         if incremental:
@@ -30,7 +27,14 @@ def linux_image(folder,raw,*,large=False,objects=True,incremental=False):
             flags.extend(['--defsym','large=1','-I',ROOT/'src/adapters'])
         cmd([binutil('as'),'--64',*flags,ROOT/'src/adapters/filter64.s','-o','host.o'],wd)
         cmd([binutil('ld'),'-m','elf_x86_64','--oformat','binary','-Ttext','0','host.o','-o','host.bin'],wd)
-        host = (Path(wd)/'host.bin').read_bytes()
+        return (Path(wd)/'host.bin').read_bytes()
+
+
+def linux_image(folder,raw,*,large=False,objects=True,incremental=False):
+    # Bind only the first private function. Keep the E24 ELF layout.
+    if objects and raw[12:17]!=bytes.fromhex('554889e548'):
+        raise ValueError('unexpected Linux refill entry')
+    host = linux_adapter(large=large,objects=objects,incremental=incremental)
     if objects:
         adapter, displacement = host[:-4],host[-4:]
         image = adapter+raw[:12]+b'\xe9'+displacement+raw[17:]

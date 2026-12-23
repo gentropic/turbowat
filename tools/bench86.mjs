@@ -21,6 +21,7 @@ const args = order==='args' || order==='args-run';
 const tag = order==='tag' || order==='tag-run';
 const imports = tag || args || order==='imports' || order==='imports-run';
 const input = imports || ['read','read-run','keys','menu'].includes(order);
+const recovery = order==='recover' ? 'dos' : order==='recover64' ? 'linux' : '';
 const incremental = ['incremental','incremental-run'].includes(order);
 const library = incremental || ['library','library-run'].includes(order);
 const segmented = library || ['segments','segments-run'].includes(order);
@@ -30,7 +31,7 @@ const named = packed || ['exports','exports-run'].includes(order);
 const direct = named || ['files','files-run','files-big'].includes(order);
 const link = direct || order==='link' || order==='link-run' || order==='link-big';
 const app = link || input || order==='write' || order==='write-run';
-const dual = app || order==='dual';
+const dual = recovery || app || order==='dual';
 const tight = dual || cross || order==='dos2-17';
 const dos2 = speed || tight || order==='dos2' || order==='probe2';
 const probe = order==='probe' || order==='probe2';
@@ -44,7 +45,7 @@ const valid = small ? (machine==='xt' || (machine==='pc' && dos2)) && Number.isI
     : emit ? variant==='emit'
     : /^(CD|DC|C|D)$/.test(order) && ['timed','stock'].includes(variant);
 if ((speed && (machine!=='xt' || ram!==640)) || extra.length || !['xt','386','pc'].includes(machine) || (machine==='pc' && !dos2) || !valid) {
-    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
+    throw Error('usage: node tools/bench86.mjs xt|386|pc [speed[-reverse|-calls] 640 | bounds[-reverse] 640 | linux64 KiB | write[-run] KiB | read[-run] KiB | keys KiB | menu KiB | imports[-run] KiB | args[-run] KiB | tag[-run] KiB | link[-run|-big] KiB | files[-run|-big] KiB | exports[-run] KiB | packed[-run] KiB | indices[-run] KiB | segments[-run] KiB | library[-run] KiB | incremental[-run] KiB | recover|recover64 KiB | dual KiB | dos2 KiB | dos2-17 KiB | probe2 KiB | small KiB | probe KiB | bootstrap [-O0|-Os|-Oz] | calls | emit | CD|DC|C|D [timed|stock]]');
 }
 const xt = machine !== '386';
 const timed = variant === 'timed';
@@ -113,6 +114,22 @@ if (small) {
         for (const {stem} of reverse ? [...cases].reverse() : cases) {
             files.push({name:stem+'.COM',data:read(bench+stem+'.COM')});
             batch.push(stem+' >'+stem+'.DAT','if errorlevel 1 goto fail');
+        }
+    } else if (recovery) {
+        const dir = 'build/e50/'+recovery+'/';
+        const manifest = JSON.parse(read(dir+'files.json'));
+        for (const name of manifest.A) files.push({name,data:read(dir+'A/'+name)});
+        for (const name of manifest.B) {
+            if (!/\.(TW|LST)$/.test(name)) throw Error('Unexpected work disk input '+name);
+            work.push({name,data:read(dir+'B/'+name)});
+        }
+        for (const name of manifest.ref) outputs.push([name,dir+'ref/'+name]);
+        for (const line of read(dir+'A/RECOVER.BAT').toString('ascii').split('\r\n')) {
+            if (line==='echo Recovery complete') break;
+            if (line==='BUILD.BAT') {
+                work.push({name:'TAIL.BAT',data:Buffer.from('IF NOT EXIST APP.EXE GOTO BAD\r\nA:TICK >B:END.TIM\r\nGOTO FIN\r\n:BAD\r\nA:TICK >B:FAIL.TIM\r\n:FIN\r\n')});
+                batch.push('COPY /B BUILD.BAT+TAIL.BAT GO.BAT','if errorlevel 1 goto fail','GO.BAT');
+            } else batch.push(line.replace(/^rem tick /,'TICK '));
         }
     } else if (cross) {
         // Only sources, DOS loaders and the original 8086 compiler and emitter go on disk.
@@ -373,7 +390,7 @@ const box = spawn(process.env.BOX86, ['-P',vm,'-L',path.join(vm,'log.txt')],{std
 console.log(machine,variant,order,vm,'PID',box.pid);
 const stop = () => { if (box.exitCode===null && !box.killed) box.kill(); };
 process.once('SIGINT',stop);
-const runs = link ? 6 : imports ? 5 : app ? 2 : small ? (probe?0:8) : bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
+const runs = recovery ? 25 : link ? 6 : imports ? 5 : app ? 2 : small ? (probe?0:8) : bootstrap ? 4 : calls ? 2 : emit ? 1 : order.length;
 const deadline = Date.now() + (xt ? 100000+190000*runs : 30000+35000*runs);
 if (bootstrap || small) console.log('Initial data bytes',allocation(floppy));
 let times = '';
@@ -460,7 +477,7 @@ if (speed) {
     }
     fs.writeFileSync(path.join(root,bench,machine+(reverse?'-reverse':'')+'.json'),JSON.stringify(cases,null,2)+'\n');
 } else if (bootstrap || (small && !probe)) {
-    const points = incremental ? ['READY','COLD','END'] : app ? ['READY','END'] : cross ? ['READY','NEWE','NEWP','UPPER','TWC','TWE64','TWP64','END']
+    const points = recovery ? stamps.slice(1,-1) : incremental ? ['READY','COLD','END'] : app ? ['READY','END'] : cross ? ['READY','NEWE','NEWP','UPPER','TWC','TWE64','TWP64','END']
                          : [small?'READY':'BOOT','NEWC','NEWE','NEWP','END'];
     for (const [i,point] of points.entries()) {
         if (!i) continue;
@@ -476,7 +493,12 @@ if (speed) {
         console.log('Verified guest files',dir);
     }
     const total = ticks.END-ticks[points[0]];
-    if (small && !app) console.log(cross?'Cross-tool build seconds':'Raw tool rebuild seconds', ((ticks.NEWP-ticks.READY)/18.2065).toFixed(2));
+    if (recovery) {
+        const dir = fs.mkdtempSync(path.join(root,'build/e50/'+recovery+'/verified-'));
+        for (const [name] of outputs) fs.writeFileSync(path.join(dir,name),file(result,name));
+        console.log('Verified guest files',dir);
+    }
+    if (small && !app && !recovery) console.log(cross?'Cross-tool build seconds':'Raw tool rebuild seconds', ((ticks.NEWP-ticks.READY)/18.2065).toFixed(2));
     console.log(variant,'batch',total,'ticks', (total/18.2065).toFixed(2),'s');
 }
 const expected = read('bootstrap/module.wasm');

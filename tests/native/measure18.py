@@ -19,14 +19,14 @@ PAGE = 4096
 
 
 def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trace=False,
-           dos=6, fail_create=False, application=False):
+           dos=6, fail_create=False, application=False, code_bytes=None):
     """The DOS shim supplies files only. The 8086 adapter does all buffering."""
     header = struct.unpack_from('<14H', exe)
     host = exe[32:]
     reserve = header[5]*16
     assert header[5] == header[6] and header[8] == STACK
     assert header[7]*16+STACK == len(host)+reserve
-    capacity = TOOLS[key][3]*1024
+    capacity = code_bytes if code_bytes is not None else TOOLS[key][3]*1024
     budget = reserve-capacity-STACK
     assert budget in ((3072,) if application else (4096,8192,16384,32768,65536))
     code = DATA-capacity-len(host)

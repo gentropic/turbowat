@@ -15,7 +15,7 @@ STACK = 1024
 
 def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False,
            application_tools=False, objects=False, named=False, packed=False, wide=False,
-           segmented=False, incremental=False):
+           segmented=False, incremental=False, elf_profile=None):
     imports = application_tools and tool == 'C'
     if imports:
         if small_code or budget != 3:
@@ -57,6 +57,11 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
                 raise ValueError('E47 requires a named AWL or AWP loader')
             opts.extend(['--defsym','segmented=1'])
             code_bytes = 17408 if objects else 8192
+        if elf_profile is not None:
+            if tool!='P' or budget!=4 or application_tools or elf_profile not in range(5):
+                raise ValueError('E50 requires a cross-packager profile')
+            opts.extend(['--defsym',f'elf_profile={elf_profile}'])
+            code_bytes = 8192
         if imports:
             opts.extend(['--defsym', 'imports=1'])
         if application_tools:
