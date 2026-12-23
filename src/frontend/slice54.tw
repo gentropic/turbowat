@@ -1,0 +1,77 @@
+// E54. A view local holds a validated count. All views use E53's
+// fixed live allocation at 65534. Validate each binding and replacement.
+fn guard54() -> i32 {
+    let z = put(73)
+    z = put(4)
+    z = put(64)
+    z = put(5)
+    z = put(0)
+    return put(11)
+}
+
+fn checkView(s:i32) -> i32 {
+    let z = put(32)
+    z = put(s)
+    z = put(65)
+    z = put(131)
+    z = put(128)
+    z = put(4) // i32.const 65539
+    return guard54()
+}
+
+// One fact for the current straight-line path. 255 means unknown.
+fn changed(i:i32) -> i32 {
+    if (load8(928)==i) | (load8(929)==i) { store8(928,255) }
+    return 0
+}
+
+// scan i,s opens a loop. dst += s[i] reads one byte at statement depth.
+fn sliceOp(p:i32,end:i32,dst:i32) -> i32 {
+    let q = 0
+    let i = 0
+    let s = 0
+    let z = 0
+    p = skip(p,end)
+    q = word(p,end)
+    i = lookup(p,q)
+    if dst<0 { p = need(q,end,44) } // comma
+    else { p = need(q,end,91) } // [
+    p = skip(p,end)
+    q = word(p,end)
+    s = lookup(p,q)
+    p = q
+    if dst>=0 {
+        z = i
+        i = s
+        s = z
+        p = need(p,end,93)
+    }
+    if (i<0) | (s<0) | (load8(864+s)!=2) { z = fail(3) }
+    if (dst<0) | (load8(928)!=i) | (load8(929)!=s) {
+        z = put(32)
+        z = put(i)
+        z = put(32)
+        z = put(s)
+        if dst<0 { z = put(73) }
+        else { z = guard54() }
+    }
+    if dst<0 {
+        store8(928,i)
+        store8(929,s)
+    } else {
+        z = put(32)
+        z = put(dst)
+        z = put(65)
+        z = put(254)
+        z = put(255)
+        z = put(3) // i32.const 65534
+        z = put(32)
+        z = put(i)
+        z = put(106)
+        z = put(45)
+        z = put(0)
+        z = put(0)
+        z = put(106)
+    }
+    return p
+}

@@ -15,7 +15,7 @@ STACK = 1024
 
 def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False,
            application_tools=False, objects=False, named=False, packed=False, wide=False,
-           segmented=False, incremental=False, elf_profile=None):
+           segmented=False, incremental=False, elf_profile=None, slice54=False):
     imports = application_tools and tool == 'C'
     if imports:
         if small_code or budget != 3:
@@ -39,6 +39,10 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
     with TemporaryDirectory() as wd:
         opts = []
         data_bytes,code_bytes = budget*1024,capacity*1024
+        if slice54:
+            if not (imports and packed and wide):
+                raise ValueError('E54 needs the E45 application compiler layout')
+            code_bytes = 20*1024
         if wide:
             opts.extend(['--defsym','wide=1'])
         if packed:
