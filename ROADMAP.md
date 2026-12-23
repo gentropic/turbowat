@@ -126,7 +126,16 @@ roadmap and measure the cost of dynamic indexing as array sizes grow.
 Treat a 1.44 MB development disk as a distribution goal. Preserve the two
 360 KiB recovery disks and use a modern workstation for everyday development.
 
-Next, define how structure parameters and results cross unit boundaries.
+Use the [E68 limits inventory](docs/LIMITS.md) to track constraints by tool.
+The proposed sequence puts aggregate storage ahead of the calling convention.
+
+| Experiment | Acceptance goal |
+| --- | --- |
+| E69 · Memory-backed aggregates | Reserve checked frames without colliding with raw memory or views. Demonstrate constant-time indexing, linear traversal, independent copies, bounds traps and frame exhaustion. Keep the 48 KiB host as a separate test. |
+| E70 · Structure parameters and results | Specify value passing across units, test caller independence, and verify that the linkers accept the required checks. |
+| E71 · Associated functions and methods | Resolve nested receivers statically and evaluate the receiver once. Keep composition as the object model. |
+| E72 · Compiler capacity | Revisit the emitter slot, overlay recovery, symbol tables, local budgets and output ceilings. Measure each change on both small and modern hosts. |
+
 Track the following [0.8 language goals](docs/language/TurboWAT-0.8.md)
 individually. Check each off when the compiler and tests demonstrate it.
 
@@ -134,6 +143,8 @@ individually. Check each off when the compiler and tests demonstrate it.
   `copy.origin.x` and verify the original is unchanged.
 - [x] Fixed arrays and iteration. Traverse a `[4]Point`, check independent
   copies and reject or trap an out-of-bounds index.
+- [ ] Memory-backed aggregates. Demonstrate a local array wider than
+  24 scalar leaves and measure indexing and traversal as length increases.
 - [ ] Structure parameters and return values. Pass a `Point` by value
   across a compilation unit boundary, return a modified point and verify
   the caller's original is unchanged.
