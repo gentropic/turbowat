@@ -1,0 +1,169 @@
+// E47. TW47 to MZ in one forward pass over the input. Offset words
+// form a per-function list. Fill the reserved relocation slots by seek.
+fn fail(code:i32) -> i32 {
+    if !load32(16) { store32(16,code) }
+    return 0
+}
+
+fn next() -> i32 {
+    let p = load32(12)
+    let n = load32(24)
+    let x = 0
+    if (p==load32(28)) & !load32(16) {
+        if n>load32(32) { n = load32(32) }
+        if n<1 { x = fail(15) }
+        else {
+            p = load32(0)
+            x = refill(n)
+            if (x<1) | (x>n) { x = fail(15) }
+            store32(28,p+x)
+            store32(24,load32(24)-x)
+        }
+    }
+    if !load32(16) {
+        x = load8(p)
+        store32(12,p+1)
+    }
+    return x
+}
+
+fn readWord() -> i32 {
+    const lo = next()
+    return lo+256*next()
+}
+
+fn send(x:i32) -> i32 {
+    const p = load32(20)
+    let z = 0
+    if !load32(16) {
+        z = write(p,x)
+        store32(20,p+1)
+    }
+    return z
+}
+
+fn fix(p:i32,x:i32) -> i32 {
+    let z = write(p,x)
+    return write(p+1,x>>8)
+}
+
+// 1288 holds the next free MZ relocation, 1292 the exclusive end.
+fn functionCode(seg:i32) -> i32 {
+    const size = readWord()+1
+    let site = readWord()
+    let i = 0
+    let b = 0
+    let target = 0
+    let offset = 0
+    let rel = 0
+    let z = 0
+    while (i<size) & !load32(16) {
+        if (site!=0) & (i==site) {
+            rel = load32(1288)
+            if (i+4>size) | (b!=0x9a) | (rel>=load32(1292)) { z = fail(27) }
+            site = readWord()
+            target = readWord()
+            if (site!=0) & (site<=i+4) { z = fail(27) }
+            offset = 0
+            if target<45 {
+                if (target!=3) & (target!=10) & (target!=16) { z = fail(27) }
+                offset = target*16
+                target = 0
+            }
+            if target>=seg { z = fail(27) }
+            if !load32(16) {
+                z = fix(rel,i+2)
+                z = fix(rel+2,seg)
+                store32(1288,rel+4)
+                z = send(offset)
+                z = send(offset>>8)
+                z = send(target)
+                z = send(target>>8)
+            }
+            i = i+4
+        } else {
+            b = next()
+            z = send(b)
+            i = i+1
+        }
+    }
+    if site { z = fail(27) }
+    while (i&15)!=0 {
+        z = send(0)
+        i = i+1
+    }
+    return seg+(i>>4)
+}
+
+export fn run(n:i32) -> i32 {
+    const src = load32(0)
+    const out = load32(4)
+    let pages = 0
+    let count = 0
+    let entry = 0
+    let header = 0
+    let size = 0
+    let p = 0
+    let i = 0
+    let z = 0
+    let seg = 45
+    let found = 0
+    store32(12,0)
+    store32(16,0)
+    store32(20,out)
+    store32(24,n)
+    store32(28,0)
+    if (src!=36) | (out!=548) | (load32(32)!=512) | (n<10) | (n>655360) { z = fail(1) }
+    if readWord()!=0x5754 { z = fail(3) }
+    if readWord()!=0x3734 { z = fail(3) }
+    pages = readWord()
+    count = readWord()
+    entry = readWord()
+    header = (28+count*4+15)&-16
+    size = header+16*pages
+    if (count<1) | (header>65536) | (pages>32768) | (size>load32(8)) { z = fail(2) }
+    if !load32(16) {
+        store32(1288,out+32)
+        store32(1292,out+28+4*count)
+        p = chunk(out,0x5a4d | ((size&511)*65536),((size+511)>>9) | (count*65536),
+                  0x24000000 | (header>>4),0x2400 | ((pages+0x2000)*65536),0x4000,0)
+        // ADAPTER
+        i = 0
+        while i<32 {
+            z = send(load8(out+i))
+            i = i+1
+        }
+        while i<header {
+            z = send(0)
+            i = i+1
+        }
+        i = 32
+        while i<736 {
+            z = send(load8(out+i))
+            i = i+1
+        }
+        // At CS:704 the adapter's near CALL enters this stub. Push
+        // DX:AX and invoke run at entry:0 with a relocated far CALL.
+        z = send(0x52)
+        z = send(0x50)
+        z = send(0x9a)
+        z = send(0)
+        z = send(0)
+        z = send(entry)
+        z = send(entry>>8)
+        z = send(0xc3)
+        i = 0
+        while i<8 {
+            z = send(0)
+            i = i+1
+        }
+        while (seg<pages) & !load32(16) {
+            if entry==seg { found = 1 }
+            seg = functionCode(seg)
+        }
+        if !found | (seg!=pages) | (load32(1288)!=load32(1292)) | (load32(12)!=load32(28)) |
+           (load32(24)!=0) | (load32(20)!=out+size) { z = fail(27) }
+    }
+    if load32(16) { size = -load32(16) }
+    return size
+}

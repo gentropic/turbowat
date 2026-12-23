@@ -14,7 +14,8 @@ STACK = 1024
 
 
 def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=False,
-           application_tools=False, objects=False, named=False, packed=False, wide=False):
+           application_tools=False, objects=False, named=False, packed=False, wide=False,
+           segmented=False):
     imports = application_tools and tool == 'C'
     if imports:
         if small_code or budget != 3:
@@ -47,6 +48,11 @@ def loader(tool, budget, *, small_code=False, speed_output=False, system_drive=F
                 raise ValueError('E42 layout is specific to AWL')
             opts.extend(['--defsym','objects=1'])
             data_bytes,code_bytes = 3200,18240
+        if segmented:
+            if tool not in ('L','P') or budget!=4 or not named:
+                raise ValueError('E47 requires a named AWL or AWP loader')
+            opts.extend(['--defsym','segmented=1'])
+            code_bytes = 17408 if objects else 8192
         if imports:
             opts.extend(['--defsym', 'imports=1'])
         if application_tools:

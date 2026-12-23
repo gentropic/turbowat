@@ -6,10 +6,12 @@ from pathlib import Path
 from build import ROOT, binutil, cmd
 
 
-def fragment(linux):
+def fragment(linux,segmented=False):
     src = 'app64.s' if linux else 'dos.s'
     with TemporaryDirectory() as wd:
         mode = ['--64'] if linux else ['--32','--divide','--defsym','interactive=1']
+        if segmented:
+            mode.extend(['--defsym','segmented=1'])
         cmd([binutil('as'),*mode,'--defsym','arguments=1',ROOT/'src/adapters'/src,'-o','a.o'],wd)
         cmd([binutil('ld'),'-m','elf_x86_64' if linux else 'elf_i386',
              '--oformat','binary','-Ttext','0','-e','0','a.o','-o','a.bin'],wd)
@@ -23,7 +25,7 @@ def fragment(linux):
         lines.extend(['    return p+320','}'])
     else:
         assert len(data)==704 and data[448:]==bytes(256)
-        data = struct.pack('<II',28,0)+data[:448]
+        data = struct.pack('<II',28,709 if segmented else 0)+data[:448]
         for i, words in enumerate(struct.iter_unpack('<6I',data)):
             values = [f'0x{x:08x}' for x in words]
             if i==0:
@@ -36,5 +38,6 @@ def fragment(linux):
 
 
 if __name__=='__main__':
+    (ROOT/'src/backend/adapter47.tw').write_text(fragment(False,True),encoding='ascii',newline='\n')
     for linux,name in [(False,'adapter39.tw'),(True,'adapter39linux.tw')]:
         (ROOT/'src/backend'/name).write_text(fragment(linux),encoding='ascii',newline='\n')

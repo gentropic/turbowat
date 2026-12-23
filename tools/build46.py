@@ -5,12 +5,12 @@ from build18 import ROOT, stage
 from build42 import source, linux_image
 
 
-def units(repetitions=4500):
+def units(repetitions=4500,increment=1):
     # Two long forward branches and a call back to the first unit from
     # the second. Both branches are taken on the second traversal.
     def body(name):
         return (f'export fn {name}(x:i32) -> i32 {{ if x {{\n'
-                +'x=x+1\n'*repetitions+'} return x }\n')
+                +f'x=x+{increment}\n'*repetitions+'} return x }\n')
     return {
         'LEFT': (body('first')+'export fn step(x:i32) -> i32 { return x+1 }\n').encode(),
         'RIGHT': ('import "LEFT" "first" fn first(x:i32) -> i32\n'
@@ -20,7 +20,7 @@ def units(repetitions=4500):
                  'import "platform" "write" fn write(p:i32,n:i32) -> i32\n'
                  'export fn run(n:i32) -> i32 {\n'
                  '    let c = 66\n'
-                 f'    if (both(1)=={2*repetitions+2}) & (both(0)==1) {{ c = 65 }}\n'
+                 f'    if (both(1)=={2*repetitions*increment+2}) & (both(0)==1) {{ c = 65 }}\n'
                  '    store8(131071,c)\n'
                  '    return write(131071,1)!=1\n'
                  '}\n').encode(),

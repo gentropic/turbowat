@@ -52,6 +52,7 @@
 .endif
 .endif
 .set written,handle+2
+.set written_hi,handle+12
 .set used,handle+4
 .set patchbyte,handle+6
 .set scratch,handle+8
@@ -132,7 +133,12 @@ loaded:
     mov es,ax
     mov word ptr [0],base
     mov word ptr [4],outbase
+    .ifdef segmented
+    // 640 KiB logical stream
+    mov word ptr [10],10
+    .else
     mov word ptr [8],65535
+    .endif
     mov word ptr [slot],block
     mov word ptr [handle],1
     .if tool==69
@@ -201,7 +207,11 @@ opened:
     pop dx
     .endif
     call raw
+    .ifdef segmented
+    test dx,0x8000
+    .else
     or dx,dx
+    .endif
     .ifdef named
     jz 1f
     neg ax
@@ -210,9 +220,17 @@ opened:
     .else
     jnz failed
     .endif
+    .ifdef segmented
+    push dx
+    .endif
     push ax
     call flush
     pop cx
+    .ifdef segmented
+    pop dx
+    cmp dx,[written_hi]
+    jne failed
+    .endif
     sub cx,[written]
     .if tool==67
     // Write the final prefix, then copy the body spool sequentially.
@@ -283,6 +301,7 @@ bad_exit:
 // Seek BX to unsigned offset DX.
 seek:
     xor cx,cx
+seek32:
     mov ax,0x4200
     int 0x21
     jc failed
@@ -305,6 +324,9 @@ flush:
     mov dx,buffer
     mov cx,[used]
     add [written],cx
+    .ifdef segmented
+    adc word ptr [written_hi],0
+    .endif
     mov word ptr [used],0
     jmp send
 
@@ -370,10 +392,22 @@ write:
     push bp
     mov bp,sp
     mov bx,[bp+8]
+    .ifdef segmented
+    mov dx,[bp+10]
+    sub bx,outbase
+    sbb dx,0
+    jc failed_write
+    mov al,[bp+4]
+    sub bx,[written]
+    sbb dx,[written_hi]
+    jc earlier
+    jnz failed_write
+    .else
     sub bx,outbase
     mov al,[bp+4]
     sub bx,[written]
     jc earlier
+    .endif
     cmp bx,[used]
     ja failed_write
     mov [buffer+bx],al
@@ -386,14 +420,27 @@ write:
 earlier:
     mov [patchbyte],al
     add bx,[written]
+    .ifdef segmented
+    adc dx,[written_hi]
+    mov cx,dx
+    .endif
     mov dx,bx
     mov bx,[handle]
+    .ifdef segmented
+    call seek32
+    .else
     call seek
+    .endif
     mov dx,patchbyte
     mov cx,1
     call send
     mov dx,[written]
+    .ifdef segmented
+    mov cx,[written_hi]
+    call seek32
+    .else
     call seek
+    .endif
 accepted:
     xor ax,ax
     cwd

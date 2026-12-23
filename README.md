@@ -95,6 +95,10 @@ Run `uv run --locked python tools/build43.py` to stage the [three-unit example](
 
 Run `uv run --locked python tools/build46.py` to stage [E46](docs/experiments/E46.md). On Linux x86-64, the streaming linker and packager produce a 162,914-byte executable that prints `A`. The linker uses an unnamed scratch file in `/tmp`.
 
+## Build a large DOS application
+
+Run `uv run --locked python tools/build47.py` to stage [E47](docs/experiments/E47.md). A 48 KiB DOS 2 PC can build the 67,584-byte executable. Use a larger machine to run it. The 256 KiB XT prints `A`.
+
 ## Working on the compiler
 
 Run `uv run --locked python tools/build45.py` to stage a library that calls functions 127 and 128. [E45](docs/experiments/E45.md) supports 253 functions per unit including imports. The [E44 profile](docs/experiments/E44.md) retains a larger name pool for units of up to 126 functions.

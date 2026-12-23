@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const {bind} = require('../../tools/refill');
 const plan = fs.readFileSync(0), width = Number(process.argv[3]);
 const wasm = bind(fs.readFileSync(process.argv[2]),['refill','write']);
-const out = Buffer.alloc(65535);
+const out = Buffer.alloc(Number(process.argv[4] || 65535));
 let i=0, fd, count=0;
 const opened = [];
 function refill(n) {
@@ -38,7 +38,7 @@ function write(p,b) {
 }
 const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(wasm),{platform:{refill,write}}).exports;
 const mem = Buffer.from(memory.buffer);
-[2656,2912,65535].forEach((v,j)=>mem.writeUInt32LE(v,4*j));
+[2656,2912,out.length].forEach((v,j)=>mem.writeUInt32LE(v,4*j));
 const size = run(0);
 if (size<0) {
     if (fd!==undefined) fs.closeSync(fd);

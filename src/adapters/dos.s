@@ -53,19 +53,24 @@ host_visit:
 
 // A 255-byte bounce buffer provides a contiguous DOS DS:DX range even
 // when guest bytes span two pages. Validate all bytes before the interrupt.
+.ifdef segmented
+.set extra,2
+.else
+.set extra,0
+.endif
 host_write:
     push bp
     mov bp,sp
     push ds
     push es
-    cmp word ptr [bp+6],0
+    cmp word ptr [bp+6+extra],0
     jne bad
-    mov cx,[bp+4]
+    mov cx,[bp+4+extra]
     jcxz bad
     cmp cx,255
     ja bad
-    mov si,[bp+8]
-    mov dx,[bp+10]
+    mov si,[bp+8+extra]
+    mov dx,[bp+10+extra]
     cmp dx,1
     ja bad
     jb page0
@@ -99,7 +104,7 @@ same_page:
     mov ah,0x40
     int 0x21
     jc bad
-    cmp ax,[bp+4]
+    cmp ax,[bp+4+extra]
     jne bad
     xor dx,dx
     jmp done
@@ -110,7 +115,11 @@ done:
     pop es
     pop ds
     pop bp
+    .ifdef segmented
+    retf 8
+    .else
     ret 8
+    .endif
     .ifdef write_only
     .org 160
     .ifdef interactive
@@ -121,14 +130,14 @@ host_read:
     mov bp,sp
     push ds
     push es
-    cmp word ptr [bp+6],0
+    cmp word ptr [bp+6+extra],0
     jne bad
-    mov cx,[bp+4]
+    mov cx,[bp+4+extra]
     dec cx
     cmp cx,254
     ja bad
-    mov di,[bp+8]
-    mov dx,[bp+10]
+    mov di,[bp+8+extra]
+    mov dx,[bp+10+extra]
     cmp dx,1
     ja bad
     jb valid
@@ -144,15 +153,15 @@ valid:
     mov ah,0x3f
     int 0x21
     jc bad
-    cmp ax,[bp+4]
+    cmp ax,[bp+4+extra]
     ja bad
     mov cx,ax
     xor dx,dx
     jcxz done
 copy_input:
     mov si,offset buffer
-    mov di,[bp+8]
-    cmp word ptr [bp+10],0
+    mov di,[bp+8+extra]
+    cmp word ptr [bp+10+extra],0
     jne scatter
     mov es,[bp-2]
 scatter:
@@ -173,16 +182,16 @@ host_arg:
     push ds
     push es
     mov ax,-3
-    cmp word ptr [bp+6],0
+    cmp word ptr [bp+6+extra],0
     jne arg_exit
-    mov cx,[bp+4]
+    mov cx,[bp+4+extra]
     dec cx
     cmp cx,254
     ja arg_exit
-    cmp word ptr [bp+10],1
+    cmp word ptr [bp+10+extra],1
     ja arg_exit
     jb arg_valid
-    add cx,[bp+8]
+    add cx,[bp+8+extra]
     jc arg_exit
 arg_valid:
     mov bx,cs
@@ -236,7 +245,7 @@ finish:
     jnz arg_exit
     sub di,offset buffer
     inc ax
-    cmp di,[bp+4]
+    cmp di,[bp+4+extra]
     ja arg_exit
     mov cs:[cursor],si
     mov ax,di
