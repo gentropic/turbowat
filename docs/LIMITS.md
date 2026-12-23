@@ -16,11 +16,12 @@ with `git show 19c4baa:docs/LIMITS.md`.
 | Source expression stack | 31 pending entries | Operators, open parentheses and calls compete. Total expression length can be much larger. |
 | Source control stack | 31 open entries | Nested if, while, scan and for constructs |
 | Function slots per unit | 253, including imports | Calls use a byte marker. Two values identify built-ins and one marks parentheses. |
+| Import names | 127 bytes per external component | Module and field names, aliases and other symbols share 1,552 bytes. Each record header and field reserves 32 bytes from this pool. |
 | Standalone native emitter | 253 functions | Restricted compiler-generated module profile |
 | Native decoder per body | 24 slots, 32 control levels, 64 operand values | Generated loops and guards also use control levels. Valid Wasm can exceed this subset. |
 | Generated Wasm per unit | 65,535 bytes in the JS and DOS drivers | Prefix and all bodies together. The underlying streaming frontend accepts a capacity up to 65,536. |
 | Application linear memory | Exactly two 64 KiB pages | One fixed wasm32 memory, including any regions managed by the program. No growth. |
-| DOS compiler | 20,672-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
+| DOS compiler | 20,912-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
 
 See the [binding parser](../compiler/frontend/statements.tw),
 [driver](../compiler/host.js) and [native emitters](../compiler/backend).
@@ -32,6 +33,9 @@ can hit the name pool or output cap before reaching its function count.
 
 Standalone structures flatten into local slots. A fixed array uses two
 local slots and a static region of four bytes per scalar leaf per element.
+Counts are 1 through 32,768, subject to the remaining frame and code
+budgets. Elements can be i32 or a named record. Nested arrays and array
+fields still require a more general layout.
 Arrays reserve the module memory for frames. Mixing them with raw memory
 or views fails with diagnostic 26. Array storage remains reserved per
 declaration. Do not assume recursive frame isolation. Slots are reused
@@ -44,7 +48,7 @@ can compile successfully and exceed a resident emitter's input capacity.
 The JS host holds the input and result in memory. Its process footprint
 does not measure the DOS working set.
 
-The DOS overlay image is 24,590 bytes on disk. Its 16,544-byte code slot
+The DOS overlay image is 24,808 bytes on disk. Its 16,784-byte code slot
 holds the resident pair plus the largest overlay. The binary requires
 matching gates and loader. Rebuild them together and measure both
 working storage and disk space. The compiler process budget excludes

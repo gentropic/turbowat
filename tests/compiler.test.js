@@ -80,6 +80,23 @@ test('wide function indices',()=>{
     checkpoint('WIDE.BIN',filter(backend('i8086',modules),wasm,'-Oz'));
 });
 
+test('streamed import names preserve signatures and exported code',()=>{
+    const imports = {};
+    let text = '';
+    for (let i=0;i<5;i++) {
+        const name = String.fromCharCode(65+i).repeat(127);
+        const field = 'f'.repeat(127);
+        imports[name] = {[field]:(x=0)=>x+i};
+        text += 'import "'+name+'" "'+field+'" fn f'+i+'('+(i%2?'':'x:i32')+') -> i32\n';
+    }
+    text += 'export fn run(n:i32) -> i32 { return f4(f2(f0(n)))+f1()+f3() }';
+    const input = Buffer.from(text);
+    const wasm = compile(input,modules,1);
+    assert.deepEqual(compile(input,modules,176),wasm);
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(wasm),imports).exports;
+    assert.equal(run(32),42);
+});
+
 test('resident filter packaging',t=>{
     const dir = mkdtempSync(path.join(tmpdir(),'turbowat-'));
     t.after(()=>rmSync(dir,{recursive:true,force:true}));

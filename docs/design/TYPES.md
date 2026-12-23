@@ -1,7 +1,7 @@
 # Type system and layout
 
 The [LEX module](../../compiler/frontend/lexer.tw) owns the current type
-tables. The next step is array descriptors. Storage and emission still
+tables. The next step is separating layout from type identity. Storage and emission still
 share code with path resolution.
 
 ## Implemented queries
@@ -9,9 +9,7 @@ share code with path resolution.
 Each unit starts with `resetTypes`. ID 0 means i32 and 2 means a byte
 view. A view is introduced by the view binding syntax. ID 1 is reserved.
 The parser normalizes its const marker before binding a type. Mutability
-is recorded on the name. `localType` and `bindType` access the existing
-local type bytes. Array locals still encode 32 plus the element ID and
-keep the count separately.
+is recorded on the name. `localType` and `bindType` map local slots to IDs.
 
 `resolveType` recognizes i32 and completed record names. Record IDs are
 header positions in the 24-entry descriptor table, numbered 3 through 26.
@@ -28,7 +26,31 @@ Literals iterate fields in order using `matches`, `fieldType` and
 is resolved. Record copies compare IDs before using `typeWidth` to copy
 leaves. Two records with identical layouts remain distinct.
 
+### Fixed arrays
+
+`arrayType` encodes a nonempty fixed array as `32 * count + element`.
+The low five bits hold the unit-local i32 or nominal record ID. Counts
+range from 1 to 32,768. This gives each supported shape one canonical ID
+without allocating a lookup table. A copy checks ID equality even when
+the source and destination occupy different frames. Equal byte sizes alone
+do not imply compatible types.
+
+The single-byte local and path tags use 32 as an array marker. The hidden
+local name record stores the full ID at offset 4 and the frame base at
+offset 8. A whole-array path recovers its ID from the binding. Indexing
+and iteration recover the element ID. `typeWidth` counts two temporary
+locals for an array, while `arrayBytes` counts its memory footprint.
+At current limits the largest product is 32,768 × 24 × 4 bytes, safely
+within i32. The frame allocator checks remaining memory before addition.
+Revisit the encoding and arithmetic before allowing nested arrays or
+wider element types. Array IDs cannot serve as five-bit element IDs.
+
 ## Measurements
+
+The fixed-array change and streamed import section increased frontend
+Wasm from 15,593 to 15,880 bytes relative to 6cd22bb. The DOS image grew
+from 24,590 to 24,808 bytes and the process from 20,672 to 20,912 bytes.
+The same three stack probes below used 476, 448 and 392 bytes.
 
 Compared with 378013b, the five Wasm units grew from 15,294 to 15,593
 bytes. The 8086 overlay image fell from 24,694 to 24,590 bytes. The
@@ -74,9 +96,10 @@ information, diagnose that before linking.
 
 1. Keep the implemented queries covered by nominal rejection, nested
    paths, diagnostic positions and identical application Wasm.
-2. Add array descriptors. Check size products and sums before arithmetic
-   wraps. Preserve constant-time indexing at fixed element width. Evaluate
-   an index once. Stage overlapping assignments before committing writes.
+2. Extend layout queries beyond the current scalar widths. Check size
+   products and sums before arithmetic wraps. Preserve constant-time
+   indexing at fixed element width. Evaluate an index once. Stage
+   overlapping assignments before committing writes.
 3. Separate frame allocation from the semantic queries. Define how host
    buffers and compiler memory coexist, how recursive calls acquire and
    release frames and how exhaustion traps. Test disjoint lifetimes,

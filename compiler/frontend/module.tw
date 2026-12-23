@@ -80,7 +80,6 @@ fn external(p:i32,end:i32) -> i32 {
         c = after(alias(c))
     }
     store32(1292,load32(1292)+q-base)
-    if load32(1292)>512 { ignore = fail(16) }
     store32(1284,q)
     store32(1280,f+1)
     return p
@@ -173,30 +172,6 @@ fn section(p:i32,id:i32,size:i32,count:i32) -> i32 {
     return index(p+6,count)
 }
 
-fn imports(p:i32,n:i32) -> i32 {
-    let i = 0
-    let q = 1312
-    let stop = 0
-    if n {
-        p = section(p,2,1+load32(1292)+2*n,n)
-        while i<n {
-            stop = alias(q)
-            while q<stop {
-                store8(p,nameByte(q))
-                p = p+1
-                q = q+1
-            }
-            q = after(q)
-            store8(p,0)
-            store8(p+1,load8(1216+load8(960+i)))
-            p = p+2
-            i = i+1
-        }
-    }
-    store32(1240,q)
-    return p
-}
-
 fn finish(out:i32) -> i32 {
     const nf = load32(924)
     const ni = load32(1280)
@@ -263,7 +238,32 @@ fn finish(out:i32) -> i32 {
             p = p+2
             i = i+1
         }
-        p = imports(p,ni)
+        // Keep the arity table at 960 live through the function section.
+        // At 640 there is room for either a maximum import (258 bytes)
+        // or all 253 function indices and the fixed section headers.
+        slot = 1312
+        if ni {
+            p = section(p,2,1+load32(1292)+2*ni,ni)
+            i = 0
+            while i<ni {
+                j = alias(slot)
+                while slot<j {
+                    store8(p,nameByte(slot))
+                    p = p+1
+                    slot = slot+1
+                }
+                slot = after(slot)
+                store8(p,0)
+                store8(p+1,load8(1216+load8(960+i)))
+                p = p+2
+                if p>640 {
+                    ignore = write(-1,p-out)
+                    sent = sent+p-out
+                    p = out
+                }
+                i = i+1
+            }
+        }
         p = section(p,3,nf-ni+1,nf-ni)
         i = ni
         while i<nf {
@@ -279,7 +279,6 @@ fn finish(out:i32) -> i32 {
         store32(p+4,0x0279726f)
         store8(p+8,0)
         p = p+9
-        slot = load32(1240)
         i = ni
         while i<nf {
             if p>1240 {

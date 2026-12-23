@@ -6,10 +6,11 @@ explains the compiler build and how to reproduce earlier experiments.
 ## Compiler and language
 
 The [type model](docs/design/TYPES.md) now provides shared queries for
-i32, byte views and named records. **Next up are fixed array descriptors.**
-Identify arrays by element type and count, preserving checked indexing
-and independent copies. Then add checked layouts, frame ownership and
-cross-unit signatures. Establish the calling convention before methods.
+i32, byte views, named records and fixed arrays. Array identity includes
+element type and count. **Next up is checked layout.** Separate slot
+counts, byte sizes, field offsets and strides from type identity. Then
+address frame ownership and cross-unit signatures. Establish the calling
+convention before methods.
 
 Keep [Unladen WAT](docs/UNLADEN.md) running across all features. Track
 [resource limits](docs/LIMITS.md), spill strategies and actionable errors.

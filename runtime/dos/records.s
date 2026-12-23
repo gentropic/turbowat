@@ -46,7 +46,7 @@ get62:
     pop bp
     ret 8
 
-// During export emission, drain the prefix before it reaches the cache.
+// Drain import and export chunks before the prefix reaches live data.
 prefix62:
     mov cx,[bp+4]
     cmp cx,1280

@@ -109,6 +109,41 @@ def test_nested_loops(tools,tmp_path):
     execute(tools,tmp_path,src,[(0,453)])
 
 
+def test_array_identity(tools,tmp_path):
+    # The complete descriptor exceeds one byte. Declaration, inferred
+    # copy and assignment must agree even after a slot is reused.
+    src = b'struct P { x:i32 } '+program(b'''
+        let a:[9]P = [''' + b'P { x:n },'*8 + b'''P { x:5 }]
+        if n { let tmp:[1]i32 = [n] }
+        let b = a
+        let c:[9]P = b
+        b[8].x = 7
+        a = b
+        b[8].x = 1
+        return 100*c[8].x+10*a[8].x+b[8].x+c.len''')
+    execute(tools,tmp_path,src,[(0,580),(1,580)])
+
+
+@pytest.mark.parametrize('body',[
+    b'let a:[1]P=[P { x:n }] let b:[1]Q=a',
+    b'let a:[1]P=[P { x:n }] let b:[1]Q=[Q { x:n }] a=b',
+    b'let a:[1]P=[P { x:n }] let b:[1]i32=a',
+    b'let a:[1]i32=[n] let b:[9]i32=a',
+    b'let a:[1]i32=[n] let b:[2049]i32=a',
+    b'let a:[1]i32=[n] let b:[2]i32=[1,2] a=b',
+])
+def test_distinct_array_types(tools,tmp_path,body):
+    src = b'struct P { x:i32 } struct Q { x:i32 } '+program(body+b' return n')
+    compile_all(tools,tmp_path,src,24)
+
+
+def test_stream_import_names(tools,tmp_path):
+    # Five maximum-length pairs force multiple prefix writes.
+    imports = b''.join(b'import "'+bytes([65+i])*127+b'" "'+b'f'*127+
+                       b'" fn f%d(x:i32) -> i32\n'%i for i in range(5))
+    compile_all(tools,tmp_path,imports+program(b'return f4(n)'))
+
+
 @pytest.mark.parametrize('body,status',[
     (b'let a:[0]i32 = [] return n',25),
     (b'let a:[2]i32 = [1,2] return a[2]',25),

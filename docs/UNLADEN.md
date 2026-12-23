@@ -16,6 +16,7 @@ on a fixed table requires separate evidence.
 
 | Earlier constraint | Current result | Remaining constraint |
 | --- | --- | --- |
+| 512 bytes of encoded import names | The frontend streams completed imports. Five pairs of 127-byte names compile on both hosts. | Individual name lengths, shared pool and linker budgets still apply. |
 | N × W locals for N array elements of width W | Two locals per array and 4 × N × W bytes of memory | 24 live scalar slots still apply. Standalone structures still flatten. |
 | O(N) access and O(N²) traversal | O(1) indexed address and O(N) traversal at fixed W | Initializers still generate code per element. |
 | Wasted slots after a loop | Block exit restores the previous live count. Sixteen loops reuse the same slots. | Array storage is static per declaration site. |
@@ -44,7 +45,7 @@ the feature being built. A milestone can advance several rows.
 | Methods and ergonomics | Test associated functions and ordinary function fallback on a nested receiver evaluated once. Test named and default arguments, and keep composition as the object model. |
 | Scalar language | Test division, remainder, shifts, signedness, overflow, short-circuit effects, conversions and literal boundaries on each backend. Specify the traps before optimizing. |
 | Type and library profiles | Track strings, generic code, floating point, SIMD, numerical arrays and wider integers in the [language draft](language/TurboWAT-0.8.md). Verify portable lowering or a precise unsupported-profile result. |
-| Names and imports | Cross 31-byte identifiers, 127-byte external names, 512 import bytes and the shared 1,552-byte pool. Resolve long external names through the linker. Preserve duplicate and reserved-name diagnostics. |
+| Names and imports | Cross 31-byte identifiers, 127-byte external names and the shared 1,552-byte pool. Resolve long external names through the linker. Preserve duplicate and reserved-name diagnostics. |
 | Frontend stacks | Independently exceed 31 pending expression entries and 31 open statements. Test one-byte refills and paths exceeding lookbehind. |
 | Per-unit counts | Compile, link and execute function 254 and higher. Remove byte-sized call markers and map full indices through both emitters. |
 | Input and output | Stream a single Wasm unit above 64 KiB, including the prefix, through the actual drivers. Check offsets, boundary patches, short reads, scratch exhaustion and partial output handling. |
