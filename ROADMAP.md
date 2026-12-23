@@ -4,6 +4,8 @@ The [first seven experiments](docs/HISTORY.md) established a self-reproducing fr
 
 ## Development plan
 
+The [0.8 language draft](docs/language/TurboWAT-0.8.md) separates working syntax, experiments, proposals and open decisions. Its [acceptance tests](docs/language/TurboWAT-0.8.md#10-evidence-and-compatibility) guide the language branches.
+
 **[E54](docs/experiments/E54.md) reuses loop bounds in an experimental streaming frontend.** Keep both [E50](docs/experiments/E50.md) recovery disk pairs as a regression test for language, native output and build-tool changes.
 
 | Experiment | Depends on | What demonstrates success |

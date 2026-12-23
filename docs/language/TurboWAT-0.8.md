@@ -1,0 +1,361 @@
+# TurboWAT language design draft 0.8
+
+**Review draft based on E01–E54.** This document records language direction.
+It introduces no new compiler mode. The [0.7 bootstrap draft](TurboWAT-0.7.md)
+remains available for recovery, including its own unimplemented proposals.
+The [E51 charter](../experiments/E51.md) supplies the design criteria.
+
+## 1. Reading the draft
+
+| Status | What a programmer can rely on |
+| --- | --- |
+| **Implemented** | The named tool accepts this today. Older seeds can have a smaller vocabulary. |
+| **Experimentally demonstrated** | A specific experiment exercised the stated subset. Use its tools and restrictions. |
+| **Proposed** | A candidate rule for future implementation and testing. Examples illustrate intent. |
+| **Open for discussion** | A choice still needs evidence or agreement. |
+
+Status applies to a whole subsection unless a paragraph or table says otherwise.
+The [roadmap](../../ROADMAP.md) tracks work order separately.
+
+| Question | Start here |
+| --- | --- |
+| What compiles today? | [Baseline and experiments](#2-baseline-and-experiments) |
+| What does a type cost? | [Profiles](#3-profiles-and-portability) and [values](#4-bindings-and-values) |
+| How does a call resolve? | [Calls and interfaces](#5-calls-and-interfaces) |
+| When is an access safe? | [Iteration](#6-iteration-and-checked-access) and [storage](#7-storage-and-lifetimes) |
+| How do we adopt a change? | [Evidence and compatibility](#10-evidence-and-compatibility) |
+
+## 2. Baseline and experiments
+
+### Implemented
+
+The [Node frontend](../../tools/twc.js) compiles this complete unit.
+It returns 9 for input 3.
+
+~~~text
+export fn run(n: i32) -> i32 {
+    let i = 0
+    let total = 0
+    while i < n {
+        total = total + i + i + 1
+        i = i + 1
+    }
+    return total
+}
+~~~
+
+Use ASCII identifiers, braces, whitespace and `//` comments. Declare locals
+at function entry. Parameters and `let` bindings are mutable. A `const`
+binding accepts a runtime initializer and forbids reassignment. Calls take
+positional arguments of exact arity. Functions have a single final return
+and one i32 result. A unit can export several functions.
+
+The core uses wrapping i32 addition, subtraction and multiplication, bitwise
+operations, arithmetic right shift, comparisons, `if`/`else` and `while`.
+Use `load8`, `load32`, `store8` and `store32` for linear memory. A checked
+memory operation can still reach the wrong object within that memory.
+See the [implemented grammar](../design/E05-DESIGN.md) and
+[import extension](../experiments/E38.md) before using syntax from 0.7.
+
+~~~text
+import "LEFT" "add" fn sum(a:i32,b:i32) -> i32
+export fn run(n:i32) -> i32 { return sum(n,1) }
+~~~
+
+Here `sum` is a local alias. [E43](../experiments/E43.md) resolves the
+external unit, field and signature. [E45](../experiments/E45.md) measured
+253 function slots. The 0–8 argument limit in this toolchain and the
+packed name budget are implementation limits.
+
+### Experimentally demonstrated
+
+| Evidence | Scope |
+| --- | --- |
+| [E50](../experiments/E50.md) | A 48 KiB PC recovered DOS tools and cross-built Linux x86-64 tools from staged media. |
+| [E51](../experiments/E51.md) | Existing operations protected a fixed four-byte view across a 64 KiB boundary. |
+| [E52](../experiments/E52.md) | Separate emitters handle unsigned i32 comparison and a restricted terminal trap. |
+| [E53](../experiments/E53.md) | Hand-built loops isolated the cost of a redundant guard. |
+| [E54](../experiments/E54.md) | The streaming frontend compiled a fixed-base byte sum and tracked one index/view pair in two workspace bytes. |
+
+The [E54 fixture](../../tests/fixtures/sum54.tw) uses `view s = n`,
+`scan i,s` and `total += s[i]`. The programmer increments the index.
+These spellings are local to the experiment. Its DOS process needs 25,456
+bytes against 23,504 available in E50. Keep the recovery path independent.
+
+## 3. Profiles and portability
+
+### Proposed
+
+Each compilation unit
+must have a complete standard WebAssembly representation. Declare required
+features and imports. A backend may stream the bytes and a workstation may
+use additional internal representations. With equivalent host services,
+an independent Wasm engine must reproduce observable results, effects and
+traps. Optional metadata may disappear without changing execution.
+
+| Profile | Intended use | Memory and computation |
+| --- | --- | --- |
+| Bootstrap (BOOT1) | Rebuild the tools | wasm32, scalar i32 operations and a bounded streaming path |
+| Systems | Applications, libraries, drivers | wasm32 by default, optional Memory64, floating point and SIMD |
+| Scientific | Numerical kernels | Systems safety rules, f32/f64 and numerical arrays, optional Memory64 and SIMD |
+
+Select arithmetic precision, memory width and native CPU independently
+where supported. A wasm32 program may calculate with i64 and execute on
+x86-64. An explicit vector operation requires a SIMD-capable reader.
+A backend may vectorize scalar Wasm when it preserves access bounds, effects
+and numeric semantics. Keep a scalar recovery build.
+
+Represent hardware operations through explicit imports. A backend can lower
+a port write directly to an instruction. A test host can record the write.
+Diagnose unsupported requirements before publishing a native image.
+
+## 4. Bindings and values
+
+### Proposed
+
+Preserve existing binding meanings for compatible source. Infer local
+types from initializers and spell out public signatures. Evaluate operands
+once from left to right. Keep allocation and potentially lossy conversions
+visible. Check narrowing before truncation.
+
+| Source form | Meaning and candidate representation |
+| --- | --- |
+| `i8` through `i64`, `u8` through `u64` | Fixed 8, 16, 32 or 64 bits. Use signedness to select operations and extension on load. |
+| `isize`, `usize` | Signed or unsigned address-width integer for the selected memory. |
+| `bool` | Logical value, lowered to 0 or 1 in i32 expressions. |
+| `f32`, `f64` | Corresponding Wasm floating-point types. |
+| `[N]T` | Fixed array of N elements. Index from zero. |
+| `[]T` | Read-only view with base and element count. A stored pair takes 8 bytes on wasm32 or 16 on wasm64. |
+| `str`, `rune` | Immutable validated UTF-8 view and Unicode scalar. Byte lengths, scalar counts and display widths are distinct. |
+| `struct`, `enum` | Named fields or variants. Publish layout before sharing storage across independently compiled units. |
+
+Copying an array of integers produces an independent value. Copying a
+read-only view shares the underlying storage and retains its lifetime.
+Copy structure fields according to their types. Make expensive copies
+visible in compiler reports. Use explicit fixed widths for file formats.
+Keep arbitrary bytes separate from text. Convert legacy encodings at I/O
+boundaries.
+
+### Open for discussion
+
+One future edition could use `var` for mutable bindings, `let` for immutable
+bindings and `const` for compile-time values. Another could retain today's
+meanings and introduce `comptime`. A change needs explicit edition selection,
+a source migration and a recovery test. Never reinterpret existing files
+silently. Examples below retain today's binding meanings.
+
+## 5. Calls and interfaces
+
+### Proposed
+
+#### Named arguments and defaults
+
+~~~text
+fn weighted(x: f64, scale: f64 = 1.0, offset: f64 = 0.0) -> f64 {
+    return x * scale + offset
+}
+~~~
+
+| Source | Positional call emitted or diagnostic |
+| --- | --- |
+| `weighted(2.0)` | `weighted(2.0, 1.0, 0.0)` |
+| `weighted(2.0, offset = 3.0)` | `weighted(2.0, 1.0, 3.0)` |
+| `weighted(x = 2.0, scale = 4.0)` | `weighted(2.0, 4.0, 0.0)` |
+| `weighted(offset = 3.0)` | Missing required `x`. |
+| `weighted(2.0, x = 3.0)` | Duplicate `x`. |
+| `weighted(x = 2.0, 4.0)` | Positional argument after a label. |
+| `weighted(2.0, offset = 3.0, scale = 4.0)` | Labels out of declaration order. |
+
+Required parameters precede defaulted parameters. Check each default as a
+typed compile-time constant in the defining unit. Reject unknown labels.
+Emit supplied arguments once in source order. When a label skips optional
+parameters, emit their constants first. This needs only a cursor through
+the signature. There is no runtime argument dictionary.
+
+Names and defaults are part of the source interface. Renaming a parameter
+can break callers. Changing a default requires rebuilding callers that
+omitted it. An already compiled caller retains its old constant. Include
+interface changes in incremental dependency checks. A bare Wasm signature
+alone permits positional calls only.
+
+#### Associated functions and uniform function call syntax
+
+~~~text
+struct Point { x: i32, y: i32 }
+
+fn Point.new(x: i32, y: i32) -> Point {
+    return Point { x: x, y: y }
+}
+
+fn Point.shift(p: Point, dx: i32, dy: i32 = 0) -> Point {
+    return Point.new(p.x + dx, p.y + dy)
+}
+
+fn height(p: Point) -> i32 { return p.y }
+~~~
+
+For `p.shift(2)`, resolve the receiver's static type and prefer the
+associated declaration `Point.shift`. Insert the receiver as argument one,
+then apply ordinary argument rules. The result is `Point.shift(p, 2, 0)`.
+An associated function needs an exact first-parameter match to accept a
+receiver. `Point.new(1, 2)` is an ordinary qualified call.
+
+If the associated name is absent, try a uniquely visible free function.
+Thus `p.shift(2).height()` means `height(Point.shift(p, 2, 0))`. Evaluate
+`p` once. An incompatible associated declaration is an error. Never retry
+another function after an argument mismatch. Use `height(p)` to select a
+free function explicitly. Field access `p.y` performs no call.
+
+Resolve names from imports, declarations and earlier definitions. Reject
+ambiguous qualification. A later definition cannot retroactively change a
+call. Lower resolved calls directly. No implicit receiver conversion,
+allocation, signature search or virtual dispatch is required.
+
+#### Multiple results
+
+~~~text
+fn ordered(a: i32, b: i32) -> (i32, i32) {
+    if a > b { return b, a }
+    return a, b
+}
+
+let low, high = ordered(9, 2)
+~~~
+
+This example also assumes proposed early returns. Evaluate the call once.
+Match result count, order and types exactly. Bind both results together.
+Prefer standard Wasm multi-value results. A streaming consumer can store
+stack results into locals in reverse order. A native backend may use
+registers or caller storage. Describe the choice in its ABI. Keep BOOT1
+single-result. A separate portable fallback using explicit result storage
+would need its own declared signature and lifetime rules.
+
+### Open for discussion
+
+Decide who can add associated functions to another unit's type and how to
+warn when a new associated name changes an existing fallback call. Test
+out-of-order labels only after pricing argument temporaries. Decide whether
+to allow explicit result discards. Defer a pipeline operator while receiver
+syntax covers the same examples.
+
+## 6. Iteration and checked access
+
+### Proposed
+
+~~~text
+fn sum(samples: []i32) -> i32 {
+    let total = 0
+    for value in samples {
+        total = total + value
+    }
+    return total
+}
+~~~
+
+Support `while`, half-open ranges such as `for i in 0..samples.len`,
+direct element iteration and paired `for i, value in samples`. Evaluate
+the iterable once. Visit elements in increasing index order. An empty
+range executes no body. Start with read-only iteration.
+
+For an allocation of N bytes, offset B, positive element width W and
+count C, check B ≤ N and C ≤ floor((N − B) / W) using unsigned sizes.
+Validate signed inputs before conversion. Check the index against C
+before multiplying or adding. An empty view may start at the end.
+Use address-width comparisons and trap on an invalid access.
+
+Omit a guard only when every path establishes the same live view and
+index are in range. `i < samples.len` for unsigned i can justify
+`samples[i]`. It cannot justify `samples[i+1]`. Preserve earlier writes
+and the first failing operation. Compare the three loop forms with a
+checked reference before promising identical code.
+
+## 7. Storage and lifetimes
+
+### Proposed
+
+Start with scoped storage and explicit arenas. A buffer-backed arena can
+use caller-provided bytes. A growing arena must expose its allocation and
+failure policy. Reset invalidates its allocations. Reject a reference
+escaping its owner and a reset with live borrows. When static analysis is
+insufficient, require a checked handle or reject the use.
+
+Keep raw memory and hardware operations available behind explicit
+`unsafe` boundaries in safe profiles. Document each obligation at the
+boundary. A proven safe access preserves language semantics. An unchecked
+build such as [E33](../experiments/E33.md) may lose protections and must
+remain an explicit, separate experiment.
+
+### Open for discussion
+
+Compare scoped borrows with arena identity and generation checks. Reuse
+the same address after reset and require the stale handle to fail. Include
+generation exhaustion. Decide write permissions and overlap rules using
+two views into the same array. Price each rule on both execution targets.
+
+## 8. Errors, cleanup and scientific work
+
+### Proposed
+
+Add early returns and lexical `defer`. On normal scope exit or early return,
+run registered cleanup in reverse order, once per registration. Compute
+return values first. Never return a view invalidated by cleanup. Model
+shared cleanup blocks and count live exit fixups before adoption.
+
+Start constant evaluation with bounded arithmetic for dimensions and
+defaults. Publish operation and memory limits. Make exhaustion diagnostic.
+For scientific work, specify literal conversion, rounding, NaNs, signed
+zero, reduction order, random streams and library versions. Use exact
+checks where specified and explicit tolerances elsewhere. Treat build
+reproducibility and numerical reproducibility as separate tests.
+
+### Open for discussion
+
+Compare explicit result types and `?` propagation with a value and status
+pair. Specify cleanup on failure and behaviour on traps before promising
+resource recovery. Explore bounded generic specialization, multidimensional
+arrays, sections, reductions and element-wise operations. Explain any
+temporary storage before adding array syntax.
+
+## 9. Libraries and development tools
+
+### Proposed
+
+Keep source interfaces available offline. Evaluate versioned Wasm custom
+sections for parameter names, typed defaults, public layouts, documentation
+and optional source. Put information needed for streaming compilation
+before code. A stripped library can lose development features while
+remaining executable. Verify optimization claims before relying on them.
+See the [custom section plan](../../ROADMAP.md#wasm-custom-sections).
+
+Give diagnostics stable codes and source locations. A small host can print
+a number and position. A separate tool can provide explanations, structured
+output and editor support. Distinguish a definite error from a retained
+runtime guard. Explore `///` documentation, `@test` functions and a common
+annotation syntax. Separate layout obligations from optional hints.
+
+Publish a short, versioned reference with runnable examples and negative
+cases for people and language models. Test it offline by measuring first
+compilation, correctness and correction attempts with the same tasks.
+
+## 10. Evidence and compatibility
+
+### Proposed
+
+For each change, show the source rule, diagnostic cases, Wasm lowering,
+required profile, native ABI and expected cost. A reader should be able
+to estimate the work from the source. Record compiler code, peak RAM,
+scratch storage, I/O and time separately from application code, data,
+stack and time. Keep the baseline single-pass for fixed resource limits.
+
+| Next decision | Evidence required |
+| --- | --- |
+| Fit the slice experiment | E55 should preserve E54 output, measure the full DOS process and retain recovery limits. |
+| Adopt named calls | Compare explicit and defaulted calls byte for byte. Change an imported default and rebuild affected callers. |
+| Adopt receiver syntax | Check collisions, receiver side effects, chained results and exact agreement with direct calls. |
+| Adopt multiple results | Test mixed result types, mismatched arity, native stack restoration and independent Wasm execution. |
+| Extend addressing | Cross the 4 GiB boundary on a capable host and reject incompatible layouts and narrowing. |
+| Promote a bootstrap change | Rebuild from the prior recovery set, repeat both E50 trials and compare artifacts. |
+
+Preserve old profiles and reject unsupported requirements explicitly.
+Advance a feature's status only with a reproducible example and a named
+tool that implements it.
