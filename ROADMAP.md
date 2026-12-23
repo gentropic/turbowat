@@ -12,9 +12,10 @@ sizes, field offsets and strides. [Frame ownership](docs/design/TYPES.md#frame-o
 supports mixed memory and recursive private calls in closed modules.
 [Memory and value calls](docs/design/MEMORY.md) covers configurable
 pages, growth, Memory64, checked arenas and an explicit Node/Wasm value ABI.
-**Next up are source-level record signatures.** Generate the interface
-from declarations, lower parameters and results automatically and bring
-the same checks to native links before enabling methods.
+Records and fixed arrays compose and pass by value. [Nested aggregates](docs/design/TYPES.md#fixed-arrays)
+use three temporary locals per memory binding. **Next up are aggregate
+results and generated interfaces.** Reduce wide calls' stack costs and
+bring type checks to native links before enabling methods.
 
 Keep [Unladen WAT](docs/UNLADEN.md) running across all features. Track
 [resource limits](docs/LIMITS.md), spill strategies and actionable errors.
@@ -47,8 +48,10 @@ individually. Check each off when the compiler and tests demonstrate it.
   copies and reject or trap an out-of-bounds index.
 - [x] Memory-backed arrays. Demonstrate a local array wider than
   24 scalar leaves and measure indexing and traversal as length increases.
-- [ ] Structure parameters and return values. Pass a `Point` by value
-  across a compilation unit boundary, return a modified point and verify
+- [x] Nested arrays and array fields. Update a vertex in a copied polygon,
+  swap matrix rows and check each dimension independently.
+- [x] Pass records and fixed arrays by value. Check shape and copy independence.
+- [ ] Structure return values. Return a modified point across units and verify
   the caller's original is unchanged.
 - [ ] Methods. Support associated functions and uniform function call
   syntax. Test that `p.shift(2, 3)` resolves to `Point.shift(p, 2, 3)`,

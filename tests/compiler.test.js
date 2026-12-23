@@ -133,6 +133,51 @@ test('source spans survive tiny refills, long shared prefixes and collisions',()
     assert.throws(()=>compile(Buffer.from(pair+'a()->i32 '+pair+'b()->i32'),modules,1),{status:23});
 });
 
+test('aggregate sizes do not determine the Wasm local count',()=>{
+    function firstLocals(wasm) {
+        let p=8;
+        function uint() {
+            let n=0, shift=0, b;
+            do {
+                b=wasm.readUInt8(p++);
+                n+=(b&127)*2**shift;
+                shift+=7;
+            } while (b&128);
+            return n;
+        }
+        while (wasm.readUInt8(p++)!==10) {
+            const length=uint();
+            p+=length;
+        }
+        uint(); // code section length
+        assert.equal(uint(),1);
+        uint(); // function body length
+        assert.equal(uint(),1);
+        return uint();
+    }
+    for (const count of [4,100,900]) {
+        const text=source('polygons').toString().replace('[100]','['+count+']');
+        const wasm=compile(Buffer.from(text),modules,1);
+        assert.equal(firstLocals(wasm),6);
+        assert.equal(new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run(7),47);
+    }
+    const fields=Array.from({length:256},(_,i)=>'x'+i);
+    const text='frames struct W { '+fields.map(x=>x+':i32').join(',')+' } '+
+        'export fn run(n:i32)->i32 { let w=W { '+fields.map(x=>x+':n').join(',')+
+        ' } let copy=w copy.x255=1 return w.x255+copy.x255 }';
+    const wasm=compile(Buffer.from(text),modules,1);
+    assert.equal(firstLocals(wasm),6);
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run(41),42);
+});
+
+test('nested dimensions and literal cursors survive one-byte refills',()=>{
+    const depth=80;
+    const text='export fn run(n:i32)->i32 { let a:'+'[1]'.repeat(depth)+'i32='+
+        '['.repeat(depth)+'n'+']'.repeat(depth)+' return a'+'[0]'.repeat(depth)+' }';
+    const wasm=compile(Buffer.from(text),modules,1);
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run(42),42);
+});
+
 test('array identity and lengths survive wide type IDs and large counts',()=>{
     const src = Array.from({length:150},(_,i)=>'struct P'+i+' { x:i32 } ').join('')+
         'export fn run(n:i32)->i32 { let a:[2]P149=[] let b=a let count=b.len return count+n }';

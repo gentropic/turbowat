@@ -8,7 +8,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 
 | Resource | Current boundary | What consumes it |
 | --- | --- | --- |
-| Parameters and live values | Growable descriptors and Wasm indices | [Record arguments](design/TYPES.md#record-parameters) and locals use one i32 slot per scalar leaf. Array and view parameters, record results and multiple results remain open. The engine can reject oversized signatures or bodies. |
+| Parameters and live values | Growable descriptors and Wasm indices | [Record and array arguments](design/TYPES.md#record-parameters) use one i32 parameter per scalar leaf. View parameters, aggregate results and multiple results remain open. The engine can reject oversized signatures or bodies. |
 | Types, fields and literal depth | [Paged records](design/STORAGE.md) | Record widths and array byte sizes use checked signed i32 arithmetic. |
 | Names | Source file offsets and Wasm section sizes | Imported module and field strings retain the printable ASCII grammar. Near-link unit filenames follow DOS 8.3. |
 | Expression and statement depth | One record per active level | Generated Wasm is also subject to engine validation. |
@@ -16,7 +16,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 | Native generation | Workspace, signed offsets, target instructions and stack | The 8086 code and stack segments are each at most 64 KiB. x86-64 frame offsets and allocation immediates must fit signed 32 bits. Runtime stack space is independent. |
 | Generated Wasm per unit | Signed i32 offsets including 32 header bytes | The Node body buffer expands on demand. DOS patches the body on disk with 32-bit seeks. |
 | Application linear memory | [Target dependent](design/MEMORY.md) | wasm32 supports 0–65,536 pages. Memory64 declarations use signed i32 page counts. Growth depends on the host. |
-| DOS compiler | 23,392-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
+| DOS compiler | 20,848-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
 
 See the [binding parser](../compiler/frontend/statements.tw),
 [driver](../compiler/host.js) and [native emitters](../compiler/backend).
@@ -26,10 +26,12 @@ stress cases. The frozen seed and decoder retain their original profiles.
 
 ## Storage and hosting
 
-Standalone structures flatten into local slots. A fixed array uses two
-local slots and four bytes per scalar leaf per element.
-Count times stride must fit the available frame and signed byte layout. Elements can be i32 or a named record. Nested arrays and array
-fields still require a more general layout.
+Arrays and records containing arrays use three temporary locals per
+binding and four bytes per scalar leaf in memory. Other records use
+the same storage under `frames` and scalar locals otherwise.
+Count times stride must fit the available frame and signed byte layout.
+Dimensions are positive. Indices are decimal constants or named i32
+locals. Computed subexpressions still need a separate binding.
 By default arrays reserve module memory. Mixing them with raw memory
 or views fails with diagnostic 26. Array storage remains reserved per
 declaration. Opt into [frames](design/TYPES.md#frame-ownership) for a
@@ -39,7 +41,9 @@ reserve one additional parameter for the frame base.
 Native call stack space limits recursion independently of array storage.
 Dynamic access checks bounds. Constant out-of-range
 indices fail at compile time. Explicit literals emit code per element.
-An empty initializer `[]` clears the array with a single loop.
+An empty initializer `[]` clears a stored array with a single loop.
+Replacement literals need space for a temporary copy. Arguments still
+expand to individual words at call boundaries, including empty literals.
 
 The resident seed accepts up to 61,440 input bytes. The modern emitters
 grow their workspace up to signed byte addressing. The x86-64 emitter
@@ -49,7 +53,7 @@ The Node and DOS compiler drivers default to 64-byte refills.
 The JS host holds the input and result in memory. Its process footprint
 does not measure the DOS working set.
 
-The DOS overlay image is 30,315 bytes on disk. Its 19,072-byte code slot
+The DOS overlay image is 32,447 bytes on disk. Its 16,288-byte code slot
 holds the resident pair plus the largest overlay. The binary requires
 matching gates and loader. Rebuild them together and measure both
 working storage and disk space. The compiler process budget excludes

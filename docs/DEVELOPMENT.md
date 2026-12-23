@@ -27,13 +27,15 @@ file access and platform adapters outside the language implementation.
    [bridge.tw](../bootstrap/bridge.tw). Keep both bootstrap sources stable.
    The seed source is [module.tw](../bootstrap/module.tw). The original
    C sources in seed/ remain available for independent investigation.
-2. The bridge compiles five files individually. STREAM handles buffered
+2. The bridge compiles seven files individually. STREAM handles buffered
    input and patchable output. LEX contains token, symbol, type and address
-   operations. EXPR parses expressions. STMT handles bindings, assignment
-   and control. MODULE reads declarations and emits Wasm sections.
+   operations. SHAPE reads type declarations and interns dimensions.
+   EXPR parses expressions. VALUE initializes, copies and updates aggregates.
+   STMT handles bindings, assignment and control. MODULE reads declarations
+   and emits Wasm sections.
 3. [host.js](../compiler/host.js) binds refill and write hooks and imports a
    shared memory in the in-memory Wasm instances. The stored modules stay
-   unchanged. The current compiler rebuilds all five and checks byte equality.
+   unchanged. The current compiler rebuilds all seven and checks byte equality.
    Keep the compiler sources within the bridge language until a deliberate
    bootstrap upgrade. Some imported symbol names still carry numeric suffixes
    for binary compatibility.
@@ -73,7 +75,7 @@ outputs. The original baseline is 19c4baa. The nested copy fixture comes
 from 378013b. The frontend, native emitters, near linker and DOS tools
 reflect [frame ownership](design/TYPES.md#measurements), the
 [memory changes](design/MEMORY.md#resource-evidence) and
-[growable tables](design/STORAGE.md#measurements). The frozen
+[growable tables and aggregate overlays](design/STORAGE.md#measurements). The frozen
 bootstrap decoder still recognizes only its earlier call subset.
 Investigate differences before updating individual
 entries. Explain intentional code changes with a semantic regression test,

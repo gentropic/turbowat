@@ -17,7 +17,7 @@ def call(args,data=b'',ok=True):
         raise RuntimeError((args,p.stderr[:500],p.returncode))
     return p.stdout,p.stderr.decode().strip()
 
-def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE,stack_trace=None):
+def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE,stack_trace=None,dos_trap=False):
     # Nonadjacent page mappings. The gap has no valid physical memory.
     m=uc.Uc(uc.UC_ARCH_X86,uc.UC_MODE_16)
     code,stack,a,b=0x10000,0x20000,0x40000,0x70000
@@ -63,7 +63,11 @@ def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE,stack_trace=None
     m.hook_add(uc.UC_HOOK_INTR,on_int)
     m.emu_start(code,code+stop,count=80000000)
     if interrupts:
-        assert interrupts==[3]
+        if dos_trap:
+            # TWE terminates the DOS process with status 253 on unreachable.
+            assert interrupts==[0x21] and m.reg_read(reg.UC_X86_REG_AX)==0x4cfd
+        else:
+            assert interrupts==[3]
         r=TRAP
     else:
         assert m.reg_read(reg.UC_X86_REG_IP)==stop

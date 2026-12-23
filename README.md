@@ -14,6 +14,7 @@ node tw.js run examples/sum.tw 12
 node tw.js run examples/points.tw 0
 node tw.js run examples/frames.tw 5
 node tw.js run examples/arguments.tw 1
+node tw.js run examples/polygons.tw 7
 node tw.js compile examples/points.tw -o build/points.wasm
 node tw.js emit i8086 build/points.wasm -o build/points.bin -Oz
 node tw.js filter dos examples/upper.tw -o build/upper.exe
@@ -21,7 +22,9 @@ node tw.js filter linux examples/upper.tw -o build/upper
 node --test tests/compiler.test.js tests/memory.test.js
 ~~~
 
-The four runs print 144, 129, 29 and 24. [arguments.tw](examples/arguments.tw)
+The five runs print 144, 129, 29, 24 and 47. [polygons.tw](examples/polygons.tw)
+updates a vertex in a copy of one polygon from a 100-polygon scene.
+[arguments.tw](examples/arguments.tw)
 passes nested records and array elements [by value](docs/design/TYPES.md#record-parameters).
 [frames.tw](examples/frames.tw)
 mixes a recursive array calculation with raw bytes and a checked view.

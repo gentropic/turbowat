@@ -1,54 +1,49 @@
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
+import "STREAM" "ok" fn ok() -> i32
 import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
-import "LEX" "word" fn word(p:i32,end:i32) -> i32
+import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
+import "LEX" "put" fn put(b:i32) -> i32
+import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
+import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
 import "LEX" "functionIndex" fn functionIndex(p:i32,q:i32) -> i32
-import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
-import "LEX" "localType" fn localType(i:i32) -> i32
-import "LEX" "pathType" fn pathType() -> i32
-import "LEX" "pathSlot" fn pathSlot() -> i32
-import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
-import "LEX" "fieldType" fn fieldType(id:i32) -> i32
-import "LEX" "lastField" fn lastField(id:i32) -> i32
-import "STREAM" "ok" fn ok() -> i32
-import "STREAM" "write" fn write(p:i32,b:i32) -> i32
-import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
-import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
-import "LEX" "put" fn put(b:i32) -> i32
-import "LEX" "guard54" fn guard54() -> i32
-import "LEX" "set68" fn set68(i:i32) -> i32
-import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
-import "LEX" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
-import "LEX" "select68" fn select68(i:i32) -> i32
-import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
-import "EXPR" "parse" fn parse(p:i32,end:i32,delimiter:i32) -> i32
-import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
-import "LEX" "small68" fn small68(n:i32) -> i32
-import "LEX" "memory69" fn memory69(op:i32) -> i32
-import "LEX" "arrayType" fn arrayType(element:i32,n:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
 import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
 import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
-import "LEX" "arrayStride" fn arrayStride(t:i32) -> i32
+import "LEX" "memoryType" fn memoryType(t:i32) -> i32
+import "LEX" "localType" fn localType(i:i32) -> i32
+import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
+import "LEX" "localSlots" fn localSlots(t:i32) -> i32
 import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
+import "LEX" "guard54" fn guard54() -> i32
+import "LEX" "small68" fn small68(n:i32) -> i32
+import "LEX" "rawOffset" fn rawOffset() -> i32
+import "LEX" "useRawMemory" fn useRawMemory() -> i32
 import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
 import "LEX" "allocateArray" fn allocateArray(i:i32,t:i32) -> i32
-import "LEX" "localSlots" fn localSlots(t:i32) -> i32
-import "LEX" "reserveFrame" fn reserveFrame(t:i32) -> i32
-import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
-import "LEX" "rawOffset" fn rawOffset() -> i32
 import "LEX" "releaseScope" fn releaseScope(first:i32) -> i32
-import "LEX" "useRawMemory" fn useRawMemory() -> i32
-import "LEX" "address69" fn address69(leaf:i32) -> i32
-import "LEX" "number68" fn number68(p:i32,end:i32) -> i32
-import "LEX" "position69" fn position69() -> i32
-import "LEX" "index69" fn index69(n:i32) -> i32
+import "LEX" "set68" fn set68(i:i32) -> i32
+import "LEX" "startPath" fn startPath(i:i32) -> i32
+import "LEX" "addIndex" fn addIndex(i:i32,t:i32) -> i32
+import "LEX" "select68" fn select68(i:i32) -> i32
+import "LEX" "pathSlot" fn pathSlot() -> i32
+import "LEX" "pathType" fn pathType() -> i32
+import "LEX" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
+import "SHAPE" "typeName" fn typeName(p:i32,end:i32) -> i32
+import "EXPR" "parse" fn parse(p:i32,end:i32,delimiter:i32) -> i32
 import "EXPR" "expression" fn expression(p:i32,end:i32) -> i32
 import "EXPR" "writeMemory" fn writeMemory(p:i32,end:i32,k:i32) -> i32
+import "VALUE" "recordValue" fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32
+import "VALUE" "transfer" fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32
+import "VALUE" "memoryValue" fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32
+import "VALUE" "updateArray" fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32
+import "VALUE" "localValue" fn localValue(p:i32,end:i32,i:i32,kind:i32) -> i32
 
 export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
     const valid = letter(peek(p,end))
@@ -127,221 +122,6 @@ fn checkView(i:i32) -> i32 {
     return z
 }
 
-// The pair is the only view constructor. Evaluate each operand once.
-// Emit all leaves before any local.set. A literal pushes its current
-// field index. A copy emits the selected consecutive scalar locals.
-// src is nonnegative when binding already consumed an inferred path.
-fn storeFields(i:i32,j:i32) -> i32 {
-    let z = 0
-    while (j>1) & ok() {
-        j = j-1
-        z = set68(i+j)
-        z = save(i+j,0,0)
-    }
-    return 0
-}
-
-fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
-    const width = localSlots(t)
-    let top = 0
-    let field = 0
-    let j = 0
-    let q = 0
-    let z = 0
-    let next = 0
-    let done = 0
-    while !done & ok() {
-        next = 0
-        if t {
-            if src<0 {
-                p = skip(p,end)
-                q = word(p,end)
-                src = lookup(p,q)
-                if src>=0 {
-                    p = resolvePath(q,end,src)
-                    if pathType()!=t { z = fail(24) }
-                    src = pathSlot()
-                }
-            }
-            if src>=0 {
-                j = 0
-                while (j<localSlots(t)) & ok() {
-                    z = select68(src+j)
-                    j = j+1
-                }
-                src = -1
-            } else {
-                if resolveType(p,q)!=t { z = fail(24) }
-                p = need(q,end,123)
-                // Earlier types only. Each level costs at least two tags.
-                z = save(top,92,t+1)
-                top = top+1
-                next = 1
-            }
-        } else {
-            p = parse(p,end,44+81*lastField(field))
-        }
-        while (top>0) & !next & ok() {
-            field = get(top-1,92)
-            if lastField(field) {
-                p = need(p,end,125)
-                top = top-1
-            } else {
-                p = need(p,end,44)
-                z = save(top-1,92,field+1)
-                next = 1
-            }
-        }
-        done = top==0
-        if next & ok() {
-            field = get(top-1,92)
-            p = skip(p,end)
-            q = word(p,end)
-            if !matches(p,q,field) { z = fail(24) }
-            p = need(q,end,58)
-            t = fieldType(field)
-        }
-    }
-    if i>=0 { z = storeFields(i,width) }
-    return p
-}
-
-// The address was saved before parsing the right side. Consume the
-// leaves in reverse order after every expression has been evaluated.
-fn commitArray(a:i32,bytes:i32) -> i32 {
-    let z = 0
-    while (bytes>0) & ok() {
-        bytes = bytes-4
-        z = set68(a+1)
-        z = emitLocal(a)
-        z = small68(bytes)
-        z = put(106)
-        if load8(863) { z = put(173) }
-        z = emitLocal(a+1)
-        z = memory69(54)
-    }
-    return z
-}
-
-// Frames are disjoint or identical. Use a byte cursor and a single
-// loop regardless of the number of elements in the source.
-fn copyArray(i:i32,src:i32,bytes:i32) -> i32 {
-    let z = small68(0)
-    z = set68(i)
-    z = put(2)
-    z = put(64)
-    z = put(3)
-    z = put(64)
-    z = emitLocal(i)
-    z = small68(bytes)
-    z = put(73)
-    z = put(69)
-    z = put(13)
-    z = put(1)
-    z = frameAddress(arrayBase(i))
-    z = emitLocal(i)
-    z = put(106)
-    if load8(863) { z = put(173) }
-    if src<0 { z = small68(0) }
-    else {
-        z = frameAddress(src)
-        z = emitLocal(i)
-        z = put(106)
-        z = memory69(40)
-    }
-    z = memory69(54)
-    z = emitLocal(i)
-    z = small68(4)
-    z = put(106)
-    z = set68(i)
-    z = put(12)
-    z = put(0)
-    z = put(11)
-    return put(11)
-}
-
-fn arrayValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
-    const n = arrayCount(t)
-    const element = arrayElement(t)
-    const stride = arrayStride(t)
-    const bytes = layoutBytes(t)
-    let base = arrayBase(i)
-    let j = 0
-    let q = 0
-    let z = 0
-    if (src<0) & (peek(p,end)==91) {
-        p = skip(p+1,end)
-        if peek(p,end)==93 {
-            z = copyArray(i,-1,bytes)
-            j = n
-        }
-        // A replacement literal may read any old element. Stage it in
-        // a separate range. A declaration cannot see its own binding.
-        if !j & (i<load32(12)) { base = reserveFrame(t) }
-        while (j<n) & ok() {
-            if j { p = need(p,end,44) }
-            z = frameAddress(base+j*stride)
-            if element {
-                z = set68(i)
-                p = recordValue(p,end,-1,element,-1)
-                z = commitArray(i,stride)
-            } else {
-                if load8(863) { z = put(173) }
-                p = parse(p,end,44+49*(j+1==n))
-                z = memory69(54)
-            }
-            j = j+1
-        }
-        p = need(p,end,93)
-        if base!=arrayBase(i) {
-            z = copyArray(i,base,bytes)
-            if load32(916) { store32(920,base) }
-        }
-    } else {
-        if src<0 {
-            q = word(p,end)
-            src = lookup(p,q)
-            p = q
-        }
-        if localType(src)!=t { z = fail(24) }
-        if ok() { z = copyArray(i,arrayBase(src),bytes) }
-    }
-    return p
-}
-
-fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32 {
-    const a = load32(956)-1
-    let z = address69(i)
-    p = skip(p,end)
-    if t {
-        z = set68(a)
-        p = recordValue(p,end,-1,t,-1)
-        z = commitArray(a,layoutBytes(t))
-    } else {
-        if load8(863) { z = put(173) }
-        p = parse(p,end,0)
-        z = memory69(54)
-    }
-    return p
-}
-
-fn localValue(p:i32,end:i32,i:i32,kind:i32) -> i32 {
-    let z = 0
-    let delimiter = 0
-    p = skip(p,end)
-    if kind>2 { p = recordValue(p,end,i,kind,-1) }
-    else {
-        if (peek(p,end)==91)!=(kind==2) { z = fail(24) }
-        if kind==2 {
-            p = parse(p+1,end,44)+1
-            z = set68(i+1)
-            delimiter = 93
-        }
-        if ok() { p = parse(p,end,delimiter)+(delimiter!=0) }
-    }
-    return p
-}
-
 // scan i,s opens a loop. dst += s[i] reads one byte at statement depth.
 fn sliceOp(p:i32,end:i32,dst:i32) -> i32 {
     let q = 0
@@ -389,7 +169,7 @@ fn sliceOp(p:i32,end:i32,dst:i32) -> i32 {
     return p
 }
 
-// An aggregate occupies consecutive locals. Keep the binding invisible until
+// Keep the binding invisible until
 // the last initializer has succeeded, including for inferred copies.
 fn binding(p:i32,end:i32,fixed:i32) -> i32 {
     const i = load32(12)
@@ -398,7 +178,6 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
     let t = 0
     let src = -1
     let consumed = 0
-    let n = 0
     const immutable = fixed==1
     let width = 0
     if immutable { fixed = 0 }
@@ -410,18 +189,10 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
         p = skip(stop,end)
         if peek(p,end)==58 {
             p = skip(p+1,end)
-            if peek(p,end)==91 {
-                if fixed { z = fail(24) }
-                p = number68(skip(p+1,end),end)
-                n = position69()
-                if !n { z = fail(25) }
-                p = skip(need(p,end,93),end)
-            }
-            t = word(p,end)
+            t = typeName(p,end)
             if fixed==2 { z = fail(24) }
-            fixed = resolveType(p,t)
+            fixed = pathType()
             if fixed<0 { z = fail(9) }
-            if n { fixed = arrayType(fixed,n) }
             p = t
         }
         p = skip(need(p,end,61),end)
@@ -447,9 +218,9 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
         }
         if ok() {
             z = bindType(i,fixed)
-            if isArray(fixed) {
+            if memoryType(fixed) {
                 z = allocateArray(i,fixed)
-                if ok() { p = arrayValue(p,end,i,fixed,src) }
+                if ok() { p = memoryValue(p,end,i,fixed,src) }
             }
             else {
                 if !consumed { p = localValue(p,end,i,fixed) }
@@ -463,7 +234,7 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
             }
         }
         if ok() {
-            if !isArray(fixed) { z = set68(i) }
+            if !memoryType(fixed) { z = set68(i) }
             if fixed==2 {
                 z = save(i+1,0,0)
                 z = checkView(i)
@@ -485,7 +256,7 @@ fn assign(p:i32,stop:i32,end:i32) -> i32 {
         else {
             p = skip(stop,end)
             store32(956,0)
-            if (peek(p,end)==46) | (peek(p,end)==91) {
+            if (peek(p,end)==46) | (peek(p,end)==91) | memoryType(kind) {
                 p = skip(resolvePath(p,end,i),end)
                 i = pathSlot()
                 kind = pathType()
@@ -500,12 +271,11 @@ fn assign(p:i32,stop:i32,end:i32) -> i32 {
                 } else {
                     p = need(p,end,61)
                     if ok() {
-                        if isArray(kind) { p = arrayValue(skip(p,end),end,i,kind,-1) }
-                        else { p = localValue(p,end,i,kind) }
+                        p = localValue(p,end,i,kind)
                     }
                 }
                 if (load32(940)==i) | (load32(944)==i) { store32(940,-1) }
-                if !isArray(kind) { ignore = set68(i) }
+                ignore = set68(i)
                 if kind==2 { ignore = checkView(i) }
             }
         }
@@ -560,13 +330,19 @@ fn beginFor(p:i32,end:i32,top:i32) -> i32 {
         z = put(69)
         z = put(13)
         z = put(1)
-        store32(956,a+1)
-        z = index69(~i)
-        while j<w {
-            if j { z = save(i+1+j,0,0) }
-            z = select68(j)
-            z = set68(i+1+j)
-            j = j+1
+        z = startPath(a)
+        z = addIndex(i,localType(a))
+        if memoryType(t) {
+            z = allocateArray(i+1,t)
+            store32(948,0)
+            z = transfer(i+1,arrayBase(i+1),-2,layoutBytes(t))
+        } else {
+            while j<w {
+                if j { z = save(i+1+j,0,0) }
+                z = select68(j)
+                z = set68(i+1+j)
+                j = j+1
+            }
         }
     }
     return p

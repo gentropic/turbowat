@@ -1,4 +1,8 @@
 const {limits,validateOutput} = require('./memory');
+// Dependencies must be instantiated before their callers even if a
+// host supplies the compiled modules in a different property order.
+const units = {STREAM:'stream', LEX:'lexer', SHAPE:'shapes', EXPR:'expressions',
+    VALUE:'values', STMT:'statements', MODULE:'module'};
 
 function lengthSlot(n) {
     return Buffer.of(n|128,(n>>>7)|128,(n>>>14)|128,(n>>>21)|128,n>>>28);
@@ -143,7 +147,7 @@ function compile(input, modules, block=64, layout) {
         return 0;
     }
     const imports = {platform:{memory,refill,write}};
-    for (const unit of ['STREAM','LEX','EXPR','STMT','MODULE']) {
+    for (const unit of Object.keys(units)) {
         let wasm = modules[unit];
         if (unit==='STREAM') wasm = bind(wasm,['refill','write']);
         imports[unit] = new WebAssembly.Instance(new WebAssembly.Module(share(wasm)),imports).exports;
@@ -162,4 +166,4 @@ function compile(input, modules, block=64, layout) {
     return result;
 }
 
-module.exports = {bind,compile,recordStore};
+module.exports = {bind,compile,recordStore,units};

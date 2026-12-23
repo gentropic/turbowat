@@ -24,7 +24,7 @@ on a fixed table requires separate evidence.
 | Fixed symbol pool, 31-byte identifiers and 127-byte import names | Source spans, chunked prefix writing and variable-length linker names | Input must support rereads. The filename adapter still uses DOS 8.3. |
 | 24 local slots, 8 parameters, 24 type names and 12 literal levels | Word-sized descriptors, 100 parameters, 256 locals, 100-field records and 64-level literals tested | Target stack size and scalar flattening |
 | 31 pending operators or blocks, 32 native levels and 64 operands | Paged stacks and full-width indices, 100 levels and 100 arguments tested | Engine validation and machine stack |
-| N × W locals for N array elements of width W | Two locals per array and 4 × N × W bytes of memory | Standalone structures still flatten. |
+| N × W locals for N array elements of width W | Three temporary locals per memory-backed binding and 4 × N × W bytes of memory. Nested arrays and array fields work. | Unframed records without arrays and aggregate call signatures still flatten. |
 | O(N) access and O(N²) traversal | O(1) indexed address and O(N) traversal at fixed W | Explicit element lists generate code per element. |
 | Wasted slots after a loop | Block exit restores the previous live count. Framed programs also reclaim array storage. | Default array storage is static per declaration site. |
 | Leading declarations only | Declarations after statements and inside blocks | No shadowing of visible names. |
@@ -45,7 +45,7 @@ the feature being built. A milestone can advance several rows.
 | Area | Next evidence |
 | --- | --- |
 | Frame ownership and reuse | Extend the closed-module model to imports and host callbacks. Guard native stack depth separately. Test cross-unit exhaustion, reentry and adjustable memory partitions. |
-| Live values and layout | Preserve independent copies for arrays inside structures and nested arrays. |
+| Live values and layout | Independent nested copies and staged replacements are covered. Reduce scratch space when a replacement cannot read its destination. |
 | Indexing and iteration | Evaluate a computed index once, including effects and traps. Exercise ranges, pairs, loop exits, zero lengths and array-to-view conversion. |
 | Calls and structure ABI | [Record parameters](design/TYPES.md#record-parameters) work by value. Test generated nominal interfaces, aggregate results, multiple results and void next. Track stack and engine signature costs for wide records. |
 | Function order and scope | Resolve forward and recursive calls with bounded compiler memory. Test early returns, stack exhaustion and intentional shadowing rules. |

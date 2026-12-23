@@ -1,0 +1,10 @@
+struct Vector { x:i32, y:i32 }
+struct Polygon { vertices:[16]Vector, count:i32 }
+
+export fn run(n:i32) -> i32 {
+    let scene:[100]Polygon = []
+    scene[3].vertices[7].x = 42
+    let copy = scene[3]
+    copy.vertices[n].x = 5
+    return scene[3].vertices[n].x+copy.vertices[7].x
+}

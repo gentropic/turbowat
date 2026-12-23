@@ -116,7 +116,9 @@ The callee must keep these offsets private to the call.
 
 This address convention remains the default for existing manual wrappers.
 For [source-level record parameters](TYPES.md#record-parameters), declare
-`passing: 'flat'` on both sides of the signature map. The Node linker
+`passing: 'flat'` on both sides of the signature map. An array is
+described by `{count: 2, element: {count: 3, element: 'i32'}}` for
+`[2][3]i32`. The Node linker
 checks identical descriptors, one i32 result and the total leaf count
 against both Wasm signatures. The call passes values directly without
 scratch allocation. Bare Wasm and the 8086 near linker see only the

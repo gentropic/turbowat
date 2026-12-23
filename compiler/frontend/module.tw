@@ -1,30 +1,36 @@
+import "STREAM" "write" fn write(p:i32,b:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
-import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
-import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
-import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
-import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
-import "LEX" "word" fn word(p:i32,end:i32) -> i32
-import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
-import "LEX" "fail" fn fail(code:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
-import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
-import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
-import "STREAM" "write" fn write(p:i32,b:i32) -> i32
-import "LEX" "useRawMemory" fn useRawMemory() -> i32
-import "STMT" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
 import "STREAM" "beginBody" fn beginBody(p:i32) -> i32
-import "STMT" "statements" fn statements(p:i32,end:i32) -> i32
 import "STREAM" "patchBody" fn patchBody(p:i32,x:i32) -> i32
+import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
 import "STREAM" "streamLayout" fn streamLayout(n:i32) -> i32
 import "STREAM" "probeEnd" fn probeEnd(p:i32,end:i32) -> i32
+import "LEX" "digit" fn digit(c: i32) -> i32
+import "LEX" "letter" fn letter(c: i32) -> i32
+import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
+import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "fail" fn fail(code:i32) -> i32
+import "LEX" "word" fn word(p:i32,end:i32) -> i32
+import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
+import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
+import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
+import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "resetTypes" fn resetTypes() -> i32
-import "LEX" "declareType" fn declareType(p:i32,end:i32) -> i32
-import "LEX" "digit" fn digit(c:i32) -> i32
-import "LEX" "letter" fn letter(c:i32) -> i32
+import "LEX" "memoryType" fn memoryType(t:i32) -> i32
 import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
-import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "LEX" "localSlots" fn localSlots(t:i32) -> i32
+import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "LEX" "pathType" fn pathType() -> i32
+import "SHAPE" "typeName" fn typeName(p:i32,end:i32) -> i32
+import "LEX" "useRawMemory" fn useRawMemory() -> i32
+import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
+import "LEX" "allocateArray" fn allocateArray(i:i32,t:i32) -> i32
+import "SHAPE" "declareType" fn declareType(p:i32,end:i32) -> i32
+import "VALUE" "storeLeaves" fn storeLeaves(i:i32,dst:i32,slot:i32,bytes:i32) -> i32
+import "STMT" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
+import "STMT" "statements" fn statements(p:i32,end:i32) -> i32
 
 fn patch(p:i32,x:i32) -> i32 {
     store8(p,x|128)
@@ -89,6 +95,33 @@ fn publish(f:i32,args:i32) -> i32 {
     return z
 }
 
+// Keep the public signature flat. Give memory-resident parameters a
+// private binding after the argument slots before running the body.
+fn materialize(args:i32) -> i32 {
+    let src = 0
+    let dst = args
+    let t = 0
+    let z = 0
+    while (src<args) & ok() {
+        if get(src,0) {
+            t = get(src,8)
+            if memoryType(t) {
+                z = save(dst,0,get(src,0))
+                z = save(dst,4,get(src,4))
+                z = save(dst,16,0)
+                z = save(src,0,0)
+                z = bindType(dst,t)
+                z = allocateArray(dst,t)
+                z = storeLeaves(dst,arrayBase(dst),src,layoutBytes(t))
+                dst = dst+localSlots(t)
+            }
+        }
+        src = src+1
+    }
+    store32(12,dst)
+    return z
+}
+
 fn definition(p:i32,end:i32,pub:i32) -> i32 {
     const f = load32(924)
     // Consecutive source signatures share a column. Their ends are
@@ -126,11 +159,11 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     while more & ok() {
         p = symbol(p,end,args)
         slot = skip(need(p,end,58),end)
-        p = word(slot,end)
-        t = resolveType(slot,p)
+        p = typeName(slot,end)
+        t = pathType()
         if t<0 { ignore = fail(9) }
         if ok() {
-            width = localSlots(t)
+            width = layoutBytes(t)>>2
             if width>2147483647-args { ignore = fail(11) }
             ignore = save(param,124,t)
             param = param+1
@@ -173,6 +206,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         if ok() {
             store32(20,body+12)
             ignore = beginBody(body)
+            ignore = materialize(args)
             p = statements(p,end)
         }
         if ok() {

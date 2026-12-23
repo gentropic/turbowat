@@ -1,0 +1,115 @@
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
+import "STREAM" "ok" fn ok() -> i32
+import "LEX" "letter" fn letter(c: i32) -> i32
+import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
+import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "fail" fn fail(code:i32) -> i32
+import "LEX" "word" fn word(p:i32,end:i32) -> i32
+import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
+import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
+import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
+import "LEX" "memoryType" fn memoryType(t:i32) -> i32
+import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "LEX" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
+import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "LEX" "number68" fn number68(p:i32,end:i32) -> i32
+import "LEX" "position69" fn position69() -> i32
+
+// Intern inner dimensions first. Column 92 is scratch during a type
+// annotation and holds literal cursors only after the type is complete.
+fn arrayType(element:i32,n:i32) -> i32 {
+    const end = load32(936)
+    let row = 0
+    let z = 0
+    while (row<end) & ((get(row,96)!=element) | (get(row,100)!=n)) { row = row+1 }
+    if row==end {
+        z = save(row,96,element)
+        z = save(row,100,n)
+        store32(936,end+1)
+    }
+    return 2147483647-row
+}
+
+export fn typeName(p:i32,end:i32) -> i32 {
+    let depth = 0
+    let q = 0
+    let t = 0
+    let z = 0
+    while (peek(p,end)==91) & ok() {
+        p = number68(skip(p+1,end),end)
+        if !position69() { z = fail(25) }
+        z = save(depth,92,position69())
+        depth = depth+1
+        p = skip(need(p,end,93),end)
+    }
+    q = word(p,end)
+    t = resolveType(p,q)
+    while (depth>0) & (t>=0) & ok() {
+        depth = depth-1
+        t = arrayType(t,get(depth,92))
+    }
+    store32(952,t)
+    return q
+}
+
+fn appendField(id:i32,t:i32,offset:i32) -> i32 {
+    const size = layoutBytes(t)
+    let z = 0
+    if (offset&3) | (size&3) | (size<4) | (size>2147483647-offset) { z = fail(11) }
+    else {
+        z = save(id,68,offset)
+        offset = offset+size
+    }
+    return offset
+}
+
+export fn declareType(p:i32,end:i32) -> i32 {
+    const t = load32(932)
+    let i = t
+    let chain = 0
+    let bytes = 0
+    let kind = 0
+    let q = 0
+    let z = 0
+    let done = 0
+    while !done & ok() {
+        p = skip(p,end)
+        q = word(p,end)
+        if !letter(peek(p,end)) | keyword(p,q) { z = fail(9) }
+        if lookupName(p,q,t*(i!=t))>=0 { z = fail(10) }
+        if ok() {
+            z = save(i,56,p)
+            z = save(i,60,q-p)
+            if i==t {
+                chain = 32+(bucket(p,q)&127)
+                p = need(q,end,123)
+                z = save(t,64,0)
+                z = save(t,72,0)
+            } else {
+                z = save(t,64,i-t)
+                p = skip(need(q,end,58),end)
+                q = typeName(p,end)
+                kind = load32(952)
+                if kind<0 { z = fail(24) }
+                else {
+                    bytes = appendField(i,kind,bytes)
+                    if memoryType(kind) { z = save(t,72,1) }
+                }
+                p = skip(q,end)
+                done = peek(p,end)!=44
+                z = save(i,64,kind)
+                z = save(i,72,done)
+                if !done { p = p+1 }
+            }
+            i = i+1
+        }
+    }
+    z = save(t,68,bytes)
+    if ok() {
+        z = save(t,112,load32(chain))
+        store32(chain,t)
+    }
+    store32(932,i)
+    return need(p,end,125)
+}

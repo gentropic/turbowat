@@ -23,13 +23,13 @@ self references out of scope.
 when searching headers and limits member searches to the chosen owner.
 Literals iterate fields in order using `matches`, `fieldType` and
 `lastField`. A path yields `pathType` and `pathSlot` until the next path
-is resolved. Record copies compare IDs before using `localSlots` to copy
-leaves. Two records with identical layouts remain distinct.
+is resolved. Copies compare IDs before moving bytes or scalar leaves.
+Two records with identical layouts remain distinct.
 
 ## Record parameters
 
-Functions take named records by value. A caller can supply a binding,
-a nested field, a checked array element or an ordered record literal.
+Functions take named records and fixed arrays by value. A caller can
+supply a binding, a nested field, a checked element or a typed literal.
 The callee may update its own copy, even when the caller passes a
 constant or passes the same value twice. See [arguments.tw](../../examples/arguments.tw).
 
@@ -41,20 +41,38 @@ checks the source type before accepting an argument. This also applies
 to a record with only one field. Inline literals share the growable
 expression stack so nesting a call inside a field preserves outer calls.
 
-This representation trades stack and signature space for independent
-copies without temporary linear memory. Very wide records can exceed
-the target's parameter or stack capacity. Array and view parameters
-and record results remain open. See [link conventions](MEMORY.md#cross-unit-value-abi-v1)
-for calls across units.
+The callee copies incoming leaves into its own frame for memory-backed
+parameters. This keeps writes private but still costs a Wasm parameter
+per leaf. Wide arguments can exhaust the engine's signature or stack
+capacity. View parameters and aggregate results remain open.
+See [link conventions](MEMORY.md#cross-unit-value-abi-v1) for calls across units.
 
 ## Fixed arrays
 
-`arrayType` interns a pair of full-width values, the unit-local element
-ID and a positive count. Shape IDs start after the last record field.
-The parser completes all record declarations before interning arrays.
-`localType` and `pathType` retain the full ID. A binding stores its frame
-base independently. Equal byte sizes alone do not imply compatibility.
-Nested arrays and arrays in records still need recursive storage semantics.
+[SHAPE](../../compiler/frontend/shapes.tw) reads dimensions into paged
+scratch storage and interns each pair of element ID and positive count
+from the inside out. Shape IDs descend from the largest signed i32,
+while record and field IDs grow upward in separate columns. A field can
+introduce a shape without breaking the consecutive field list.
+`[2][3]i32` contains two rows of three words. It cannot be assigned to
+`[3][2]i32`. A record containing an array anywhere in its fields lives
+in memory, as does every record binding in a `frames` program.
+
+Paths can alternate fields and indices. Each named index is checked
+against its own dimension before contributing its byte displacement.
+Constant indices are checked while compiling. Each aggregate binding
+has a destination address, a working address and a transfer cursor.
+The saved destination survives reads from the same binding on the right.
+`.len` selects the current dimension and remains read-only.
+
+[VALUE](../../compiler/frontend/values.tw) walks literals using a stack
+of type and child positions in column 92. A declaration writes directly
+into fresh storage. A replacement literal uses a temporary frame until
+every component has been evaluated. A same-type path copy can use a
+forward loop because subobjects of the same type are identical or
+disjoint. Recursive record definitions and overlapping slices are outside
+this model. Empty array literals clear the selected range in a loop.
+At a flat call boundary each leaf is still passed separately.
 
 ## Checked bootstrap layout
 
@@ -62,12 +80,13 @@ Nested arrays and arrays in records still need recursive storage semantics.
 | --- | --- | --- |
 | i32 | 1 | 4 |
 | Byte view | 2 | 8 for the descriptor, excluding the referenced bytes |
-| Record | One per scalar leaf | Checked sum of field sizes |
-| Fixed array | 2 temporaries | Count times element stride in a separate frame |
+| Unframed record without arrays | One per scalar leaf | Checked sum of field sizes |
+| Memory-backed record | 3 temporaries | Checked sum of field sizes |
+| Fixed array | 3 temporaries | Count times element stride |
 
 `localSlots` answers the binding question. `layoutBytes` gives the size
 of the value in bytes. All current leaves are four-byte aligned, so
-`arrayStride` equals the element size. `appendField` checks alignment
+the stride equals the element size. `appendField` checks alignment
 and remaining record space before adding a field. Path resolution
 converts the byte offset to an i32 leaf index for the existing emitter.
 Different field alignments will require padding and new lowering rules.
@@ -89,7 +108,7 @@ contextual. Existing programs can still use that spelling as an identifier.
 
 | Physical bytes | Owner | Addressing |
 | --- | --- | --- |
-| 0 through 65,535 | Live arrays and replacement scratch | Function base plus a checked offset |
+| 0 through 65,535 | Live aggregates and replacement scratch | Function base plus a checked offset |
 | 65,536 through 131,071 | Raw data and views | Program addresses 0 through 65,535 |
 
 A host writes input at physical byte 65,536 plus the program offset. Raw
@@ -114,7 +133,7 @@ writing. A known oversized frame fails compilation with error 27. Dynamic
 exhaustion traps. The target's own call stack is a separate resource and
 may run out first, especially when calls allocate small or empty arrays.
 
-At block exit the compiler rewinds to the first departing array. Replacement
+At block exit the compiler rewinds to the first departing memory binding. Replacement
 scratch is released immediately after the copy. A return or trap leaves
 no global cursor to reset. Released bytes can be overwritten and are not
 cleared. The tests cover independent Wasm instances, a second call after a

@@ -17,8 +17,8 @@ column and a function ID in another.
 | --- | --- |
 | 0–16 | Local source span, type, array base, immutability |
 | 20–52 | Function source span, arity, export flag, two import spans, signature index |
-| 56–72 | Record or field span, count or field type, byte size or offset, final-field flag |
-| 76–92 | Operator, remaining arguments, control kind, saved local count, literal field stack |
+| 56–72 | Record or field span, count or field type, byte size or offset, memory flag on headers or final flag on fields |
+| 76–92 | Operator, remaining arguments, control kind, saved local count, dimension or literal stack |
 | 96–108 | Array element ID, array count, signature arity, call ID |
 | 112–116 | Previous record or function in a lookup chain |
 | 120 | Exclusive end of each function's source parameter list |
@@ -70,6 +70,24 @@ emit Wasm for programs larger than an 8086 can execute. A near native
 image and its stack still need to fit their respective segments.
 
 ## Measurements
+
+### Nested aggregates
+
+Relative to c87b478, splitting type declarations and value operations
+into separate overlays grew frontend Wasm from 19,300 to 21,570 bytes
+and AWC.BIN from 30,315 to 32,447 bytes. The resident pair plus largest
+overlay now fits a 16,288-byte slot. Including the 1,648-byte loader,
+256-byte PSP, 1,632 bytes of data and 1,024-byte stack, the process uses
+20,848 bytes. The smaller slot saves 2,544 bytes of process memory overall.
+
+On the guarded DOS 2 shim, [polygons.tw](../../examples/polygons.tw)
+used 426 bytes of stack, 1,792 bytes of scratch and 29 overlay loads.
+The generated 269-byte Wasm uses six locals for a 13,200-byte scene
+and one 132-byte copy. The local count stays at six with 4, 100 and
+900 polygons. The tests also check 80 dimensions and a copy of a
+256-field record with explicit frames.
+
+### Record parameters at c87b478
 
 [Record parameters](TYPES.md#record-parameters) grew the five frontend
 modules from 18,524 to 19,300 bytes and AWC.BIN from 28,971 to 30,315

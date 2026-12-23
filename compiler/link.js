@@ -4,6 +4,13 @@ const {isDeepStrictEqual} = require('node:util');
 
 function size(type) {
     if (type==='i32') return 4;
+    if (type && Object.hasOwn(type,'element')) {
+        if (type.fields || type.name || !Number.isSafeInteger(type.count) || type.count<1)
+            throw Error('Invalid fixed array');
+        const stride = size(type.element);
+        if (type.count>Math.floor(2**32/stride)) throw Error('Array exceeds wasm32');
+        return type.count*stride;
+    }
     if (!type || !/^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(type.name) ||
         !Array.isArray(type.fields) || !type.fields.length) throw Error('Expected qualified record');
     let bytes = 0;

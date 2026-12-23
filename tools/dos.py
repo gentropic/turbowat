@@ -31,8 +31,8 @@ def mapped(folder, plan):
                        input=plan, cwd=folder, capture_output=True, check=True)
     rows = [tuple(map(int, l.split())) for l in r.stderr.splitlines() if l.startswith(b'-')]
     starts = [p for k,p in rows if k == -2]
-    if len(starts) != 5 or starts[0] != 6:
-        raise ValueError('expected five frontend units')
+    if len(starts) != len(plan.splitlines()) or starts[0] != 6:
+        raise ValueError('unit map differs from the frontend plan')
     return r.stdout, [0, *starts[2:], len(r.stdout)], [2]+[p for k,p in rows if k == -1]
 
 

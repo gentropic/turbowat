@@ -1,8 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const {compile} = require('./host');
+const {compile,units} = require('./host');
 const read = file => fs.readFileSync(path.join(__dirname,file));
-const units = {STREAM:'stream', LEX:'lexer', EXPR:'expressions', STMT:'statements', MODULE:'module'};
 const targets = ['i8086','x86_64','stream','dos','near','pack86','pack64','decode'];
 
 function filter(tool,input,option,capacity=65536) {

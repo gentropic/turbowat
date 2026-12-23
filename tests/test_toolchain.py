@@ -270,7 +270,7 @@ def test_nominal_record_argument(tools,tmp_path):
 def test_rebuild_overlay_units(tools,tmp_path):
     folder,bounds,slot = tools
     d = folder
-    for unit in ('STREAM','LEX','EXPR','STMT','MODULE'):
+    for unit in (d/'units.lst').read_text().splitlines():
         out = tmp_path/(unit+'.WAS')
         r = invoke('C',(d/'AWC.EXE').read_bytes(),d,d/(unit+'.TW'),out,
                    application=True,overlay=bounds,code_bytes=slot,dos=2,record_io=Counter())
@@ -301,6 +301,70 @@ def test_record(tools,tmp_path):
         a[n].p = P { x:q.y, y:p.x }
         return p.y*10+a[n].p.y''')
     execute(tools,tmp_path,src,[(0,21),(1,43),(2,TRAP)])
+
+
+def test_polygons(tools,tmp_path):
+    src = (ROOT/'examples/polygons.tw').read_bytes()
+    wasm = compile_all(tools,tmp_path,src)
+    dos,linux = images(tools[0],wasm)
+    streamed = stream_image(tools,tmp_path,wasm)
+    for n,result in [(7,47),(0,42),(16,TRAP)]:
+        expected = host(js(tmp_path/'OUT.WAS')+['--unreachable'],n,ZERO)
+        assert expected[0]==result
+        assert xt(dos,n,ZERO)==xt(streamed,n,ZERO,dos_trap=True)==expected
+        assert run64(linux,n,ZERO,limit=500000)==expected
+
+
+@pytest.mark.parametrize('prefix',[b'',b'frames '])
+def test_nested_aggregate_copy(tools,tmp_path,prefix):
+    src = prefix+b'''struct Tile { tag:i32, rows:[2][2]i32, tail:i32 }
+        fn edit(t:Tile) -> i32 {
+            t.rows[0] = [t.rows[0][1],t.rows[0][0]]
+            return t.rows[0][0]
+        }
+        export fn run(n:i32) -> i32 {
+            let a = Tile { tag:1, rows:[[1,2],[3,4]], tail:5 }
+            let b = a
+            b.rows = [b.rows[1],b.rows[0]]
+            let row = b.rows[n]
+            b.rows[n] = b.rows[0]
+            b.rows[n][n] = 77
+            return 100*edit(a)+10*a.rows[0][0]+row[0]+b.tag+b.tail+b.rows[n][n]
+        }'''
+    execute(tools,tmp_path,src,[(0,296),(1,294),(2,TRAP),(MASK,TRAP)])
+
+
+def test_array_parameters(tools,tmp_path):
+    src = b'''frames struct Grid { rows:[2][2]i32 }
+        fn edit(a:[2]i32) -> i32 { a[0]=7 return a[0]+a[1] }
+        fn pick(g:Grid,n:i32) -> i32 {
+            return edit(g.rows[n])+g.rows[n][0]+edit([5,n])+edit([])
+        }
+        export fn run(n:i32) -> i32 {
+            return pick(Grid { rows:[[1,2],[3,4]] },n)
+        }'''
+    execute(tools,tmp_path,src,[(0,24),(1,29),(2,TRAP)])
+
+
+def test_nested_iteration(tools,tmp_path):
+    src = program(b'''let a:[2][3]i32=[[1,2,3],[]]
+        let total=0
+        for row in a { for x in row { total=total+x } }
+        a[1]=a[0]
+        a[0]=[]
+        return total+a[n].len+a[n][2]''')
+    execute(tools,tmp_path,src,[(0,9),(1,12),(2,TRAP)])
+
+
+@pytest.mark.parametrize('body,status',[
+    (b'let a:[2][3]i32=[] return a[0][3]',25),
+    (b'let a:[2][3]i32=[] let b:[3][2]i32=a return n',24),
+    (b'const a:[2][3]i32=[] a[n][1]=9 return n',12),
+    (b'let a:[2][0]i32=[] return n',25),
+    (b'let a:[65536][65536]i32=[] return n',27),
+])
+def test_nested_rejections(tools,tmp_path,body,status):
+    compile_all(tools,tmp_path,program(body),status)
 
 
 def test_nested_loops(tools,tmp_path):

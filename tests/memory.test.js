@@ -115,6 +115,19 @@ test('source records cross units by value with explicit flat signatures',()=>{
     assert.throws(()=>link(specs),/flat signature/);
 });
 
+test('flat array signatures check each dimension across units',()=>{
+    const sig = {passing:'flat',params:[{count:2,element:{count:3,element:'i32'}}],result:'i32'};
+    const specs = {
+        rows:{exports:{pick:sig},wasm:wasm('export fn pick(a:[2][3]i32)->i32 { return a[1][2] }')},
+        main:{imports:{rows:{pick:structuredClone(sig)}},wasm:wasm(
+            'import "rows" "pick" fn pick(a:[2][3]i32)->i32 '+
+            program('return pick([[],[1,2,n]])'))}
+    };
+    assert.equal(link(specs).main.run(42),42);
+    specs.main.imports.rows.pick.params[0] = {count:3,element:{count:2,element:'i32'}};
+    assert.throws(()=>link(specs),/Incompatible/);
+});
+
 test('record linkage checks nominal identity, order and physical signatures',()=>{
     const specs = units();
     assert.equal(link(specs).main.run(18),42);
