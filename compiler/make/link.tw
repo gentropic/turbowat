@@ -2,6 +2,7 @@
 // supplies NAME LF, Wasm, TWI1 for each source and a final empty line.
 // EMIT and APP64 own low scratch. 1100..1135 survive both calls.
 memory 2 65536
+import "HASH" "read" fn read(path:i32,dst:i32,cap:i32) -> i32
 import "HASH" "run" fn hash(n:i32) -> i32
 import "EMIT" "run" fn emit(n:i32) -> i32
 import "HOST" "run" fn pack(n:i32) -> i32
@@ -77,6 +78,48 @@ fn copy(to:i32,from:i32,n:i32) -> i32 {
     return to+n
 }
 
+fn digest(p:i32,n:i32,out:i32) -> i32 {
+    let z = 0
+    if ok() {
+        store32(0,p)
+        store32(4,out)
+        if hash(n)!=32 { z = fail(4) }
+    }
+    return z
+}
+// Paths in file plans are NUL terminated. An empty final field commits
+// the stream. read() is the Linux service attached to the HASH leaf.
+fn path() -> i32 {
+    const start = pos()
+    let b = byte()
+    while (b!=0) & ok() { b = byte() }
+    return start
+}
+fn snapshot(p:i32) -> i32 {
+    const dst = free()
+    const left = 0x7fff0000-dst
+    let cap = 65536
+    let n = -2
+    let z = 0
+    while (n==-2) & ok() {
+        if cap>left { cap = left }
+        z = reserve(cap)
+        if ok() {
+            n = read(p,dst,cap)
+            store32(1112,dst)
+            if n==-2 {
+                if cap==left { z = fail(2) }
+                else {
+                    if cap>left-cap { cap = left }
+                    else { cap = cap*2 }
+                }
+            }
+        }
+    }
+    if (n>0) & ok() { z = reserve(n) }
+    return n
+}
+
 // Rewrite each local type ID to the address of its canonical descriptor.
 // Children precede parents. Never expand an array or recurse on a shape.
 fn ref(base:i32,count:i32) -> i32 {
@@ -136,8 +179,7 @@ fn types(base:i32) -> i32 {
 // Record words: next, name, length, ordinal, min, max, frame, imports,
 // code, size, function table, count, import section, export section,
 // signatures. Function table entries are (arity, native offset).
-fn object(r:i32) -> i32 {
-    const start = pos()
+fn sections(r:i32) -> i32 {
     let z = take(8)
     let section = 0
     while (section!=10) & ok() {
@@ -148,6 +190,11 @@ fn object(r:i32) -> i32 {
         z = take(n)
     }
     if !load32(r+52) { z = fail(1) }
+    return z
+}
+fn object(r:i32) -> i32 {
+    const start = pos()
+    let z = sections(r)
     const out = free()
     let cap = 4096
     let size = -15
@@ -248,6 +295,52 @@ fn find(p:i32,n:i32) -> i32 {
     }
     return hit
 }
+// TWN1 stores unrelocated EMIT bytes and its function table. Jump
+// slots stay private to the final link. Recheck the Wasm binding and
+// all table extents before allowing ABI checks to consume this object.
+fn cached(r:i32) -> i32 {
+    const unitPath = path()
+    const nativePath = path()
+    const saved = pos()
+    const end = load32(1108)
+    const start = free()
+    const bytes = snapshot(unitPath)
+    const obj = free()
+    const size = snapshot(nativePath)
+    let z = 0
+    if (bytes<8) | (size<52) { z = fail(1) }
+    if ok() {
+        store32(1104,start)
+        store32(1108,obj)
+        z = sections(r)
+        z = digest(start,pos()-start,1140)
+        const code = load32(obj+4)
+        const count = load32(obj+8)
+        if (load32(obj)!=0x314e5754) | (code<=0) | (code>size-52) |
+           (count<=0) | (count>((size-52)>>3)) | (8*count!=size-52-code) |
+           !same(obj+20,1140,32) { z = fail(3) }
+        if ok() {
+            store32(r+16,load32(obj+12))
+            store32(r+20,load32(obj+16))
+            store32(r+32,obj+52)
+            store32(r+36,code)
+            store32(r+40,obj+52+code)
+            store32(r+44,count)
+            let i = 0
+            while (i<count) & ok() {
+                const entry = load32(r+40)+8*i
+                const offset = load32(entry+4)
+                if (load32(entry)<0) | (offset<0) | (offset>=code) { z = fail(3) }
+                i = i+1
+            }
+            z = signatures(r)
+            if pos()!=obj { z = fail(1) }
+        }
+    }
+    store32(1104,saved)
+    store32(1108,end)
+    return z
+}
 fn readUnit(index:i32,p:i32,n:i32) -> i32 {
     const r = reserve(60)
     let z = 0
@@ -259,8 +352,11 @@ fn readUnit(index:i32,p:i32,n:i32) -> i32 {
         store32(r+12,index)
         store32(r+48,0)
         store32(r+52,0)
-        z = object(r)
-        if ok() { z = signatures(r) }
+        if load32(1128) { z = cached(r) }
+        else {
+            z = object(r)
+            if ok() { z = signatures(r) }
+        }
     }
     return r
 }
@@ -413,6 +509,13 @@ fn link(n:i32) -> i32 {
     let done = 0
     let size = 0
     if (n<1) | (n>0x7fff0000-4096) { size = fail(1) }
+    store32(1128,0)
+    if ok() {
+        if load8(4096)==1 {
+            store32(1128,1)
+            store32(1104,4097)
+        }
+    }
     while !done & ok() {
         const p = pos()
         let c = byte()
@@ -433,7 +536,11 @@ fn link(n:i32) -> i32 {
         }
     }
     if !count | (pos()!=out) { size = fail(1) }
-    if ok() { size = image(count,prev,out) }
+    if ok() {
+        // Cached unit section offsets can point beyond the file plan.
+        store32(1108,free())
+        size = image(count,prev,out)
+    }
     if !ok() { size = -load32(1100) }
     return size
 }
@@ -441,15 +548,6 @@ fn link(n:i32) -> i32 {
 // Native cache services. A digest covers a snapshot in the link workspace.
 // All printable records use a double quote separator, excluded by the
 // TurboWAT import grammar. The shell never interprets a name as code.
-fn digest(p:i32,n:i32,out:i32) -> i32 {
-    let z = 0
-    if ok() {
-        store32(0,p)
-        store32(4,out)
-        if hash(n)!=32 { z = fail(4) }
-    }
-    return z
-}
 fn append(p:i32,n:i32) -> i32 {
     const dst = reserve(n)
     let z = 0
@@ -623,6 +721,90 @@ fn manifest() -> i32 {
     return start
 }
 
+// Emit one relocatable object for a freshly compiled unit. Use the
+// record's final 52 bytes for the persistent header after emission.
+fn native() -> i32 {
+    const r = reserve(60)
+    let z = 0
+    if ok() {
+        store32(r+52,0)
+        z = object(r)
+    }
+    if ok() {
+        z = digest(4096,pos()-4096,1140)
+        const code = load32(r+36)
+        const count = load32(r+44)
+        const min = load32(r+16)
+        const max = load32(r+20)
+        store32(r+8,0x314e5754)
+        store32(r+12,code)
+        store32(r+16,count)
+        store32(r+20,min)
+        store32(r+24,max)
+        z = copy(r+28,1140,32)
+    }
+    return r+8
+}
+
+// Batch file verification. Reuse the same input buffer after hashing
+// each path. Only the tool digest and fixed-width hex results survive.
+fn zeroKey(dst:i32) -> i32 {
+    let i = 0
+    while i<32 {
+        store32(dst+i,0)
+        i = i+4
+    }
+    return 0
+}
+fn fileKey(dst:i32,required:i32) -> i32 {
+    const p = path()
+    const start = free()
+    const n = snapshot(p)
+    let z = 0
+    if n<0 {
+        if required { z = fail(1) }
+        else { z = zeroKey(dst) }
+    } else { z = digest(start,n,dst) }
+    store32(1112,start)
+    return n
+}
+fn plan() -> i32 {
+    const start = free()
+    let z = fileKey(1200,1) // tool
+    z = fileKey(1232,0) // output
+    z = hex(1232)
+    let done = 0
+    while !done & ok() {
+        const label = path()
+        const len = pos()-label-1
+        if !len { done = 1 }
+        else {
+            // Frontend identity covers tool, name, source, object and manifest.
+            z = digest(label,len,1232)
+            z = fileKey(1264,1)
+            z = hex(1264)
+            const obj = fileKey(1296,0)
+            const meta = fileKey(1328,0)
+            // The manifest starts with W" and 64 hex digits of Wasm
+            // digest. Its binding is verified before any reuse decision.
+            if (obj>0) & (meta>=67) & ok() {
+                z = copy(1360,free()+2,64)
+                z = digest(1200,160,1140)
+            } else { z = zeroKey(1140) }
+            z = hex(1140)
+            // Native identity deliberately excludes argument labels/defaults.
+            z = copy(1328,1200,32)
+            const code = fileKey(1424,0)
+            if (obj>0) & (meta>=67) & (code>=52) & ok() {
+                z = digest(1328,128,1140)
+            } else { z = zeroKey(1140) }
+            z = hex(1140)
+        }
+    }
+    if pos()!=load32(1108) { z = fail(1) }
+    return start
+}
+
 export fn run(n:i32) -> i32 {
     const mode = load32(1080)
     const out = 4096+n
@@ -642,7 +824,13 @@ export fn run(n:i32) -> i32 {
             if mode==0x73706564 { start = manifest() }
             else {
                 if mode==0x79706f63 { z = append(4096,n) }
-                else { z = fail(1) }
+                else {
+                    if mode==0x6e616c70 { start = plan() }
+                    else {
+                        if mode==0x74696d65 { start = native() }
+                        else { z = fail(1) }
+                    }
+                }
             }
         }
         if ok() {

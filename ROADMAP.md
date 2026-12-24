@@ -65,7 +65,8 @@ while removing them and Python from required builds.
 - [ ] Emit 8086 graph gates, overlay calls and loader fixups without GNU binutils.
 - [x] Build a [local Linux application](docs/design/HOSTS.md#native-twmake-on-linux-x86-64) with native TWMAKE and shell builtins.
 - [x] Add [incremental Linux builds](docs/design/HOSTS.md#incremental-linux-builds), per-export source dependencies and digest-checked local manifests to TWMAKE.
-- [ ] Batch cache checks, reuse native objects across links and support independently validated external interfaces.
+- [x] Batch verification in TWMAKE and reuse relocatable native objects across links.
+- [ ] Move dependency scheduling into the native tool, profile digest costs and support independently validated external interfaces.
 - [ ] Extend the two-generation check to the full native kit, then prove recovery from the declared seed.
 
 - Bring the archived incremental builder, library selection, segmented

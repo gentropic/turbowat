@@ -3,6 +3,9 @@
 // LINK supplies the source and destination in words 0 and 4.
 memory 2 65536
 
+// First entry is the Linux read hook installed by the native kit linker.
+export fn read(path:i32,dst:i32,cap:i32) -> i32 { return -1 }
+
 fn init() -> i32 {
     store32(128,0x428a2f98)
     store32(132,0x71374491)

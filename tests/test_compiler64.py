@@ -160,9 +160,11 @@ def check_incremental(kit,tool,wd,env):
             assert out.read_bytes()==old
         return p.stderr.decode().splitlines()
 
-    def compare(changed,value):
+    def compare(changed,value,emitted=None):
         log = invoke(*command,*plan)
         assert [s[8:] for s in log if s.startswith('compile ')]==changed,log
+        if emitted is not None:
+            assert [s[5:] for s in log if s.startswith('emit ')]==emitted,log
         clean = wd/'clean'
         invoke(*shell,tool,clean,*plan)
         assert out.read_bytes()==clean.read_bytes()
@@ -182,9 +184,9 @@ def check_incremental(kit,tool,wd,env):
     main.write_text('import "lib" "add" fn add(n:i32,bias:i32=2)->i32 '
                     'import "extra" "extra" fn extra(x:i32)->i32 '
                     'export fn run(n:i32)->i32 { return add(n)+extra(0) }')
-    compare(['lib','extra','main'],42)
+    compare(['lib','extra','main'],42,['lib','extra','main'])
     stat = out.stat()
-    assert compare([],42)[-1].startswith('up to date ')
+    assert compare([],42,[])[-1].startswith('up to date ')
     assert out.stat().st_ino==stat.st_ino
     manifest = cache/'u0.twi'
     assert not any(p.stat().st_mode & 0o111 for p in cache.iterdir())
@@ -193,22 +195,34 @@ def check_incremental(kit,tool,wd,env):
     lib.write_text(changed)
     # The provider's default is source metadata. The explicit import
     # declaration remains authoritative for the compiled constant.
-    compare(['lib','main'],42)
+    compare(['lib','main'],42,[])
     after = manifest.read_bytes()
     assert before.splitlines()[0]==after.splitlines()[0] and before!=after
     assert out.stat().st_ino!=stat.st_ino
     lib.write_text(changed.replace('n+bias','n+bias+1'))
-    compare(['lib'],43)
+    compare(['lib'],43,['lib'])
     lib.write_text(lib.read_text().replace('x:i32=0','v:i32=0').replace('return x','return v'))
-    compare(['lib','extra'],43)
+    compare(['lib','extra'],43,[])
     main.write_text(main.read_text().replace('bias:i32=2','bias:i32=9'))
-    compare(['main'],50)
+    compare(['main'],50,['main'])
     for suffix in ['two','twi','key']:
         path = cache/f'u0.{suffix}'
         path.write_bytes(b'damaged')
         compare(['lib'],50)
+    # A cached native object is independent of the validated frontend.
+    native = cache/'u0.twn'
+    binary = native.read_bytes()
+    assert binary[:4]==b'TWN1'
+    assert binary[20:52].hex()==manifest.read_text().splitlines()[0][2:]
+    for broken in [binary[:-1],binary[:52]+bytes([binary[52]^1])+binary[53:],
+                   (cache/'u1.twn').read_bytes()]:
+        native.write_bytes(broken)
+        compare([],50,['lib'])
+        assert native.read_bytes()==binary
+    native.unlink()
+    compare([],50,['lib'])
     out.write_bytes(b'damaged')
-    assert compare([],50)[-1].startswith('link ')
+    assert compare([],50,[])[-1].startswith('link ')
     lib.write_text('export fn add(n:i32)->i32 { return n }')
     invoke(*command,*plan,success=False)
     lib.write_text('invalid source')

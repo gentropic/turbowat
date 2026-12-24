@@ -48,6 +48,9 @@ link_run: .byte 0xe9
     .long host_write-.-4
     .long bss_end-memory
 _start:
+    jmp start_args
+    jmp host_read
+start_args:
     cmp qword ptr [rsp],2
     je open_input
     cmp qword ptr [rsp],4
@@ -81,6 +84,10 @@ command_length:
     cmp eax,0x68736168
     je command
     cmp eax,0x79706f63
+    je command
+    cmp eax,0x6e616c70
+    je command
+    cmp eax,0x74696d65
     je command
     cmp eax,0x73706564
     jne source_file
@@ -537,4 +544,55 @@ ignore_signal: .quad 1,0,0,0
 compiler_message: .ascii "Compiler error "
 position_message: .ascii " at byte "
 newline: .byte 10
+// Trusted linker service. read(path,dst,capacity) returns the bytes
+// read, -2 if the buffer filled or -1 for a missing/unreadable file.
+host_read:
+    mov edi,[rsp+24]
+    add rdi,rsi
+    mov r9d,[rsp+16]
+    add r9,rsi
+    mov r8d,[rsp+8]
+    add r8,r9
+    push r11
+    push rsi
+    mov esi,2048
+    mov eax,2
+    syscall
+    test rax,rax
+    js read_missing
+    mov rdi,rax
+    mov rsi,r9
+read_chunk:
+    mov rdx,r8
+    sub rdx,rsi
+    jz read_full
+    xor eax,eax
+    syscall
+    cmp rax,-4
+    je read_chunk
+    test rax,rax
+    js read_error
+    jz read_done
+    add rsi,rax
+    jmp read_chunk
+read_error:
+    mov edx,-1
+    jmp read_close
+read_full:
+    mov edx,-2
+    jmp read_close
+read_done:
+    sub rsi,r9
+    mov edx,esi
+read_close:
+    mov eax,3
+    syscall
+    mov eax,edx
+    jmp read_return
+read_missing:
+    mov eax,-1
+read_return:
+    pop rsi
+    pop r11
+    ret 24
 driver_end:

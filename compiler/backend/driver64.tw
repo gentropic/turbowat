@@ -125,6 +125,69 @@ fn message(status:i32,n:i32,width:i32) -> i32 {
     return z
 }
 
+fn LReadFile() -> i32 { return 1432 }
+fn LChunk() -> i32 { return 1436 }
+fn LFull() -> i32 { return 1440 }
+fn LReadError() -> i32 { return 1444 }
+fn LReadDone() -> i32 { return 1448 }
+fn LReadClose() -> i32 { return 1452 }
+fn LMissing() -> i32 { return 1456 }
+fn LReadReturn() -> i32 { return 1460 }
+
+// One open per snapshot attempt. Preserve memory, growth and trap state.
+// A full buffer returns -2 so the caller can retry with more space.
+fn reader() -> i32 {
+    let z = mark(LReadFile())
+    z = op(0x8b7c2418) // edi = path
+    z = op(0x4801f7)
+    z = op(0x448b4c24)
+    z = octet(16)
+    z = op(0x4901f1) // r9 = start
+    z = op(0x448b4424)
+    z = octet(8)
+    z = op(0x4d01c8) // r8 = end
+    z = op(0x415356) // save r11 and rsi
+    z = operand(0xbe,2048) // O_RDONLY | O_NONBLOCK
+    z = operand(0xb8,2)
+    z = op(0x0f05)
+    z = op(0x4885c0)
+    z = short(0x78,LMissing())
+    z = op(0x4889c7)
+    z = op(0x4c89ce)
+    z = mark(LChunk())
+    z = op(0x4c89c2)
+    z = op(0x4829f2)
+    z = short(0x74,LFull())
+    z = op(0x31c0)
+    z = op(0x0f05) // read
+    z = op(0x4883f8fc)
+    z = short(0x74,LChunk()) // EINTR
+    z = op(0x4885c0)
+    z = short(0x78,LReadError())
+    z = short(0x74,LReadDone())
+    z = op(0x4801c6)
+    z = short(0xeb,LChunk())
+    z = mark(LReadError())
+    z = operand(0xba,-1)
+    z = short(0xeb,LReadClose())
+    z = mark(LFull())
+    z = operand(0xba,-2)
+    z = short(0xeb,LReadClose())
+    z = mark(LReadDone())
+    z = op(0x4c29ce)
+    z = op(0x89f2)
+    z = mark(LReadClose())
+    z = operand(0xb8,3)
+    z = op(0x0f05) // close
+    z = op(0x89d0)
+    z = short(0xeb,LReadReturn())
+    z = mark(LMissing())
+    z = operand(0xb8,-1)
+    z = mark(LReadReturn())
+    z = op(0x5e415b)
+    return op(0xc21800)
+}
+
 fn driver() -> i32 {
     let z = mark(LCompilerRun())
     z = operand(0xe9,0)
@@ -135,6 +198,8 @@ fn driver() -> i32 {
     z = word(dataBssEnd()-dataMemory())
 
     z = mark(LStart())
+    z = op(0xeb05)
+    z = jump(0xe9,LReadFile()) // optional file service at ELF offset 258
     z = op(0x48833c24)
     z = octet(2) // cmp qword ptr [rsp],2
     z = short(0x74,LOpenInput()) // je open_input
@@ -173,6 +238,10 @@ fn driver() -> i32 {
     z = operand(0x3d,0x68736168) // hash
     z = short(0x74,LCommand())
     z = operand(0x3d,0x79706f63) // copy
+    z = short(0x74,LCommand())
+    z = operand(0x3d,0x6e616c70) // plan
+    z = short(0x74,LCommand())
+    z = operand(0x3d,0x74696d65) // emit
     z = short(0x74,LCommand())
     z = operand(0x3d,0x73706564) // deps
     z = short(0x75,LSourceFile())
@@ -723,8 +792,6 @@ fn driver() -> i32 {
     z = operand(0xb8,60)
     z = op(0x0f05) // exit
     z = op(0x0f0b)
-    z = op(0x0f1f4400) // align signal data to eight bytes
-    z = octet(0)
     z = mark(LIgnoreSignal())
     z = word(1)
     let i = 0
@@ -745,6 +812,7 @@ fn driver() -> i32 {
     z = octet(32)
     z = mark(LNewline())
     z = octet(10)
+    z = reader()
     return here()
 }
 

@@ -162,6 +162,9 @@ Zeroed driver data starts at 0x300000, read-only executable code at
 0x400000, and the stack is non-executable. The driver at file offset
 232 begins with four five-byte jumps for MODULE.run, LINK.run, refill
 and write, followed by the data size. Linux enters at offset 256.
+The entry jumps over a fifth service slot at 258. The kit linker binds
+HASH.read there for local file snapshots in TWMAKE. Rebuild the native
+compiler before building TWMAKE when upgrading from an earlier driver.
 
 The frontend uses fixed two-page memory. In link mode only, Linux
 reserves a separate 4 GiB virtual wasm32 range plus a guard word page
@@ -208,7 +211,7 @@ for a trap or workspace error, 71 for allocation, 72 for a rejected compiler bun
 
 ### Rebuild evidence
 
-On zero-gravitas the cross-build produced a 130,324-byte static ELF.
+On zero-gravitas the cross-build produced a 132,203-byte static ELF.
 Ubuntu under WSL ran the compiler with an unusable PATH. Two successive
 native rebuilds were byte-identical. Reversing all eleven units changed the
 layout. That executable rebuilt the original bytes in canonical order.
@@ -223,14 +226,14 @@ of 64 bytes failed during writing and preserved the previous file.
 
 The [Linux benchmark](../../tools/bench_compiler64.py) measured 31 launches after one warmup
 on the Linux temporary filesystem. Cached inputs and an unusable
-PATH gave medians of 0.74 ms
-for points, 0.79 ms for methods, 3.25 ms for lexer.tw and 113 ms for
+PATH gave medians of 0.77 ms
+for points, 0.62 ms for methods, 3.39 ms for lexer.tw and 112 ms for
 the 334,218-byte stress case. These used stdout to /dev/null. The full
-shell rebuild, including the named executable write, took 46.6 ms.
+shell rebuild, including the named executable write, took 50.3 ms.
 
-With the 47,069-byte bundle, the link process alone reported a
-372 KiB resident high-water mark including 244 KiB anonymous while
-blocked writing the final ELF. Its virtual size was 4,194,788 KiB.
+With the 47,821-byte bundle, the link process alone reported a
+380 KiB resident high-water mark including 248 KiB anonymous while
+blocked writing the final ELF. Its virtual size was 4,194,792 KiB.
 The shell and producing compiler processes are outside this sample.
 Windows Node measurements above used a different launch environment.
 
@@ -269,7 +272,7 @@ workspace holds HASH, [LINK](../../compiler/make/link.tw), EMIT and the
 slot. LINK resolves the graph and constructs APP64's plan. Both build
 paths use the same code generator, calling adapters and ELF writer.
 
-The shell writes a name and LF, followed by that source's fresh Wasm
+For a clean build, the shell writes a name and LF, followed by fresh Wasm
 and private TWI2 trailer. A blank line commits the graph after every
 compile succeeds. LINK consumes through the code section of each Wasm
 and then its trailer. It rejects missing terminators, trailing data,
@@ -307,10 +310,30 @@ failed write or interrupted build, use a fresh directory or omit
    need not invalidate other units. A body-only edit recompiles its own
    unit. A changed public declaration also recompiles its direct callers.
    Explicit import declarations still supply the actual call-site defaults.
-3. Compare the ordered plan and the existing executable's digest with
-   `image.key`. A hit skips linking. On a miss, emit native code for
-   the whole graph and publish only a successful link. Native object
-   caching and incremental machine-code relocation remain open.
+3. Check a separate native key covering the tool, the manifest's Wasm
+   digest and the complete relocatable object (`.twn`). Run `--emit` only
+   for misses. A default-only edit can preserve every native object.
+   Damage to machine code alone requires no frontend compilation.
+4. Compare the ordered frontend and native keys and the existing
+   executable's digest with `image.key`. A hit skips linking. On a miss,
+   recheck interface compatibility, lay out the graph, generate gates
+   and relocate calls into a new executable. Publish only on success.
+
+The shell starts one `--plan` process for an unchanged build. Its stdin
+contains NUL-terminated paths for the tool and output, then groups of
+logical name, source, object, manifest and native object, followed by
+an empty field. The native planner hashes one file at a time in reusable
+space and returns the image digest and three keys per unit. After changes
+the shell requests fresh rows for just the affected slots. Shell builtins
+still match imports with exports and schedule compiler invocations.
+
+Cached link input starts with byte 1. Each name and LF is followed by
+NUL-terminated paths to the .two and .twn files. TWN1 contains four
+magic bytes, code length, function count, minimum and maximum pages,
+32 bytes of Wasm SHA-256, unpatched code and one arity/offset pair per
+function. Integers are little-endian 32-bit words. The linker checks
+the Wasm digest, table bounds and entry offsets before using the code.
+It never patches cached files in place.
 
 The text manifest uses double quotes as separators. W and T identify
 the Wasm and trailer digests, I records name a provider and function,
@@ -361,17 +384,17 @@ before using its cache commands.
   growable workspace with signed byte offsets. The plan is compacted
   before ELF generation. This is a modern-host build path.
 
-On zero-gravitas the 149,027-byte TWMAKE took a median 50.5 ms to
+On zero-gravitas the 154,650-byte TWMAKE took a median 50.7 ms to
 build. A clean two-source application build including shell startup
-and named output took 2.45 ms. Its 1,999-byte executable matched the
+and named output took 2.91 ms. Its 1,999-byte executable matched the
 Node-built ELF byte for byte. The [cross-host tests](../../tests/test_compiler64.py)
 also cover a 10,000-function source, nested records and arrays, callbacks,
 growth, traps and failed builds preserving a prior executable.
 
-Using the same benchmark protocol, a warm cache check took 18.28 ms
-for the two-unit example. The shell starts several short-lived native
-processes per unit. For the 10,000-function application, the median
-fell from 139.34 ms clean to 45.83 ms cached. These measurements include
+Using the same benchmark protocol, a warm cache check took 9.26 ms
+for the two-unit example. This compares with 18.28 ms before batching.
+Hashing the tool and all cache files still costs more than a tiny build. For the 10,000-function application, the median
+fell from 138.99 ms clean to 50.93 ms cached. The previous warm check took 45.83 ms and skipped the native object digest. These measurements include
 file checks and differ from compiling to Wasm alone.
 
 ## Delivery order
@@ -385,10 +408,9 @@ file checks and differ from compiling to Wasm alone.
    callbacks, traps and crossed pages. Preserve the existing frame and memory contracts.
    Port the DOS overlay patcher and loader separately to remove nm and the
    remaining assembler jobs. Raw images require a host adapter.
-3. **Reduce incremental build overhead.** Batch native verification
-   to avoid process startup on small projects. Track native objects
-   independently from frontend artifacts. Keep checking cached output
-   against clean builds.
+3. **Reduce incremental build overhead.** Profile digest and file costs.
+   Move the remaining dependency scheduling into the native driver.
+   Keep checking cached output against clean builds.
 4. **Close the bootstrap.** Use the native kit to rebuild itself twice from
    clean directories with no fallback to Node, Python, as, ld or nm. Compare
    Wasm, interfaces and deterministic native images and investigate differences.

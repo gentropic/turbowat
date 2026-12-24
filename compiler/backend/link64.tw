@@ -259,6 +259,19 @@ fn entries(out:i32) -> i32 {
         if resolve(stream,1152,5,2)!=file+second { z = fail(3) }
         z = jump(stream+32+first,file+first,242)
         z = jump(stream+32+second,file+second,247)
+        // Only the optional TWMAKE graph needs file snapshots.
+        const hash = find(1164,4)
+        if hash {
+            store32(1168,0x64616572)
+            const s = slot(hash,0)
+            const at = load32(s+4)
+            const entry = load32(hash+20)+at
+            if (resolve(hash,1168,4,3)!=entry) | (load32(hash+28)<2) { z = fail(3) }
+            if ok() {
+                if at+5>load32(slot(hash,1)+4) { z = fail(3) }
+                z = jump(hash+32+at,entry,258)
+            }
+        }
         z = jump(out+232,232,resolve(find(1140,6),1148,3,1))
         z = jump(out+237,237,resolve(find(1120,4),1148,3,1))
     }
