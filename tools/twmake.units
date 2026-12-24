@@ -6,6 +6,7 @@ EXPR=compiler/frontend/expressions.tw
 VALUE=compiler/frontend/values.tw
 STMT=compiler/frontend/statements.tw
 FRONT=compiler/frontend/module.tw
+PREFIX=compiler/frontend/prefix.tw
 MODULE=compiler/make/unit.tw
 EMIT=compiler/backend/x86_64.tw
 HOST=compiler/backend/app64.tw

@@ -5,6 +5,7 @@ CALL=compiler/frontend/calls.tw
 EXPR=compiler/frontend/expressions.tw
 VALUE=compiler/frontend/values.tw
 STMT=compiler/frontend/statements.tw
+PREFIX=compiler/frontend/prefix.tw
 MODULE=compiler/frontend/module.tw
 EMIT=compiler/backend/x86_64.tw
 HOST=compiler/backend/driver64.tw

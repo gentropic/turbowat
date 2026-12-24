@@ -92,7 +92,7 @@ def check_generations(folder, cases, exe, wd):
     rebuild(second, third)
     # Relocate backward and forward. A different unit order must change
     # the code layout but still reproduce the canonical build.
-    names = ['STREAM','LEX','SHAPE','CALL','EXPR','VALUE','STMT','MODULE','x86_64','driver64','link64']
+    names = ['STREAM','LEX','SHAPE','CALL','EXPR','VALUE','STMT','PREFIX','MODULE','x86_64','driver64','link64']
     labels = {'x86_64': 'EMIT', 'driver64': 'HOST', 'link64': 'LINK'}
     units = {labels.get(c['name'], c['name']): (folder/f'{i}.wasm').read_bytes()
              for i, c in enumerate(cases) if c['name'] in names}

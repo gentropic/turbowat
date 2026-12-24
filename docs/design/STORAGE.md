@@ -118,7 +118,7 @@ Compared with the [review baseline](REVIEW.md), the 128-local DOS
 probe reads 129,552 scratch bytes in a run with 1,425 seeks and
 3,292,968 code bytes. Fields read 153,743 scratch bytes with 1,976
 seeks and 127,560 code bytes. Scoped locals still read 1,423 scratch
-bytes. Peaks for all three are unchanged. AWC uses 23,168 of 23,504
+bytes. Peaks for all three are unchanged. At that revision AWC used 23,168 of 23,504
 process bytes. Node medians for 1,024 locals and fields were 3.06 and
 2.37 ms on zero-gravitas. Use the review probes to remeasure.
 

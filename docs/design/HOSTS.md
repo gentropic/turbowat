@@ -26,7 +26,7 @@ The [runbook](../runbooks/SEED.md) documents the trusted inputs.
 One route begins with the 6,132-byte frozen module. The other uses
 [front.c](../../seed/front.c) and its original limits solely to rebuild
 that module from source. Both reproduce the seed, compile a 7,158-byte
-bridge, reproduce all eight frontend units and run the maintained
+bridge, reproduce all nine frontend units and run the maintained
 backend and linker to emit twc. The old C backend is unused. Only
 the bootstrap needs the system C toolchain and runtime. The script
 uses shell utilities to prepare directories, set permissions and compare
@@ -57,10 +57,28 @@ logical and physical counts and the first matching function. Other
 failures retain the engine reason. No unvalidated output is published.
 An independent validator is still needed for targets beyond V8.
 
+## DOS overlay traffic
+
+The nine frontend units total 31,148 Wasm bytes. PREFIX writes the early
+sections once. MODULE can now handle common parameter types directly.
+Keeping symbol lookup resident and call emission with the expression
+parser avoids repeated disk reads when parsing a function body.
+
+| Workload | Loads before | Loads after | Bytes before | Bytes after |
+| --- | ---: | ---: | ---: | ---: |
+| STREAM.TW | 473 | 243 | 2,973,047 | 1,547,739 |
+| One DOS generation | 46,222 | 22,041 | 281,416,818 | 137,629,007 |
+
+These counts cover logical overlay reads only. Each invocation also
+loads resident code once. The generation includes recompiling PREFIX in the
+new kit. The slot and loader together cost 192 additional RAM bytes,
+leaving 144 bytes of process headroom. See the [disk benchmark](../runbooks/86BOX.md#hard-disk-timing)
+for elapsed guest time.
+
 ## Foundation measurements
 
-The eight frontend modules now total 31,002 Wasm bytes. The DOS 2
-process uses 23,168 bytes including PSP and stack, leaving 336 bytes
+Before the overlay changes the eight frontend modules totaled 31,002 Wasm bytes. The DOS 2
+process used 23,168 bytes including PSP and stack, leaving 336 bytes
 under the recovery budget. Its 17,568-byte code slot holds 10,062
 resident bytes and a 7,494-byte maximum overlay, rounded to a paragraph.
 The [workspace measurements](STORAGE.md#indexed-names) cover wide
@@ -74,9 +92,10 @@ loads as the baseline. All four emitted identical Wasm to Node.
 | methods.tw | 606 | 4,096 | 402 | 177 | 1,125,963 |
 | abi/scene.tw | 614 | 2,560 | 308 | 119 | 761,412 |
 
-The larger resident code and changed overlays increase code traffic.
-Scene adds eight seeks while the three other examples save seeks.
-Measure code and scratch separately when batching work across overlays.
+After repartitioning, the same four inputs used 81, 45, 119 and 99
+overlay loads respectively. Code reads including resident code fell
+to 495,377, 296,684, 707,847 and 612,281 bytes. The stack, scratch
+peaks and seek counts above stayed unchanged. All outputs matched Node.
 
 ## Baseline at 6562e4d
 
@@ -110,24 +129,14 @@ before deciding on workstation buffer sizes.
 | methods.tw | 610 | 4,096 | 432 | 177 | 1,116,394 | 588 |
 | abi/scene.tw | 584 | 2,560 | 300 | 119 | 754,553 | 477 |
 
-The current compiler process uses 23,168 of 23,504 bytes on the 48 KiB
-recovery profile. Its 17,568-byte code slot holds 10,062 resident bytes
-plus the largest overlay (EXPR, 7,494 bytes), rounded to a paragraph.
-The rest is a 256-byte PSP, 2,688-byte loader, 1,632 data bytes and
+The current compiler process uses 23,360 of 23,504 bytes on the 48 KiB
+recovery profile. Its 17,648-byte code slot holds 9,898 resident bytes
+plus the largest overlay (EXPR, 7,747 bytes), rounded to a paragraph.
+The rest is a 256-byte PSP, 2,800-byte loader, 1,632 data bytes and
 1,024 stack bytes.
 Keep stack margin. These samples do not establish worst-case stack use.
 Read counts include the initial resident load. They measure logical I/O,
 not physical floppy revolutions or elapsed time.
-
-**First DOS experiment.** In methods.tw, MODULE and SHAPE alternate 46
-times, accounting for 313,927 bytes read. The same pair accounts for
-34 transitions in named.tw. In points.tw the busiest pair is VALUE and
-EXPR. Trace the specific call sites, then try parsing a whole parameter
-declaration in a single overlay visit. Compare total reads, scratch seeks,
-stack and largest overlay on all four inputs and a full self-rebuild.
-Combining MODULE and SHAPE wholesale would require 13,649 overlay bytes
-where only 7,504 fit today. Keep the existing partition until measured
-results justify changing it. Never cap program size to improve a benchmark.
 
 ## What still depends on the host
 
@@ -168,7 +177,7 @@ caller before returning to the instruction following that call.
 The first pass measures code and assigns labels. The second writes
 the loader, fixes displacements and installs the hook offsets. The
 DOS 2 process budget includes the PSP, loaded host, code reservation,
-data and stack. AWC consumes 23,168 bytes and TWE 22,144 bytes.
+data and stack. AWC consumes 23,360 bytes and TWE 22,144 bytes.
 The DOS 2 emulator also compiles NEAR, LOADER86 and DISK86 to the
 same Wasm modules as Node and native Linux. The [reference build](../../tests/dos_gnu.py)
 checks all four files against the original assembly.
@@ -184,7 +193,7 @@ use the same plan format as the resident build.
 
 | Command | Input | Output | Process bytes including PSP |
 | --- | --- | --- | ---: |
-| AWL | unit list and Wasm units | 83,224-byte plan | 22,768 |
+| AWL | unit list and Wasm units | 83,508-byte plan | 22,768 |
 | AWP | plan | AWC.EXE | 23,152 |
 | AWB | plan | AWC.BIN | 23,216 |
 | AWE | TWE.BIN | TWE.EXE | 23,120 |
@@ -194,8 +203,8 @@ AWL exclusively creates the TW18 directory before creating TW18.$$$.
 It buffers sequential code and call offsets separately. Earlier code
 patches write through. Each 32-byte scratch row holds seven independent
 linker columns and one unit start. The current link has a scratch high
-water mark of 189,972 bytes and 38,719 scratch seeks. The plan coexists
-with scratch until cleanup. Together they occupy 273,196 logical bytes,
+water mark of 188,724 bytes. The plan coexists
+with scratch until cleanup. Together they occupy 272,232 logical bytes,
 before filesystem rounding, directory entries, inputs and other files.
 
 LOADER86 uses a cached prefix and separate 256-byte windows for map
@@ -211,7 +220,7 @@ prefix. AWX copies the remaining bytes in 1 KiB chunks and pads the
 last paragraph. Only the resident path keeps the whole image in memory.
 
 The [two-generation check](../../tests/dos_rebuild.py) starts with
-AWC, TWE, their BIN files and AWX. Each generation compiles eight
+AWC, TWE, their BIN files and AWX. Each generation compiles nine
 frontend units and four backends, builds the other adapters, links the
 compiler and recreates TWE and AWX. The file shim counts allocations
 in 1 KiB clusters and charges a cluster for the scratch directory.
@@ -240,7 +249,7 @@ before the two entry jumps are patched. LINK owns
 object generation, symbol resolution, relocation and ELF packaging.
 
 An installed compiler and [shell script](../../tools/rebuild-linux.sh)
-can then rebuild all eight frontend units, EMIT, HOST and LINK from source.
+can then rebuild all nine frontend units, EMIT, HOST and LINK from source.
 The parent generates the child's startup code and links the newly compiled
 HOST into the child. A driver source change therefore affects startup
 in the grandchild. The test changes a diagnostic to verify this. This is a self-rebuild from a trusted native
@@ -319,15 +328,15 @@ for a trap or workspace error, 71 for allocation, 72 for a rejected compiler bun
 
 ### Rebuild evidence
 
-On zero-gravitas the cross-build produced a 135,848-byte static ELF.
+On zero-gravitas the cross-build produced a 136,138-byte static ELF.
 Ubuntu under WSL ran the compiler with an unusable PATH. Two successive
-native rebuilds were byte-identical. Reversing all eleven units changed the
+native rebuilds were byte-identical. Reversing all twelve units changed the
 layout. That executable rebuilt the original bytes in canonical order.
 Ten failed bundle tests preserved the previous output. A separate
 cross-host relink checked the native-produced Wasm against the tracked
 checkpoints and produced the same ELF.
 
-All eight frontend units, thirteen backend tools, 37 examples and one
+All nine frontend units, thirteen backend tools, 37 examples and one
 10,000-function case matched Node with both named output and stdout.
 Four errors matched by status and byte position. An output limit
 of 64 bytes failed during writing and preserved the previous file.

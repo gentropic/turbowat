@@ -15,7 +15,6 @@ import "LEX" "localSlots" fn localSlots(t:i32) -> i32
 import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
-import "LEX" "reserveFrame" fn reserveFrame(t:i32) -> i32
 import "LEX" "set68" fn set68(i:i32) -> i32
 import "LEX" "memory69" fn memory69(op:i32) -> i32
 import "LEX" "address69" fn address69(leaf:i32) -> i32
@@ -35,10 +34,60 @@ import "LEX" "memoryType" fn memoryType(t:i32) -> i32
 import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "LEX" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
-import "LEX" "integer" fn integer(p:i32,end:i32,negative:i32) -> i32
 import "LEX" "digit" fn digit(c:i32) -> i32
-import "LEX" "number68" fn number68(p:i32,end:i32) -> i32
 import "LEX" "position69" fn position69() -> i32
+
+export fn reserveFrame(t:i32) -> i32 {
+    const p = load32(920)
+    const bytes = layoutBytes(t)
+    const base = load32(916)
+    let limit = 2147483647
+    let z = 0
+    if load32(28)<32768 { limit = load32(28)*65536 }
+    if base { limit = load32(8) }
+    if p<0 { z = fail(26) }
+    else {
+        if (bytes<4) | ((p|bytes)&3) | (bytes>limit-p) { z = fail(27) }
+        else {
+            store32(920,p+bytes)
+            if base>0 {
+                z = emitLocal(base-1)
+                z = small68(limit-p-bytes+1)
+                z = guard54()
+            }
+        }
+    }
+    return p
+}
+
+export fn allocateArray(i:i32,t:i32) -> i32 {
+    let z = save(i+1,0,0)
+    z = save(i+2,0,0)
+    z = save(i,12,reserveFrame(t))
+    return 0
+}
+
+// Numeric tokens share the old output header word after validation.
+fn index69(n:i32) -> i32 {
+    store32(4,n)
+    return 0
+}
+
+fn number68(p:i32,end:i32) -> i32 {
+    let n = 0
+    let z = 0
+    if !digit(peek(p,end)) { z = fail(25) }
+    while digit(peek(p,end)) & ok() {
+        if n>53687091 { z = fail(25) }
+        else {
+            n = n*10+peek(p,end)-48
+            if n>536870911 { z = fail(25) }
+        }
+        p = p+1
+    }
+    z = index69(n)
+    return p
+}
 
 // Intern inner dimensions first. Column 92 is scratch during a type
 // annotation and holds literal cursors only after the type is complete.
@@ -96,37 +145,6 @@ export fn resultCount(t:i32) -> i32 {
         if get(t,56)==-1 { n = get(t,64) }
     }
     return n
-}
-
-// Keep parameter spans and checked constants in the shape table.
-// Column 124 maps a logical parameter to its row, independent of ABI.
-export fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
-    const row = load32(932)
-    const t = load32(952)
-    let z = save(i,124,row)
-    let negative = 0
-    let value = 0
-    store32(932,row+1)
-    z = save(row,56,get(slot,0))
-    z = save(row,60,get(slot,4))
-    z = save(row,64,t)
-    p = skip(p,end)
-    if peek(p,end)==61 {
-        if t { z = fail(24) }
-        p = skip(p+1,end)
-        negative = peek(p,end)==45
-        if negative { p = skip(p+1,end) }
-        if !digit(peek(p,end)) { z = fail(4) }
-        if ok() { p = integer(p,end,negative) }
-        value = load32(4)
-        if negative { value = 0-value }
-        z = save(row,68,value)
-        z = save(row,72,1)
-    } else {
-        if (i>first) & get(row-1,72) { z = fail(17) }
-        z = save(row,72,0)
-    }
-    return p
 }
 
 export fn resultName(p:i32,end:i32) -> i32 {

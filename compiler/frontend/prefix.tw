@@ -1,0 +1,171 @@
+// Emit the Wasm prefix once all bodies are complete. This overlay
+// is needed only once, regardless of the number of declarations.
+import "STREAM" "write" fn write(p:i32,b:i32) -> i32
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
+import "STREAM" "ok" fn ok() -> i32
+import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
+import "LEX" "fail" fn fail(code:i32) -> i32
+
+fn patch(p:i32,x:i32) -> i32 {
+    store8(p,x|128)
+    store8(p+1,(x>>7)|128)
+    store8(p+2,(x>>14)|128)
+    store8(p+3,(x>>21)|128)
+    store8(p+4,x>>28)
+    return 0
+}
+
+fn width(n:i32) -> i32 {
+    return 1+(n>=128)+(n>=16384)+(n>=2097152)+(n>=268435456)
+}
+
+// All prefix fields stream through the same buffer, including names
+// and parameter lists longer than the workspace.
+fn room(p:i32) -> i32 {
+    let z = 0
+    if p>800 {
+        z = write(-1,p-32)
+        store32(844,load32(844)+p-32)
+        p = 32
+    }
+    return p
+}
+
+fn index(p:i32,n:i32) -> i32 {
+    p = room(p)
+    while n>=128 {
+        store8(p,n|128)
+        n = n>>7
+        p = p+1
+    }
+    store8(p,n)
+    return p+1
+}
+
+fn section(p:i32,id:i32,size:i32,count:i32) -> i32 {
+    let z = 0
+    p = room(p)
+    store8(p,id)
+    z = patch(p+1,size+width(count))
+    return index(p+6,count)
+}
+
+fn text(p:i32,f:i32,c:i32) -> i32 {
+    let s = get(f,c)
+    let n = get(f,c+4)
+    p = index(p,n)
+    while n>0 {
+        p = room(p)
+        store8(p,sourceByte(s))
+        p = p+1
+        s = s+1
+        n = n-1
+    }
+    return p
+}
+
+export fn finish(out:i32) -> i32 {
+    const nf = load32(924)
+    const ni = load32(1280)
+    const bodies = load32(20)-out
+    const flags = 1+4*load8(863)
+    let types = 0
+    let length = 0
+    let names = 0
+    let ne = 0
+    let exports = 9
+    let funcs = 0
+    let i = 0
+    let j = 0
+    let p = out
+    let a = 0
+    let z = 0
+    store32(844,0)
+    while i<nf {
+        a = get(i,28)
+        j = 0
+        while (j<types) & (get(j,104)!=a) { j = j+1 }
+        if j==types {
+            z = save(j,104,a)
+            types = types+1
+            length = length+3+width(a)+a
+        }
+        z = save(i,52,j)
+        if i<ni {
+            a = get(i,40)
+            names = names+width(a)+a
+            a = get(i,48)
+            names = names+width(a)+a+1+width(j)
+        } else {
+            funcs = funcs+width(j)
+            if get(i,32) {
+                ne = ne+1
+                a = get(i,24)
+                exports = exports+width(a)+a+1+width(i)
+            }
+        }
+        i = i+1
+    }
+    if !ne { z = fail(18) }
+    if ok() {
+        store32(out,0x6d736100)
+        store32(out+4,1)
+        p = section(out+8,1,length,types)
+        i = 0
+        while i<types {
+            a = get(i,104)
+            p = index(p,96)
+            p = index(p,a)
+            while a {
+                p = index(p,127)
+                a = a-1
+            }
+            p = index(p,1)
+            p = index(p,127)
+            i = i+1
+        }
+        i = 0
+        if ni {
+            p = section(p,2,names,ni)
+            while i<ni {
+                p = text(p,i,36)
+                p = text(p,i,44)
+                p = index(p,0)
+                p = index(p,get(i,52))
+                i = i+1
+            }
+        }
+        p = section(p,3,funcs,nf-ni)
+        while i<nf {
+            p = index(p,get(i,52))
+            i = i+1
+        }
+        p = section(p,5,1+width(load32(28))+width(load32(1292)),1)
+        p = index(p,flags)
+        p = index(p,load32(28))
+        p = index(p,load32(1292))
+        p = section(p,7,exports,1+ne)
+        store32(p,0x6d656d06)
+        store32(p+4,0x0279726f)
+        store8(p+8,0)
+        p = p+9
+        i = ni
+        while i<nf {
+            if get(i,32) {
+                p = text(p,i,20)
+                p = index(p,0)
+                p = index(p,i)
+            }
+            i = i+1
+        }
+        p = section(p,10,bodies,nf-ni)
+        if bodies>load32(24)-p-load32(844) { z = fail(6) }
+        else {
+            store32(20,load32(844)+p+bodies)
+            // After prefix accounting, expose the body extent to unit writers.
+            store32(844,bodies)
+        }
+    }
+    return z
+}

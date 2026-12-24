@@ -472,37 +472,7 @@ export fn useRawMemory() -> i32 {
     return z
 }
 
-export fn reserveFrame(t:i32) -> i32 {
-    const p = load32(920)
-    const bytes = layoutBytes(t)
-    const base = load32(916)
-    let limit = 2147483647
-    let z = 0
-    if load32(28)<32768 { limit = load32(28)*65536 }
-    if base { limit = load32(8) }
-    if p<0 { z = fail(26) }
-    else {
-        if (bytes<4) | ((p|bytes)&3) | (bytes>limit-p) { z = fail(27) }
-        else {
-            store32(920,p+bytes)
-            if base>0 {
-                z = emitLocal(base-1)
-                z = small68(limit-p-bytes+1)
-                z = guard54()
-            }
-        }
-    }
-    return p
-}
-
 export fn arrayBase(i:i32) -> i32 { return get(i,12) }
-
-export fn allocateArray(i:i32,t:i32) -> i32 {
-    let z = save(i+1,0,0)
-    z = save(i+2,0,0)
-    z = save(i,12,reserveFrame(t))
-    return 0
-}
 
 // Discard the first array leaving scope and everything above it.
 // Hidden names have a zero source pointer and may carry stale tags.
@@ -535,28 +505,6 @@ export fn memory69(op:i32) -> i32 {
     return put(0)
 }
 
-// Numeric tokens share the old output header word after validation.
-export fn index69(n:i32) -> i32 {
-    store32(4,n)
-    return 0
-}
-
-export fn number68(p:i32,end:i32) -> i32 {
-    let n = 0
-    let z = 0
-    if !digit(peek(p,end)) { z = fail(25) }
-    while digit(peek(p,end)) & ok() {
-        if n>53687091 { z = fail(25) }
-        else {
-            n = n*10+peek(p,end)-48
-            if n>536870911 { z = fail(25) }
-        }
-        p = p+1
-    }
-    z = index69(n)
-    return p
-}
-
 export fn position69() -> i32 { return load32(4) }
 
 export fn address69(leaf:i32) -> i32 {
@@ -579,3 +527,34 @@ export fn select68(i:i32) -> i32 {
 
 export fn pathSlot() -> i32 { return load32(948) }
 export fn pathType() -> i32 { return load32(952) }
+
+export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
+    const valid = letter(peek(p,end))
+    let q = word(p,end)
+    let ignore = 0
+    if (slot<0) & (peek(q,end)==46) {
+        if !isAggregate(resolveType(p,q)) | !letter(peek(q+1,end)) { ignore = fail(10) }
+        q = word(q+1,end)
+    }
+    if !valid | (keyword(p,q)!=0) |
+       (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (resolveType(p,q)>=0) { ignore = fail(10) }
+    if ok() {
+        if slot<0 {
+            ignore = save(~slot,20,p)
+            ignore = save(~slot,24,q-p)
+        } else {
+            ignore = save(slot,0,p)
+            ignore = save(slot,4,q-p)
+            ignore = save(slot,16,0)
+        }
+    }
+    return q
+}
+
+// Stack input: unsigned high word, then unsigned low word.
+export fn highWord() -> i32 {
+    let z = put(173)
+    z = put(66)
+    z = put(32)
+    return put(134)
+}

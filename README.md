@@ -28,7 +28,7 @@ sh tools/rebuild-linux.sh ./build/twc ./build/next-twc
 cmp build/twc build/next-twc
 ~~~
 
-The rebuild uses eleven TurboWAT source files, including the
+The rebuild uses twelve TurboWAT source files, including the
 [Linux system-call driver emitter](compiler/backend/driver64.tw).
 The comparison is a separate check.
 

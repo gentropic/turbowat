@@ -18,6 +18,7 @@ def allocated(size):
 def generation(seed, work, bounds, slot, sources, reference):
     work.mkdir()
     peak = 0
+    totals = Counter()
 
     def step(tool, source, name, **opts):
         nonlocal peak
@@ -29,6 +30,11 @@ def generation(seed, work, bounds, slot, sources, reference):
         report = invoke(tool, (host/(exe+'.EXE')).read_bytes(), folder, source, dest,
                         dos=2, timeout_us=180_000_000, **opts)
         assert report['status']==0 and report['total']<=23504, report
+        if tool=='C':
+            loads = report['loads']
+            traffic = sum(bounds[bounds.index(p)+1]-p for p in loads)
+            totals.update(loads=len(loads), bytes=traffic)
+            print(name, 'overlay loads', len(loads), 'bytes', traffic)
         used = sum(allocated(p.stat().st_size) for p in work.iterdir())
         if report['scratch']:
             used += allocated(report['scratch']) + 1024  # private directory
@@ -72,6 +78,7 @@ def generation(seed, work, bounds, slot, sources, reference):
     assert len(files)==9
     for name in files:
         assert (work/name).read_bytes() == (reference/name).read_bytes(), name
+    print('Compiler overlay loads', totals['loads'], 'bytes', totals['bytes'])
     print('Nine identical files, peak work KiB', peak//1024, flush=True)
     return peak
 

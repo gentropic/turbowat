@@ -1,6 +1,11 @@
+import "LEX" "set68" fn set68(i:i32) -> i32
+import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
+import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
+import "SHAPE" "endArea" fn endArea(f:i32,row:i32) -> i32
+import "CALL" "unpack" fn unpack(t:i32) -> i32
+import "LEX" "highWord" fn highWord() -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "CALL" "receivers" fn receivers(top:i32,dst:i32,wanted:i32) -> i32
-import "CALL" "emitCall" fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32
 import "CALL" "head" fn head(p:i32,end:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
@@ -37,12 +42,47 @@ import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "SHAPE" "beginArea" fn beginArea(f:i32,row:i32,dst:i32) -> i32
 import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
 
-// Stack input: unsigned high word, then unsigned low word.
-fn highWord() -> i32 {
-    let z = put(173)
-    z = put(66)
-    z = put(32)
-    return put(134)
+// A direct result feeding an area argument is an ephemeral address.
+// Snapshot it now. In the opposite direction expand the completed area
+// into leaves while its storage is still live.
+fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
+    let ignore = 0
+    const t = resultType(id)
+    if id>=0 {
+        if area {
+            dst = endArea(id,top)
+            if (t!=0) & (top>0) & (dst<0) { ignore = unpack(t) }
+        } else {
+            store32(940,-1)
+            if load32(916) { ignore = frameAddress(load32(920)) }
+            ignore = put(16)
+            ignore = emitIndex(id)
+            if (t!=0) & (top>0) {
+                if dst<0 { ignore = unpack(t) }
+                else {
+                    store32(956,load32(12)+1)
+                    store32(948,0)
+                    ignore = set68(load32(956))
+                    dst = capture(dst,t,-2)
+                }
+            }
+        }
+    } else {
+        if (id==-255) | (id==-256) {
+            if (id==-256) & load8(863) { ignore = put(173) }
+            ignore = put(-id-192)
+            ignore = put(0)
+            if load8(863) { ignore = put(167) }
+        } else {
+            if load8(863) { ignore = put(173) }
+            if id<=-257 { ignore = put(132) id = id+4 }
+            if id==-253 { ignore = put(45) }
+            else { ignore = put(40) }
+            ignore = put(0)
+            ignore = rawOffset()
+        }
+    }
+    return dst
 }
 
 // Packed descriptor. High byte is binding strength, low byte is Wasm opcode.
@@ -469,27 +509,3 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
 export fn expression(p:i32,end:i32) -> i32 {
     return parse(p,end,0)
 }
-
-export fn writeMemory(p:i32,end:i32,k:i32) -> i32 {
-    let ignore = 0
-    p = need(p,end,40)
-    if ok() { p = parse(p,end,44) }
-    if k>=28 {
-        if !load8(863) { ignore = fail(29) }
-        ignore = highWord()
-        if ok() { p = parse(p+1,end,44) }
-    }
-    if load8(863) { ignore = put(173) }
-    if k>=28 { ignore = put(132) k = k-16 }
-    if ok() { p = parse(p+1,end,41) }
-    if ok() {
-        p = p+1
-        if k==12 { ignore = put(58) }
-        else { ignore = put(54) }
-        ignore = put(0)
-        ignore = rawOffset()
-    }
-    return p
-}
-
-// Copy the name first but expose it only after the initializer succeeds.
