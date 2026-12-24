@@ -265,6 +265,20 @@ per program, including threads, processes, sockets and filesystem access.
 Reject unavailable services explicitly. Keep component-model support a
 separate milestone from core WASI Preview 1 and WASIX modules.
 
+### WASIX to native Windows
+
+After the native toolchain and Windows x64 adapter are in place, compile
+prebuilt WASIX modules to standalone PE32+ executables. Start with a
+third-party command that uses a WASIX-specific import. Run it on Windows
+without WSL or a separately installed Wasm runtime. Compare output, exit
+status and filesystem effects with the same module running under Wasmer.
+
+Link only the adapters each program needs. Map file and terminal operations
+to Windows APIs and sockets to Winsock. Preserve capability restrictions
+and test path handling, threads, process creation and signals separately.
+Treat fork semantics as a distinct compatibility problem. Report unsupported
+imports at link time and publish the supported subset per Windows target.
+
 ## Native scripts and the GSLIB port
 
 Start on Linux x86-64 with one `turbowat` executable. Make
