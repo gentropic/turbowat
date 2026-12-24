@@ -66,6 +66,28 @@
 
 start:
     cld
+    .ifdef image_path
+    xor bx,bx
+    mov bl,[0x80]
+trim_tail:
+    or bx,bx
+    jz use_default
+    cmp byte ptr [bx+0x80],32
+    ja have_path
+    dec bx
+    jmp trim_tail
+have_path:
+    mov byte ptr [bx+0x81],0
+    mov si,0x81
+skip_space:
+    lodsb
+    cmp al,32
+    jbe skip_space
+    dec si
+    mov dx,si
+    jmp open_image
+use_default:
+    .endif
     push cs
     pop ds
     mov dx,offset filename
@@ -74,8 +96,13 @@ start:
     jmp loaded
 phase64:
     .endif
+open_image:
     mov ax,0x3d00
     int 0x21
+    .ifdef image_path
+    push cs
+    pop ds
+    .endif
     jc bad_load
     mov bx,ax
     mov dx,offset raw
@@ -141,9 +168,6 @@ second64: .byte 0
 tail64: .asciz "FIN.BIN"
     .endif
 filename:
-    .ifdef system_drive
-    .ascii "A:\\"
-    .endif
     .if tool==77
     .ascii "MKWAT.BIN\0"
     .else

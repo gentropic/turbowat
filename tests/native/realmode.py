@@ -28,10 +28,10 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                       (3072,) if application else (4096,8192,16384,32768,65536))
     code = DATA-capacity-len(host)
     m = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_16)
-    start = (code-(256 if key=='AWX' else 0))//PAGE*PAGE
+    start = (code-(256 if key in ('AWX','E') else 0))//PAGE*PAGE
     m.mem_map(start, DATA-start)
     m.mem_write(code, host)
-    if key == 'AWX':
+    if key in ('AWX','E'):
         assert len(tail) <= 126
         m.mem_write(code-128, bytes([len(tail)])+tail+b'\r')
         m.reg_write(reg.UC_X86_REG_DS, (code-256)>>4)
@@ -89,8 +89,8 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
         if op == 0x3d:
             name = ('AW' if application else 'TW')+key+'.BIN'
             if key=='E':
-                assert bytes(cpu.mem_read(p,3))==bytes([65,58,92])
-                p+=3
+                expected = tail.strip() or b'TWE.BIN'
+                assert bytes(cpu.mem_read(p,len(expected)+1)) == expected+b'\0'
             if phases:
                 name = ('GEN.BIN','FIN.BIN')[len(images)]
                 images.append(name)
@@ -99,7 +99,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                 assert key == 'AWL' and 5 not in files
                 name = bytes(cpu.mem_read(p,13)).split(b'\0')[0].decode()
                 assert re.fullmatch(r'[A-Z0-9_]{1,8}\.WAS', name)
-            else:
+            elif key!='E':
                 assert bytes(cpu.mem_read(p,8)) == name.encode()+b'\0'
             if (phases or disk) and not (folder/name).exists():
                 result,error = 2,True

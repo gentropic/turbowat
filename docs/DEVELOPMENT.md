@@ -135,13 +135,18 @@ AWP < C.PLN > AWC.EXE
 AWB < C.PLN > AWC.BIN
 ```
 
-To reproduce the emitter separately, use the installed TWE with
-its matching TWE.BIN on drive A. Copy the backend `stream.wasm`
+TWE opens `TWE.BIN` in the working directory by default. Supply a
+single unquoted path to load the matching image from elsewhere. The
+loader trims leading and trailing spaces and tabs. Only use trusted
+images. DOS truncates redirected output before loading an executable,
+so always write a replacement to a different file from the input image.
+
+To reproduce the emitter with the seed on A, copy the backend `stream.wasm`
 to `EMIT.WAS` in the work directory. The frontend unit `STREAM.WAS`
 is a different module.
 
 ```bat
-A:\TWE < EMIT.WAS > TWE.BIN
+A:\TWE A:\TWE.BIN < EMIT.WAS > TWE.BIN
 AWE < TWE.BIN > TWE.EXE
 ```
 
@@ -152,7 +157,7 @@ the wrapper from source as follows.
 
 ```bat
 A:\AWC < A:\DISK.TW > DISK.WAS
-A:\TWE < DISK.WAS > DISK.BIN
+A:\TWE A:\TWE.BIN < DISK.WAS > DISK.BIN
 A:\AWX X < DISK.BIN > AWX.EXE
 ```
 
@@ -169,8 +174,8 @@ Unicorn installed. Node prepares the seed and expected files. Python
 supplies DOS services and schedules commands. The 8086 programs
 produce the new Wasm, raw code and executable files. The harness checks
 the seed inputs, compares nine files per generation and starts a fresh
-work directory for generation two. It presents the rebuilt TWE.BIN as
-drive A for that generation because TWE opens it by absolute path.
+work directory for generation two. The shim resolves the default image
+against the seed directory for each generation.
 
 To prepare **local** 360 KiB images, set STARSTEREO to the directory
 containing `release/fat12.mjs`. Use the [archived setup](runbooks/86BOX.md)
@@ -188,7 +193,8 @@ emulated link peaks at 346 on B. The batch is for one generation.
 Boot a write-protected copy of A with a fresh empty B and run
 `A:RECOVER` from the root. Use explicit DOS 2 drive names for the
 binary copy. AWC opens AWC.BIN on the current drive, so B must be
-current during compilation. TWE always reads its companion from A.
+current during compilation. The batch passes `A:\TWE.BIN` explicitly
+so TWE can run from A while writing its replacement on B.
 
 For an unattended rehearsal, also provide build/MEM2.COM and set
 DOSBOX to the DOSBox-X executable. Run from the checkout with a

@@ -24,7 +24,7 @@ for (const [id,backend] of Object.entries(backends))
     files.push({name:id+'.TW',data:read('compiler/backend',backend+'.tw')});
 
 // Run manually on a fresh B drive. AWC opens its BIN in the current
-// directory. TWE always opens A:\TWE.BIN. Keep all writes on B.
+// directory. Pass TWE the explicit image path A:\TWE.BIN. Keep all writes on B.
 const lines = ['ECHO OFF','IF EXIST B:*.* GOTO BUSY'];
 if (option) lines.push('A:MEM >B:RAM.DAT','IF ERRORLEVEL 1 GOTO FAIL');
 // INT 1Ah returns BIOS ticks since midnight in CX:DX. Record DX
@@ -37,6 +37,7 @@ lines.push('B:',
     'IF EXIST AWC.BIN GOTO BUSY',
     'COPY /B A:AWC.BIN B:AWC.BIN','IF NOT EXIST AWC.BIN GOTO FAIL');
 function step(tool,input,output) {
+    if (tool==='A:TWE') tool+=' A:\\TWE.BIN';
     lines.push(tool+' <'+input+' >'+output,'IF ERRORLEVEL 1 GOTO FAIL',
                'IF NOT EXIST '+output+' GOTO FAIL');
 }

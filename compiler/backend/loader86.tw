@@ -157,15 +157,31 @@ fn LLoad() -> i32 { return 264 }
 fn LLoadError() -> i32 { return 268 }
 fn LReadError() -> i32 { return 272 }
 fn LUnits() -> i32 { return 276 }
-
 // Verify the two hooks before replacing their prologues. Preserve
 // the subtraction helper in the first stub.
 fn startup(paged:i32) -> i32 {
     const raw = load32(LRaw())
-    let z = op(0xfc0e1f) // cld, DS = CS
+    let z = b(0xfc)
+    if !paged {
+        // DS is the DOS PSP. Trim one optional image path in place.
+        // Fixed local jumps match the image_path block in loader.s.
+        z = op(0x31db8a1e) // xor bx,bx, mov bl,[80h]
+        z = op(0x800009db) // or bx,bx
+        z = op(0x741c80bf) // jz default, cmp byte [bx+80h],32
+        z = op(0x80002077)
+        z = op(0x034bebf2) // ja path, dec bx, jmp trim
+        z = op(0xc6878100) // mov byte [bx+81h],0
+        z = b(0)
+        z = op(0xbe8100ac) // mov si,81h, lodsb
+        z = op(0x3c2076fb) // cmp al,32, jbe lodsb
+        z = op(0x4e89f2)   // dec si, mov dx,si
+        z = op(0xeb05)     // skip default DS:DX
+    }
+    z = op(0x0e1f) // DS = CS
     z = imm(0xba,load32(LFilename()))
     z = imm(0xb8,0x3d00)
     z = op(0xcd21)
+    if !paged { z = op(0x0e1f) }
     z = short(0x72,LBadLoad())
     z = op(0x89c3)
     z = imm(0xba,raw)
@@ -216,7 +232,7 @@ fn startup(paged:i32) -> i32 {
     z = op(0xcd21)
     z = mark(LFilename())
     if paged { z = op(0x415743) } // AWC
-    else { z = op(0x413a5c) z = op(0x545745) } // A:\TWE
+    else { z = op(0x545745) } // TWE
     z = op(0x2e42494e)
     z = b(0)
     return mark(LLoaded())

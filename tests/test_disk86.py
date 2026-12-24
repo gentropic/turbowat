@@ -45,17 +45,18 @@ def test_disk_link_and_package(kit, tmp_path):
         assert output.read_bytes() == (kit/name).read_bytes()
 
 
-def emit(kit, source, binary):
+def emit(kit, source, binary, tail=b''):
     exe = (kit/'TWE.EXE').read_bytes()
     slot = struct.unpack_from('<H', exe, 10)[0]*16 - 2288 - 1024
     report = invoke('E', exe, kit, source, binary,
-                    code_bytes=slot, short=True, dos=2, record_io=Counter())
+                    code_bytes=slot, tail=tail, short=True, dos=2, record_io=Counter())
     assert report['total'] <= 23504 and not report['status']
 
 
-def test_emitter_round_trip(kit, tmp_path):
+@pytest.mark.parametrize('tail', [b'', b'  ', b' A:\\TWE.BIN ', b'\tD:\\TW\\TWE.BIN\t', b' '+b'X'*125])
+def test_emitter_round_trip(kit, tmp_path, tail):
     binary = tmp_path/'TWE.BIN'
-    emit(kit, kit/'stream.wasm', binary)
+    emit(kit, kit/'stream.wasm', binary, tail)
     assert binary.read_bytes() == (kit/'TWE.BIN').read_bytes()
     output = tmp_path/'TWE.EXE'
     report = run(kit, 'AWE', binary, output, short=True, dos=2)

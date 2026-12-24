@@ -118,7 +118,7 @@ def build(folder):
     slot = pack(folder, raw, bounds, calls)
     capacity = ((folder/'TWE.BIN').stat().st_size+16)&~15
     host, _ = assemble(dict(tool=ord('E'), base=1232, slot=1216, capacity=capacity,
-                            wide69=1, system_drive=1, records=1))
+                            wide69=1, image_path=1, records=1))
     (folder/'TWE.EXE').write_bytes(dos_image(host, 2288, capacity))
     for key in ('AWC','TWE'):
         exe = (folder/(key+'.EXE')).read_bytes()

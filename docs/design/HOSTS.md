@@ -177,10 +177,19 @@ caller before returning to the instruction following that call.
 The first pass measures code and assigns labels. The second writes
 the loader, fixes displacements and installs the hook offsets. The
 DOS 2 process budget includes the PSP, loaded host, code reservation,
-data and stack. AWC consumes 23,360 bytes and TWE 22,144 bytes.
+data and stack. AWC consumes 23,360 bytes and TWE 22,176 bytes.
 The DOS 2 emulator also compiles NEAR, LOADER86 and DISK86 to the
 same Wasm modules as Node and native Linux. The [reference build](../../tests/dos_gnu.py)
-checks all four files against the original assembly.
+checks all four files against an independent assembly implementation.
+
+TWE opens a trusted image from its working directory or from the path
+in the DOS command tail. It uses the PSP in place before switching DS
+to the loader segment. The optional path adds 32 bytes to TWE.EXE
+after alignment. AWB now has 32 bytes of process headroom because it
+also carries the loader generator. Check all three packaging commands
+when changing that generator. Compiling the revised LOADER86 raises
+the full rebuild to 22,093 overlay loads and 137,952,851 overlay bytes.
+The work disk peak remains 346 KiB.
 
 ### Disk-backed DOS tools
 
@@ -194,9 +203,9 @@ use the same plan format as the resident build.
 | Command | Input | Output | Process bytes including PSP |
 | --- | --- | --- | ---: |
 | AWL | unit list and Wasm units | 83,508-byte plan | 22,768 |
-| AWP | plan | AWC.EXE | 23,152 |
-| AWB | plan | AWC.BIN | 23,216 |
-| AWE | TWE.BIN | TWE.EXE | 23,120 |
+| AWP | plan | AWC.EXE | 23,424 |
+| AWB | plan | AWC.BIN | 23,472 |
+| AWE | TWE.BIN | TWE.EXE | 23,376 |
 | AWX | selector and native code | one of the five adapters | 19,296 |
 
 AWL exclusively creates the TW18 directory before creating TW18.$$$.
