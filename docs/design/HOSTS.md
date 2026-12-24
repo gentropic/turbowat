@@ -114,24 +114,81 @@ produce machine code in TurboWAT. Reuse them. There is no need to build a
 general assembler to replace a few families of gates. Copying preassembled
 blobs into a release would still leave their reconstruction unresolved.
 
+## Linux x86-64 compiler
+
+The [Linux driver](../../runtime/compiler64.s) and
+[bootstrap linker](../../tools/compiler64.js) produce a static ELF
+named twc. There is no interpreter, dynamic loader or libc dependency.
+The executable accepts a local source path and writes Wasm to stdout
+or to a named destination. See [build and verification](../DEVELOPMENT.md#standalone-linux-compiler).
+
+### Trusted inputs and shared memory
+
+Node runs the seed and bridge to build the frontend and uses it to
+compile the x86-64 emitter. The emitter translates each frontend
+module in object mode. The linker checks fixed memory declarations,
+import names, i32 arities and jump slots. It replaces each five-byte
+stub with a jump to the matching export or one of two host services.
+GNU as and ld assemble the Linux driver and resolve those jumps.
+Only the trusted compiler units may use this layout. Ordinary area32
+applications retain separate memories, validation and transfer gates.
+
+The driver calls MODULE.run with the byte count. RSI points to the
+shared 128 KiB workspace. R11 saves the entry stack for trap unwinding
+and must be restored across service syscalls. The last parameter is
+nearest the return address. The service removes its own arguments.
+All state belongs to one process and is discarded on exit.
+
+* The input snapshot supports sequential 4 KiB refills and absolute
+  source rereads. Source length must fit 2^31 - 2 - 2896 bytes.
+* Each of 32 [scratch columns](STORAGE.md#record-interface) grows
+  independently. An absent cell reads zero. Anonymous mappings start
+  at 4 KiB and grow geometrically using mremap. Source, prefix, body
+  and records consume additional memory outside the guest workspace.
+  This version has no explicit file-backed spill policy.
+* A prefix flush copies bytes before the next section can overwrite
+  them. Body writes append or patch an existing byte. After checking
+  the consumed input and final lengths, the driver writes the flushed
+  prefix, remaining header and body directly. No final concatenation
+  is required. The native host does not run a second Wasm validator,
+  so engine-specific validation failures can differ from Node.
+* Named output uses an exclusive sibling with suffix `.twtmp` and
+  replaces a regular destination only after successful write and
+  close. It refuses aliases of the input, symlinks and nonregular
+  destinations. The temporary name must fit the filesystem and be
+  unused. Interrupted builds can leave it behind. Rename provides
+  atomic visibility without a durability guarantee. Stdout supports
+  short writes and can be partial on failure.
+
+Compiler diagnostics preserve the status and byte position. Driver
+statuses are 64 for usage, 65 for input size, 66 for input I/O, 70
+for a trap or workspace error, 71 for allocation and 74 for output.
+
+### Rebuild evidence
+
+On zero-gravitas, the cross-build produced an 81,248-byte ELF. Ubuntu
+under WSL executed it with an unusable PATH. All eight frontend units,
+eight backend tools, 37 examples and one 10,000-function case matched
+the reference bytes with named output and stdout. Four malformed
+inputs matched the reference status and byte position. File tests
+included a limit that failed a write after 64 bytes and preserved the
+old output. Relinking the native-produced frontend and emitter with
+the bootstrap linker and GNU tools reproduced every ELF byte.
+
+Fresh process medians from 31 launches after one warmup, using local
+temporary files and stdout to /dev/null, were 0.73 ms for points,
+0.71 ms for methods, 3.08 ms for lexer.tw and 105 ms for the 334,218-byte
+stress case. These include process launch from Python and cached file
+reads. The earlier Windows Node measurements used a different launch
+environment and included rebuilding the compiler.
+
 ## Delivery order
 
-The [compiler review](REVIEW.md) adds lookup and host-contract work
-before committing to the first host ABI. The order below covers the
-dependency migration itself.
-
-1. **First native compiler host.** Start with a Linux x86-64 command taking
-   a local source file and producing Wasm. Bootstrap this first image using
-   the existing tools and record that dependency. Reuse the x86-64 object
-   emitter and give the eight trusted frontend units one shared workspace.
-   Bind STREAM's refill and write hooks explicitly, including random source
-   reads, paged metadata, prefix flushes and body patches. Invoke MODULE.run
-   with the source length. The public area32 graph linker gives each unit
-   its own memory, which would break this internal contract. Keep the two
-   paths distinct. Test points, methods, errors with byte positions and all
-   eight self-rebuilt units with Node unavailable at runtime. Keep the
-   portable Wasm artifacts. Plan a Windows x64 adapter for zero-gravitas
-   using its actual executable format and calling convention.
+1. **Native compiler host.** Linux source-to-Wasm is available. Move
+   compiler relocation and ELF packaging into maintained TurboWAT
+   tools. Preserve the portable Wasm artifacts. Add a Windows x64
+   adapter using PE, Windows file services and the Windows calling
+   convention at OS boundaries. Keep the internal stack ABI private.
 2. **Own the native gates.** In parallel with the host, emit position-independent
    x86-64 import jumps and 8086 gates from checked layouts. Eliminate as and
    ld first for the split-result example, then for mixed graphs, callbacks,

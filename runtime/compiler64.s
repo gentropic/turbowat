@@ -1,0 +1,425 @@
+.intel_syntax noprefix
+// Static Linux x86-64 compiler driver. Only compiler_run and its peers
+// use the TurboWAT stack ABI. Service arguments are 8-byte stack slots,
+// last argument nearest the return address. RSI is the shared memory.
+// Fixed two-page code uses R11 for trap unwinding. Syscalls destroy R11.
+.global _start
+.equ base,2896
+.equ block,4096
+.equ max_input,0x7ffffffe-base
+.equ capacity,8
+.equ used,16
+
+.bss
+.balign 16
+memory: .skip 131072
+// Each vector is (pointer, allocated bytes, logical bytes).
+source: .skip 24
+// One independent (pointer, capacity) per word column.
+records: .skip 32*16
+prefix: .skip 24
+body: .skip 24
+cursor: .skip 8
+selected: .skip 8
+trap_sp: .skip 8
+dest: .skip 8
+temporary: .skip 8
+input_stat: .skip 144
+output_stat: .skip 144
+digits: .skip 16
+
+.text
+_start:
+    cmp qword ptr [rsp],2
+    je open_input
+    cmp qword ptr [rsp],4
+    jne usage
+    mov rax,[rsp+24]
+    cmp word ptr [rax],0x6f2d
+    jne usage
+    cmp byte ptr [rax+2],0
+    jne usage
+    mov rax,[rsp+32]
+    mov [dest],rax
+open_input:
+    mov rdi,[rsp+16]
+    xor esi,esi
+    mov eax,2
+    syscall
+    test rax,rax
+    js input_error
+    mov r12,rax
+    mov rdi,r12
+    lea rsi,[input_stat]
+    mov eax,5
+    syscall
+    test rax,rax
+    js input_error
+    cmp qword ptr [input_stat+48],max_input
+    ja too_large
+    lea rbx,[source]
+read_input:
+    mov rdx,[rbx+used]
+    inc rdx
+    call reserve
+    mov rdi,r12
+    mov rsi,[rbx]
+    add rsi,[rbx+used]
+    mov rdx,[rbx+capacity]
+    sub rdx,[rbx+used]
+    xor eax,eax
+    syscall
+    cmp rax,-4
+    je read_input
+    test rax,rax
+    js input_error
+    jz compile
+    add [rbx+used],rax
+    cmp qword ptr [rbx+used],max_input
+    ja too_large
+    jmp read_input
+compile:
+    mov rdi,r12
+    mov eax,3
+    syscall
+    lea rsi,[memory]
+    mov dword ptr [rsi],base
+    mov dword ptr [rsi+4],32
+    mov dword ptr [rsi+8],0x7fffffff-32
+    mov dword ptr [rsi+1296],block
+    call invoke
+    mov rdx,rax
+    shr rdx,32
+    jnz internal_error
+    test eax,eax
+    js diagnostic
+    mov rdx,[source+used]
+    cmp rdx,[cursor]
+    jne internal_error
+    sub rax,[body+used]
+    jb internal_error
+    sub rax,[prefix+used]
+    cmp rax,1280
+    ja internal_error
+    mov r14,rax
+    jmp publish
+
+invoke:
+    push rbp
+    mov r11,rsp
+    mov [trap_sp],r11
+    push qword ptr [source+used]
+    call compiler_run
+    pop rbp
+    ret
+
+// RBX = vector, RDX = required end (at most 2^33 for signed rows).
+// Anonymous mapping growth supplies zeroes and leaves old data intact.
+// R12..R15 and RBP survive. No outstanding pointer may span a resize.
+reserve:
+    cmp rdx,[rbx+capacity]
+    jbe reserved
+    mov rax,[rbx+capacity]
+    test rax,rax
+    jnz double
+    mov eax,4096
+    jmp check_size
+double:
+    add rax,rax
+check_size:
+    cmp rax,rdx
+    jb double
+    mov rsi,[rbx+capacity]
+    mov [rbx+capacity],rax
+    test rsi,rsi
+    jnz grow
+    xor edi,edi
+    mov rsi,rax
+    mov edx,3
+    mov r10d,0x22
+    mov r8,-1
+    xor r9d,r9d
+    mov eax,9
+    syscall
+    jmp mapped
+grow:
+    mov rdi,[rbx]
+    mov rdx,rax
+    mov r10d,1
+    mov eax,25
+    syscall
+mapped:
+    cmp rax,-4095
+    jae memory_error
+    mov [rbx],rax
+reserved:
+    ret
+
+host_refill:
+    mov ecx,[rsp+8]
+    cmp ecx,block
+    ja internal_error
+    mov rax,[cursor]
+    lea rdx,[rax+rcx]
+    cmp rdx,[source+used]
+    ja internal_error
+    mov [cursor],rdx
+    mov rsi,[source]
+    add rsi,rax
+    lea rdi,[memory+base]
+    mov eax,ecx
+    rep movsb
+    lea rsi,[memory]
+    ret 8
+
+host_write:
+    mov r12d,[rsp+16]
+    mov r13d,[rsp+8]
+    test r12d,r12d
+    jg patch
+    jz reread
+    cmp r12d,-1
+    je flush
+    cmp r12d,-2
+    je select_row
+    // Even selectors read a supplied row. Odd ones store to selected.
+    neg r12d
+    sub r12d,4
+    cmp r12d,125
+    ja internal_error
+    test r12d,2
+    jnz internal_error
+    test r12d,1
+    jnz store_cell
+    test r13d,r13d
+    js internal_error
+    shl r13,2
+    lea rbx,[records+r12*4]
+    cmp r13,[rbx+capacity]
+    jae zero
+    mov rax,[rbx]
+    mov eax,[rax+r13]
+    ret 16
+select_row:
+    test r13d,r13d
+    js internal_error
+    shl r13,2
+    mov [selected],r13
+    jmp zero
+store_cell:
+    dec r12
+    lea rbx,[records+r12*4]
+    mov r12,[selected]
+    lea rdx,[r12+4]
+    call reserve
+    mov rax,[rbx]
+    mov [rax+r12],r13d
+    jmp zero
+reread:
+    cmp r13,[source+used]
+    jae internal_error
+    mov rax,[source]
+    movzx eax,byte ptr [rax+r13]
+    ret 16
+flush:
+    cmp r13,1280
+    ja internal_error
+    lea rbx,[prefix]
+    mov r12,[rbx+used]
+    lea rdx,[r12+r13]
+    cmp rdx,0x7fffffff
+    ja internal_error
+    mov [rbx+used],rdx
+    call reserve
+    mov rdi,[rbx]
+    add rdi,r12
+    lea rsi,[memory+32]
+    mov rcx,r13
+    rep movsb
+    jmp zero
+patch:
+    sub r12,32
+    lea rbx,[body]
+    cmp r12,[rbx+used]
+    ja internal_error
+    jb put_byte
+    lea rdx,[r12+1]
+    mov [rbx+used],rdx
+    call reserve
+put_byte:
+    mov rax,[rbx]
+    mov [rax+r12],r13b
+zero:
+    lea rsi,[memory]
+    mov r11,[trap_sp]
+    xor eax,eax
+    ret 16
+
+// Only publish after MODULE.run succeeds and the spool lengths agree.
+// Named output uses exclusive creation and a same-directory rename.
+publish:
+    mov r15d,1
+    mov rdi,[dest]
+    test rdi,rdi
+    jz stream
+    lea rsi,[output_stat]
+    mov eax,6                         // lstat
+    syscall
+    cmp rax,-2
+    je new_file
+    test rax,rax
+    js output_error
+    mov eax,[output_stat+24]
+    and eax,0xf000
+    cmp eax,0x8000
+    jne output_error
+    mov rax,[input_stat]
+    cmp rax,[output_stat]
+    jne new_file
+    mov rax,[input_stat+8]
+    cmp rax,[output_stat+8]
+    je output_error
+new_file:
+    // Turn an output size limit into EFBIG so the temporary is removed.
+    mov eax,13                       // rt_sigaction(SIGXFSZ, SIG_IGN)
+    mov edi,25
+    lea rsi,[ignore_signal]
+    xor edx,edx
+    mov r10d,8
+    syscall
+    test rax,rax
+    js output_error
+    mov rsi,[dest]
+    mov rdi,rsi
+    mov rcx,-1
+    xor eax,eax
+    repne scasb
+    sub rdi,rsi
+    lea rcx,[rdi-1]
+    sub rsp,rcx
+    sub rsp,16
+    mov rdi,rsp
+    rep movsb
+    mov rax,0x706d7477742e        // .twtmp and NUL
+    mov [rdi],rax
+    mov rdi,rsp
+    mov esi,193                    // WRONLY | CREAT | EXCL
+    mov edx,384                    // user read/write
+    mov eax,2
+    syscall
+    test rax,rax
+    js output_error
+    mov [temporary],rsp
+    mov r15,rax
+stream:
+    mov rsi,[prefix]
+    mov rdx,[prefix+used]
+    call send
+    lea rsi,[memory+32]
+    mov rdx,r14
+    call send
+    mov rsi,[body]
+    mov rdx,[body+used]
+    call send
+    mov rdi,r15
+    mov eax,3
+    syscall
+    test rax,rax
+    js output_error
+    mov rdi,[temporary]
+    test rdi,rdi
+    jz success
+    mov rsi,[dest]
+    mov eax,82
+    syscall
+    test rax,rax
+    js output_error
+success:
+    xor edi,edi
+    jmp exit
+
+send:
+    test rdx,rdx
+    jz sent
+    mov rdi,r15
+    mov eax,1
+    syscall
+    cmp rax,-4
+    je send
+    test rax,rax
+    jle output_error
+    add rsi,rax
+    sub rdx,rax
+    jmp send
+sent:
+    ret
+
+// Diagnostics use the same numeric status and byte position as tw.js.
+diagnostic:
+    neg eax
+    mov r12d,eax
+    mov r15d,2
+    lea rsi,[compiler_message]
+    mov edx,15
+    call send
+    mov eax,r12d
+    call number
+    lea rsi,[position_message]
+    mov edx,9
+    call send
+    mov eax,[memory+24]
+    call number
+    lea rsi,[newline]
+    mov edx,1
+    call send
+    mov edi,r12d
+    jmp exit
+number:
+    lea rsi,[digits+16]
+    mov ebx,10
+1:  xor edx,edx
+    div ebx
+    add dl,48
+    dec rsi
+    mov [rsi],dl
+    test eax,eax
+    jnz 1b
+    lea rdx,[digits+16]
+    sub rdx,rsi
+    jmp send
+
+output_error:
+    mov rdi,[temporary]
+    test rdi,rdi
+    jz report_output
+    mov eax,87
+    syscall
+.macro error label,code,msg
+\label:
+    mov r12d,\code
+    lea rsi,[1f]
+    mov edx,2f-1f
+    jmp report
+1:  .ascii "\msg\n"
+2:
+.endm
+error report_output,74,"Cannot write output"
+error input_error,66,"Cannot read source"
+error too_large,65,"Source exceeds signed compiler offsets"
+error memory_error,71,"Cannot grow compiler storage"
+error internal_error,70,"Invalid compiler workspace or trap"
+error usage,64,"Usage: twc source.tw [-o output.wasm]"
+report:
+    mov edi,2
+    mov eax,1
+    syscall
+    mov edi,r12d
+exit:
+    mov eax,60
+    syscall
+    ud2
+.balign 8
+ignore_signal: .quad 1,0,0,0
+compiler_message: .ascii "Compiler error "
+position_message: .ascii " at byte "
+newline: .byte 10

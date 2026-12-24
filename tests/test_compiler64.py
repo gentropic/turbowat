@@ -1,0 +1,150 @@
+"""Cross-build with Node and binutils, run the same fixtures offline on Linux."""
+import json
+from pathlib import Path
+import platform
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def prepare(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    exe = folder/'twc'
+    subprocess.run(['node', 'tw.js', 'host', 'linux', '-o', exe], cwd=ROOT, check=True)
+    image = exe.read_bytes()
+    assert image[:6] == b'\x7fELF\x02\x01' and struct.unpack_from('<H', image, 18)[0] == 62
+    start, = struct.unpack_from('<Q', image, 32)
+    size, count = struct.unpack_from('<HH', image, 54)
+    headers = [struct.unpack_from('<II', image, start+i*size) for i in range(count)]
+    assert all(kind not in (2, 3) and flags & 3 != 3 for kind, flags in headers)
+    assert (0x6474e551, 6) in headers  # Non-executable stack.
+    # Generate reference artifacts with the existing host in one process.
+    subprocess.run(['node', '-e', r"""
+        const c = require('./compiler'), fs = require('node:fs'), path = require('node:path');
+        const modules = c.build(), root = process.argv[1], cases = [];
+        function add(name, input, expected) {
+            const i = cases.length;
+            fs.writeFileSync(path.join(root,i+'.tw'),input);
+            try {
+                const wasm = c.compile(input,modules,1);
+                if (expected && !wasm.equals(expected)) throw Error('Self rebuild failed: '+name);
+                fs.writeFileSync(path.join(root,i+'.wasm'),wasm);
+                cases.push({name,status:0});
+            } catch(e) {
+                if (!e.status || !name.startsWith('bad-')) throw e;
+                cases.push({name,status:e.status,error:e.message+'\n'});
+            }
+        }
+        for (const [id,file] of Object.entries(c.units))
+            add(id,c.read('frontend/'+file+'.tw'),modules[id]);
+        for (const name of c.targets) add(name,c.read('backend/'+name+'.tw'));
+        for (const file of fs.globSync('examples/**/*.tw').sort()) add(file,fs.readFileSync(file));
+        const big = Array.from({length:10000},(_,i)=>'fn f'+i+'()->i32 { return '+i+' }\n').join('');
+        const long = 'x'.repeat(8193);
+        add('wide',Buffer.from(big+'export fn run(n:i32)->i32 { let '+long+'=n return '+long+'+f9999() }'));
+        add('bad-empty',Buffer.alloc(0));
+        add('bad-duplicate',Buffer.from(big+'export fn run(n:i32)->i32 { let n=0 return n }'));
+        add('bad-type',Buffer.from('export fn run(n:i32)->i32 { let x:Missing=n return x }'));
+        add('bad-truncated',Buffer.from(big+'export fn run(n:i32)->i32 { return '));
+        fs.writeFileSync(path.join(root,'cases.json'),JSON.stringify(cases));
+    """, folder], cwd=ROOT, check=True)
+
+
+def verify(folder):
+    import resource
+
+    cases = json.loads((folder/'cases.json').read_text())
+    with TemporaryDirectory() as tmp:
+        wd = Path(tmp)
+        exe = wd/'twc'
+        exe.write_bytes((folder/'twc').read_bytes())
+        exe.chmod(0o700)
+        src, out = wd/'source file.tw', wd/'output file.wasm'
+
+        def run(*args, **kw):
+            return subprocess.run([exe, *args], cwd=wd, env={'PATH': '/nonexistent'},
+                                  stderr=subprocess.PIPE, timeout=15, **kw)
+
+        good = 0
+        previous = b'previous build'
+        for i, case in enumerate(cases):
+            src.write_bytes((folder/f'{i}.tw').read_bytes())
+            out.write_bytes(previous)
+            p = run(src, '-o', out, stdout=subprocess.PIPE)
+            assert p.returncode == case['status'] and not p.stdout, (case, p)
+            assert p.stderr == case.get('error', '').encode(), (case, p.stderr)
+            if p.returncode:
+                assert out.read_bytes() == previous
+            else:
+                expected = (folder/f'{i}.wasm').read_bytes()
+                assert out.read_bytes() == expected, case
+                (folder/f'{i}.native').write_bytes(out.read_bytes())
+                pipe = run(src, stdout=subprocess.PIPE)
+                assert pipe.returncode == 0 and pipe.stdout == expected and not pipe.stderr, case
+                good += 1
+        assert good >= 17 and len(cases)-good == 4
+        assert run().returncode == 64
+        assert run('absent').returncode == 66
+        assert run(wd).returncode == 66
+        src.write_bytes((folder/'0.tw').read_bytes())
+        assert run(src, '-o', src).returncode == 74
+        assert src.read_bytes() == (folder/'0.tw').read_bytes()
+        assert run(src, '-o', wd).returncode == 74
+        assert run(src, '-o', wd/'absent'/'file').returncode == 74
+        collision = Path(str(out)+'.twtmp')
+        collision.write_bytes(b'occupied')
+        assert run(src, '-o', out).returncode == 74
+        assert collision.read_bytes() == b'occupied' and out.read_bytes() == previous
+        collision.unlink()
+        # Fail after part of the module has reached the output file.
+        def limit_file():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (64, 64))
+        assert run(src, '-o', out, preexec_fn=limit_file).returncode == 74
+        assert not collision.exists() and out.read_bytes() == previous
+        with open('/dev/full', 'wb') as full:
+            assert run(src, stdout=full).returncode == 74
+        with src.open('wb') as stream:
+            stream.truncate(2**31)
+        assert run(src, '-o', out).returncode == 65 and out.read_bytes() == previous
+        print(f'{good} byte-identical modules, {len(cases)-good} matching diagnostics, file checks passed')
+
+
+def relink(folder):
+    # Use only the Linux compiler's outputs for the frontend and emitter.
+    # Check each against the tracked bootstrap checkpoints before execution.
+    subprocess.run(['node', '-e', r"""
+        const fs = require('node:fs'), path = require('node:path');
+        const {createHash} = require('node:crypto');
+        const {units} = require('./compiler'), reference = require('./tests/checkpoint.json');
+        const root = process.argv[1], read = name=>fs.readFileSync(path.join(root,name));
+        const cases = JSON.parse(read('cases.json'));
+        function artifact(id,key) {
+            const i = cases.findIndex(c=>c.name===id);
+            const wasm = read(i+'.native');
+            if (createHash('sha256').update(wasm).digest('hex')!==reference[key])
+                throw Error('Unexpected rebuilt artifact '+id);
+            return wasm;
+        }
+        const modules = Object.fromEntries(Object.keys(units).map(id=>[id,artifact(id,id+'.WAS')]));
+        const image = require('./tools/compiler64')(modules,artifact('x86_64','x86_64.wasm'));
+        if (!image.equals(read('twc'))) throw Error('Native compiler rebuild differs');
+        console.log('Identical relink from native-produced Wasm:', image.length, 'bytes');
+    """, folder], cwd=ROOT, check=True)
+
+
+if __name__ == '__main__':
+    action, directory = sys.argv[1:]
+    {'prepare': prepare, 'verify': verify, 'relink': relink}[action](Path(directory).resolve())
+else:
+    import pytest
+
+    @pytest.mark.binutils
+    @pytest.mark.backend
+    def test_compiler64(tmp_path):
+        prepare(tmp_path)
+        if sys.platform == 'linux' and platform.machine() == 'x86_64':
+            verify(tmp_path)
+            relink(tmp_path)

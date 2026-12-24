@@ -127,3 +127,37 @@ build driver, segmented linking and cross-host experiments. Private ROMs,
 system disks and machine settings are separate. See the [86Box notes](runbooks/86BOX.md).
 The active host and guarded tests establish compiler and binary parity.
 A full small-machine recovery claim still requires the boot and disk tests.
+
+## Standalone Linux compiler
+
+Use `node tw.js host linux -o build/twc` with a writable build directory.
+The [bootstrap linker](../tools/compiler64.js) needs GNU ELF x86-64 as
+and ld. Set AS and LD for a cross-build. On zero-gravitas the existing
+PowerShell settings for DOS also support this target. Copy twc to
+Linux x86-64 and give it execute permission if the transfer loses
+the mode. Run `./twc source.tw -o output.wasm`, or omit `-o` for stdout.
+
+The [cross-host test](../tests/test_compiler64.py) has three phases.
+Use an isolated directory for its generated files. Run prepare and
+relink in the same build environment. Run verify with Python 3 on
+Linux x86-64. It copies the executable to a temporary directory and
+starts each compile with an unusable PATH. No Node installation or
+shared libraries are required by the compiler.
+
+~~~sh
+python tests/test_compiler64.py prepare build/native-reference
+python3 tests/test_compiler64.py verify build/native-reference
+python tests/test_compiler64.py relink build/native-reference
+~~~
+
+On zero-gravitas prefix the middle command with
+`wsl.exe -d Ubuntu --exec` from the repository root. Alternatively
+transfer the prepared directory to the lab and bring it back after
+verification. The final command checks the rebuilt Wasm against
+tracked checkpoints before executing the rebuilt emitter and comparing
+the entire ELF. Pytest runs all three phases on Linux x86-64 and
+the cross-build and ELF checks elsewhere.
+
+The installed command currently handles source-to-Wasm compilation.
+Use the existing tools for .twi generation, graph links, packaging
+and external Wasm validation. See the [host contract](design/HOSTS.md#linux-x86-64-compiler).

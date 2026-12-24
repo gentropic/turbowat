@@ -56,7 +56,9 @@ while removing them and Python from required builds.
 
 - [x] Index visible local names, then record fields. Measure both scratch and overlay reads.
 - [x] Separate logical unit names from DOS filenames and report host signature limits precisely.
-- [ ] Run the eight shared-workspace compiler units in a native host.
+- [x] Run the eight shared-workspace compiler units in a [native Linux host](docs/design/HOSTS.md#linux-x86-64-compiler).
+- [ ] Emit the compiler host ELF and its import relocations without the bootstrap assembler and Node linker.
+- [ ] Provide an equivalent Windows x64 compiler adapter and compare its outputs with Linux.
 - [ ] Emit graph gates, overlay calls and loader fixups without GNU binutils.
 - [ ] Build and link a local project with TWMAKE and no external build runtime.
 - [ ] Verify two clean native generations, then prove recovery from the declared seed.

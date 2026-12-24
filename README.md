@@ -6,7 +6,23 @@ into WebAssembly. Two backends turn a supported subset of that Wasm into
 
 ## Try it offline
 
-With Node.js (tested with 24), run from the repository root.
+On Linux x86-64, a standalone `twc` compiles source to Wasm. To build
+the first executable, use Node.js 24 and GNU as and ld with ELF x86-64
+support. The resulting executable needs only Linux at runtime.
+
+~~~sh
+mkdir -p build
+node tw.js host linux -o build/twc
+build/twc examples/points.tw -o build/points.wasm
+build/twc examples/methods.tw > build/methods.wasm
+~~~
+
+Use `-o` when replacing an existing file. The compiler stages output
+before renaming it. Shell redirection truncates its destination first.
+See [native compiler verification](docs/DEVELOPMENT.md#standalone-linux-compiler)
+for cross-building and checking a rebuild.
+
+For the full toolchain with Node.js (tested with 24), run from the repository root.
 
 ~~~sh
 node tw.js build

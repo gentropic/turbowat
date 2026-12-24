@@ -6,6 +6,10 @@ const {build,backend,compile,compileUnit,filter,read,units,targets} = require('.
 
 function main([command,file,...args]) {
     const modules = build();
+    if (command==='host' && file==='linux' && args.length===2 && args[0]==='-o') {
+        const image = require('./tools/compiler64')(modules);
+        return fs.writeFileSync(args[1],image,{mode:0o755});
+    }
     if (command==='build' && !args.length) {
         const dir = file || path.join(__dirname,'build/compiler');
         fs.mkdirSync(dir,{recursive:true});
@@ -62,7 +66,7 @@ function main([command,file,...args]) {
         console.log(new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run(n));
         return;
     }
-    throw Error('Usage: node tw.js build [dir] | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-O0|-Os|-Oz|-O2]');
+    throw Error('Usage: node tw.js build [dir] | host linux -o twc | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-O0|-Os|-Oz|-O2]');
 }
 
 try { main(process.argv.slice(2)); }
