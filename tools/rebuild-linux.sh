@@ -24,6 +24,7 @@ unit() {
         unit MODULE make/unit
         unit EMIT backend/x86_64
         unit HOST backend/app64
+        unit HASH make/hash
         unit LINK make/link
     else
         unit MODULE frontend/module

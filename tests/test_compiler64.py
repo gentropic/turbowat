@@ -142,6 +142,82 @@ def check_generations(folder, cases, exe, wd):
     print('Two identical native rebuilds, reordered graph and failed links verified')
 
 
+def check_incremental(kit,tool,wd,env):
+    from hashlib import sha256
+    cache = wd/'cache'
+    cache.mkdir()
+    out = wd/'incremental'
+    lib, helper, main = [wd/f'{name}.tw' for name in ('lib','helper','main')]
+    plan = [f'lib={lib}',f'extra={helper}',f'main={main}']
+    shell = ['/bin/sh','tools/twmake.sh']
+    command = shell+['--cache',cache,tool,out]
+
+    def invoke(*args,success=True):
+        old = out.read_bytes() if out.exists() else None
+        p = subprocess.run(args,cwd=kit,env=env,capture_output=True,timeout=15)
+        assert (p.returncode==0)==success,(p,args)
+        if not success:
+            assert out.read_bytes()==old
+        return p.stderr.decode().splitlines()
+
+    def compare(changed,value):
+        log = invoke(*command,*plan)
+        assert [s[8:] for s in log if s.startswith('compile ')]==changed,log
+        clean = wd/'clean'
+        invoke(*shell,tool,clean,*plan)
+        assert out.read_bytes()==clean.read_bytes()
+        assert subprocess.check_output([out,'40'],env=env)==f'{value}\n'.encode()
+        return log
+
+    for n in [0,1,55,56,63,64,65,127,128,4097,131073]:
+        data = bytes((i*13+97)&255 for i in range(n))
+        assert subprocess.check_output([tool,'--hash'],input=data,env=env)==(
+            sha256(data).hexdigest()+'\n').encode()
+
+    original = ('export fn add(n:i32,bias:i32=2)->i32 { return n+bias }\n'
+                'export fn other(x:i32=0)->i32 { return x }\n')
+    lib.write_text(original)
+    helper.write_text('import "lib" "other" fn other(x:i32=0)->i32 '
+                      'export fn extra(x:i32)->i32 { return other(x) }')
+    main.write_text('import "lib" "add" fn add(n:i32,bias:i32=2)->i32 '
+                    'import "extra" "extra" fn extra(x:i32)->i32 '
+                    'export fn run(n:i32)->i32 { return add(n)+extra(0) }')
+    compare(['lib','extra','main'],42)
+    stat = out.stat()
+    assert compare([],42)[-1].startswith('up to date ')
+    assert out.stat().st_ino==stat.st_ino
+    manifest = cache/'u0.twi'
+    assert not any(p.stat().st_mode & 0o111 for p in cache.iterdir())
+    before = manifest.read_bytes()
+    changed = original.replace('bias:i32=2','bias:i32=9')
+    lib.write_text(changed)
+    # The provider's default is source metadata. The explicit import
+    # declaration remains authoritative for the compiled constant.
+    compare(['lib','main'],42)
+    after = manifest.read_bytes()
+    assert before.splitlines()[0]==after.splitlines()[0] and before!=after
+    assert out.stat().st_ino!=stat.st_ino
+    lib.write_text(changed.replace('n+bias','n+bias+1'))
+    compare(['lib'],43)
+    lib.write_text(lib.read_text().replace('x:i32=0','v:i32=0').replace('return x','return v'))
+    compare(['lib','extra'],43)
+    main.write_text(main.read_text().replace('bias:i32=2','bias:i32=9'))
+    compare(['main'],50)
+    for suffix in ['two','twi','key']:
+        path = cache/f'u0.{suffix}'
+        path.write_bytes(b'damaged')
+        compare(['lib'],50)
+    out.write_bytes(b'damaged')
+    assert compare([],50)[-1].startswith('link ')
+    lib.write_text('export fn add(n:i32)->i32 { return n }')
+    invoke(*command,*plan,success=False)
+    lib.write_text('invalid source')
+    invoke(*command,*plan,success=False)
+    lib.write_text(original)
+    compare(['lib','extra','main'],49)
+    print('Native cache hits, export invalidation, SHA-256, corruption and clean parity verified')
+
+
 def check_twmake(folder,cases,exe,wd):
     kit = folder/'kit'
     env = {'PATH':'/nonexistent'}
@@ -150,6 +226,8 @@ def check_twmake(folder,cases,exe,wd):
         subprocess.run(['/bin/sh','tools/rebuild-linux.sh',exe,dest,'--twmake'],
                        check=True,cwd=kit,env=env,timeout=30)
         assert dest.read_bytes() == tool.read_bytes()
+
+    check_incremental(kit,tool,wd,env)
 
     def build(*specs,success=True):
         previous = out.read_bytes() if out.exists() else None

@@ -65,17 +65,27 @@ open_input:
     jne source_file
     cmp byte ptr [rdi+1],45
     jne source_file
-    cmp byte ptr [rdi+2],108
-    jne source_file
-    cmp byte ptr [rdi+3],105
-    jne source_file
-    cmp byte ptr [rdi+4],110
-    jne source_file
-    cmp byte ptr [rdi+5],107
-    jne source_file
+    // Read the four command bytes only after checking string length.
+    mov ecx,2
+command_length:
+    cmp byte ptr [rdi+rcx],0
+    je source_file
+    inc ecx
+    cmp ecx,6
+    jne command_length
     cmp byte ptr [rdi+6],0
     jne source_file
-    mov dword ptr [link_mode],1
+    mov eax,[rdi+2]
+    cmp eax,0x6b6e696c
+    je command
+    cmp eax,0x68736168
+    je command
+    cmp eax,0x79706f63
+    je command
+    cmp eax,0x73706564
+    jne source_file
+command:
+    mov [link_mode],eax
     xor eax,eax
     jmp input_fd
 source_file:
@@ -182,6 +192,8 @@ link:
 pages_ready:
     lea eax,[r10-2]
     mov [r15-4],eax
+    mov eax,[link_mode]
+    mov [r15+1080],eax
     mov rsi,r15
     call invoke_link
     mov rdx,rax
@@ -402,8 +414,8 @@ new_file:
     mov rdi,rsp
     mov esi,193                    // WRONLY | CREAT | EXCL
     mov edx,384                    // user read/write
-    cmp dword ptr [link_mode],0
-    je create
+    cmp dword ptr [link_mode],0x6b6e696c
+    jne create
     mov edx,448                    // rebuilt executable, user rwx
 create:
     mov eax,2

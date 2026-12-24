@@ -2,6 +2,7 @@
 // supplies NAME LF, Wasm, TWI1 for each source and a final empty line.
 // EMIT and APP64 own low scratch. 1100..1135 survive both calls.
 memory 2 65536
+import "HASH" "run" fn hash(n:i32) -> i32
 import "EMIT" "run" fn emit(n:i32) -> i32
 import "HOST" "run" fn pack(n:i32) -> i32
 
@@ -181,9 +182,20 @@ fn object(r:i32) -> i32 {
     return z
 }
 
+fn parameters(n:i32) -> i32 {
+    let z = 0
+    while (n>0) & ok() {
+        z = name()
+        const flag = word()
+        if flag==1 { z = word() }
+        else { if flag { z = fail(3) } }
+        n = n-1
+    }
+    return z
+}
 fn signatures(r:i32) -> i32 {
     let z = 0
-    if word()!=0x31495754 { z = fail(1) }
+    if word()!=0x32495754 { z = fail(1) }
     const frame = word()
     const imports = word()
     const nf = word()
@@ -217,6 +229,7 @@ fn signatures(r:i32) -> i32 {
                 z = ref(base,count)
                 n = n-1
             }
+            z = parameters(load32(p+12))
             store32(list+4*i,p)
         }
         i = i+1
@@ -387,7 +400,7 @@ fn image(count:i32,last:i32,out:i32) -> i32 {
     return size
 }
 
-export fn run(n:i32) -> i32 {
+fn link(n:i32) -> i32 {
     const out = 4096+n
     store32(1100,0)
     store32(1104,4096)
@@ -422,5 +435,221 @@ export fn run(n:i32) -> i32 {
     if !count | (pos()!=out) { size = fail(1) }
     if ok() { size = image(count,prev,out) }
     if !ok() { size = -load32(1100) }
+    return size
+}
+
+// Native cache services. A digest covers a snapshot in the link workspace.
+// All printable records use a double quote separator, excluded by the
+// TurboWAT import grammar. The shell never interprets a name as code.
+fn digest(p:i32,n:i32,out:i32) -> i32 {
+    let z = 0
+    if ok() {
+        store32(0,p)
+        store32(4,out)
+        if hash(n)!=32 { z = fail(4) }
+    }
+    return z
+}
+fn append(p:i32,n:i32) -> i32 {
+    const dst = reserve(n)
+    let z = 0
+    if ok() { z = copy(dst,p,n) }
+    return z
+}
+fn put(b:i32) -> i32 {
+    const dst = reserve(1)
+    if ok() { store8(dst,b) }
+    return dst
+}
+fn hex(p:i32) -> i32 {
+    let i = 0
+    let z = 0
+    while i<32 {
+        const x = load8(p+i)
+        const a = x>>4
+        const b = x&15
+        z = put(48+a+39*(a>9))
+        z = put(48+b+39*(b>9))
+        i = i+1
+    }
+    return put(10)
+}
+
+// Hash a descriptor after substituting its children's fingerprints.
+// No local type IDs or declaration order leak into the export key.
+fn child(base:i32,count:i32) -> i32 {
+    const id = word()
+    let z = 0
+    if (id<0) | (id>count) { z = fail(3) }
+    if ok() { z = append(base+32*id,32) }
+    return z
+}
+fn field() -> i32 {
+    const p = pos()
+    let z = name()
+    return append(p,pos()-p)
+}
+fn typeKeys(base:i32) -> i32 {
+    let z = reserve(32)
+    store32(1132,0)
+    z = digest(1132,4,base)
+    let count = 0
+    let kind = word()
+    while (kind!=0) & ok() {
+        const dst = reserve(32)
+        const start = free()
+        let n = word()
+        if (kind<1) | (kind>3) | (n<=0) { z = fail(3) }
+        z = append(pos()-8,8)
+        if kind==1 { n = 1 }
+        if kind==3 { z = field() }
+        while (n>0) & ok() {
+            if kind==3 { z = field() }
+            z = child(base,count)
+            n = n-1
+        }
+        z = digest(start,free()-start,dst)
+        store32(1112,start)
+        count = count+1
+        kind = word()
+    }
+    return count
+}
+fn keys(nf:i32) -> i32 {
+    const base = free()
+    const count = typeKeys(base)
+    const table = free()
+    let i = 0
+    let z = 0
+    while (i<nf) & ok() {
+        const dst = reserve(32)
+        const start = free()
+        const mode = word()
+        if mode!=-1 {
+            z = take(8)
+            let n = word()
+            if (mode<0) | (mode>1) | (n<0) { z = fail(3) }
+            z = append(pos()-16,16)
+            z = child(base,count)
+            let j = 0
+            while (j<n) & ok() {
+                z = child(base,count)
+                j = j+1
+            }
+            const p = pos()
+            z = parameters(n)
+            z = append(p,pos()-p)
+            z = digest(start,free()-start,dst)
+            store32(1112,start)
+        }
+        i = i+1
+    }
+    return table
+}
+fn symbol() -> i32 {
+    const n = leb()
+    const p = take(n)
+    let z = 0
+    if !n { z = fail(1) }
+    return append(p,n)
+}
+
+// Inspect a trusted local unit without generating machine code.
+fn manifest() -> i32 {
+    let z = take(8)
+    let section = 0
+    let imports = 0
+    let exports = 0
+    while (section!=10) & ok() {
+        section = byte()
+        const n = leb()
+        if section==2 { imports = pos() }
+        if section==7 { exports = pos() }
+        z = take(n)
+    }
+    const end = pos()
+    if (word()!=0x32495754) | !exports { z = fail(1) }
+    z = word()
+    const ni = word()
+    const nf = word()
+    if (ni<0) | (nf<=ni) { z = fail(1) }
+    const table = keys(nf)
+    if pos()!=load32(1108) { z = fail(1) }
+    const start = free()
+    // Bind the detached description to both parts of the object.
+    z = digest(4096,end-4096,1140)
+    z = put(87)
+    z = put(34)
+    z = hex(1140)
+    z = digest(end,load32(1108)-end,1140)
+    z = put(84)
+    z = put(34)
+    z = hex(1140)
+    if imports {
+        store32(1104,imports)
+        let left = leb()
+        if left!=ni { z = fail(1) }
+        while (left>0) & ok() {
+            z = put(73)
+            z = put(34)
+            z = symbol()
+            z = put(34)
+            z = symbol()
+            z = put(10)
+            if byte()!=0 { z = fail(1) }
+            z = leb()
+            left = left-1
+        }
+    }
+    store32(1104,exports)
+    let left = leb()
+    while (left>0) & ok() {
+        const n = leb()
+        const p = take(n)
+        const kind = byte()
+        const index = leb()
+        if (kind==0) & ok() {
+            if (index<ni) | (index>=nf) { z = fail(1) }
+            else {
+                z = put(69)
+                z = put(34)
+                z = append(p,n)
+                z = put(34)
+                z = hex(table+32*index)
+            }
+        }
+        left = left-1
+    }
+    return start
+}
+
+export fn run(n:i32) -> i32 {
+    const mode = load32(1080)
+    const out = 4096+n
+    let size = 0
+    if mode==0x6b6e696c { size = link(n) }
+    else {
+        store32(1100,0)
+        store32(1104,4096)
+        store32(1108,out)
+        store32(1112,out)
+        let start = out
+        let z = 0
+        if mode==0x68736168 {
+            z = digest(4096,n,1140)
+            z = hex(1140)
+        } else {
+            if mode==0x73706564 { start = manifest() }
+            else {
+                if mode==0x79706f63 { z = append(4096,n) }
+                else { z = fail(1) }
+            }
+        }
+        if ok() {
+            size = free()-start
+            if start!=out { z = copy(out,start,size) }
+            store32(4,out)
+        } else { size = -load32(1100) }
+    }
     return size
 }

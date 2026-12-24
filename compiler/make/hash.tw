@@ -1,0 +1,165 @@
+// Standard SHA-256 for local build artifact identity. No input mutation.
+// K at 128, chaining state at 384, schedule at 416, final blocks at 672.
+// LINK supplies the source and destination in words 0 and 4.
+memory 2 65536
+
+fn init() -> i32 {
+    store32(128,0x428a2f98)
+    store32(132,0x71374491)
+    store32(136,0xb5c0fbcf)
+    store32(140,0xe9b5dba5)
+    store32(144,0x3956c25b)
+    store32(148,0x59f111f1)
+    store32(152,0x923f82a4)
+    store32(156,0xab1c5ed5)
+    store32(160,0xd807aa98)
+    store32(164,0x12835b01)
+    store32(168,0x243185be)
+    store32(172,0x550c7dc3)
+    store32(176,0x72be5d74)
+    store32(180,0x80deb1fe)
+    store32(184,0x9bdc06a7)
+    store32(188,0xc19bf174)
+    store32(192,0xe49b69c1)
+    store32(196,0xefbe4786)
+    store32(200,0x0fc19dc6)
+    store32(204,0x240ca1cc)
+    store32(208,0x2de92c6f)
+    store32(212,0x4a7484aa)
+    store32(216,0x5cb0a9dc)
+    store32(220,0x76f988da)
+    store32(224,0x983e5152)
+    store32(228,0xa831c66d)
+    store32(232,0xb00327c8)
+    store32(236,0xbf597fc7)
+    store32(240,0xc6e00bf3)
+    store32(244,0xd5a79147)
+    store32(248,0x06ca6351)
+    store32(252,0x14292967)
+    store32(256,0x27b70a85)
+    store32(260,0x2e1b2138)
+    store32(264,0x4d2c6dfc)
+    store32(268,0x53380d13)
+    store32(272,0x650a7354)
+    store32(276,0x766a0abb)
+    store32(280,0x81c2c92e)
+    store32(284,0x92722c85)
+    store32(288,0xa2bfe8a1)
+    store32(292,0xa81a664b)
+    store32(296,0xc24b8b70)
+    store32(300,0xc76c51a3)
+    store32(304,0xd192e819)
+    store32(308,0xd6990624)
+    store32(312,0xf40e3585)
+    store32(316,0x106aa070)
+    store32(320,0x19a4c116)
+    store32(324,0x1e376c08)
+    store32(328,0x2748774c)
+    store32(332,0x34b0bcb5)
+    store32(336,0x391c0cb3)
+    store32(340,0x4ed8aa4a)
+    store32(344,0x5b9cca4f)
+    store32(348,0x682e6ff3)
+    store32(352,0x748f82ee)
+    store32(356,0x78a5636f)
+    store32(360,0x84c87814)
+    store32(364,0x8cc70208)
+    store32(368,0x90befffa)
+    store32(372,0xa4506ceb)
+    store32(376,0xbef9a3f7)
+    store32(380,0xc67178f2)
+    store32(384,0x6a09e667)
+    store32(388,0xbb67ae85)
+    store32(392,0x3c6ef372)
+    store32(396,0xa54ff53a)
+    store32(400,0x510e527f)
+    store32(404,0x9b05688c)
+    store32(408,0x1f83d9ab)
+    store32(412,0x5be0cd19)
+    return 0
+}
+fn big(x:i32) -> i32 {
+    return (x*16777216) | ((x&65280)*256) | ((x>>8)&65280) | ((x>>24)&255)
+}
+fn block(p:i32) -> i32 {
+    let i = 0
+    while i<64 {
+        store32(416+i,big(load32(p+i)))
+        i = i+4
+    }
+    while i<256 {
+        const x = load32(416+i-60)
+        const y = load32(416+i-8)
+        const s = (((x>>7)&0x1ffffff) | (x*33554432)) ^ (((x>>18)&16383) | (x*16384)) ^ ((x>>3)&0x1fffffff)
+        const t = (((y>>17)&32767) | (y*32768)) ^ (((y>>19)&8191) | (y*8192)) ^ ((y>>10)&0x3fffff)
+        store32(416+i,load32(416+i-64)+s+load32(416+i-28)+t)
+        i = i+4
+    }
+    let a = load32(384)
+    let b = load32(388)
+    let c = load32(392)
+    let d = load32(396)
+    let e = load32(400)
+    let f = load32(404)
+    let g = load32(408)
+    let h = load32(412)
+    i = 0
+    while i<256 {
+        const s1 = (((e>>6)&0x3ffffff) | (e*67108864)) ^ (((e>>11)&0x1fffff) | (e*2097152)) ^ (((e>>25)&127) | (e*128))
+        const s0 = (((a>>2)&0x3fffffff) | (a*1073741824)) ^ (((a>>13)&0x7ffff) | (a*524288)) ^ (((a>>22)&1023) | (a*1024))
+        const t1 = h+s1+((e&f) ^ (~e&g))+load32(128+i)+load32(416+i)
+        const t2 = s0+((a&b) ^ (a&c) ^ (b&c))
+        h = g
+        g = f
+        f = e
+        e = d+t1
+        d = c
+        c = b
+        b = a
+        a = t1+t2
+        i = i+4
+    }
+    store32(384,load32(384)+a)
+    store32(388,load32(388)+b)
+    store32(392,load32(392)+c)
+    store32(396,load32(396)+d)
+    store32(400,load32(400)+e)
+    store32(404,load32(404)+f)
+    store32(408,load32(408)+g)
+    store32(412,load32(412)+h)
+    return 0
+}
+
+export fn run(n:i32) -> i32 {
+    const src = load32(0)
+    const out = load32(4)
+    let z = init()
+    let i = 0
+    while n-i>=64 {
+        z = block(src+i)
+        i = i+64
+    }
+    const left = n-i
+    const size = 64+64*(left>=56)
+    let j = 0
+    while j<left {
+        store8(672+j,load8(src+i+j))
+        j = j+1
+    }
+    store8(672+j,128)
+    j = j+1
+    while j<size-8 {
+        store8(672+j,0)
+        j = j+1
+    }
+    store32(672+size-8,big(n>>29))
+    store32(672+size-4,big(n*8))
+    z = block(672)
+    if size==128 { z = block(736) }
+    i = 0
+    while i<32 {
+        store32(out+i,big(load32(384+i)))
+        i = i+4
+    }
+    return 32
+}

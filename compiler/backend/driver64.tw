@@ -95,6 +95,8 @@ fn LIgnoreSignal() -> i32 { return 1404 }
 fn LCompilerMessage() -> i32 { return 1408 }
 fn LPositionMessage() -> i32 { return 1412 }
 fn LNewline() -> i32 { return 1416 }
+fn LCommandLength() -> i32 { return 1424 }
+fn LCommand() -> i32 { return 1428 }
 fn LDecimal() -> i32 { return 1420 }
 
 fn dataMemory() -> i32 { return 0x300000 }
@@ -156,18 +158,26 @@ fn driver() -> i32 {
     z = short(0x75,LSourceFile()) // jne source_file
     z = op(0x807f012d) // cmp byte ptr [rdi+1],45
     z = short(0x75,LSourceFile()) // jne source_file
-    z = op(0x807f026c) // cmp byte ptr [rdi+2],108
-    z = short(0x75,LSourceFile()) // jne source_file
-    z = op(0x807f0369) // cmp byte ptr [rdi+3],105
-    z = short(0x75,LSourceFile()) // jne source_file
-    z = op(0x807f046e) // cmp byte ptr [rdi+4],110
-    z = short(0x75,LSourceFile()) // jne source_file
-    z = op(0x807f056b) // cmp byte ptr [rdi+5],107
-    z = short(0x75,LSourceFile()) // jne source_file
-    z = op(0x807f0600) // cmp byte ptr [rdi+6],0
-    z = short(0x75,LSourceFile()) // jne source_file
-    z = operand(0xc70425,dataLinkMode())
-    z = word(1) // mov dword ptr [link_mode],1
+    z = operand(0xb9,2)
+    z = mark(LCommandLength())
+    z = op(0x803c0f00) // cmp byte ptr [rdi+rcx],0
+    z = short(0x74,LSourceFile())
+    z = op(0xffc1)
+    z = op(0x83f906)
+    z = short(0x75,LCommandLength())
+    z = op(0x807f0600)
+    z = short(0x75,LSourceFile())
+    z = op(0x8b4702)
+    z = operand(0x3d,0x6b6e696c) // link
+    z = short(0x74,LCommand())
+    z = operand(0x3d,0x68736168) // hash
+    z = short(0x74,LCommand())
+    z = operand(0x3d,0x79706f63) // copy
+    z = short(0x74,LCommand())
+    z = operand(0x3d,0x73706564) // deps
+    z = short(0x75,LSourceFile())
+    z = mark(LCommand())
+    z = operand(0x890425,dataLinkMode())
     z = op(0x31c0) // xor eax,eax
     z = short(0xeb,LInputFd()) // jmp input_fd
 
@@ -281,6 +291,8 @@ fn driver() -> i32 {
     z = mark(LPagesReady())
     z = op(0x418d42fe) // lea eax,[r10-2]
     z = op(0x418947fc) // mov [r15-4],eax
+    z = operand(0x8b0425,dataLinkMode())
+    z = operand(0x418987,1080) // mov [r15+1080],eax
     z = op(0x4c89fe) // mov rsi,r15
     z = jump(0xe8,LInvokeLink()) // call invoke_link
     z = op(0x4889c2) // mov rdx,rax
@@ -512,9 +524,9 @@ fn driver() -> i32 {
     z = op(0x4889e7) // mov rdi,rsp
     z = operand(0xbe,0xc1) // mov esi,193
     z = operand(0xba,0x180) // mov edx,384
-    z = operand(0x833c25,dataLinkMode())
-    z = octet(0) // cmp dword ptr [link_mode],0
-    z = short(0x74,LCreate()) // je create
+    z = operand(0x813c25,dataLinkMode())
+    z = word(0x6b6e696c) // only --link creates an executable
+    z = short(0x75,LCreate())
     z = operand(0xba,0x1c0) // mov edx,448
 
     z = mark(LCreate())
@@ -711,7 +723,8 @@ fn driver() -> i32 {
     z = operand(0xb8,60)
     z = op(0x0f05) // exit
     z = op(0x0f0b)
-    z = op(0x0f1f00)
+    z = op(0x0f1f4400) // align signal data to eight bytes
+    z = octet(0)
     z = mark(LIgnoreSignal())
     z = word(1)
     let i = 0

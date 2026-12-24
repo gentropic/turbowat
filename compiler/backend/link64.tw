@@ -168,8 +168,9 @@ fn relocate(r:i32) -> i32 {
                 const emitter = find(1124,4)
                 const linker = find(1120,4)
                 const host = find(1160,4)
-                if (r==emitter) | (r==host) | (provider==linker) |
-                   ((r==linker)!=((provider==emitter) | (provider==host))) { z = fail(3) }
+                const hash = find(1164,4)
+                if (r==emitter) | (r==host) | (r==hash) | (provider==linker) |
+                   ((r==linker)!=((provider==emitter) | (provider==host) | (provider==hash))) { z = fail(3) }
                 const target = resolve(provider,fnName,n,load32(s))
                 z = jump(at,load32(r+20)+offset,target)
             }
@@ -318,6 +319,9 @@ export fn run(n:i32) -> i32 {
     store32(1124,0x54494d45)
     store32(1128,0x444e45)
     store32(1160,0x54534f48)
+    store32(1164,0x48534148)
+    // Zero is the stage-zero host. Only TWMAKE handles cache commands.
+    if (load32(1080)!=0) & (load32(1080)!=0x6b6e696c) { z = fail(1) }
     if (n<0) | (driver<24) | (driver>0x7fff0000-4096) | (out<start) | (next<out) { z = fail(2) }
     z = room(next)
     if ok() {
@@ -344,7 +348,7 @@ export fn run(n:i32) -> i32 {
                 store32(r+16,0)
                 store32(r+20,size)
                 let grow = 0
-                if len==4 { grow = same(p,1120,4) | same(p,1124,4) | same(p,1160,4) }
+                if len==4 { grow = same(p,1120,4) | same(p,1124,4) | same(p,1160,4) | same(p,1164,4) }
                 next = object(r,cursor(),grow)
                 if prev { store32(prev,r) }
                 else { store32(1112,r) }

@@ -24,7 +24,7 @@ def benchmark(folder, wd):
         samples = []
         for _ in range(32):
             start = perf_counter_ns()
-            subprocess.run(command, stdout=subprocess.DEVNULL, check=True, **options)
+            subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, **options)
             samples.append((perf_counter_ns()-start)/1e6)
         return round(median(samples[1:]), 3)
 
@@ -43,6 +43,17 @@ def benchmark(folder, wd):
     report['build_parts'] = measure(['/bin/sh','tools/twmake.sh',tool,app,
                                      'PARTS=examples/abi/parts.tw','MAIN=examples/abi/combine.tw'])
     assert app.read_bytes() == (folder/'app').read_bytes()
+
+    cache = wd/'cache'
+    cache.mkdir()
+    shell = ['/bin/sh','tools/twmake.sh']
+    for case, specs in [('parts',['PARTS=examples/abi/parts.tw','MAIN=examples/abi/combine.tw']),
+                        ('wide',[f'MAIN={src}'])]:
+        if case=='wide':
+            report['build_wide'] = measure(shell+[tool,app,*specs])
+        expected = app.read_bytes()
+        report['cached_'+case] = measure(shell+['--cache',cache,tool,app,*specs])
+        assert app.read_bytes()==expected
 
     # Pause the link process during the final write. A full pipe keeps
     # the mappings alive for /proc without sampling the shell or parent.

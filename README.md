@@ -38,8 +38,11 @@ sh tools/twmake.sh ./build/twmake ./build/parts PARTS=examples/abi/parts.tw MAIN
 ./build/parts 40
 ~~~
 
-This prints 42. The last unit supplies the entry point. TWMAKE recompiles
-every source and checks the interfaces before publishing the executable.
+This prints 42. The last unit supplies the entry point. TWMAKE checks
+the interfaces before publishing the executable. Clean builds are the
+default. For larger projects, pass [`--cache DIR`](docs/design/HOSTS.md#incremental-linux-builds)
+before the tool path to reuse verified local units. Use an existing
+private directory with a single writer.
 
 For the full toolchain with Node.js (tested with 24), run from the repository root.
 

@@ -120,7 +120,7 @@ export fn run(n:i32) -> i32 {
             z = save(i,4,0)
             i = i+1
         }
-        z = word(0x31495754) // TWI1
+        z = word(0x32495754) // TWI2
         z = word(load32(28))
         z = word(load32(1280))
         const nf = load32(924)
@@ -159,6 +159,15 @@ export fn run(n:i32) -> i32 {
                 p = first
                 while p<end {
                     z = word(id(param(p)))
+                    p = p+1
+                }
+                // Caller-visible source contract, outside the positional ABI.
+                p = first
+                while p<end {
+                    const row = get(p,124)
+                    z = name(row)
+                    z = word(get(row,72))
+                    if get(row,72) { z = word(get(row,68)) }
                     p = p+1
                 }
             } else { z = word(-1) }
