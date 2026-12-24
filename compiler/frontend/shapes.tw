@@ -1,3 +1,4 @@
+import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "LEX" "enterField" fn enterField(p:i32,q:i32,t:i32,i:i32) -> i32
 import "LEX" "localType" fn localType(i:i32) -> i32
 import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
@@ -91,7 +92,7 @@ fn appendField(id:i32,t:i32,offset:i32) -> i32 {
 // in the type lookup chain. A negative span marks a list header.
 export fn resultCount(t:i32) -> i32 {
     let n = 0
-    if (t>2) & (t<load32(932)) {
+    if isAggregate(t) & (t<load32(932)) {
         if get(t,56)==-1 { n = get(t,64) }
     }
     return n
@@ -521,7 +522,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
             }
         } else {
             q = word(p+1,end)
-            if (t<3) | (peek(p,end)!=46) { z = fail(24) }
+            if !isAggregate(t) | (peek(p,end)!=46) { z = fail(24) }
             else {
                 k = lookupName(p+1,q,t)
                 if k<0 { z = fail(24) }

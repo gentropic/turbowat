@@ -788,3 +788,38 @@ test('explicit 8086 optimization modes agree with the backend option parser',()=
     assert.ok(filter(tool,code,'-Os').length);
     assert.throws(()=>filter(tool,code,'-O9'),/Unknown optimization/);
 });
+
+test('equal physical signatures retain their distinct source types and frame conventions',()=>{
+    let seen = false;
+    compile(read('../examples/results.tw'),modules,1,undefined,(_wasm,_get,_base,_frames,info)=>{
+        const split = info.signature(0), forward = info.signature(1);
+        assert.equal(split.physical,2);
+        assert.equal(forward.physical,2);
+        assert.equal(split.form,'direct32');
+        assert.equal(split.hiddenFrame,true);
+        assert.equal(forward.form,'area32');
+        assert.equal(forward.hiddenFrame,false);
+        for (const sig of [split,forward]) {
+            assert.equal(sig.end-sig.first,1);
+            assert.deepEqual(info.parameter(sig.first),{source:{name:'n'},type:0});
+            const result = info.shape(sig.result);
+            assert.equal(result.kind,'results');
+            assert.deepEqual(result.items.map(info.shape),[
+                {kind:'i32'},
+                {kind:'record',name:'Point',fields:[['x',0],['y',0]]},
+                {kind:'array',element:0,count:2}
+            ]);
+        }
+        seen = true;
+    });
+    assert.ok(seen);
+});
+
+test('constant bindings retain immutability across inference and slot reuse',()=>{
+    const prefix = 'frames auto struct P { x:i32 } fn make(n:i32)->P { return P { x:n } } ';
+    for (const bind of ['const p=make(n)','const p:P=make(n)','const p=P { x:n }']) {
+        const text = prefix+program('if n { let p=P { x:1 } p.x=2 } '+bind+' return p.x');
+        assert.equal(instantiate(text).run(42),42);
+        assert.throws(()=>wasm(text.replace('return p.x','p.x=1 return p.x')),{status:12});
+    }
+});

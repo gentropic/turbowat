@@ -27,6 +27,27 @@ logical and physical counts and the first matching function. Other
 failures retain the engine reason. No unvalidated output is published.
 An independent validator is still needed for targets beyond V8.
 
+## Foundation measurements
+
+The eight frontend modules now total 30,994 Wasm bytes. The DOS 2
+process uses 23,168 bytes including PSP and stack, leaving 336 bytes
+under the recovery budget. Its 17,568-byte code slot holds 10,062
+resident bytes and a 7,494-byte maximum overlay, rounded to a paragraph.
+The [workspace measurements](STORAGE.md#indexed-names) cover wide
+units. The small examples below still use the same number of overlay
+loads as the baseline. All four emitted identical Wasm to Node.
+
+| Input | Stack bytes written | Scratch peak | Scratch seeks | Overlay loads | Code bytes read |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| points.tw | 572 | 2,304 | 186 | 89 | 559,384 |
+| named.tw | 472 | 1,792 | 151 | 99 | 660,806 |
+| methods.tw | 606 | 4,096 | 402 | 177 | 1,125,963 |
+| abi/scene.tw | 614 | 2,560 | 308 | 119 | 761,412 |
+
+The larger resident code and changed overlays increase code traffic.
+Scene adds eight seeks while the three other examples save seeks.
+Measure code and scratch separately when batching work across overlays.
+
 ## Baseline at 6562e4d
 
 Run `uv run --locked python tools/bench_hosts.py` with the

@@ -1,3 +1,4 @@
+import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "CALL" "receivers" fn receivers(top:i32,dst:i32,wanted:i32) -> i32
 import "CALL" "emitCall" fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32
 import "CALL" "head" fn head(p:i32,end:i32) -> i32
@@ -265,7 +266,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     if id>=0 {
                         store32(956,0)
                         kind = localType(id)
-                        if kind>2 {
+                        if isAggregate(kind) {
                             q = resolvePath(q,load32(780),id)
                             if pathType() { ignore = fail(24) }
                             id = pathSlot()

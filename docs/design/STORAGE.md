@@ -116,11 +116,19 @@ can double their row footprint when they dominate the scratch file.
 
 Compared with the [review baseline](REVIEW.md), the 128-local DOS
 probe reads 129,552 scratch bytes in a run with 1,425 seeks and
-3,298,471 code bytes. Fields read 153,743 scratch bytes with 1,976
-seeks and 127,683 code bytes. Scoped locals still read 1,423 scratch
-bytes. Peaks for all three are unchanged. AWC uses 23,152 of 23,504
-process bytes. Node medians for 1,024 locals and fields were 2.94 and
-2.09 ms on zero-gravitas. Use the review probes to remeasure.
+3,292,968 code bytes. Fields read 153,743 scratch bytes with 1,976
+seeks and 127,560 code bytes. Scoped locals still read 1,423 scratch
+bytes. Peaks for all three are unchanged. AWC uses 23,168 of 23,504
+process bytes. Node medians for 1,024 locals and fields were 3.06 and
+2.37 ms on zero-gravitas. Use the review probes to remeasure.
+
+The full 10,000-helper [scale test](#growable-tables-at-23c53c4)
+matched Node byte for byte with a 2,560,000-byte DOS scratch peak.
+The shim recorded 981,595 seeks, 114,256,235 bytes read and 3,707,889
+bytes written. Compared to the earlier published scale run below,
+reads fell about 12% and writes rose about 6%. That historical
+comparison includes intervening compiler changes. The 279 seconds
+were emulator wall time with other tests running.
 
 ### Associated functions and receivers
 

@@ -317,6 +317,8 @@ export fn resetTypes() -> i32 {
     return 0
 }
 
+// Aggregate identity is independent of addressability and ABI form.
+export fn isAggregate(t:i32) -> i32 { return t>=3 }
 export fn isArray(t:i32) -> i32 { return t>2147483647-load32(936) }
 export fn arrayElement(t:i32) -> i32 { return get(2*(2147483647-t),96) }
 export fn arrayCount(t:i32) -> i32 { return get(2*(2147483647-t)+1,96) }
@@ -324,7 +326,7 @@ export fn arrayCount(t:i32) -> i32 { return get(2*(2147483647-t)+1,96) }
 // Header column 72 records transitive containment of an array.
 export fn memoryType(t:i32) -> i32 {
     let yes = isArray(t)
-    if (t>2) & !yes { yes = (load32(916)!=0) | get(t,72) }
+    if isAggregate(t) & !yes { yes = (load32(916)!=0) | get(t,72) }
     return yes
 }
 
@@ -343,7 +345,7 @@ export fn bindType(i:i32,t:i32) -> i32 {
 fn flatBytes(t:i32) -> i32 {
     let n = 4
     if t==2 { n = 8 }
-    if t>2 { n = get(t,68) }
+    if isAggregate(t) { n = get(t,68) }
     return n
 }
 

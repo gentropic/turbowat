@@ -1,3 +1,4 @@
+import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "CALL" "head" fn head(p:i32,end:i32) -> i32
 import "LEX" "memoryType" fn memoryType(t:i32) -> i32
 import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
@@ -431,7 +432,7 @@ export fn localValue(p:i32,end:i32,i:i32,kind:i32) -> i32 {
     let z = 0
     let delimiter = 0
     p = skip(p,end)
-    if kind>2 { p = recordValue(p,end,i,kind,-1) }
+    if isAggregate(kind) { p = recordValue(p,end,i,kind,-1) }
     else {
         if (peek(p,end)==91)!=(kind==2) { z = fail(24) }
         if kind==2 {

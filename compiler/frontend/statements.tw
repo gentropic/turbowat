@@ -1,3 +1,4 @@
+import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "LEX" "syncNames" fn syncNames(stop:i32) -> i32
 import "CALL" "head" fn head(p:i32,end:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
@@ -57,7 +58,7 @@ export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
     let q = word(p,end)
     let ignore = 0
     if (slot<0) & (peek(q,end)==46) {
-        if (resolveType(p,q)<3) | !letter(peek(q+1,end)) { ignore = fail(10) }
+        if !isAggregate(resolveType(p,q)) | !letter(peek(q+1,end)) { ignore = fail(10) }
         q = word(q+1,end)
     }
     if !valid | (keyword(p,q)!=0) |
@@ -207,68 +208,65 @@ fn names(p:i32,end:i32,fixed:i32) -> i32 {
 
 // Keep the binding invisible until
 // the last initializer has succeeded, including for inferred copies.
-fn binding(p:i32,end:i32,fixed:i32) -> i32 {
+fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
     const i = load32(12)
     let stop = 0
     let z = 0
     let t = 0
     let src = -1
     let consumed = 0
-    const immutable = fixed==1
-    let width = 0
-    if immutable { fixed = 0 }
-    width = localSlots(fixed)
+    let width = localSlots(kind)
     p = skip(p,end)
-    if fixed==2 { z = useRawMemory() }
+    if kind==2 { z = useRawMemory() }
     if ok() { stop = symbol(p,end,i) }
     if ok() { p = skip(stop,end) }
-    if ok() & (peek(p,end)==44) & !fixed {
+    if ok() & (peek(p,end)==44) & !kind {
         p = names(p,end,immutable)
     } else { if ok() {
         if peek(p,end)==58 {
             p = skip(p+1,end)
             t = typeName(p,end)
-            if fixed==2 { z = fail(24) }
-            fixed = pathType()
-            if fixed<0 { z = fail(9) }
+            if kind==2 { z = fail(24) }
+            kind = pathType()
+            if kind<0 { z = fail(9) }
             p = t
         }
         p = skip(need(p,end,61),end)
         // Consume a whole path once. A scalar leaf may start a longer expression.
-        if !t & !fixed & letter(peek(p,end)) {
+        if !t & !kind & letter(peek(p,end)) {
             stop = word(p,end)
             t = head(p,end)
-            if t>=0 { fixed = resultType(t) }
+            if t>=0 { kind = resultType(t) }
             else {
                 t = lookup(p,stop)
                 if t>=0 {
-                    if localType(t)>2 {
+                    if isAggregate(localType(t)) {
                         p = resolvePath(stop,end,t)
                         src = pathSlot()
                         consumed = 1
-                        fixed = pathType()
+                        kind = pathType()
                     }
                 } else {
                     t = resolveType(p,stop)
-                    if t>2 { fixed = t }
+                    if isAggregate(t) { kind = t }
                 }
             }
         }
-        if fixed>2 {
-            if resultCount(fixed) { z = fail(24) }
-            width = localSlots(fixed)
+        if isAggregate(kind) {
+            if resultCount(kind) { z = fail(24) }
+            width = localSlots(kind)
             if width>2147483647-i { z = fail(11) }
         }
         if ok() {
-            z = bindType(i,fixed)
-            if memoryType(fixed) {
-                z = allocateArray(i,fixed)
-                if ok() { p = memoryValue(p,end,i,fixed,src) }
+            z = bindType(i,kind)
+            if memoryType(kind) {
+                z = allocateArray(i,kind)
+                if ok() { p = memoryValue(p,end,i,kind,src) }
             }
             else {
-                if !consumed { p = localValue(p,end,i,fixed) }
+                if !consumed { p = localValue(p,end,i,kind) }
                 else {
-                    if fixed { p = recordValue(p,end,i,fixed,src) }
+                    if kind { p = recordValue(p,end,i,kind,src) }
                     else {
                         z = select68(src)
                         p = parse(p,end,-1)
@@ -277,8 +275,8 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
             }
         }
         if ok() {
-            if !memoryType(fixed) { z = set68(i) }
-            if fixed==2 {
+            if !memoryType(kind) { z = set68(i) }
+            if kind==2 {
                 z = save(i+1,0,0)
                 z = checkView(i)
             }
@@ -426,7 +424,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
         scanLoop = k==17
         if scanLoop { k = 4 }
         if (k==1) | (k==2) | (k==16) {
-            p = binding(stop,end,(k==2)+2*(k==16))
+            p = binding(stop,end,k==2,2*(k==16))
         } else {
             if k==0 { p = assign(p,stop,end) }
             if (k>=3) & (k<=5) {

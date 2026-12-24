@@ -1,3 +1,4 @@
+import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "LEX" "hashName" fn hashName(h:i32,p:i32,q:i32) -> i32
 import "SHAPE" "endArea" fn endArea(f:i32,row:i32) -> i32
 import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
@@ -98,7 +99,7 @@ fn method(t:i32,p:i32,q:i32) -> i32 {
     let id = -1
     let first = 0
     let z = 0
-    if (t>2) & !isArray(t) {
+    if isAggregate(t) & !isArray(t) {
         owner = get(t,56)
         n = get(t,60)
         if owner<0 { z = fail(24) n = 0 }
@@ -183,7 +184,7 @@ export fn head(p:i32,end:i32) -> i32 {
     let z = 0
     let more = 1
     if local<0 {
-        if (peek(q,end)==46) & (resolveType(p,q)>2) { q = word(q+1,end) }
+        if (peek(q,end)==46) & isAggregate(resolveType(p,q)) { q = word(q+1,end) }
         id = functionIndex(p,q)
         t = resultType(id)
     }
@@ -213,7 +214,7 @@ export fn head(p:i32,end:i32) -> i32 {
                 t = resultType(id)
                 p = afterCall(field,end)
             } else {
-                if (id>=0) | (t<3) | isArray(t) { more = 0 }
+                if (id>=0) | !isAggregate(t) | isArray(t) { more = 0 }
                 else {
                     field = lookupName(p+1,q,t)
                     if field<0 { more = 0 }

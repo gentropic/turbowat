@@ -8,8 +8,14 @@ Storage and emission still share code with path resolution.
 
 Each unit starts with `resetTypes`. ID 0 means i32 and 2 means a byte
 view. A view is introduced by the view binding syntax. ID 1 is reserved.
-The parser normalizes its const marker before binding a type. Mutability
-is recorded on the name. `localType` and `bindType` map local slots to IDs.
+Binding receives mutability separately from the initial type. Inference
+can change the type while preserving the declaration's mutability.
+LEX owns the `isAggregate` query used by binding, expressions, values,
+method resolution and shape layout. It covers records, arrays and
+anonymous result tuples. Use `memoryType` for storage decisions and
+`localSlots` for the local footprint. A flat record may have several
+scalar slots while a memory-backed aggregate uses three helper slots.
+Mutability is recorded on the name. `localType` and `bindType` map local slots to IDs.
 
 `resolveType` recognizes i32 and completed record names. Record IDs are
 header positions starting at 3 in the [record store](STORAGE.md).
@@ -25,6 +31,15 @@ Literals iterate fields in order using `matches`, `fieldType` and
 `lastField`. A path yields `pathType` and `pathSlot` until the next path
 is resolved. Copies compare IDs before moving bytes or scalar leaves.
 Two records with identical layouts remain distinct.
+
+The [host projection](STORAGE.md#host-services) exposes ordered source
+parameter ranges, result shapes, physical arity, convention and hidden
+frame presence. For example, both private functions in
+[results.tw](../../examples/results.tw) have two physical parameters.
+The direct entry takes n and a frame base. The area entry takes two
+offsets. Their source argument and result types agree. Future scalar
+extensions still need typed Wasm signature interning, alignment and
+lowering rules. Today's emitter assumes i32 leaves.
 
 ## Record parameters
 
