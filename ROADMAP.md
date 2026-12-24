@@ -70,7 +70,8 @@ while removing them and Python from required builds.
 - [x] Launch jobs and publish outputs in [native Linux TWMAKE](compiler/make/jobs.tw).
 - [x] Rebuild the full Linux kit twice from clean sources with the installed tools. Compare Wasm, interfaces and native images.
 - [ ] Validate external Wasm and interfaces independently before native linking.
-- [ ] Prove recovery from the declared seed without installed native tools.
+- [x] [Recover the Linux kit](docs/runbooks/SEED.md) from the frozen Wasm seed or entirely from project source with C99. Verify two native rebuilds and an application from the extracted archive.
+- [ ] Rehearse the separate small-machine DOS recovery with both drives and an unchanged system disk.
 
 - Bring the archived incremental builder, library selection, segmented
   DOS and streaming ELF paths onto directly maintained sources. Compare

@@ -4,10 +4,19 @@ TurboWAT is a small self-hosting compiler. It translates a typed language
 into WebAssembly. Two backends turn a supported subset of that Wasm into
 8086 and x86-64 machine code. The compiler itself is written in TurboWAT.
 
+## Recover from source
+
+On Linux x86-64 with a C99 toolchain and basic shell utilities, run
+`sh tools/recover-linux.sh --source recovered` in the checkout root.
+Use a new directory name. This builds the Wasm seed from source, recovers
+`twc` and `twmake`, then checks two further native rebuilds byte for byte.
+Omit `--source` to use the frozen Wasm seed. Both paths work offline
+without Node or installed TurboWAT tools. See the [recovery runbook](docs/runbooks/SEED.md).
+
 ## Try it offline
 
-On Linux x86-64, a standalone `twc` compiles source to Wasm. To build
-the first executable, use Node.js 24. The resulting executable needs only Linux at runtime.
+On Linux x86-64, a standalone `twc` compiles source to Wasm. For a cross-build
+from another host, use Node.js 24. The resulting executable needs only Linux at runtime.
 Once installed, it can recompile and link itself with a POSIX shell.
 
 ~~~sh

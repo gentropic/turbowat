@@ -11,6 +11,36 @@ Track three claims separately.
 | Rebuild from a native kit | Rebuild the frontend, emitters, linker, adapters, packagers and driver from maintained sources twice. Compare the two generations. Record every binary input. |
 | Recover from the small seed | Start with the declared seed and a documented way to execute it. Reconstruct the kit without a hidden host tool, cached compiler, generated gate or network access. Rehearse the DOS path separately. |
 
+## Linux seed recovery
+
+The [recovery host](../../seed/recover.c) is a C99 interpreter for the
+compiler's own i32 subset. It resolves imported functions against the
+exports of earlier units and binds the two STREAM stubs directly. It
+decodes structured branches once, uses a growable value stack and keeps
+compiler records, prefix and body outside linear memory. The C call
+stack tracks trusted compiler call depth. Each compilation resets the
+workspace. The backend leaves share a growable workspace with LINK.
+The interpreter contains no TurboWAT parser, native emitter or ELF writer.
+
+The [runbook](../runbooks/SEED.md) documents the trusted inputs.
+One route begins with the 6,132-byte frozen module. The other uses
+[front.c](../../seed/front.c) and its original limits solely to rebuild
+that module from source. Both reproduce the seed, compile a 7,158-byte
+bridge, reproduce all eight frontend units and run the maintained
+backend and linker to emit twc. The old C backend is unused. Only
+the bootstrap needs the system C toolchain and runtime. The script
+uses shell utilities to prepare directories, set permissions and compare
+results. The C interpreter handles trusted compiler modules only.
+
+On zero-gravitas under Ubuntu WSL with GCC 15.2, a source recovery from
+the extracted archive took 2.29 s including both native rebuilds.
+The interpreter alone took 0.41 s with 2,496 KiB peak RSS in a separate
+run. These are single observations. Both routes yielded the same
+135,848-byte twc and 184,032-byte TWMAKE. The compiler and the linked
+example matched their Node cross-builds. The 340 KiB uncompressed tar
+fits the nominal capacity of a 360 KiB disk. This measures project inputs
+only. Boot media, host tools, scratch space and built outputs are separate.
+
 ## Signature policy
 
 Word 1232 in the initial shared workspace carries the target's preferred
@@ -137,7 +167,7 @@ can then rebuild all eight frontend units, EMIT, HOST and LINK from source.
 The parent generates the child's startup code and links the newly compiled
 HOST into the child. A driver source change therefore affects startup
 in the grandchild. The test changes a diagnostic to verify this. This is a self-rebuild from a trusted native
-compiler. Recovery with only the frozen seed remains separate.
+compiler. The [seed recovery](#linux-seed-recovery) test also starts without an installed kit.
 
 ### Compiler link contract
 
@@ -464,12 +494,9 @@ expressions, including shifts of one and 31.
 3. **Reduce incremental build overhead.** Profile digest and file costs.
    Evaluate reusing a process while preserving fresh compiler state.
    Keep checking cached output against clean builds.
-4. **Close the bootstrap.** Preserve the two-generation native kit check.
-   Its trusted inputs are Linux, installed twc and TWMAKE, matching
-   sources and manifests. Establish a separate path from the frozen seed.
-   The frozen Wasm seed alone cannot execute itself. Separately prove a
-   minimal seed execution path and the two-drive DOS recovery procedure,
-   checking the system disk remains unchanged.
+4. **Preserve recovery.** Keep the two-generation native kit check and
+   both Linux seed routes reproducible. Rehearse two-drive DOS recovery
+   separately, checking that the system disk remains unchanged.
 
 Keep the [limits register](../LIMITS.md) and [recovery roadmap](../../ROADMAP.md)
 current. Promote each replacement only after parity, resource measurements

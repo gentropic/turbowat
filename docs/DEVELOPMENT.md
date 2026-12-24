@@ -23,6 +23,9 @@ Edit the [frontend](../compiler/frontend) and [backend](../compiler/backend)
 directly. A build must never patch TurboWAT source text. Keep orchestration,
 file access and platform adapters outside the language implementation.
 
+The following steps describe the Node cross-build. For an independent
+Linux x86-64 bootstrap with C99, see [recovering the kit](#recovering-the-kit).
+
 1. Node instantiates the frozen [seed](../bootstrap/module.wasm) to compile
    [bridge.tw](../bootstrap/bridge.tw). Keep both bootstrap sources stable.
    The seed source is [module.tw](../bootstrap/module.tw). The original
@@ -44,6 +47,35 @@ file access and platform adapters outside the language implementation.
    [tw.js](../tw.js) rebuilds from source on each invocation. The default
    output directory for `build` is build/compiler. Use an empty output
    directory for isolation. Generated files are disposable.
+
+## Recovering the kit
+
+Follow the [standalone instructions](runbooks/SEED.md) to recover the kit
+directly from this tree. To make a deterministic uncompressed ustar archive,
+use a new output path in an existing directory.
+
+~~~sh
+python tools/pack_recovery.py build/twseed.tar
+~~~
+
+Extract with `tar xf twseed.tar` in an empty directory on Linux.
+The [packer](../tools/pack_recovery.py) follows both unit manifests and
+adds the two seed routes, the recovery scripts, instructions and a
+two-unit application. Python is only used for packaging and testing.
+
+On Linux x86-64, test the archive with the standard library alone.
+
+~~~sh
+python3 tests/test_recovery.py build/twseed.tar
+~~~
+
+Append the prepared [cross-build directory](#standalone-linux-compiler)
+as a second argument to compare the compiler and example ELF against
+Node. The test extracts into two separate temporary roots. The frozen
+route excludes the historical C frontend and its header. The source
+route excludes every Wasm binary. It checks both generations, compares
+the two kits, runs the example, and verifies rejection of a truncated
+seed and a mismatch between seed and source. Use trusted archives only.
 
 ## Verification
 
