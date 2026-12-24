@@ -85,6 +85,9 @@ while removing them and Python from required builds.
   and time the same source on an XT hard disk.
 - [x] [Compare 386 and 486 IDE profiles with the XT](docs/runbooks/86BOX.md#hard-disk-timing) using verified Wasm and
   guest ticks. Keep short compilations separate from full recovery.
+- [x] [Time a full DOS generation](docs/runbooks/86BOX.md#full-hard-disk-self-rebuild)
+  on all three hard disks. Load TWE.BIN locally, preserve explicit floppy
+  paths and verify all intermediate Wasm modules and nine final files.
 - Keep portable programs in Wasm throughout. Define feature requirements
   for Bootstrap, Systems and Scientific. Exercise SIMD in both Systems
   and Scientific where the target supports it. Test portable fallbacks.

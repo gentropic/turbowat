@@ -86,8 +86,48 @@ source and reference output.
 The IDE presets approximate later machines while holding disk geometry
 constant. CPU and drive change together. Compare columns within a row
 to isolate the compiler change. The floppy FIRST interval above includes
-an extra copy and uses a different machine. Time a full generation
-separately before estimating recovery throughput.
+an extra copy and uses a different machine. Use the full generation below for recovery timing.
+
+### Full hard-disk self-rebuild
+
+Build a fresh DOS kit from the same checkout as the backend sources.
+Use the environment above and an unused directory for each run.
+
+~~~powershell
+node tw.js dos build/hd-kit
+node tools/bench-disk.mjs build/hd-kit build build/xt-full xt --full
+node tools/bench-disk.mjs build/hd-kit build build/386-full 386 --full
+node tools/bench-disk.mjs build/hd-kit build build/486-full 486 --full
+~~~
+
+One generation starts with AWC, TWE, their companion images and AWX.
+After boot and the RAM probe, DOS runs the batch on C. The first stamp
+precedes STREAM. The last follows replacing AWX. The interval includes
+13 compilations, emission, linking, packaging and timer commands. TWE
+reads the local image and writes NEWE.BIN before replacing the seed.
+The batch uses the rebuilt TWE to emit DISK.BIN. Only status markers
+and the memory report go to A. The runner checks all 13 Wasm modules
+and all nine DOS files against the host kit after the emulator exits.
+
+Results for ceabc4c with the same profiles and 86Box build as above.
+Guest times use consecutive BIOS samples, allowing a midnight rollover
+between stamps. Wall times use START to END observations in progress.log
+on zero-gravitas with native fast-forward. Concurrent tests shared the
+host, so wall times are approximate. Each row is a single trial.
+
+| Machine | Guest ticks | Guest h:mm:ss | Wall h:mm:ss |
+| --- | ---: | ---: | ---: |
+| XT | 219,102 | 3:20:34 | 0:53:37 |
+| 386DX | 53,738 | 0:49:12 | 0:17:08 |
+| 486DX | 17,720 | 0:16:13 | 0:03:15 |
+
+Compiling through DISK used 186,419, 46,533 and 16,082 ticks
+respectively. The remainder built the linker, linked the compiler
+and packaged the tools. An earlier trial with the b734837 kit read
+the seed TWE.BIN from A and took 219,428, 52,452 and 17,825 ticks.
+The loader source and disk layout also changed, so the difference
+does not isolate floppy access cost. The 48 KiB two-floppy recovery
+remains a separate experiment.
 
 ## Archived experiments
 

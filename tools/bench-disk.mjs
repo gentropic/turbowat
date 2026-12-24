@@ -13,9 +13,10 @@ const profiles = {
     '386':['asus386','i386dx',33333333,'1989_3500rpm'],
     '486':['isa486','i486dx',33333333,'1993_4000rpm']
 };
-const [kit,system,folder,profile] = process.argv.slice(2);
-if (process.argv.length!==6 || !Object.hasOwn(profiles,profile))
-    throw Error('Usage: node tools/bench-disk.mjs KIT DOS NEW_FOLDER xt|386|486');
+const [kit,system,folder,profile,mode] = process.argv.slice(2);
+if (process.argv.length!==(mode==='--full'?7:6) || !Object.hasOwn(profiles,profile))
+    throw Error('Usage: node tools/bench-disk.mjs KIT DOS NEW_FOLDER xt|386|486 [--full]');
+const full=mode==='--full';
 const [machine,cpu,hz,speed] = profiles[profile];
 const xt = cpu==='8088';
 const {STARSTEREO,BOX86,BOX86_ROMS,BOX86_ASSETS} = process.env;
@@ -52,7 +53,68 @@ const files = ['IO.SYS','MSDOS.SYS','COMMAND.COM'].map(name=>({
 files.push({name:'MEM.COM',data:read(system,'MEM2.COM')},
     {name:'AUTOEXEC.BAT',data:text(['ECHO OFF','A:MEM >A:RAM.DAT','C:',
         'IF NOT EXIST C:RUN.BAT GOTO BAD','C:RUN.BAT',':BAD','ECHO FAIL>A:FAIL.TXT'])});
-const batch = text(['ECHO OFF','ECHO READY>A:READY.TXT','TICK >START.TIM',
+// Stage only seed tools and sources. Keep every timed operation on C.
+const outputs = ['AWC.EXE','AWC.BIN','TWE.EXE','TWE.BIN','AWX.EXE',
+                 'AWL.EXE','AWP.EXE','AWB.EXE','AWE.EXE'];
+const inputs = new Map();
+const phases = [];
+const expected = new Map();
+function rebuild() {
+    const units=read(kit,'units.lst').toString('ascii').trim().split(/\r?\n/);
+    const backends={NEAR:'near',LOAD:'loader86',EMIT:'stream',DISK:'disk86'};
+    for (const name of ['AWC.EXE','AWC.BIN','TWE.EXE','TWE.BIN','AWX.EXE'])
+        inputs.set(name,read(kit,name));
+    inputs.set('UNITS.LST',read(kit,'units.lst'));
+    for (const id of units) {
+        assert(/^[A-Z0-9_]{1,8}$/.test(id));
+        inputs.set(id+'.TW',read(kit,id+'.TW'));
+        expected.set(id+'.WAS',id+'.WAS');
+    }
+    for (const [id,src] of Object.entries(backends)) {
+        inputs.set(id+'.TW',read('compiler/backend',src+'.tw'));
+        expected.set(id+'.WAS',src+'.wasm');
+    }
+    const lines=['ECHO OFF','ECHO READY>A:READY.TXT'];
+    function stamp(id) {
+        phases.push(id);
+        lines.push('TICK >'+id+'.TIM');
+    }
+    function run(tool,src,dst) {
+        lines.push(tool+' <'+src+' >'+dst,'IF ERRORLEVEL 1 GOTO BAD',
+                   'IF NOT EXIST '+dst+' GOTO BAD');
+    }
+    function wrap(id,modes) {
+        run('TWE',id+'.WAS',id+'.BIN');
+        for (const mode of modes) run('AWX '+mode,id+'.BIN','AW'+mode+'.EXE');
+    }
+    stamp('START');
+    for (const id of [...units,...Object.keys(backends)]) {
+        run('AWC',id+'.TW',id+'.WAS');
+        stamp(id);
+    }
+    // Retire the seeds so a stale file can never count as a rebuilt tool.
+    lines.push('DEL AWC.BIN','DEL AWC.EXE');
+    wrap('NEAR','L');
+    stamp('LINKER');
+    run('AWL','UNITS.LST','C.PLN');
+    stamp('LINKED');
+    wrap('LOAD','PBE');
+    run('AWP','C.PLN','AWC.EXE');
+    run('AWB','C.PLN','AWC.BIN');
+    stamp('PACKED');
+    // DOS truncates redirected output before starting the program.
+    run('TWE','EMIT.WAS','NEWE.BIN');
+    lines.push('DEL TWE.BIN','REN NEWE.BIN TWE.BIN','DEL TWE.EXE');
+    run('AWE','TWE.BIN','TWE.EXE');
+    // Exercise the newly rebuilt TWE loader, then replace AWX last.
+    run('TWE','DISK.WAS','DISK.BIN');
+    run('AWX X','DISK.BIN','NEWX.EXE');
+    lines.push('DEL AWX.EXE','REN NEWX.EXE AWX.EXE');
+    stamp('END');
+    lines.push('ECHO OK>A:DONE.TXT','GOTO END',':BAD','ECHO FAIL>A:FAIL.TXT',':END');
+    return text(lines);
+}
+const batch = full?rebuild():text(['ECHO OFF','ECHO READY>A:READY.TXT','TICK >START.TIM',
     'AWC <STREAM.TW >TEST.WAS','IF ERRORLEVEL 1 GOTO BAD','TICK >END.TIM',
     'COPY /B START.TIM A:START.TIM','COPY /B END.TIM A:END.TIM','COPY /B TEST.WAS A:TEST.WAS',
     'ECHO OK>A:DONE.TXT','GOTO END',':BAD','ECHO FAIL>A:FAIL.TXT',':END']);
@@ -94,7 +156,9 @@ function add(name,data) {
         data.copy(part,49*512+(cluster-2)*8192,i,i+8192);
     }
 }
-for (const name of ['AWC.EXE','AWC.BIN','STREAM.TW']) add(name,read(kit,name));
+if (full) {
+    for (const [name,data] of inputs) add(name,data);
+} else for (const name of ['AWC.EXE','AWC.BIN','STREAM.TW']) add(name,read(kit,name));
 add('TICK.COM',tick);
 add('RUN.BAT',batch);
 fat.copy(part,9*512);
@@ -150,11 +214,31 @@ const start=Date.now();
 const stop=()=>{ if (box.exitCode===null && box.signalCode===null) box.kill(); };
 process.once('SIGINT',stop);
 console.log(machine,box.pid,...args);
+const limit=full?8*3600000:1200000;
 const seen=new Set();
+const progress = msg=>{
+    const line=(Date.now()-start)/1000+' '+msg;
+    console.log(line);
+    fs.appendFileSync(local('progress.log'),line+'\n');
+};
+let next=0;
+function checkProgress() {
+    const buf=Buffer.alloc(512*32);
+    const fd=fs.openSync(local('C.img'),'r');
+    try { fs.readSync(fd,buf,0,buf.length,34*512); }
+    finally { fs.closeSync(fd); }
+    for (let p=0;p<buf.length && next<phases.length;p+=32) {
+        if (buf.toString('ascii',p,p+11)===phases[next].padEnd(8)+'TIM'
+            && buf.readUInt32LE(p+28)===4) progress(phases[next++]);
+    }
+}
 try {
     while (box.exitCode===null && !seen.has('DONE.TXT')) {
         await sleep(1000);
-        if (Date.now()-start>(seen.has('READY.TXT')?1200000:90000)) throw Error('Timeout');
+        if (Date.now()-start>(seen.has('READY.TXT')?limit:90000)) throw Error('Timeout');
+        if (full && seen.has('READY.TXT')) {
+            try { checkProgress(); } catch (e) { if (!e.code) throw e; }
+        }
         let img;
         try { img=read(dir,'A.img'); } catch { continue; }
         const root=(1+2*img.readUInt16LE(22))*512;
@@ -162,7 +246,7 @@ try {
             if (img[p]===229 || img[p+11]&8 || !img.readUInt32LE(p+28)) continue;
             const name=img.toString('ascii',p,p+8).trim()+'.'+img.toString('ascii',p+8,p+11).trim();
             if (!name.endsWith('.TXT') && name!=='RAM.DAT') continue;
-            if (!seen.has(name)) console.log((Date.now()-start)/1000,name);
+            if (!seen.has(name)) progress(name);
             seen.add(name);
             if (name==='FAIL.TXT') throw Error('DOS failure');
         }
@@ -180,9 +264,18 @@ const ram=file(read(dir,'A.img'),'RAM.DAT');
 assert.equal(ram.readUInt16LE(),xt?256:profile==='486'?639:640);
 assert.equal(ram[4],2);
 const result=read(dir,'C.img').subarray(17*512);
-assert(file(result,'TEST.WAS').equals(read(kit,'STREAM.WAS')));
-const begin=file(result,'START.TIM').readUInt32LE();
-const end=file(result,'END.TIM').readUInt32LE();
-const ticks=(end-begin+0x1800b0)%0x1800b0;
+if (full) {
+    for (const name of outputs) assert(file(result,name)?.equals(read(kit,name)),name);
+    for (const [name,reference] of expected)
+        assert(file(result,name)?.equals(read(kit,reference)),name);
+    progress('Nine identical guest files and '+expected.size+' matching Wasm modules');
+} else assert(file(result,'TEST.WAS').equals(read(kit,'STREAM.WAS')));
+let previous, ticks=0;
+for (const id of full?phases:['START','END']) {
+    const now=file(result,id+'.TIM').readUInt32LE();
+    if (previous!==undefined) ticks+=(now-previous+0x1800b0)%0x1800b0;
+    previous=now;
+    progress(id+' cumulative ticks '+ticks);
+}
 assert(ticks>0);
-console.log(profile,speed,ticks,'ticks',ticks/18.2065,'seconds');
+progress([profile,speed,ticks,'ticks',ticks/18.2065,'seconds'].join(' '));
