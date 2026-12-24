@@ -3,6 +3,10 @@
 For a new architecture start with the [TW0 porting specification](PORTING.md)
 and its [four, twelve and sixteen-operation CPUs](PORTING.md#four-and-sixteen-operations).
 
+The [sixteen-operation interpreter](port16.asm) fits in one 512-byte
+sector with 19 bytes free. See the [measurements](PORTING.md#matched-runs)
+for the separate guest workload.
+
 Can a machine smaller than 256 bytes execute a real TurboWAT compiler?
 On an emulated flat 32-bit 386, yes. The most useful result here is
 the **193-byte dense interpreter plus a 4,839-byte compiler image**.

@@ -44,17 +44,17 @@ def lower(source):
             if digit == '1':
                 sub(d, 'one' if n < 0 else 'four')
 
-    def read(addr, advance):
+    def read(d, addr, advance):
         # Accumulate bytes from high to low, restoring addr or advancing by 4.
         for _ in range(3):
             sub(addr, 'four')
-        emit('load8 v '+addr)
+        emit(f'load8 {d} {addr}')
         for _ in range(3):
             sub(addr, 'one')
             emit('load8 b '+addr)
             for _ in range(8):
-                add('v', 'v')
-            add('v', 'b')
+                add(d, d)
+            add(d, 'b')
         if advance:
             for _ in range(4):
                 sub(addr, 'four')
@@ -116,8 +116,7 @@ def lower(source):
         neg('lr', loop)
 
     # LOAD8 one z encodes as 01 00. Reading address zero loads +1.
-    emit('load8 one z')
-    sub('four', 'one')
+
     for line in source.splitlines():
         words = line.partition('#')[0].split()
         if not words:
@@ -128,8 +127,11 @@ def lower(source):
         op, d, *args = words
         s = args[0] if args else None
         emit('# '+line)
-        if op == 'const':
-            if d not in ('lr', 'one', 'four', 'z'):
+        if words == ['load8', 'one', 'z']:
+            emit(line)
+            sub('four', 'one')
+        elif op == 'const':
+            if d not in ('lr', 'k', 'four'):
                 const(d, int(s, 0))
         elif op in ('load8', 'store8', 'sub', 'jneg'):
             emit(line)
@@ -141,8 +143,8 @@ def lower(source):
                     sub(d, 'four')
             else:
                 add(d, s)
-        elif op == 'jmp' and d == 'lr':
-            jump('result')
+        elif op == 'jmp' and d in ('lr', 'k'):
+            jump('result' if d == 'lr' else 'next')
         elif op == 'jz':
             if d == 'z':
                 jump(s)
@@ -156,14 +158,20 @@ def lower(source):
                 mark(skip)
         elif op in ('and', 'xor', 'shr'):
             logic(op, d, s)
-        elif op in ('pop', 'load32') and d == 'v':
-            read(s, op == 'pop')
-        elif words == ['push', 'sp', 'v']:
+        elif op == 'pop' and s in ('sp', 'ip'):
+            read(d, s, True)
+        elif words == ['load32', 'v', 'v']:
+            copy('a', 'v')
+            read('v', 'a', False)
+        elif op == 'push' and d == 'sp':
+            copy('v', s)
             for _ in range(4):
                 sub('sp', 'one')
             copy('a', 'sp')
             write()
-        elif words == ['store32', 'a', 'v']:
+        elif op == 'store32':
+            copy('a', d)
+            copy('v', s)
             write()
         else:
             raise ValueError(line)

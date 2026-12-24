@@ -1,11 +1,11 @@
-# Sixteen-operation port. lr holds the address of result.
+# Reset clears z and fp. LOAD8 one z reads its own first byte (01).
+# Keep the two most frequent branch targets in registers.
+load8 one z
+const k next
 const lr result
-const z 0
-const one 1
 const four 4
 const ip 0x4000
 const base 0x10000
-const fp 0
 const sp 0x7fff4
 
 next:
@@ -21,7 +21,16 @@ sub v b
 jneg v small
 const b 64
 sub v b
-jz z slot
+slot:
+add v v
+add v v
+add v fp
+word:
+load32 v v
+jmp lr
+load:
+add v base
+jz z word
 small:
 const b 55
 mov v u
@@ -31,7 +40,6 @@ jmp lr
 # Pop a common operand. Non-consuming handlers put it back.
 regular:
 pop v sp
-dispatch:
 mov x v
 jz u stop
 sub u one
@@ -73,58 +81,55 @@ sub u one
 jz u input
 sub u one
 jz u output
-jz z exec
+# EXEC(code, data, clear, arg), offsets relative to current base.
+exec:
+pop t sp
+pop y sp
+pop u sp
+push sp ip
+push sp base
+mov ip base
+add ip u
+add base y
+mov v x
+mov a base
+clear:
+jz t result
+store8 a z
+add a one
+sub t one
+jz z clear
 
 literal:
 push sp v
-immediate:
 pop v ip
 jmp lr
 
-slot:
-add v v
-add v v
-mov a fp
-add a v
-load32 v a
-jmp lr
 put:
 pop v sp
-putvalue:
 add x x
 add x x
-mov a fp
-add a x
-store32 a v
-jz z next
+add x fp
+store32 x v
+jmp k
 
-load:
-mov a base
-add a x
-load32 v a
-jmp lr
 byte:
 add x base
 load8 v x
 jmp lr
 store:
 pop v sp
-storevalue:
-mov a base
-add a v
-mov v x
-store32 a v
-jz z next
+add v base
+store32 v x
+jmp k
 store8:
 pop v sp
-storebyte:
 add v base
 store8 v x
-jz z next
+jmp k
 
 binary:
 pop v sp
-combine:
 jz u plus
 sub u one
 jz u minus
@@ -184,11 +189,7 @@ less:
 pop v sp
 jz z compare
 greater:
-pop v sp
-reverse:
-mov t v
-mov v x
-mov x t
+pop x sp
 # v < x. Subtract only for equal signs to avoid signed overflow.
 compare:
 mov t v
@@ -204,56 +205,42 @@ yes:
 mov v one
 jmp lr
 
-branch:
-push sp v
-jz z taken
 bz:
 jz x taken
 add ip four
-jz z next
+jmp k
+branch:
+push sp v
 taken:
 pop v ip
-relative:
 add ip v
-jz z next
+jmp k
 call:
 push sp v
-savepc:
 mov v ip
 add v four
 push sp v
 jz z taken
 enter:
-mov v fp
-push sp v
-locals:
+push sp fp
 mov fp sp
 clearcell:
 jz x next
 sub x one
-mov v z
-push sp v
+push sp z
 jz z clearcell
 ret:
 pop v sp
-value:
-mov y v
 mov sp fp
-pop v sp
-frame:
-mov fp v
-pop v sp
-returnpc:
-mov ip v
+pop fp sp
+pop ip sp
 add x x
 add x x
 add sp x
-mov v y
 jmp lr
 
 input:
 push sp v
-receive:
 const a -1
 load8 v a
 sub a one
@@ -266,49 +253,16 @@ const a -1
 store8 a x
 jmp lr
 
-# EXEC(code, data, clear, arg), offsets relative to current base.
-exec:
-pop v sp
-count:
-mov t v
-pop v sp
-data:
-mov y v
-pop v sp
-code:
-mov u v
-mov v ip
-push sp v
-savebase:
-mov v base
-push sp v
-start:
-mov ip base
-add ip u
-add base y
-mov v x
-mov a base
-clear:
-jz t result
-store8 a z
-add a one
-sub t one
-jz z clear
 stop:
-pop v sp
-restore:
-mov base v
-pop v sp
-resume:
-jz v poweroff
-mov ip v
+pop base sp
+pop ip sp
+jz ip poweroff
 mov v x
 jmp lr
 poweroff:
 const a -2
 store8 a x
 
-
 result:
 push sp v
-jz z next
+jmp k

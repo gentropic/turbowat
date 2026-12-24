@@ -162,11 +162,15 @@ if __name__ == '__main__':
     if args.ops == 16:
         ops = OPS + 'load32 store32 pop push'.split()
     core = assemble(source, ops)
+    if args.ops == 16 and len(core) > 512:
+        raise ValueError('sixteen-op interpreter exceeds one 512-byte sector')
     boot = image(args.kit, core)
     args.output.mkdir(parents=True, exist_ok=True)
     if args.ops == 4:
         (args.output/'port4.asm').write_bytes(source.encode())
     (args.output/f'core{args.ops}.bin').write_bytes(core)
+    if args.ops == 16:
+        (args.output/'core16.sector').write_bytes(core.ljust(512, b'\0'))
     (args.output/'boot.img').write_bytes(boot)
     code, probe = diagnostic(core)
     (args.output/'diagnostic.tw0').write_bytes(code)

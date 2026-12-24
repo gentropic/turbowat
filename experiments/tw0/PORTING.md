@@ -306,27 +306,41 @@ byte operations.
 
 Any register can serve as the address. POP also fetches branch
 displacements and literals through IP. The interpreter replaces helper
-calls with these transfers and keeps the result handler address in lr.
+calls with these transfers. It pops directly into the frame and instruction
+pointers, keeps the result handler in lr and the fetch loop in k, and
+uses the same first-byte trick as the four-op port. Reset must clear
+registers and place the interpreter at address zero.
+
+The builder emits the raw 493-byte core and `core16.sector`, the same
+bytes followed by 19 zero bytes. This sector equals the first 512 bytes
+of the RAM image. The reference machine still needs the rest of the kit
+loaded separately. The sector contains no PC firmware entry point, disk
+loader or guest tools.
 
 ### Matched runs
 
 | CPU operations | Core bytes | Diagnostic steps | One kit rebuild | Doubling session |
 | ---: | ---: | ---: | ---: | ---: |
-| 4 | 8,524 | 80,715 | 7,780,982,787 | 16,435,316 |
+| 4 | 8,227 | 80,661 | 7,772,085,469 | 16,420,515 |
 | 12 | 821 | 15,457 | 1,664,968,789 | 3,676,892 |
-| 16 | 564 | 2,654 | 359,496,768 | 1,306,112 |
+| 16 | 493 | 2,596 | 350,960,360 | 1,291,043 |
 
 Counts cover the same inputs as the twelve-operation run above. Each
 variant reproduced all three tools twice and ran the third kit.
-Sixteen uses 78.4% fewer instructions per rebuild than twelve.
+Sixteen uses 78.9% fewer instructions per rebuild than twelve.
 Word transfers can cost multiple bus cycles on real hardware.
 
-On zero-gravitas the Clang -O3 CPU emulators took 5.581 s for twelve
+Before compaction (c44db46), the Clang -O3 emulators on zero-gravitas took 5.581 s for twelve
 and 1.196 s for sixteen (medians of three interleaved runs), a 4.67×
 speedup. Four took 21.758 s in one run. Each measurement includes
 launching three processes, loading the images and piping source and
 terminal output. It excludes assembly, RAM dumps and byte comparisons.
 Tests were running concurrently, so treat the times as illustrative.
+
+In a separate comparison on the same sixteen-op emulator, the original
+564-byte and compact 493-byte cores took 1.058 s and 0.994 s respectively
+(medians of three interleaved runs each). The times overlap. The workload
+fell by 8,536,408 native instructions per rebuild, about 2.4%.
 
 To repeat the two additional runs with a prepared console kit, choose
 fresh output directories for each verification.

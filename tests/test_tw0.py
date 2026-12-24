@@ -200,6 +200,11 @@ def test_tw0_cpu_port(console_kit, tmp_path, ops):
     out = tmp_path/'machine'
     subprocess.run([sys.executable, TW0/'twelve.py', console_kit, out, '--ops', str(ops), '--verify', cpu],
                    check=True, timeout=300)
+    if ops == 16:
+        core = (out/'core16.bin').read_bytes()
+        sector = (out/'core16.sector').read_bytes()
+        assert len(core) <= 512
+        assert sector == core.ljust(512, b'\0') == (out/'boot.img').read_bytes()[:512]
     check_console_wasm(out/'verification/third')
     assert (out/'boot.img').read_bytes() == (out/'verification/rebuilt.img').read_bytes()
     diag = out/'diagnostic.img'
