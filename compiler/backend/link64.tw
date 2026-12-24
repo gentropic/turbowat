@@ -164,15 +164,25 @@ fn relocate(r:i32) -> i32 {
                 const at = r+32+offset
                 if (offset!=5*i) | (load8(at)!=0xe9) { z = fail(3) }
                 const provider = find(name,len)
-                // Only LINK can call growable service leaves.
+                // Keep growable services out of the fixed frontend.
                 const emitter = find(1124,4)
                 const linker = find(1120,4)
                 const host = find(1160,4)
                 const hash = find(1164,4)
                 const jobs = find(1172,4)
                 const pack = find(1188,4)
-                if (r==pack) | (r==jobs) | (r==emitter) | (r==host) | (r==hash) | (provider==linker) |
-                   ((r==linker)!=((provider==emitter) | (provider==host) | (provider==hash) | (provider==jobs) | (provider==pack))) { z = fail(3) }
+                // Windows TWMAKE adds one growable adapter above APP and PACK.
+                const mk = load32(1192)
+                const app = find(1196,3)*mk
+                if (r==host) & mk {
+                    if (provider!=app) & (provider!=pack) { z = fail(3) }
+                } else {
+                    const service = (provider==emitter) | (provider==host) | (provider==hash) |
+                                    (provider==jobs) | ((provider==pack) & !mk)
+                    if (r==app) | (provider==app) | ((provider==pack) & mk) | (r==pack) |
+                       (r==jobs) | (r==emitter) | (r==host) | (r==hash) | (provider==linker) |
+                       ((r==linker)!=service) { z = fail(3) }
+                }
                 const target = resolve(provider,fnName,n,load32(s))
                 z = jump(at,load32(r+20)+offset,target)
             }
@@ -247,7 +257,7 @@ fn entries(out:i32) -> i32 {
     const host = find(1160,4)
     if !stream | !linker | !emitter | !host { z = fail(3) }
     if ok() {
-        if !load32(linker+12) | (load32(emitter+12)!=0) | (load32(host+12)!=0) { z = fail(3) }
+        if !load32(linker+12) | (load32(emitter+12)!=0) | ((load32(host+12)!=0)!=load32(1192)) { z = fail(3) }
         z = resolve(host,1148,3,1)
         z = resolve(emitter,1148,3,1)
     }
@@ -272,7 +282,7 @@ fn entries(out:i32) -> i32 {
             if (resolve(hash,1168,4,3)!=entry) | (load32(hash+28)<2) { z = fail(3) }
             if ok() {
                 if at+5>load32(slot(hash,1)+4) { z = fail(3) }
-                z = jump(hash+32+at,entry,258)
+                z = jump(hash+32+at,entry,258+3*load32(1192))
             }
         }
         const jobs = find(1172,4)
@@ -281,7 +291,7 @@ fn entries(out:i32) -> i32 {
             const atJob = load32(slot(jobs,0)+4)
             const addr = load32(jobs+20)+atJob
             if (resolve(jobs,1176,4,4)!=addr) | (atJob+5>load32(slot(jobs,1)+4)) { z = fail(3) }
-            z = jump(jobs+32+atJob,addr,263)
+            z = jump(jobs+32+atJob,addr,263+3*load32(1192))
         }
         z = jump(out+232,232,resolve(find(1140,6),1148,3,1))
         z = jump(out+237,237,resolve(find(1120,4),1148,3,1))
@@ -329,6 +339,9 @@ fn header(out:i32,size:i32) -> i32 {
 export fn run(n:i32) -> i32 {
     // A TW line selects the Windows application driver graph.
     store32(1184,(n>=3) & ((load32(4096)&0xffffff)==0x0a5754))
+    store32(1192,(n>=3) & ((load32(4096)&0xffffff)==0x0a4b4d)) // MK
+    store32(1196,0x505041) // APP
+    const windowsTool = load32(1184) | load32(1192)
     const driver = generate(0)
     const start = 4096
     const out = start+n
@@ -338,7 +351,7 @@ export fn run(n:i32) -> i32 {
     let z = 0
     let size = 232+driver
     store32(1100,0)
-    store32(1104,start+3*load32(1184))
+    store32(1104,start+3*windowsTool)
     store32(1108,out)
     store32(1112,0)
     store32(1120,0x4b4e494c)
@@ -355,7 +368,7 @@ export fn run(n:i32) -> i32 {
     if ok() {
         if generate(out+232)!=driver { z = fail(2) }
         store32(1180,load32(out+252)==0x34365754) // TW64
-        if load32(1184) & !load32(1180) { z = fail(3) }
+        if windowsTool & !load32(1180) { z = fail(3) }
     }
     while !done & ok() {
         const p = cursor()
@@ -379,6 +392,7 @@ export fn run(n:i32) -> i32 {
                 store32(r+20,size)
                 let grow = 0
                 if len==4 { grow = same(p,1120,4) | same(p,1124,4) | same(p,1160,4) | same(p,1164,4) | same(p,1172,4) | same(p,1188,4) }
+                if (len==3) & load32(1192) { grow = same(p,1196,3) }
                 next = object(r,cursor(),grow)
                 if prev { store32(prev,r) }
                 else { store32(1112,r) }
@@ -389,7 +403,11 @@ export fn run(n:i32) -> i32 {
     }
     if cursor()!=out { z = fail(1) }
     if ok() {
-        if (find(1188,4)!=0)!=load32(1184) { z = fail(3) }
+        if (find(1188,4)!=0)!=windowsTool { z = fail(3) }
+        if load32(1180) {
+            const mk = load32(1192)
+            if ((find(1164,4)!=0)!=mk) | ((find(1172,4)!=0)!=mk) | ((find(1196,3)!=0)!=mk) { z = fail(3) }
+        }
         z = entries(out)
         let r = load32(1112)
         while (r!=0) & ok() {

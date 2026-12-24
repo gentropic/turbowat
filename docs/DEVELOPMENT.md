@@ -304,6 +304,31 @@ permission to make code executable. Failure to do so returns 73.
 The same argument bounds, trap status and memory costs apply as for
 the [standalone program](#windows-x64-applications).
 
+## Native Windows TWMAKE
+
+Start with a current [standalone compiler](#standalone-windows-compiler).
+The PowerShell script assembles the trusted tool bundle. After that,
+`twmake.exe` needs only Windows and the project sources.
+
+```powershell
+.\tools\rebuild-windows.ps1 .\twc.exe .\twmake.exe -TwMake
+New-Item -ItemType Directory -Force build\sum-cache | Out-Null
+.\twmake.exe --cache build\sum-cache build\sum.exe PARTS=examples/abi/parts.tw MAIN=examples/abi/combine.tw
+.\build\sum.exe 40
+```
+
+The result is 42. Repeat the build to see `up to date`. Omit
+`--cache build\sum-cache` for a clean build. An optional leading
+`--make` matches the Linux application command. Quote an entire
+`NAME=path` argument if it contains spaces. The last unit provides
+`run(i32) -> i32`.
+
+Use trusted sources, a stable tree and a private cache directory per
+project. Keep sources, the tool and the output outside the cache.
+Allow one writer per cache and leave the sibling `.twtmp` names free.
+An unsuccessful build can update individual cache files. The next
+build verifies them again. See the [host design](design/HOSTS.md#native-twmake-on-windows-x64).
+
 ## Windows x64 applications
 
 With Node.js 24 and the checkout, build a single unit that exports

@@ -1,0 +1,395 @@
+// Windows x64 build coordinator. Only trusted MK bundles install host.
+// Services: snapshot, publish, stderr, stat, collect, exit, start job.
+memory 2 65536
+export fn host(id:i32,a:i32,b:i32,c:i32) -> i32 { return -1 }
+
+// 560 and 704 stat buffers, 848..863 decimal scratch, 864 arena cursor.
+// 868 tool, 872 output, 876 cache, 880 image key, 884 first unit.
+fn init() -> i32 {
+    // --make
+    store32(128,0x616d2d2d)
+    store32(132,0x656b)
+    // --cache
+    store32(208,0x61632d2d)
+    store32(212,0x656863)
+    // image.key
+    store32(224,0x67616d69)
+    store32(228,0x656b2e65)
+    store32(232,0x79)
+    // .two
+    store32(240,0x6f77742e)
+    // .twi
+    store32(248,0x6977742e)
+    // .twn
+    store32(256,0x6e77742e)
+    // .key
+    store32(264,0x79656b2e)
+    // compile
+    store32(272,0x706d6f63)
+    store32(276,0x20656c69)
+    // emit
+    store32(288,0x74696d65)
+    store32(292,0x20)
+    // link
+    store32(296,0x6b6e696c)
+    store32(300,0x20)
+    // up to date
+    store32(304,0x74207075)
+    store32(308,0x6164206f)
+    store32(312,0x206574)
+    // Unresolved import:
+    store32(320,0x65726e55)
+    store32(324,0x766c6f73)
+    store32(328,0x69206465)
+    store32(332,0x726f706d)
+    store32(336,0x203a74)
+    // Invalid build arguments
+    store32(344,0x61766e49)
+    store32(348,0x2064696c)
+    store32(352,0x6c697562)
+    store32(356,0x72612064)
+    store32(360,0x656d7567)
+    store32(364,0x0a73746e)
+    // Build I/O error
+    store32(376,0x6c697542)
+    store32(380,0x2f492064)
+    store32(384,0x7265204f)
+    store32(388,0x0a726f72)
+    // Build job failed
+    store32(400,0x6c697542)
+    store32(404,0x6f6a2064)
+    store32(408,0x61662062)
+    store32(412,0x64656c69)
+    store32(416,0x0a)
+    // .
+    store32(432,0x2e)
+    // Backslash
+    store32(440,0x5c)
+    // Backslash and u
+    store32(448,0x755c)
+    // LF
+    store32(456,0x0a)
+    // Build plan error
+    store32(472,0x6c697542)
+    store32(476,0x6c702064)
+    store32(480,0x65206e61)
+    store32(484,0x726f7272)
+    store32(488,0x0a)
+    return 0
+}
+fn length(p:i32) -> i32 {
+    let q = p
+    while load8(q) { q = q+1 }
+    return q-p
+}
+fn error(code:i32,msg:i32) -> i32 {
+    let z = host(3,msg,length(msg),0)
+    return host(6,code,0,0)
+}
+fn check(n:i32) -> i32 {
+    let z = 0
+    if n<0 { z = error(74,376) }
+    return n
+}
+fn alloc(n:i32) -> i32 {
+    const p = load32(864)
+    let z = 0
+    if (n<0) | (n>0x7fff0000-p) { z = error(71,376) }
+    const pages = (p+n+65535)>>16
+    if pages>memsize() { z = check(memgrow(pages-memsize())) }
+    store32(864,p+n)
+    return p
+}
+fn equal(a:i32,b:i32) -> i32 {
+    let i = 0
+    while (load8(a+i)!=0) & (load8(a+i)==load8(b+i)) { i = i+1 }
+    return load8(a+i)==load8(b+i)
+}
+
+fn append(p:i32,n:i32) -> i32 {
+    const dst = alloc(n)
+    let i = 0
+    while i<n {
+        store8(dst+i,load8(p+i))
+        i = i+1
+    }
+    return dst
+}
+fn field(p:i32) -> i32 { return append(p,length(p)+1) }
+fn log(msg:i32,name:i32) -> i32 {
+    let z = host(3,msg,length(msg),0)
+    z = host(3,name,length(name),0)
+    return host(3,456,1,0)
+}
+
+fn sameFile(a:i32,b:i32) -> i32 {
+    let match = equal(a,b)
+    if (host(4,a,560,0)==0) & (host(4,b,704,0)==0) {
+        match = (load32(588)==load32(732)) & (load32(604)==load32(748)) & (load32(608)==load32(752))
+    }
+    return match
+}
+
+// Reserve the cache directory for the builder. Compare directory IDs
+// so case, short names and alternate spellings cannot alias a slot.
+fn validPath(p:i32) -> i32 {
+    let valid = length(p)>0
+    const cache = load32(876)
+    if cache {
+        let base = p+length(p)
+        while (base>p) & (load8(base-1)!=47) & (load8(base-1)!=92) { base = base-1 }
+        let dir = 432
+        if base>p { dir = p }
+        const saved = load8(base)
+        store8(base,0)
+        if sameFile(dir,cache) { valid = 0 }
+        store8(base,saved)
+    }
+    return valid
+}
+fn join(a:i32,b:i32,c:i32,d:i32) -> i32 {
+    const start = alloc(0)
+    let i = 0
+    while i<4 {
+        let p = a
+        if i==1 { p = b }
+        if i==2 { p = c }
+        if i==3 { p = d }
+        const n = length(p)
+        const q = alloc(n)
+        let j = 0
+        while j<n {
+            store8(q+j,load8(p+j))
+            j = j+1
+        }
+        i = i+1
+    }
+    store8(alloc(1),0)
+    return start
+}
+fn nextId() -> i32 {
+    let p = 862
+    while load8(p)==57 {
+        store8(p,48)
+        p = p-1
+    }
+    if !load8(p) { store8(p,48) }
+    store8(p,load8(p)+1)
+    while load8(p-1) { p = p-1 }
+    return p
+}
+
+// Each unit has next, name, source, four cache paths and receipt.
+fn parse(end:i32) -> i32 {
+    const tool = 4096
+    let p = tool+length(tool)+1
+    if equal(p,128) { p = p+7 }
+    let cache = 0
+    let z = 0
+    if equal(p,208) {
+        cache = p+8
+        if (host(4,cache,560,0)!=0) | !(load32(560)&16) { z = error(64,344) }
+        p = cache+length(cache)+1
+        store32(876,cache)
+        store32(880,join(cache,440,224,496))
+    }
+    store32(868,tool)
+    if p>=end { z = error(64,344) }
+    const out = p
+    store32(872,out)
+    if !validPath(out) | !validPath(tool) | sameFile(out,tool) { z = error(64,344) }
+    p = p+length(p)+1
+    let tail = 884
+    let count = 0
+    let id = 862
+    store8(id,48)
+    while p<end {
+        const name = p
+        while (load8(p)!=0) & (load8(p)!=61) {
+            if load8(p)==10 { z = error(64,344) }
+            p = p+1
+        }
+        if (p==name) | !load8(p) { z = error(64,344) }
+        store8(p,0)
+        const src = p+1
+        if !validPath(src) | sameFile(src,out) { z = error(64,344) }
+        const r = alloc(32)
+        store32(tail,r)
+        tail = r
+        store32(r+4,name)
+        store32(r+8,src)
+        if cache {
+            if count { id = nextId() }
+            let k = 0
+            while k<4 {
+                store32(r+12+4*k,join(cache,448,id,240+8*k))
+                k = k+1
+            }
+        }
+        p = src+length(src)+1
+        count = count+1
+    }
+    if !count { z = error(64,344) }
+    return count
+}
+
+
+// A worker owns its result until collect. Reuse the input's storage
+// immediately, including when the output is larger than the input.
+fn job(mode:i32,start:i32,dst:i32) -> i32 {
+    const n = check(host(7,start,alloc(0)-start,mode))
+    store32(864,dst)
+    return check(host(5,alloc(n),n,0))
+}
+fn fileJob(mode:i32,path:i32) -> i32 {
+    const start = alloc(0)
+    const left = 0x7fff0000-start
+    let cap = 65536
+    let n = -2
+    let z = 0
+    while n==-2 {
+        if cap>left { cap = left }
+        n = host(1,path,alloc(cap),cap)
+        store32(864,start)
+        if (n==-2) & (cap==left) { z = error(71,376) }
+        if cap>left-cap { cap = left }
+        else { cap = cap*2 }
+    }
+    z = alloc(check(n))
+    return job(mode,start,start)
+}
+fn publish(path:i32,p:i32,n:i32) -> i32 { return check(host(2,path,p,n)) }
+fn filter(mode:i32,path:i32,dest:i32) -> i32 {
+    const start = alloc(0)
+    let z = fileJob(mode,path)
+    z = publish(dest,start,alloc(0)-start)
+    store32(864,start)
+    return z
+}
+fn build() -> i32 {
+    const start = alloc(0)
+    const cached = load32(876)
+    let z = 0
+    if cached { store8(alloc(1),1) }
+    let r = load32(884)
+    while r {
+        z = field(load32(r+4))
+        store8(alloc(0)-1,10)
+        if cached {
+            z = field(load32(r+12))
+            z = field(load32(r+20))
+        } else { z = fileJob(0,load32(r+8)) }
+        r = load32(r)
+    }
+    store8(alloc(1),10)
+    z = job(0x6b6e696c,start,start)
+    z = publish(load32(872),start,alloc(0)-start)
+    store32(864,start)
+    return z
+}
+
+fn report(phase:i32,base:i32) -> i32 {
+    const start = alloc(0)
+    const out = load32(872)
+    const ready = (host(4,out,560,0)==0) & !(load32(560)&16)
+    store8(888,48+phase)
+    store8(889,48+ready)
+    let z = append(888,2)
+    z = field(load32(868))
+    z = field(out)
+    z = field(load32(880))
+    let r = load32(884)
+    while r {
+        z = field(load32(r+4))
+        if phase { z = append(load32(r+28),193) }
+        z = field(496)
+        let p = r+8
+        while p<=r+24 {
+            z = field(load32(p))
+            p = p+4
+        }
+        r = load32(r)
+    }
+    z = field(496)
+    z = job(0x6e616c70,start,base)
+    const n = alloc(0)-base
+    if n<2 { z = error(72,472) }
+    if load8(base)==88 {
+        z = host(3,320,length(320),0)
+        z = host(3,base+2,n-2,0)
+        z = host(6,72,0,0)
+    }
+    return base
+}
+
+fn incremental() -> i32 {
+    let phase = 0
+    let done = 0
+    let z = 0
+    const out = load32(872)
+    const base = alloc(0)
+    while !done {
+        z = report(phase,base)
+        const stage = load8(base)
+        done = (stage==85) | (stage==76)
+        if !done {
+            if (stage==67) & !phase { phase = 1 }
+            else {
+                if (stage!=69) | (phase>=2) { z = error(72,472) }
+                phase = 2
+            }
+        }
+        let p = base+2+65*done
+        let r = load32(884)
+        while r {
+            if p>=load32(864) { z = error(72,472) }
+            const action = load8(p)
+            const name = load32(r+4)
+            const unit = load32(r+12)
+            if done {
+                if action==87 {
+                    if p+197>load32(864) { z = error(72,472) }
+                    z = publish(load32(r+24),p+2,195)
+                    p = p+195
+                } else { if action!=45 { z = error(72,472) } }
+                p = p+2
+            } else {
+                if p+195>load32(864) { z = error(72,472) }
+                if (action==67) | (action==68) | (action==66) {
+                    z = log(272,name)
+                    z = filter(0,load32(r+8),unit)
+                    z = filter(0x73706564,unit,load32(r+16))
+                } else { if (action!=45) & (action!=69) { z = error(72,472) } }
+                if (action==69) | (action==66) {
+                    z = log(288,name)
+                    z = filter(0x74696d65,unit,load32(r+20))
+                }
+                store8(p+1,action)
+                store32(r+28,p+1)
+                p = p+195
+            }
+            r = load32(r)
+        }
+        if p!=load32(864) { z = error(72,472) }
+        if stage==85 { z = log(304,out) }
+        if stage==76 {
+            z = log(296,out)
+            z = build()
+            const key = append(base+2,64)
+            store8(alloc(1),32)
+            z = fileJob(0x68736168,out)
+            z = publish(load32(880),key,alloc(0)-key)
+        }
+    }
+    return 0
+}
+
+export fn run(n:i32) -> i32 {
+    let z = init()
+    store32(864,4096+n)
+    z = alloc(1) // sentinel for lookahead at the end of argv
+    z = parse(4096+n)
+    if load32(876) { z = incremental() }
+    else { z = build() }
+    return z
+}

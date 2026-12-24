@@ -89,7 +89,7 @@ fn digest(p:i32,n:i32,out:i32) -> i32 {
     return z
 }
 // Paths in file plans are NUL terminated. An empty final field commits
-// the stream. read() is the Linux service attached to the HASH leaf.
+// the stream. read() is the host service attached to the HASH leaf.
 fn path() -> i32 {
     const start = pos()
     let b = byte()

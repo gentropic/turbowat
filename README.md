@@ -37,6 +37,18 @@ Use trusted source with `run`. It executes native code in the same
 process. See the [Windows command guide](docs/DEVELOPMENT.md#native-windows-driver)
 and [compiler rebuild instructions](docs/DEVELOPMENT.md#standalone-windows-compiler).
 
+For [multi-file Windows builds](docs/DEVELOPMENT.md#native-windows-twmake),
+build `twmake.exe` once. It can then work from local sources alone.
+
+```powershell
+.\tools\rebuild-windows.ps1 .\twc.exe .\twmake.exe -TwMake
+.\twmake.exe sum.exe PARTS=examples/abi/parts.tw MAIN=examples/abi/combine.tw
+.\sum.exe 40
+```
+
+This prints 42. Add `--cache DIR` before `sum.exe` to reuse work across
+builds. Choose an existing directory dedicated to this project.
+
 On Linux x86-64, a standalone `twc` compiles source to Wasm. For a cross-build
 from another host, use Node.js 24. The resulting executable needs only Linux at runtime.
 Once installed, it can recompile and link itself with a POSIX shell.

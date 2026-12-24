@@ -64,7 +64,7 @@ while removing them and Python from required builds.
 - [x] Emit [Windows x64 PE32+ applications](docs/DEVELOPMENT.md#windows-x64-applications) in TurboWAT and exercise the checked multi-unit graph.
 - [x] Emit the [Windows driver](compiler/backend/win64.tw), link trusted bundles natively and [reproduce twc.exe twice](docs/DEVELOPMENT.md#standalone-windows-compiler) without Node or LLVM.
 - [x] Build the [standalone Windows driver](docs/DEVELOPMENT.md#native-windows-driver) for single-source `tw compile`, `tw build` and `tw run` without Node. Keep `twc.exe` independent for recovery.
-- [ ] Port TWMAKE job and file services to Windows and compare clean and incremental builds.
+- [x] Port [TWMAKE job and file services to Windows](docs/design/HOSTS.md#native-twmake-on-windows-x64) and compare clean and incremental builds.
 - [x] Emit [x86-64 application gates and standalone Linux ELF images](compiler/backend/app64.tw) and compare with GNU gates and Wasm.
 - [x] Emit [8086 graph gates](compiler/backend/app86.tw) and relocate near calls in TurboWAT. Compare the full images to GNU output and the results and memory to Wasm.
 - [x] [Emit DOS overlay calls and loader fixups](compiler/backend/loader86.tw) in TurboWAT and reproduce all four DOS files without Python or GNU binutils.
@@ -224,7 +224,8 @@ Plan a [four-disk 1.44 MB edition and three printed books](docs/design/WORKSTATI
 ## TWMAKE · Build from local and published Wasm
 
 The [native TWMAKE driver](compiler/make/jobs.tw) builds local source graphs
-on Linux x86-64. It checks cached source contracts and resolves imports in
+on Linux x86-64 and [Windows x64](compiler/make/winjobs.tw). It checks
+cached source contracts and resolves imports in
 TurboWAT. Keep local cache formats separate from external artifacts.
 Preserve
 the archived MKWAT commands on existing media and test

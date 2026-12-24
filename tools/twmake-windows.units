@@ -1,0 +1,17 @@
+STREAM=compiler/frontend/stream.tw
+LEX=compiler/frontend/lexer.tw
+SHAPE=compiler/frontend/shapes.tw
+CALL=compiler/frontend/calls.tw
+EXPR=compiler/frontend/expressions.tw
+VALUE=compiler/frontend/values.tw
+STMT=compiler/frontend/statements.tw
+FRONT=compiler/frontend/module.tw
+PREFIX=compiler/frontend/prefix.tw
+MODULE=compiler/make/unit.tw
+EMIT=compiler/backend/x86_64.tw
+APP=compiler/backend/app64.tw
+PACK=compiler/backend/pe64.tw
+HOST=compiler/make/winpack.tw
+JOBS=compiler/make/winjobs.tw
+HASH=compiler/make/hash.tw
+LINK=compiler/make/link.tw

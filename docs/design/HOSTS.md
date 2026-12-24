@@ -422,6 +422,33 @@ to writable pages, switches them to execute/read, flushes the instruction
 cache and calls the same root gate. It never requests writable executable
 pages. Native execution is for trusted programs only.
 
+## Native TWMAKE on Windows x64
+
+The [Windows manifest](../../tools/twmake-windows.units) selects a
+trusted `MK` bundle. The compiler linker patches HASH.read and
+JOBS.host to two extra driver entries. The driver converts Windows
+arguments to UTF-8, supplies the executable path for the tool digest
+and converts file paths back to UTF-16. The [coordinator](../../compiler/make/winjobs.tw)
+uses the same planner, source contracts, object format and digest checks
+as Linux. Use separate caches for each tool and project.
+
+The coordinator starts one job at a time in its own process address
+space. A frontend job gets two fresh pages and a private heap for
+scratch and output. A linker job gets an independent growable virtual
+reservation. The coordinator can reuse the input space when collecting
+the result. Collection destroys the heap or releases the reservation.
+This avoids a process launch per file while preserving fresh worker
+state. The coordinator and the active worker can both hold copies of
+a job's data. These are modern host memory costs.
+
+The [PE adapter](../../compiler/make/winpack.tw) asks APP for raw
+code and derives the reservation size from the last unit's base and
+maximum pages. PACK writes a separate PE image before the adapter
+compacts it. The [native tests](../../tests/test_compiler64.py) compare
+the result with the Node link path and repeat the Linux application
+cache scenarios with an empty PATH. The Linux private stdin commands
+and `--kit` recovery mode remain Linux-specific.
+
 ## Native TWMAKE on Linux x86-64
 
 Given an installed `twc`, a shell and this checkout, build TWMAKE and
@@ -637,8 +664,8 @@ expressions, including shifts of one and 31.
 ## Delivery order
 
 1. **Native compiler host.** Preserve Linux self-rebuild parity
-   including the driver. Preserve native Windows rebuild parity while
-   adding the application driver and Windows TWMAKE services.
+   including the driver. Preserve native Windows rebuild parity
+   and test both application drivers with an empty PATH.
 2. **Rebuild on DOS.** Preserve GNU comparisons for the 8086
    near gates and overlay images. Measure scratch traffic and
    verify the regenerated adapters on the booted two-drive layout.

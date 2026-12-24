@@ -1,0 +1,39 @@
+// Adapt TWMAKE's graph to the raw application linker and PE writer.
+memory 2 65536
+import "APP" "run" fn graph(n:i32) -> i32
+import "PACK" "run" fn pe(n:i32) -> i32
+
+export fn run(n:i32) -> i32 {
+    const src = load32(0)
+    const out = load32(4)
+    const cap = load32(8)
+    let size = -15
+    if cap>8 {
+        store32(src+8,0)
+        store32(4,out+8)
+        store32(8,cap-8)
+        size = graph(n)
+        if size>0 {
+            // Last unit's linear base plus its maximum page count.
+            const last = src+12+40*(load32(src)-1)
+            const lo = load32(last+20)
+            const pages = load32(last+12)
+            store32(out,lo+pages*65536)
+            store32(out+4,load32(last+24)+((((lo>>16)&65535)+pages)>>16))
+            const dst = out+8+size
+            store32(0,out)
+            store32(4,dst)
+            store32(8,cap-8-size)
+            size = pe(size+8)
+            let i = 0
+            while i<size {
+                store8(out+i,load8(dst+i))
+                i = i+1
+            }
+        }
+        store32(0,src)
+        store32(4,out)
+        store32(8,cap)
+    }
+    return size
+}

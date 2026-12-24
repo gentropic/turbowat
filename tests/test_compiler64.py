@@ -148,7 +148,8 @@ def check_incremental(kit,tool,wd,env):
     from hashlib import sha256
     cache = wd/'cache'
     cache.mkdir()
-    out = wd/'incremental'
+    windows = tool.suffix == '.exe'
+    out = wd/('incremental.exe' if windows else 'incremental')
     lib, helper, main = [wd/f'{name}.tw' for name in ('lib','helper','main')]
     plan = [f'lib={lib}',f'extra={helper}',f'main={main}']
     command = [tool,'--make','--cache',cache,out]
@@ -166,17 +167,17 @@ def check_incremental(kit,tool,wd,env):
         assert [s[8:] for s in log if s.startswith('compile ')]==changed,log
         if emitted is not None:
             assert [s[5:] for s in log if s.startswith('emit ')]==emitted,log
-        clean = wd/'clean'
+        clean = wd/('clean.exe' if windows else 'clean')
         invoke(tool,'--make',clean,*plan)
         assert out.read_bytes()==clean.read_bytes()
         assert subprocess.check_output([out,'40'],env=env)==f'{value}\n'.encode()
         return log
 
-    for n in [0,1,55,56,63,64,65,127,128,4097,131073]:
-        data = bytes((i*13+97)&255 for i in range(n))
-        assert subprocess.check_output([tool,'--hash'],input=data,env=env)==(
-            sha256(data).hexdigest()+'\n').encode()
-
+    if not windows:
+        for n in [0,1,55,56,63,64,65,127,128,4097,131073]:
+            data = bytes((i*13+97)&255 for i in range(n))
+            assert subprocess.check_output([tool,'--hash'],input=data,env=env)==(
+                sha256(data).hexdigest()+'\n').encode()
     original = ('export fn add(n:i32,bias:i32=2)->i32 { return n+bias }\n'
                 'export fn other(x:i32=0)->i32 { return x }\n')
     lib.write_text(original)
@@ -190,7 +191,8 @@ def check_incremental(kit,tool,wd,env):
     assert compare([],42,[])[-1].startswith('up to date ')
     assert out.stat().st_ino==stat.st_ino
     manifest = cache/'u0.twi'
-    assert not any(p.stat().st_mode & 0o111 for p in cache.iterdir())
+    if not windows:
+        assert not any(p.stat().st_mode & 0o111 for p in cache.iterdir())
     before = manifest.read_bytes()
     changed = original.replace('bias:i32=2','bias:i32=9')
     lib.write_text(changed)
@@ -247,8 +249,9 @@ def check_incremental(kit,tool,wd,env):
     invoke(*command,*cycle[:-1],success=False)
     compare([],42,[])
     # Missing plan commit and an absent source must not publish a file.
-    bad = subprocess.run([tool,'--plan'],input=b'00broken',capture_output=True,env=env,timeout=5)
-    assert bad.returncode==72 and not bad.stdout
+    if not windows:
+        bad = subprocess.run([tool,'--plan'],input=b'00broken',capture_output=True,env=env,timeout=5)
+        assert bad.returncode==72 and not bad.stdout
     invoke(*command,'first unit=missing.tw',cycle[1],success=False)
     for dest in [cache/'u0.two',cache/'image.key',tool,lib]:
         saved = dest.read_bytes()
@@ -264,7 +267,8 @@ def check_incremental(kit,tool,wd,env):
     odd.write_text('export fn value(n:i32)->i32 { return n }')
     plan[:0] = [f'aux {i}={odd}' for i in range(10)]
     compare([f'aux {i}' for i in range(10)]+['first unit','main'],42)
-    assert (cache/'u10.two').read_bytes()==subprocess.check_output([tool,lib],env=env)
+    if not windows:
+        assert (cache/'u10.two').read_bytes()==subprocess.check_output([tool,lib],env=env)
     compare([],42,[])
     print('Native scheduling, cycles, export invalidation, SHA-256 and cache recovery verified')
 
@@ -499,7 +503,7 @@ def check_pe(folder):
     # No installed assembler, linker, compiler frontend or runtime required.
     node = shutil.which('node')
     env = dict(os.environ, PATH='')
-    app = folder/'soma aÃ§Ã£o.exe'
+    app = folder/'soma a\u00e7\u00e3o.exe'
     trap = folder/'trap.exe'
     for exe, plan in [(app, b'PARTS\nMAIN\n'), (trap, b'TRAP\n')]:
         image = subprocess.check_output([node, ROOT/'tools/link.js', 'emit.wasm', '--pe64'],
@@ -583,6 +587,43 @@ def check_tw(folder, parent, shell, env, cases):
     assert output.read_bytes() == old
 
 
+def check_windows_make(folder, parent, shell, env):
+    kit = folder/'kit'
+    wd = folder/'build a\u00e7\u00e3o'
+    wd.mkdir()
+    tool = wd/'twmake.exe'
+    subprocess.run([shell, '-NoProfile', '-File', kit/'tools/rebuild-windows.ps1',
+                    parent, tool, '-TwMake'], cwd=kit, env=env, timeout=60, check=True)
+    app = wd/'sum.exe'
+    subprocess.run([tool, app, 'PARTS=examples/abi/parts.tw', 'MAIN=examples/abi/combine.tw'],
+                   cwd=kit, env=env, timeout=15, check=True)
+    assert app.read_bytes() == (folder/'soma a\u00e7\u00e3o.exe').read_bytes()
+    # Cross multiple read and workspace growth boundaries. An occupied
+    # staging path or a hard link to a source must survive publication.
+    src = wd/'wide.tw'
+    src.write_bytes(b' ' * 300000 + b'export fn run(n:i32)->i32 { return n+2 }')
+    alias = wd/'alias.exe'
+    try:
+        os.link(src, alias)
+    except OSError as exc:
+        if exc.winerror not in (1, 5, 50):
+            raise
+        # Still test identity through distinct names in restricted environments.
+        alias = wd/'..'/wd.name/src.name
+    temp = wd/'sum.exe.twtmp'
+    temp.write_bytes(b'occupied')
+    for dest in [alias, app]:
+        saved = dest.read_bytes()
+        result = subprocess.run([tool, dest, f'MAIN={src}'], cwd=wd, env=env,
+                                capture_output=True, timeout=15)
+        assert result.returncode and dest.read_bytes() == saved
+        assert temp.read_bytes() == b'occupied'
+    temp.unlink()
+    subprocess.run([tool, app, f'MAIN={src}'], cwd=wd, env=env, timeout=15, check=True)
+    assert subprocess.check_output([app, '40'], env=env) == b'42\n'
+    check_incremental(wd, tool, wd, env)
+
+
 def verify_windows(folder):
     """Use the Linux corpus, including its expected failures, with an empty PATH."""
     exe = folder/'twc.exe'
@@ -663,6 +704,7 @@ def verify_windows(folder):
                 folder/f'{i}.wasm').read_bytes()
 
     check_tw(folder, parent, shell, env, cases)
+    check_windows_make(folder, parent, shell, env)
 
     # Change the driver emitter in the private kit. The first child contains
     # the changed emitter and the next child must run the altered driver.
