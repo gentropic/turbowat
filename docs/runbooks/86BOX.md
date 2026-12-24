@@ -24,7 +24,7 @@ host elapsed seconds and the guest's position in the batch.
 
 START follows the memory probe and precedes copying AWC.BIN to B.
 FIRST includes that copy and compiling STREAM. FRONT finishes the other
-seven frontend units. COMPILED finishes the four backend sources.
+eight frontend units. COMPILED finishes the four backend sources.
 LINKER builds AWL. LINKED includes the link and deleting unit files.
 PACKED finishes AWC. END finishes TWE and AWX. These are cumulative
 BIOS ticks from INT 1Ah. Subtract adjacent samples and divide by
@@ -52,6 +52,42 @@ for STREAM and 46,222 across the twelve compilations (2,973,047 and
 44–45 guest hours before adjustments for scratch traffic, linking and
 packaging. Budget roughly two to three guest days for a generation.
 The complete 86Box time remains unmeasured.
+
+## Hard disk timing
+
+Use the same environment and kit as above. The AT profiles also need
+STARSTEREO's test/86box/asus386.nvr. The runner adjusts a private copy
+for one 360 KiB floppy and a type 1 fixed disk.
+
+~~~powershell
+node tools/bench-disk.mjs build/dos-native build build/xt-disk xt
+node tools/bench-disk.mjs build/dos-native build build/386-disk 386
+node tools/bench-disk.mjs build/dos-native build build/486-disk 486
+~~~
+
+86Box b12045 with native fast-forward, DOS 2.0 and a fresh 306 × 4 × 17
+FAT12 disk per run. Each cell shows BIOS ticks and guest seconds for
+one STREAM.TW compile. Before uses the kit at ae7dc0c. After includes
+the [overlay changes](../design/HOSTS.md#dos-overlay-traffic).
+
+| Machine | RAM | Disk preset | Before | After |
+| --- | ---: | --- | ---: | ---: |
+| IBM XT 8088 4.77 MHz | 256 KiB | ST-506 mfm_3600rpm | 2,405 / 132.10 | 1,802 / 98.98 |
+| ASUS 386DX 33 MHz | 4 MiB | ISA IDE 1989_3500rpm | 455 / 24.99 | 359 / 19.72 |
+| ISA 486DX 33 MHz | 4 MiB | ISA IDE 1993_4000rpm | 159 / 8.73 | 124 / 6.81 |
+
+The BIOS boots DOS from A, via the C boot record if necessary. The
+compiler, overlays, source, scratch and output live on C. Timing includes
+command launch, redirection and timer overhead. It excludes boot and
+copying results to A. The runner verifies the DOS version, conventional
+memory and the 956-byte Wasm against the kit. Both kits used identical
+source and reference output.
+
+The IDE presets approximate later machines while holding disk geometry
+constant. CPU and drive change together. Compare columns within a row
+to isolate the compiler change. The floppy FIRST interval above includes
+an extra copy and uses a different machine. Time a full generation
+separately before estimating recovery throughput.
 
 ## Archived experiments
 

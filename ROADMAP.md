@@ -56,7 +56,7 @@ while removing them and Python from required builds.
 
 - [x] Index visible local names, then record fields. Measure both scratch and overlay reads.
 - [x] Separate logical unit names from DOS filenames and report host signature limits precisely.
-- [x] Run the eight shared-workspace compiler units in a [native Linux host](docs/design/HOSTS.md#linux-x86-64-compiler).
+- [x] Run the shared-workspace compiler units in a [native Linux host](docs/design/HOSTS.md#linux-x86-64-compiler).
 - [x] Emit the compiler host ELF and its import relocations in [TurboWAT](compiler/backend/link64.tw).
 - [x] [Rebuild the Linux compiler](tools/rebuild-linux.sh) twice with only an installed compiler and a POSIX shell.
 - [x] Generate the [Linux syscall driver](compiler/backend/driver64.tw) from maintained source without copying installed code or invoking GNU tools.
@@ -81,6 +81,10 @@ while removing them and Python from required builds.
   clean and incremental builds, including a dependency change.
 - Repeat the booted recovery on an IBM PC profile with 48 KiB installed
   in 86Box. Measure 8088 execution and floppy time with BIOS ticks.
+- [x] [Reduce compiler overlay traffic](docs/design/HOSTS.md#dos-overlay-traffic)
+  and time the same source on an XT hard disk.
+- [x] [Compare 386 and 486 IDE profiles with the XT](docs/runbooks/86BOX.md#hard-disk-timing) using verified Wasm and
+  guest ticks. Keep short compilations separate from full recovery.
 - Keep portable programs in Wasm throughout. Define feature requirements
   for Bootstrap, Systems and Scientific. Exercise SIMD in both Systems
   and Scientific where the target supports it. Test portable fallbacks.
