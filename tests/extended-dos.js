@@ -28,7 +28,7 @@ units.splice(-1,0,...extra);
 const plan = units.join('\r\n')+'\r\n';
 write('units.lst',plan);
 const tools = {};
-for (const name of ['i8086','near','loader86','disk86']) tools[name]=read(name+'.wasm');
+for (const name of ['i8086','near','loader86','disk86','streams86']) tools[name]=read(name+'.wasm');
 const {bounds,slot} = dos(dir,plan,read('TWE.BIN'),tools,write);
 assert(bounds.at(-2)>=65536,'Final compiler unit must start above the first 64 KiB');
 console.log(process.argv.includes('--json') ? JSON.stringify({bounds,slot}) : {bounds,slot});

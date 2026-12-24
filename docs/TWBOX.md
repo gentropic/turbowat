@@ -29,11 +29,38 @@ empty PATH. The resulting program needs only the Windows system DLLs.
 These bindings apply to one compilation unit importing platform services.
 Explicit unit graphs still resolve their own imports. The native in-memory
 runner and import-free builds use the numeric interface. Use the multicall
-program for `true` and `false` exit statuses or the reference builds below.
+program for `true` and `false` exit statuses or the standalone cross-builds below.
 
-For the four-target reference build, configure GNU ELF binutils as described in
-[Development](DEVELOPMENT.md). The builder uses AS and LD to assemble
-the platform adapters. The applications themselves need no Node or libc.
+On Linux x86-64 use [native TWMAKE](design/HOSTS.md#native-twmake-on-linux-x86-64).
+The join script uses only shell builtins. Add `--cache DIR` after
+`--make` to use a private cache directory.
+
+~~~sh
+/bin/sh tools/join-twbox.sh > twbox.tw
+./twmake --make twbox MAIN=twbox.tw
+./twbox wc -c README.md
+~~~
+
+For DOS, put the joined source in BOX.TW and a single line `BOX` in
+BOX.LST. Use a writable directory with the current AWC.EXE, AWC.BIN
+and AWS.EXE from `node tw.js dos`. Run each command only on success
+of the previous one and use fresh output names.
+
+~~~bat
+AWC < BOX.TW > BOX.WAS
+AWS < BOX.LST > BOX.EXE
+BOX echo hello
+~~~
+
+AWS links one trusted two-page Wasm unit. It checks import names and
+the two-offset area32 calling convention. Raw Wasm lacks the original
+parameter types. Use trusted service declarations. This kit can build
+the application offline. Building AWS itself still uses the cross-kit.
+
+For all four targets together, the Node cross-builder runs the TurboWAT
+emitters without GNU tools. To assemble independent reference images,
+configure [GNU ELF binutils](DEVELOPMENT.md) and add `--reference` to
+the command below with a different destination directory.
 
 ```sh
 node tools/twbox.js build/twbox --all
@@ -58,21 +85,20 @@ combined .tw source for each application.
 
 ## Command and size matrix
 
-Sizes are bytes from the Windows build on zero-gravitas. ELF layout
-can vary with binutils. Each row uses the same TurboWAT source for all
+Sizes are bytes from the default cross-build on zero-gravitas. Each row uses the same TurboWAT source for all
 four targets. Only selected command files are included in standalone
 builds. Shared library functions within a selected file may remain.
 
 | Command | Supported behaviour | Wasm | DOS MZ | Linux x86-64 ELF | Windows x64 PE |
 | --- | --- | ---: | ---: | ---: | ---: |
-| twbox | Select by exact, case-sensitive name | 9,382 | 21,280 | 34,216 | 36,352 |
-| true | Exit 0 | 100 | 608 | 904 | 3,072 |
-| false | Exit 1 | 100 | 608 | 904 | 3,072 |
-| echo | Literal arguments separated by spaces, trailing LF | 1,478 | 3,840 | 5,784 | 8,192 |
-| yes | Repeat a line, default y | 1,551 | 4,016 | 5,952 | 8,192 |
-| cat | Concatenate inputs byte-for-byte | 2,822 | 6,384 | 10,512 | 12,800 |
-| head | First ten lines or `-n N` for 0 through 2147483647 | 3,780 | 8,384 | 13,984 | 16,384 |
-| wc | `-l`, `-w`, `-c`, combinations or all three by default | 6,118 | 14,912 | 22,640 | 24,576 |
+| twbox | Select by exact, case-sensitive name | 9,382 | 21,280 | 33,932 | 36,352 |
+| true | Exit 0 | 100 | 608 | 626 | 3,072 |
+| false | Exit 1 | 100 | 608 | 626 | 3,072 |
+| echo | Literal arguments separated by spaces, trailing LF | 1,478 | 3,840 | 5,501 | 8,192 |
+| yes | Repeat a line, default y | 1,551 | 4,016 | 5,673 | 8,192 |
+| cat | Concatenate inputs byte-for-byte | 2,822 | 6,384 | 10,231 | 12,800 |
+| head | First ten lines or `-n N` for 0 through 2147483647 | 3,780 | 8,384 | 13,703 | 16,384 |
+| wc | `-l`, `-w`, `-c`, combinations or all three by default | 6,118 | 14,912 | 22,356 | 24,576 |
 
 ## Input operands
 
@@ -145,9 +171,9 @@ entire output line, including LF, to fit in 64 KiB. Individual arguments
 must fit in the raw page and the host's command line. DOS has a much
 shorter PSP command tail. These commands use no scratch files.
 
-The [Wasm](../runtime/streams.js), [Linux](../runtime/streams64.s),
+The [Wasm](../runtime/streams.js), [Linux](../compiler/backend/app64.tw),
 [Windows](../compiler/backend/win64.tw) and
-[DOS](../runtime/dos/streams86.s) adapters target two 64 KiB pages.
+[DOS](../compiler/backend/streams86.tw) adapters target two 64 KiB pages.
 The DOS executable also reserves a 4 KiB stack. Including the PSP and
 excluding its 32-byte MZ header, TWBOX.EXE reserves 156,672 bytes.
 This is an allocation budget. Peak live frame usage and Linux process
@@ -160,8 +186,10 @@ owned file handle stays in native memory. The guest uses token zero.
 The executable imports only KERNEL32 and SHELL32. [WIN](../compiler/backend/win64.tw)
 packages the same x86-64 object used on Linux with a different host adapter.
 The [Windows assembly reference](../runtime/streams-win64.s) remains a
-byte-for-byte check. Linux and DOS stream images still require the Node
-cross-builder and GNU binutils for their adapters.
+byte-for-byte check. The [Linux reference](../runtime/streams64.s)
+has extra ELF section metadata and a different displacement to guest
+memory. The [DOS reference](../runtime/dos/streams86.s) pads the last
+paragraph with NOPs where AWS writes zeros.
 
 ## Verification
 

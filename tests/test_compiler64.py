@@ -24,6 +24,7 @@ def prepare(folder):
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, copy)
     env = dict(os.environ, AS='missing-as', LD='missing-ld')
+    subprocess.run(['node','tools/twbox.js',folder/'box'], cwd=ROOT, check=True, env=env)
     for name, source in [('PARTS','parts'),('MAIN','combine')]:
         subprocess.run(['node','tw.js','compile',f'examples/abi/{source}.tw',
                         '-o',folder/(name+'.WAS'),'--unit',name], cwd=ROOT,check=True,env=env)
@@ -363,6 +364,22 @@ def check_twmake(folder,cases,exe,wd):
     def answer(n,value):
         assert subprocess.check_output([out,str(n)],env=env,timeout=5)==f'{value}\n'.encode()
 
+    box = folder/'box'
+    spec = f"MAIN={box/'twbox.tw'}"
+    build(spec)
+    assert out.read_bytes()==(box/'twbox').read_bytes()
+    data = bytes(range(256))*33
+    assert subprocess.check_output([out,'cat'],input=data,env=env,timeout=5)==data
+    cache = wd/'stream cache'
+    cache.mkdir()
+    for _ in range(2):
+        subprocess.run([tool,'--make','--cache',cache,out,spec],cwd=kit,env=env,
+                       check=True,timeout=15)
+        assert out.read_bytes()==(box/'twbox').read_bytes()
+    bad = wd/'bad stream.tw'
+    bad.write_text('frames area32 auto import "platform" "readFile" fn f(n:i32)->i32 '
+                   'export fn run(n:i32)->i32{return n}')
+    build(f'MAIN={bad}',success=False)
     parts = 'PARTS=examples/abi/parts.tw'
     main = 'MAIN=examples/abi/combine.tw'
     build(parts,main)
@@ -477,7 +494,9 @@ def verify(folder):
                 pipe = run(src, stdout=subprocess.PIPE)
                 assert pipe.returncode == 0 and pipe.stdout == expected and not pipe.stderr, case
                 good += 1
-        assert good >= 17 and len(cases)-good == 4
+        invalid = [c for c in cases if c['name'].startswith('bad-')]
+        assert good >= 17 and invalid and all(c['status'] for c in invalid)
+        assert len(cases)-good == len(invalid)
         assert run().returncode == 64
         assert run('absent').returncode == 66
         assert run(wd).returncode == 66

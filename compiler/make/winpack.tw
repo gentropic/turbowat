@@ -9,7 +9,7 @@ export fn run(n:i32) -> i32 {
     const out = load32(4)
     const cap = load32(8)
     let size = -15
-    if (load32(src)==1) & (load32(src+16)>0) {
+    if load32(src+8)==2 {
         const count = load32(src+16)
         store32(0,src+52)
         store32(12,count)

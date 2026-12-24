@@ -141,10 +141,106 @@ fn LCount() -> i32 { return 496 }
 fn LCounted() -> i32 { return 500 }
 fn LBank() -> i32 { return 488 }
 fn LCall() -> i32 { return 492 }
-fn linker() -> i32 {
+// AWS reuses AWL's raw spool and rows. The template following NEAR
+// contains executable code, eight (length, name[8], target) records
+// and the code length. Only the executable part enters the guest.
+fn LPad() -> i32 { return 288 }
+fn streamEvent() -> i32 {
+    let z = op(0x83fe20) // -32 resolves a service by its full name
+    z = short(0x74,LCount())
+    z = distant(0x77,LDone()) // no graph relocations
+    z = op(0x83fe03)
+    z = distant(0x77,LRecord())
+    z = distant(0x74,LSelect())
+    z = op(0x83fe02)
+    z = distant(0x75,LDone())
+    z = imm(0xff06,1528) // exactly one unit
+    z = imm(0x833e,1528)
+    z = b(1)
+    z = distant(0x75,LError())
+    z = jump(LDone())
+    z = mark(LCount())
+    z = imm(0xbb,load32(LRaw())+load32(40))
+    z = op(0x1e07) // ES = DS
+    z = mark(LLine())
+    z = op(0x89de) // SI = dictionary record
+    z = imm(0xbf,1232)
+    z = op(0x31c98a0d) // CX = length + 1 including length byte
+    z = op(0x41fc)
+    z = op(0x2ef3a6) // repe cmpsb cs:[si],es:[di]
+    z = short(0x74,LCounted())
+    z = op(0x83c30b)
+    z = imm(0x81fb,load32(LRaw())+load32(40)+88)
+    z = short(0x72,LLine())
+    z = jump(LError())
+    z = mark(LCounted())
+    z = op(0x2e8b5709) // DX = adapter target relative to guest
+    z = imm(0xb8,2) // physical area32 arity
+    return jump(LRet())
+}
+
+fn streamOutput() -> i32 {
+    const bytes = load32(44)
+    let z = imm(0x833e,1526)
+    z = b(0)
+    z = distant(0x75,LError())
+    z = imm(0xa1,1524)
+    z = imm(0x3d,65536-bytes)
+    z = distant(0x77,LError())
+    z = imm(0x05,bytes)
+    z = op(0x89c7f7df) // DI = paragraph padding
+    z = op(0x83e70f)
+    z = op(0x48b104) // paragraphs = ((size-1)>>4)+1
+    z = op(0xd3e840)
+    z = op(0x1e0731db)
+    // The directory is dead. Clear the MZ header at DS:64.
+    z = op(0x505731c0)
+    z = imm(0xbf,64)
+    z = imm(0xb9,16)
+    z = op(0xfcf3ab)
+    z = op(0x5f58)
+    z = setWord(64,0x5a4d)
+    z = op(0x89c2)
+    z = imm(0x81c2,8192)
+    z = imm(0x8916,78)
+    z = op(0x83c002) // include the two header paragraphs
+    z = op(0x89c2)
+    z = op(0x83e21f)
+    z = op(0xb104d3e2)
+    z = imm(0x8916,66)
+    z = op(0x83c01f)
+    z = op(0xb105d3e8)
+    z = imm(0xa3,68)
+    z = setWord(72,2)
+    z = setWord(74,8448)
+    z = setWord(76,8448)
+    z = setWord(80,4096)
+    z = setWord(88,28)
+    z = b(0x57)
+    z = imm(0xbe,load32(LRaw())+load32(40)-bytes)
+    z = imm(0xbf,96)
+    z = imm(0xb9,bytes)
+    z = op(0x2ef3a4) // copy CS adapter into DS after MZ header
+    z = b(0x5f)
+    z = imm(0xba,64)
+    z = imm(0xb9,32+bytes)
+    z = call(LOut())
+    z = imm(0x8b1e,1576)
+    z = imm(0x8b36,1524)
+    z = op(0x31ed)
+    z = call(LCopy())
+    z = op(0x89f909c9)
+    z = short(0x74,LPad())
+    z = imm(0xba,1584) // unused zero-filled call buffer
+    z = call(LOut())
+    z = mark(LPad())
+    return op(0x31ff)
+}
+
+fn linker(app:i32) -> i32 {
     let z = setWord(0,1264)
     z = setWord(4,2912)
-    z = setWord(10,0x7fff)
+    if app { z = setWord(10,1) } else { z = setWord(10,0x7fff) }
     z = setWord(1520,67)
     // Own the directory before DOS 2 create can truncate anything.
     z = setWord(1548,0x5754)
@@ -172,36 +268,40 @@ fn linker() -> i32 {
     z = imm(0xfe06,1562)
     z = op(0x83fe04)
     z = short(0x72,LCreate())
-    // Count unit lines in redirected stdin to reserve the plan prefix.
-    // DI:SI = 16 + 4*units. BP is zero at the beginning of a line.
-    z = imm(0xbe,16)
-    z = op(0x31ff31ed)
-    z = mark(LCount())
-    z = op(0x31db)
-    z = imm(0xba,1544)
-    z = imm(0xb9,1)
-    z = op(0xb43f)
-    z = call(LDos())
-    z = op(0x09c0)
-    z = short(0x74,LCounted())
-    z = op(0x09ed)
-    z = short(0x75,LLine())
-    z = op(0x83c604)
-    z = op(0x83d700)
-    z = distant(0x78,LError())
-    z = b(0x45)
-    z = mark(LLine())
-    z = imm(0x803e,1544)
-    z = b(10)
-    z = short(0x75,LCount())
-    z = op(0x31ed)
-    z = short(0xeb,LCount())
-    z = mark(LCounted())
-    z = call(LRewind())
-    z = imm(0xbb,1)
-    z = op(0x89f289f9)
-    z = call(LSeek())
-    z = imm(0xb8,-33)
+    if app {
+        z = imm(0xb8,-34) // one stream unit, no overlay map
+    } else {
+        // Count unit lines in redirected stdin to reserve the plan prefix.
+        // DI:SI = 16 + 4*units. BP is zero at the beginning of a line.
+        z = imm(0xbe,16)
+        z = op(0x31ff31ed)
+        z = mark(LCount())
+        z = op(0x31db)
+        z = imm(0xba,1544)
+        z = imm(0xb9,1)
+        z = op(0xb43f)
+        z = call(LDos())
+        z = op(0x09c0)
+        z = short(0x74,LCounted())
+        z = op(0x09ed)
+        z = short(0x75,LLine())
+        z = op(0x83c604)
+        z = op(0x83d700)
+        z = distant(0x78,LError())
+        z = b(0x45)
+        z = mark(LLine())
+        z = imm(0x803e,1544)
+        z = b(10)
+        z = short(0x75,LCount())
+        z = op(0x31ed)
+        z = short(0xeb,LCount())
+        z = mark(LCounted())
+        z = call(LRewind())
+        z = imm(0xbb,1)
+        z = op(0x89f289f9)
+        z = call(LSeek())
+        z = imm(0xb8,-33)
+    }
     z = b(0x99)
     z = call(LRaw())
     z = op(0x09d2)
@@ -209,41 +309,45 @@ fn linker() -> i32 {
     z = imm(0xa3,1524)
     z = imm(0x8916,1526)
     z = call(LFlushRaw())
-    z = call(LFlushCalls())
-    z = imm(0xbb,1)
-    z = call(LRewind())
-    z = imm(0xba,1520)
-    z = imm(0xb9,16)
-    z = call(LOut())
-    // Gather unit starts from column seven, using BP:DI as row index.
-    z = op(0x31ff31ed)
-    z = mark(LUnits())
-    z = op(0x89f889ea)
-    z = imm(0xbe,28)
-    z = call(LRow())
-    z = imm(0xba,1544)
-    z = imm(0xb9,4)
-    z = call(LRead())
-    z = imm(0xba,1544)
-    z = imm(0xb9,4)
-    z = call(LOut())
-    z = op(0x83c701)
-    z = op(0x83d500)
-    z = imm(0x3b3e,1528)
-    z = short(0x75,LUnits())
-    z = imm(0x3b2e,1530)
-    z = short(0x75,LUnits())
-    // Append code after the call table. Release the rows first.
-    z = op(0x31ff)
-    z = call(LRelease())
-    z = imm(0xbb,1)
-    z = op(0x31c931d2)
-    z = imm(0xb8,0x4202)
-    z = call(LDos())
-    z = imm(0x8b1e,1576)
-    z = imm(0x8b36,1524)
-    z = imm(0x8b2e,1526)
-    z = call(LCopy())
+    if app {
+        z = streamOutput()
+    } else {
+        z = call(LFlushCalls())
+        z = imm(0xbb,1)
+        z = call(LRewind())
+        z = imm(0xba,1520)
+        z = imm(0xb9,16)
+        z = call(LOut())
+        // Gather unit starts from column seven, using BP:DI as row index.
+        z = op(0x31ff31ed)
+        z = mark(LUnits())
+        z = op(0x89f889ea)
+        z = imm(0xbe,28)
+        z = call(LRow())
+        z = imm(0xba,1544)
+        z = imm(0xb9,4)
+        z = call(LRead())
+        z = imm(0xba,1544)
+        z = imm(0xb9,4)
+        z = call(LOut())
+        z = op(0x83c701)
+        z = op(0x83d500)
+        z = imm(0x3b3e,1528)
+        z = short(0x75,LUnits())
+        z = imm(0x3b2e,1530)
+        z = short(0x75,LUnits())
+        // Append code after the call table. Release the rows first.
+        z = op(0x31ff)
+        z = call(LRelease())
+        z = imm(0xbb,1)
+        z = op(0x31c931d2)
+        z = imm(0xb8,0x4202)
+        z = call(LDos())
+        z = imm(0x8b1e,1576)
+        z = imm(0x8b36,1524)
+        z = imm(0x8b2e,1526)
+        z = call(LCopy())
+    }
     z = short(0xeb,LClean())
     z = mark(LError())
     z = imm(0xbf,1)
@@ -388,45 +492,49 @@ fn linker() -> i32 {
     z = jump(LStore())
     z = mark(LEvent())
     z = op(0xf7de)
-    z = op(0x83fe23) // -35 target bank or -36 entry bank
-    z = short(0x73,LBank())
-    z = op(0x83fe03)
-    z = distant(0x77,LRecord())
-    z = short(0x74,LSelect())
-    z = imm(0x2d,2912)
-    z = op(0x83da00)
-    z = b(0x4e)
-    z = short(0x75,LUnit())
-    z = short(0xeb,LCall())
-    z = mark(LBank())
-    z = short(0x75,LCall())
-    z = op(0xf7d899)
-    z = mark(LCall())
-    z = imm(0x8306,1532)
-    z = b(1)
-    z = imm(0x8316,1534)
-    z = b(0)
-    z = imm(0x8b1e,1574)
-    z = imm(0x8987,1584)
-    z = imm(0x8997,1586)
-    z = op(0x83c304)
-    z = imm(0x891e,1574)
-    z = imm(0x81fb,256)
-    z = distant(0x75,LDone())
-    z = call(LFlushCalls())
-    z = jump(LDone())
-    z = mark(LUnit())
-    z = imm(0xa3,1544)
-    z = imm(0x8916,1546)
-    z = imm(0xa1,1528)
-    z = imm(0x8b16,1530)
-    z = imm(0x8306,1528)
-    z = b(1)
-    z = imm(0x8316,1530)
-    z = b(0)
-    z = imm(0xbe,28)
-    z = call(LRow())
-    z = short(0xeb,LDword())
+    if app {
+        z = streamEvent()
+    } else {
+        z = op(0x83fe23) // -35 target bank or -36 entry bank
+        z = short(0x73,LBank())
+        z = op(0x83fe03)
+        z = distant(0x77,LRecord())
+        z = short(0x74,LSelect())
+        z = imm(0x2d,2912)
+        z = op(0x83da00)
+        z = b(0x4e)
+        z = short(0x75,LUnit())
+        z = short(0xeb,LCall())
+        z = mark(LBank())
+        z = short(0x75,LCall())
+        z = op(0xf7d899)
+        z = mark(LCall())
+        z = imm(0x8306,1532)
+        z = b(1)
+        z = imm(0x8316,1534)
+        z = b(0)
+        z = imm(0x8b1e,1574)
+        z = imm(0x8987,1584)
+        z = imm(0x8997,1586)
+        z = op(0x83c304)
+        z = imm(0x891e,1574)
+        z = imm(0x81fb,256)
+        z = distant(0x75,LDone())
+        z = call(LFlushCalls())
+        z = jump(LDone())
+        z = mark(LUnit())
+        z = imm(0xa3,1544)
+        z = imm(0x8916,1546)
+        z = imm(0xa1,1528)
+        z = imm(0x8b16,1530)
+        z = imm(0x8306,1528)
+        z = b(1)
+        z = imm(0x8316,1530)
+        z = b(0)
+        z = imm(0xbe,28)
+        z = call(LRow())
+        z = short(0xeb,LDword())
+    }
     z = mark(LSelect())
     z = imm(0xa3,1536)
     z = imm(0x8916,1538)
@@ -689,7 +797,6 @@ fn LArgument() -> i32 { return 272 }
 fn LAccepted() -> i32 { return 276 }
 fn LNext() -> i32 { return 280 }
 fn LChunk() -> i32 { return 284 }
-fn LPad() -> i32 { return 288 }
 fn LExit() -> i32 { return 292 }
 fn LTrailing() -> i32 { return 296 }
 
@@ -789,7 +896,7 @@ fn driver(link:i32,bin:i32,stream:i32,data:i32,self:i32) -> i32 {
     z = imm(0xb9,data>>1)
     z = op(0xfcf3ab)
     if self { z = wrapper() }
-    else { if link { z = linker() } else { z = package(bin,stream) } }
+    else { if link { z = linker(link==2) } else { z = package(bin,stream) } }
     // Checked exact transfers. Retry positive short reads and writes.
     z = mark(LRead())
     z = op(0xb43f)
@@ -824,19 +931,24 @@ fn hook(p:i32,i:i32,label:i32) -> i32 {
 
 // Input is one selector byte followed by the -Oz image of NEAR (L)
 // or LOADER86 (P compiler EXE, B compiler BIN, E emitter EXE) or DISK86 itself (X).
+// S takes the NEAR image followed by the STREAMS86 template. Its
+// dictionary occupies 8*11 bytes plus a two-byte adapter length.
 export fn run(n:i32) -> i32 {
     const src = load32(0)+1
     const out = load32(4)
     const mode = load8(src-1)
-    const link = mode==76
+    const app = mode==83
+    const link = (mode==76)+2*app
     const bin = mode==66
     const stream = mode==69
     const self = mode==88
     const prefix = load32(12)==0x5841
-    const data = 2048
+    let data = 2048
+    if link { data = 1840 }
+    if app { data = 1600 }
     store32(16,0)
     let z = 0
-    if !(self | link | bin | stream | (mode==80)) | (n<71) | (n>23504) { z = fail(1) }
+    if !(self | link | bin | stream | (mode==80)) | (n<71) | (n>65536) | (!app & (n>23504)) { z = fail(1) }
     else {
         if prefix & ((src!=513) | (out!=640)) { z = fail(1) }
         // All three -Oz inputs start with push DX, push AX, call run, ret.
@@ -845,13 +957,23 @@ export fn run(n:i32) -> i32 {
         if !self & ((get(src+6)!=0x8955) | (get(src+45)!=0x8955) |
            (get(src+43)!=4) | (get(src+67)!=8)) { z = fail(1) }
     }
+    if app & ok() {
+        if prefix | (n<161) { z = fail(1) }
+        else {
+            const bytes = get(src+n-3)
+            // The 1 KiB transfer buffer also holds the 32-byte header.
+            if (bytes<1) | (bytes>1024-32) | (bytes>n-161) { z = fail(1) }
+            store32(40,n-91)
+            store32(44,bytes)
+        }
+    }
     store32(20,0)
     store32(24,0)
     if ok() { z = driver(link,bin,stream,data,self) }
     const body = (pos()+n+14)& -16
     const len = 32+body
     const reserve = (data+1024)>>4
-    if 256+body+data+1024>23504 { z = fail(2) }
+    if (body>65536) | (!app & (256+body+data+1024>23504)) { z = fail(2) }
     if prefix & (32+pos()+70>2048-640) { z = fail(2) }
     if len>load32(8) { z = fail(15) }
     if ok() {

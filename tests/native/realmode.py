@@ -21,11 +21,14 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     reserve = header[5]*16
     assert header[5] == header[6] and header[8] == STACK
     assert header[7]*16+STACK == len(host)+reserve
-    disk = key in ('AWL','AWP','AWB','AWE','AWX')
+    disk = key in ('AWL','AWS','AWP','AWB','AWE','AWX')
     capacity = 0 if disk else code_bytes
     budget = reserve-capacity-STACK
-    assert budget in ((2048,) if disk else (2288,) if key=='E' else (1632,3072) if application and record_io is not None else
-                      (3072,) if application else (4096,8192,16384,32768,65536))
+    if disk:
+        assert budget == {'AWS':1600, 'AWL':1840}.get(key,2048)
+    else:
+        assert budget in ((2288,) if key=='E' else (1632,3072) if application and record_io is not None else
+                          (3072,) if application else (4096,8192,16384,32768,65536))
     code = DATA-capacity-len(host)
     m = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_16)
     start = (code-(256 if key in ('AWX','E') else 0))//PAGE*PAGE
@@ -98,7 +101,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                 images.append(name)
                 assert 5 not in files
             if disk:
-                assert key == 'AWL' and 5 not in files
+                assert key in ('AWL','AWS') and 5 not in files
                 name = bytes(cpu.mem_read(p,13)).split(b'\0')[0].decode()
                 assert re.fullmatch(r'[A-Z0-9_]{1,8}\.WAS', name)
             elif key!='E':
@@ -130,7 +133,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             name = (b'TW18\\' if dos==2 or disk else b'') + b'TW18.$$$\0'
             handle = 6
             path = spool
-            if key=='AWL':
+            if key in ('AWL','AWS'):
                 digit = cpu.mem_read(p+8,1)[0]
                 assert 48 <= digit <= 49
                 handle += digit-48
@@ -141,7 +144,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             if op == 0x41:
                 assert handle not in files
                 path.unlink()
-                if key=='AWL' and record_io is not None:
+                if key in ('AWL','AWS') and record_io is not None:
                     record_io['release',handle] = (lengths[handle],files[1].tell())
                 del lengths[handle]
             else:

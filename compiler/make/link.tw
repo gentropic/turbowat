@@ -405,7 +405,7 @@ fn resolve(r:i32,p:i32,n:i32,sig:i32) -> i32 {
                         } else {
                             if (load32(got)!=0) | (load32(got+4)!=4) { z = fail(3) }
                             // A stream entry must be exactly run(i32) -> i32.
-                            if (load32(1096)==1) & !load32(load32(1116)) & (load32(r+28)>0) {
+                            if !load32(load32(1116)) & (load32(r+28)>0) {
                                 if (load32(got+12)!=1) | load32(got+16) | load32(got+20) { z = fail(3) }
                             }
                         }
@@ -421,11 +421,11 @@ fn resolve(r:i32,p:i32,n:i32,sig:i32) -> i32 {
     return hit
 }
 
-// The Windows driver advertises the single-unit platform adapter at
-// 1096. Explicit graph providers always take precedence.
+// Single-unit stream bindings are available on both x64 hosts.
+// Explicit graph providers always take precedence.
 fn platform(p:i32,n:i32) -> i32 {
     let valid = 0
-    if (load32(1096)==1) & (n==8) & !load32(load32(1116)) {
+    if (n==8) & !load32(load32(1116)) {
         valid = (load32(p)==0x74616c70) & (load32(p+4)==0x6d726f66)
     }
     return valid
@@ -502,6 +502,7 @@ fn image(count:i32,last:i32,out:i32) -> i32 {
         store32(plan,count)
         store32(plan+4,resolve(last,1124,3,0))
         store32(plan+8,1)
+        if (count==1) & (load32(last+28)>0) { store32(plan+8,2) }
     }
     while (r!=0) & ok() {
         const u = plan+12+40*load32(r+12)

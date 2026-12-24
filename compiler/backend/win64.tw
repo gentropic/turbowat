@@ -721,8 +721,6 @@ fn runGraphCode() -> i32 {
     z = op(0x448b56fc) // mov r10d,[rsi-4]
     z = op(0x4183c202) // add r10d,2
     if make() {
-        z = operand(0xc786,1096) // Windows platform services available
-        z = word(1)
         z = op(0x83be) // cmp dword ptr [rsi+1080],1
         z = word(1080)
         z = octet(1)

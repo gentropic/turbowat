@@ -33,12 +33,13 @@ module.exports = {source,commands};
 
 if (require.main===module) {
     const [dir,...opts] = process.argv.slice(2);
-    if (!dir || opts.some(s=>!['--all','--wasm'].includes(s)))
-        throw Error('Usage: node tools/twbox.js DIR [--all] [--wasm]');
+    if (!dir || opts.some(s=>!['--all','--wasm','--reference'].includes(s)))
+        throw Error('Usage: node tools/twbox.js DIR [--all] [--wasm] [--reference]');
     fs.mkdirSync(dir,{recursive:true});
     const modules = c.build();
     const tools = opts.includes('--wasm') ? null :
-        {near:c.backend('near',modules),x64:c.backend('x86_64',modules),win64:c.backend('win64',modules)};
+        {near:c.backend('near',modules),streams86:c.backend('streams86',modules),
+         app64:c.backend('app64',modules),x64:c.backend('x86_64',modules),win64:c.backend('win64',modules)};
     if (tools) fs.mkdirSync(path.join(dir,'windows'),{recursive:true});
     for (const name of opts.includes('--all') ? ['twbox',...commands] : ['twbox']) {
         const input = source(name);
@@ -47,7 +48,7 @@ if (require.main===module) {
         fs.writeFileSync(stem+'.tw',input);
         fs.writeFileSync(stem+'.wasm',unit.wasm);
         if (tools) {
-            const {dos,linux,windows} = require('./stream-images')(unit,tools);
+            const {dos,linux,windows} = require('./stream-images')(unit,tools,opts.includes('--reference'));
             fs.writeFileSync(stem+'.exe',dos);
             fs.writeFileSync(stem,linux,{mode:0o755});
             fs.writeFileSync(path.join(dir,'windows',name+'.exe'),windows);

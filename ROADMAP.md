@@ -149,7 +149,8 @@ while removing them and Python from required builds.
 - [x] Port [TWMAKE job and file services to Windows](docs/design/HOSTS.md#native-twmake-on-windows-x64) and compare clean and incremental builds.
 - [x] [Rebuild all three Windows tools](docs/DEVELOPMENT.md#rebuild-the-windows-kit) from manifests with TWMAKE alone and verify two byte-identical generations.
 - [x] Bind [TWBox platform services](docs/TWBOX.md) from one Windows unit in native TW and TWMAKE. Check clean and cached builds against the assembled adapter.
-- [ ] Replace the Linux and DOS TWBox stream adapters in the production build with TurboWAT emitters. Test standalone builds against the GNU references and measure DOS workspace separately from compiler recovery.
+- [x] Emit Linux and DOS streams in TurboWAT, compare against the GNU references and [measure the DOS linker separately](docs/design/HOSTS.md#disk-backed-dos-tools). Build TWBox with Linux TWMAKE and DOS AWC plus AWS.
+- [ ] Reproduce AWS and its runtime template on DOS from source. Carry source-level service signatures into the DOS link and measure the complete rebuild on disk.
 - [ ] Extend platform services to multi-unit graphs with per-unit memory and explicit provider precedence.
 - [x] Emit [x86-64 application gates and standalone Linux ELF images](compiler/backend/app64.tw) and compare with GNU gates and Wasm.
 - [x] Emit [8086 graph gates](compiler/backend/app86.tw) and relocate near calls in TurboWAT. Compare the full images to GNU output and the results and memory to Wasm.

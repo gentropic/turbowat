@@ -133,7 +133,7 @@ keeps benchmarks and the emulator harness on the same production path.
 
 ### Disk-backed DOS tools
 
-`node tw.js dos` also builds five standalone 8086 commands. To relink
+`node tw.js dos` also builds five recovery commands and the separate [AWS application linker](TWBOX.md#try-it). To relink
 from trusted compiler units, work in a fresh writable directory with
 `UNITS.LST` and its sixteen `.WAS` files. Keep the original tools and
 outputs separate. Run each line only if the previous command succeeded.
@@ -452,7 +452,8 @@ or equivalent area32 imports, two fixed memory pages and a direct
 The Node CLI, native `tw.exe build` and Windows TWMAKE all use the
 [TurboWAT adapter](../compiler/backend/win64.tw). The native tools
 require only Windows. The all-target reference build separately assembles
-the Windows adapter with GNU ELF AS and LD for byte comparison.
+the Windows adapter with GNU ELF AS and LD for byte comparison. Select
+that reference path explicitly with `node tools/twbox.js DIR --all --reference`.
 
 ~~~powershell
 node tools/twbox.js build/twbox --wasm

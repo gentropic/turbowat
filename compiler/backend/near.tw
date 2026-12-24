@@ -337,11 +337,17 @@ fn header(end:i32,base:i32) -> i32 {
         while (i<j) & ok() {
             a = name(bounded(8))
             if load32(1248) {
+                if load32(1248)==3 {
+                    z = check((a!=8) | (load32(1233)!=0x74616c70) | (load32(1237)!=0x6d726f66),21)
+                }
                 // A verified graph may contain callbacks to later units.
                 // The host resolves the exact checked import at relocation.
                 z = name(bounded(load32(24)-load32(12)))
-                argc = write(-32,i)
-                a = 0
+                // AWS additionally returns the adapter-relative offset
+                // in the upper word. Typed graph hosts return only arity.
+                a = write(-32,i)
+                argc = a&65535
+                a = (a>>16)&65535
             } else { if (a==8) & (load32(1233)==0x74616c70) & (load32(1237)==0x6d726f66) {
                 a = bounded(5)
                 if a==3 {
@@ -1085,7 +1091,7 @@ export fn run(n:i32) -> i32 {
     let f = 0
     let entry = 0
     let z = 0
-    store32(1248,n==-32)
+    store32(1248,(n==-32)+3*(n==-34))
     store32(12,src)
     store32(16,0)
     store32(20,out)

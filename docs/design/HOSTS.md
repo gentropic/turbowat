@@ -367,22 +367,34 @@ compiler overlay would require further changes.
 [DISK86](../../compiler/backend/disk86.tw) wraps the -Oz near linker
 or loader generator with an 8086 DOS adapter. The first two functions
 in each raw image are replaceable hooks. Their internal arithmetic
-helper remains in place. The adapter uses a 2,048-byte data segment
-and 1,024-byte stack. The [DOS commands](../DEVELOPMENT.md#disk-backed-dos-tools)
+helper remains in place. All adapters use a 1,024-byte stack.
+AWL ends its data segment at the end of the call buffer (1,840 bytes).
+AWS omits that buffer and reserves 1,600 bytes including paragraph
+padding. The other adapters use 2,048 bytes. The [DOS commands](../DEVELOPMENT.md#disk-backed-dos-tools)
 use the same plan format as the resident build.
 
 | Command | Input | Output | Process bytes including PSP |
 | --- | --- | --- | ---: |
-| AWL | unit list and Wasm units | 147,538-byte plan | 23,504 |
+| AWL | unit list and Wasm units | 147,538-byte plan | 23,472 |
 | AWP | plan | AWC.EXE | 23,136 |
 | AWB | plan | AWC.BIN | 23,216 |
 | AWE | TWE.BIN | TWE.EXE | 23,104 |
-| AWX | selector and native code | one of the five adapters | 20,576 |
+| AWX | selector and native code | one of the five recovery adapters | 22,912 |
+| AWS | one unit name and its Wasm | TWBox MZ | 23,856 |
 
 NEAR now handles nonzero branch depths for loop exits and continues,
-using the same threaded exit patch as STREAM. AWL occupies the full
-23,504-byte DOS 2 block in the 48 KiB recovery profile. Any further
-growth must reclaim space or change the layout first.
+using the same threaded exit patch as STREAM. AWL leaves 32 bytes in the
+23,504-byte DOS 2 block in the 48 KiB recovery profile.
+
+AWS is a separate application tool. It exceeds that block by 352 bytes.
+DISK86 selector S combines NEAR and the [stream template](../../compiler/backend/streams86.tw).
+The template contains the adapter, eight service records and a length.
+Each record carries a name length, eight name bytes and a 16-bit target
+relative to the guest. The DOS host binds each import during the NEAR
+header pass. It then writes the MZ header, adapter, patched code and
+paragraph padding. The two scratch files peaked at 24 KiB together
+for TWBox with 1 KiB clusters. Including output, peak disk use was 45 KiB.
+AWS checks physical Wasm arity. Unlike TWMAKE it has no TWI metadata.
 
 AWL creates its own TW18 directory. It needs two temporary files,
 TW10.$$$ for code and TW11.$$$ for records. A third scratch file
@@ -615,7 +627,10 @@ The emitter sees only the original Wasm extent. A nonempty table selects
 WIN's stream path. Each 16-byte record carries an eight-byte zero-padded
 service name, its length and its i32 parameter count. Windows TWMAKE
 constructs the same records from the checked interface in the edge slots
-of a single-unit graph. The driver sets word 1096 for this capability.
+of a single-unit graph. Graph format 2 selects the stream adapter on
+both hosts. Linux APP64 emits a syscall adapter and uses its regular ELF
+writer with two fixed pages. The temporary labels occupy the future ELF
+header until the import jumps and entry call are resolved.
 Both paths require the platform namespace, area32 with i32 parameters
 and result, a 64 KiB frame page, a fixed raw page and a direct i32 entry.
 

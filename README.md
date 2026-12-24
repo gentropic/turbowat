@@ -250,8 +250,9 @@ with either command. Both produce the same executable.
 .\twbox.exe wc -l README.md
 ~~~
 
-With [GNU ELF binutils configured](docs/DEVELOPMENT.md), build the
-multicall and standalone commands for all four targets. On Windows use
+Linux TWMAKE and the DOS compiler kit can also [build TWBox natively](docs/TWBOX.md#try-it).
+With Node alone, cross-build the multicall and standalone commands for
+all four targets. On Windows use
 the executables in the `windows` subdirectory.
 
 ```powershell

@@ -76,8 +76,50 @@ function windows({code,jumps,labels},tools) {
     return windowsImage(tools.win64,emit(code,jumps,64,labels,true));
 }
 
-module.exports = function images(unit,tools) {
+// Pass the same single-unit plan and service records as native TWMAKE.
+function linuxImage(unit,tools,obj) {
+    const {code,jumps,entry} = obj;
+    const plan = Buffer.alloc(52+16*jumps.length);
+    [1,entry,2,code.length,jumps.length,2,2,65536].forEach((v,i)=>plan.writeUInt32LE(v,4*i));
+    records(plan,52,unit,jumps);
+    return filter(tools.app64,Buffer.concat([plan,code]));
+}
+
+function records(bytes,table,unit,jumps) {
+    jumps.forEach(([offset,name],i)=>{
+        if (offset!==5*i) throw Error('Invalid platform relocation');
+        const p = table+16*i;
+        bytes.write(name,p);
+        bytes.writeUInt32LE(name.length,p+8);
+        bytes.writeUInt32LE(unit.interface.imports[i].params.length,p+12);
+    });
+}
+
+function dosImage(unit,tools,names) {
+    const template = filter(tools.streams86,Buffer.alloc(0));
+    const end = template.length-2;
+    const services = new Map();
+    for (let p=template.readUInt16LE(end); p<end; p+=11)
+        services.set(template.toString('ascii',p+1,p+1+template[p]),template.readUInt16LE(p+9));
+    const bridge = {
+        begin(){}, site(){}, define(){return 0;}, relocate(){return 0;},
+        arity(i){
+            const offset = services.get(names[i]);
+            if (offset===undefined) throw Error('Unbound DOS service');
+            return (offset<<16)|2;
+        },
+        finish(body){ return filter(tools.streams86,body); }
+    };
+    return near(tools.near,Buffer.from('BOX\n'),{checked:{BOX:unit},bridge});
+}
+
+module.exports = function images(unit,tools,reference=false) {
     const {names,run} = bindings(unit);
+    const obj = object64(unit,tools,{names,run});
+    if (!reference) return {
+        linux:linuxImage(unit,tools,obj), dos:dosImage(unit,tools,names),
+        windows:windowsNative(unit,tools,obj)
+    };
     let site;
     const sites = [];
     const bridge = {
@@ -86,15 +128,14 @@ module.exports = function images(unit,tools) {
         finish(body){ return emit(body,sites,32); }
     };
     const dos = near(tools.near,Buffer.from('BOX\n'),{checked:{BOX:unit},bridge});
-    const obj = object64(unit,tools,{names,run});
     const linux = emit(obj.code,obj.jumps,64,obj.labels);
     return {dos,linux,windows:windows(obj,tools)};
 };
 
 // The CLI uses the same binding table and PE emitter as native TW and
-// TWMAKE. Keep the all-target builder above as an assembly oracle.
-module.exports.windows = (unit,tools)=>{
-    const {code,jumps,entry} = object64(unit,tools,bindings(unit));
+// TWMAKE. Select the assembly oracle explicitly with --reference.
+module.exports.windows = (unit,tools)=>windowsNative(unit,tools,object64(unit,tools,bindings(unit)));
+function windowsNative(unit,tools,{code,jumps,entry}) {
     const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(tools.win64)).exports;
     const table = 4096, src = table+16*jumps.length, out = src+code.length;
     let cap = 4096;
@@ -104,13 +145,7 @@ module.exports.windows = (unit,tools)=>{
             memory.grow(Math.ceil((out+cap-memory.buffer.byteLength)/65536));
         const bytes = Buffer.from(memory.buffer);
         [table,out,cap,jumps.length,entry,src,code.length].forEach((x,i)=>bytes.writeUInt32LE(x,i*4));
-        jumps.forEach(([offset,name],i)=>{
-            if (offset!==5*i) throw Error('Invalid platform relocation');
-            const p = table+16*i;
-            bytes.write(name,p);
-            bytes.writeUInt32LE(name.length,p+8);
-            bytes.writeUInt32LE(unit.interface.imports[i].params.length,p+12);
-        });
+        records(bytes,table,unit,jumps);
         code.copy(bytes,src);
         const n = run(-2);
         if (n===-15) { cap *= 2; continue; }

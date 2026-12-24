@@ -12,14 +12,34 @@ import unicorn as uc
 from unicorn import x86_const as reg
 
 ROOT = Path(__file__).resolve().parents[1]
-pytestmark = [pytest.mark.backend, pytest.mark.binutils]
+pytestmark = pytest.mark.backend
 
 
 @pytest.fixture(scope='module')
 def box(tmp_path_factory):
     directory = tmp_path_factory.mktemp('twbox')
-    subprocess.run(['node', ROOT/'tools/twbox.js', directory, '--all'], check=True)
+    subprocess.run(['node', ROOT/'tools/twbox.js', directory, '--all'], check=True,
+                   env=dict(os.environ, AS='missing-as', LD='missing-ld'))
     return directory
+
+
+@pytest.mark.binutils
+def test_assembled_adapters(box, tmp_path):
+    subprocess.run(['node', ROOT/'tools/twbox.js', tmp_path, '--all','--reference'], check=True)
+    for src in box.glob('*.tw'):
+        name = src.stem
+        assert (box/'windows'/(name+'.exe')).read_bytes() == (tmp_path/'windows'/(name+'.exe')).read_bytes()
+        # GNU pads the final paragraph with NOPs. Our MZ uses zeros.
+        mz = (box/(name+'.exe')).read_bytes()
+        ref = (tmp_path/(name+'.exe')).read_bytes()
+        end = len(mz.rstrip(b'\0'))
+        assert len(mz)==len(ref) and len(mz)-end<=16 and mz[:end]==ref[:end]
+        # The compact ELF omits section headers. Compare all instructions
+        # except the displacement to each linker's independently placed BSS.
+        elf = (box/name).read_bytes()
+        ref = (tmp_path/name).read_bytes()
+        assert struct.unpack_from('<Q',ref,96)[0] == len(elf)
+        assert elf[232:240]==ref[232:240] and elf[244:]==ref[244:len(elf)]
 
 
 def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None):

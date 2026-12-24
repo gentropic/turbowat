@@ -152,6 +152,23 @@ def test_twbox_dos_compile(tools,tmp_path):
     src = subprocess.check_output(
         ['node', '-e', "process.stdout.write(require('./tools/twbox').source())"], cwd=ROOT)
     compile_all(tools,tmp_path,src)
+    kit = tools[0]
+    plan = tmp_path/'box.lst'
+    plan.write_bytes(b'BOX\r\n')
+    (tmp_path/'BOX.WAS').write_bytes((tmp_path/'overlay.wasm').read_bytes())
+    app = tmp_path/'BOX.EXE'
+    aws = (kit/'AWS.EXE').read_bytes()
+    report = invoke('AWS',aws,tmp_path,plan,app,dos=2,short=True)
+    print(report)
+    assert not report['status'] and not (tmp_path/'TW18').exists()
+    reference = tmp_path/'expected'
+    subprocess.run(['node', ROOT/'tools/twbox.js',reference],check=True)
+    assert app.read_bytes()==(reference/'twbox.exe').read_bytes()
+    for i,(before,after) in enumerate([(b'platform',b'external'),(b'readFile',b'badEntry')]):
+        (tmp_path/'BOX.WAS').write_bytes((tmp_path/'overlay.wasm').read_bytes().replace(before,after))
+        bad = tmp_path/f'bad{i}.exe'
+        assert invoke('AWS',aws,tmp_path,plan,bad,dos=2)['status']
+        assert not bad.stat().st_size and not (tmp_path/'TW18').exists()
 
 
 def test_byte_string_fields(tools,tmp_path):
