@@ -1,5 +1,6 @@
 // Verify a booted DOS 2 rehearsal after the emulator releases the images.
 // Optionally prepare the next seed from actual guest output.
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -42,8 +43,9 @@ function readDisk(disk) {
 
 const handoff = next==='--handoff';
 const count = fs.readdirSync(dir).filter(name=>/^A[0-9]*\.img$/.test(name)).length;
+const separate = fs.existsSync(path.join(dir,'PLAN.img'));
 const end = handoff ? Number(through) : count;
-assert(Number.isInteger(end) && end>0 && (!handoff || end<count));
+assert(Number.isInteger(end) && end>0 && end<=count && (!handoff || separate || end<count));
 const wasm = [];
 for (let i=1; i<=end; i++) {
     const image = 'A'+(i===1?'':i)+'.img';
@@ -64,7 +66,7 @@ assert.equal(ram.readUInt16LE(0),48);
 assert.equal(ram[4],2);
 assert.equal(block,23504);
 if (handoff) {
-    const batch = readDisk(read('A'+(end+1)+'.img')).get('AUTOEXEC.BAT').toString('ascii');
+    const batch = readDisk(read(end===count ? 'PLAN.img' : 'A'+(end+1)+'.img')).get('AUTOEXEC.BAT').toString('ascii');
     const marker = /IF NOT EXIST B:([A-F0-9]{8}\.OVL) GOTO BUSY/.exec(batch)?.[1];
     assert(marker && files.get(marker)?.equals(fs.readFileSync(path.join(kit,'AWC.BIN'))),
            'Missing or incorrect compiler for volume '+(end+1));
@@ -79,6 +81,18 @@ if (handoff) {
     process.exit(0);
 }
 assert.equal(files.get('DONE.TXT')?.toString().trim(),'OK','Incomplete guest run');
+if (separate) {
+    const original = readDisk(read('before-plan.img'));
+    const work = readDisk(read('PLAN.img'));
+    assert.equal(work.size,original.size+1);
+    for (const [name,data] of original)
+        assert(work.get(name)?.equals(data),'Changed plan disk input '+name);
+    const expected = execFileSync(process.execPath,
+        [path.resolve('tools/link.js'),'near.wasm','256','grow','--dos-kit'],
+        {cwd:kit,input:original.get('UNITS.LST'),maxBuffer:360*1024});
+    assert(work.get('C.PLN')?.equals(expected),'Link plan mismatch');
+    console.log('Verified separate plan',expected.length,'bytes');
+}
 const outputs = ['AWC.EXE','AWC.BIN','TWE.EXE','TWE.BIN','AWX.EXE','AWL.EXE','AWP.EXE','AWB.EXE','AWE.EXE'];
 const timed = files.has('START.TIM');
 const phases = ['START','FIRST','FRONT','COMPILED','LINKER','LINKED','PACKED','END'];

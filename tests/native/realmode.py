@@ -56,7 +56,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     made_dir = False
     files = {}
     lengths = {}
-    work_peak = output_end = 0
+    work_peak = scratch_peak = output_end = 0
     loads = []
     images = []
     restart = False
@@ -68,7 +68,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
         low = min(low, addr-SS)
 
     def interrupt(cpu, number, unused):
-        nonlocal work_peak, output_end, raw, low, scratch, status, exited, version_queries, made_dir, restart
+        nonlocal work_peak, scratch_peak, output_end, raw, low, scratch, status, exited, version_queries, made_dir, restart
         if number != 0x21:
             raise ValueError(f'unexpected interrupt {number}')
         # Unicorn callbacks omit the CPU-pushed FLAGS, CS and IP.
@@ -118,6 +118,8 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                 try:
                     directory.mkdir()
                     made_dir = True
+                    work_peak = max(work_peak, (output_end+1023)//1024+1)
+                    scratch_peak = max(scratch_peak, 1)
                 except FileExistsError:
                     result, error = 5, True
             else:
@@ -203,6 +205,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
         elif op == 0x40 and not cx:
             assert disk and bx == 6
             size = files[bx].truncate()
+            lengths[bx] = size
             if record_io is not None:
                 record_io['truncate',size] += 1
             result = 0
@@ -219,10 +222,11 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                 if bx in lengths:
                     lengths[bx] = max(lengths[bx],files[bx].tell())
                     scratch = max(scratch,sum(lengths.values()))
-                if key=='AWL':
-                    clusters = sum((n+1023)//1024 for n in lengths.values())
+                clusters = sum((n+1023)//1024 for n in lengths.values()) + int(made_dir)
+                scratch_peak = max(scratch_peak, clusters)
+                if bx==1:
                     output_end = max(output_end,files[1].tell())
-                    work_peak = max(work_peak,clusters+(output_end+1023)//1024+1)
+                work_peak = max(work_peak,clusters+(output_end+1023)//1024)
         else:
             raise ValueError(f'unexpected DOS service {ax:x}')
         cpu.reg_write(reg.UC_X86_REG_AX, result & 65535)
@@ -260,7 +264,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     return dict(tool=key, status=status, data=budget, stack=STACK, stack_used=STACK-low if trace else None,
                 loader=len(host), code=raw, slot=capacity, psp=256,
                 total=256+len(host)+reserve, scratch=scratch, output=dest.stat().st_size,
-                **({'work_peak':work_peak*1024} if key=='AWL' else {}),
+                work_peak=work_peak*1024, scratch_peak=scratch_peak*1024,
                 **({'loads':loads} if overlay else {}),
                 **({'images':images} if phases else {}),
                 **({'instructions':instructions} if count_instructions else {}))

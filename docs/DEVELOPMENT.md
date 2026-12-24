@@ -178,7 +178,11 @@ supplies DOS services and schedules commands. The 8086 programs
 produce the new Wasm, raw code and executable files. The harness checks
 the seed inputs, compares nine files per generation and starts a fresh
 work directory for generation two. The shim resolves the default image
-against the seed directory for each generation.
+against the seed directory for each generation. Pass `--extended` for
+five extra units or `--work` for ten. The harness measures live 1 KiB
+clusters on B for both placements of C.PLN. These figures exclude
+probe files. The ten-unit test requires the combined peak to exceed
+354 clusters and the split peak to fit in each generation.
 
 To prepare **local** 360 KiB images, set STARSTEREO to the directory
 containing `release/fat12.mjs`. Use the [archived setup](runbooks/86BOX.md)
@@ -208,6 +212,14 @@ DOS prompt before changing A. Insert the indicated volume and run
 A wrong volume reports an order error. Retry with the requested disk.
 After a failed or interrupted compilation start over with a fresh B.
 
+For a separate writable link disk, append `--work` to the image builder.
+The source volumes remain write-protected. After the final compilation
+keep B in place, insert a fresh **writable** copy of PLAN.img in A and
+run `A:RECOVER`. The batch leaves C.PLN on that disk for inspection.
+Use a fresh PLAN and B for each attempt. A used PLAN with C.PLN still
+present is refused before the batch changes B. The standard layout
+keeps the plan on B and needs no writable disk in A.
+
 For an unattended rehearsal, also provide build/MEM2.COM and set
 DOSBOX to the DOSBox-X executable. Run from the checkout with a
 new output directory. On zero-gravitas load the settings above.
@@ -226,6 +238,16 @@ node tests/extended-dos.js build/extended-kit
 node tools/boot-dos.mjs build/extended-kit build build/extended-proof 165
 ```
 
+To test a build that outgrows a single work disk, use the larger kit
+and the separate plan layout together. The runner boots PLAN last and
+compares its C.PLN with the Node linker's output. Each original file on
+PLAN must survive intact.
+
+```sh
+node tests/extended-dos.js build/large-kit --work
+node tools/boot-dos.mjs build/large-kit build build/large-proof 165 --work
+```
+
 The runner generates private images with `--probe`. For the regular kit this replaces
 RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (351 clusters on A). The timed image takes 352 clusters.
 Timing requires one uninterrupted boot per generation. The builder
@@ -239,7 +261,7 @@ Each boot must report 48 KiB through the BIOS, DOS 2.x and a
 23,504-byte free block. The runner boots each A volume in order with
 the same B. Between boots it checks the compiler overlay and every
 completed Wasm file against the cross-build. The verifier compares
-every A volume byte for byte, checks both FAT copies on B, follows
+every source volume byte for byte, checks both FAT copies on B, follows
 the cluster chains and compares all nine outputs against the original
 kit. The second generation uses seed binaries
 extracted from the first work disk, unchanged sources and a fresh B.

@@ -5,9 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 
-const [kit,system,dest,option] = process.argv.slice(2);
-if (!dest || !process.env.STARSTEREO || (option && !['--probe','--timed'].includes(option)))
-    throw Error('Set STARSTEREO and run node tools/dos-floppies.mjs KIT DOS2 NEW_DIRECTORY [--probe|--timed]');
+const [kit,system,dest,...flags] = process.argv.slice(2);
+const separate = flags.includes('--work');
+const [option,extra] = flags.filter(flag=>flag!=='--work');
+if (!dest || extra || (separate && option==='--timed') || !process.env.STARSTEREO || (option && !['--probe','--timed'].includes(option)))
+    throw Error('Set STARSTEREO and run node tools/dos-floppies.mjs KIT DOS2 NEW_DIRECTORY [--probe [--work] | --work | --timed]');
 const formatter = path.resolve(process.env.STARSTEREO,'release/fat12.mjs');
 const {makeFloppy,used,capacity,FORMATS} = await import(pathToFileURL(formatter));
 const read = (dir,name)=>fs.readFileSync(path.join(dir,name));
@@ -20,6 +22,7 @@ for (const name of ['TWE.EXE','TWE.BIN','AWX.EXE','units.lst'])
     link.push({name,data:read(kit,name)});
 const units = read(kit,'units.lst').toString('ascii').trim().split(/\r?\n/);
 const backends = {NEAR:'near',LOAD:'loader86',EMIT:'stream',DISK:'disk86'};
+const backendIds = Object.keys(backends);
 for (const id of units) {
     if (!/^[A-Z0-9_]{1,8}$/.test(id)) throw Error('Invalid unit');
     sources.set(id,{name:id+'.TW',data:read(kit,id+'.TW')});
@@ -31,11 +34,12 @@ if (option==='--timed') files.push({name:'TICK.COM',data:Buffer.from(
     '30e4cd1a89168000890e8200ba8000b90400bb0100b440cd21b8004ccd21','hex')});
 if (option) files.push({name:'MEM.COM',data:read(system,'MEM2.COM')});
 
-if (sources.size!==units.length+Object.keys(backends).length) throw Error('Duplicate unit or backend name');
+if (sources.size!==units.length+backendIds.length) throw Error('Duplicate unit or backend name');
 const seed = read(kit,'AWC.BIN');
 const boot = read(system,'BOOT.BIN');
 // Carry progress in the seed's filename. REN needs no additional clusters.
 const hash = createHash('sha256').update(boot).update(seed);
+if (separate) hash.update('separate-plan');
 for (const {name,data} of [...files,...link,...sources.values()])
     hash.update(name+':'+data.length+':').update(data);
 function ticket(index) {
@@ -45,6 +49,7 @@ function ticket(index) {
 function batch(ids,index,last) {
     const input = !index && last ? 'TWSEED.OVL' : ticket(index);
     const lines = ['ECHO OFF','IF NOT EXIST B:'+input+' GOTO BUSY'];
+    if (separate && last) lines.push('IF EXIST A:C.PLN GOTO BUSY');
     if (!index) {
         for (const ext of ['BIN','EXE','WAS','PLN','TIM','DAT','TXT'])
             lines.push('IF EXIST B:*.'+ext+' GOTO BUSY');
@@ -85,13 +90,14 @@ function batch(ids,index,last) {
         lines.push('DEL AWC.BIN');
         wrap('NEAR','L');
         stamp('LINKER');
-        step('AWL','A:UNITS.LST','C.PLN');
+        const plan = separate ? 'A:C.PLN' : 'C.PLN';
+        step('AWL','A:UNITS.LST',plan);
         for (const id of units) lines.push('DEL '+id+'.WAS');
         stamp('LINKED');
         wrap('LOAD','PBE');
-        step('AWP','C.PLN','AWC.EXE');
-        step('AWB','C.PLN','AWC.BIN');
-        lines.push('DEL C.PLN');
+        step('AWP',plan,'AWC.EXE');
+        step('AWB',plan,'AWC.BIN');
+        if (!separate) lines.push('DEL C.PLN');
         stamp('PACKED');
         step('A:TWE','EMIT.WAS','TWE.BIN');
         lines.push('DEL EMIT.WAS');
@@ -102,9 +108,10 @@ function batch(ids,index,last) {
         lines.push('ECHO Build finished. Compare all nine files.');
     } else {
         const next = ticket(index+1);
+        const volume = separate && ids.at(-1)===backendIds.at(-1) ? 'PLAN' : 'A'+(index+2);
         lines.push('REN AWC.BIN '+next,'IF NOT EXIST '+next+' GOTO FAIL',
-                   option ? 'ECHO Boot A'+(index+2)+' with the same work disk.' :
-                            'ECHO At the prompt insert A'+(index+2)+' in drive A and run A:RECOVER.');
+                   option ? 'ECHO Boot '+volume+' with the same work disk.' :
+                            'ECHO At the prompt insert '+volume+' in drive A and run A:RECOVER.');
     }
     lines.push('GOTO END',':BUSY','ECHO Check volume order and matching work disk.','GOTO END',
                ':FAIL');
@@ -120,14 +127,15 @@ function fits(entries) {
     // Reserve one root slot for the volume label.
     return entries.length<FORMATS['360'].root && used('360',entries)<=capacity('360');
 }
-const volumes = planVolumes(units,Object.keys(backends),layout,fits);
+const volumes = planVolumes(units,backendIds,layout,fits,separate);
 if (option==='--timed' && volumes.length>1)
     throw Error('Timed recovery needs a single uninterrupted boot');
 const b = makeFloppy('360',[{name:volumes.length===1?'TWSEED.OVL':ticket(0),data:seed}],{label:'TWWORK'});
 fs.mkdirSync(dest);
 for (const [index,entries] of volumes.entries()) {
-    const name = 'A'+(index ? index+1 : '')+'.img';
-    const a = makeFloppy('360',entries,{label:'TURBOWAT',boot});
+    const isPlan = separate && index===volumes.length-1;
+    const name = isPlan ? 'PLAN.img' : 'A'+(index ? index+1 : '')+'.img';
+    const a = makeFloppy('360',entries,{label:isPlan?'TWPLAN':'TURBOWAT',boot});
     // Preserve the DOSBIOS boot record except for the formatter's geometry.
     a.copy(boot,11,11,28);
     boot.copy(a);

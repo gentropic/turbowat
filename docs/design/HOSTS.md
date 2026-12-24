@@ -280,8 +280,43 @@ depends on the kit contents and next volume index. The next batch
 checks that name before writing and restores AWC.BIN. This guards
 against accidental swaps without allocating another cluster. It provides
 no authentication. Each source must fit alongside DOS and AWC on A.
-The overlay, accumulated Wasm and peak link workspace still have to
-fit on one B at their respective stages.
+B must hold the live inputs, scratch and outputs at every stage.
+
+### Separating the link plan
+
+The optional `--work` layout uses one extra writable disk and the same
+two drives. After the last source batch, swap PLAN into A. Leave B
+mounted. DOS runs AWL from B with its unit list on A. The linker still
+opens Wasm units and creates scratch on B. DOS redirects its output
+to A:C.PLN. AWP and AWB read that same file through redirected stdin
+and write the two compiler files to B. This placement requires no new
+8086 code, memory or file format. The plan stays on A for comparison.
+
+The [file shim](../../tests/native/realmode.py) counts 1 KiB clusters
+after each write, using the highest output offset reached so far.
+It rounds each live scratch file separately, accounts for truncation
+and release, and charges one cluster for the private directory. The
+[rebuild test](../../tests/dos_rebuild.py) adds all files carried over
+from earlier commands. While AWL runs it records both the peak of
+scratch plus output and the peak of scratch alone. This avoids adding
+two peaks that occurred at different times. Later commands simply
+exclude the resident C.PLN from B for the split measurement.
+
+Peak B usage in KiB, excluding the optional memory and timing probes.
+The last row gives the combined demand from the trace, beyond the 354
+available clusters. Both generations reached the same peaks.
+
+| Extra frontend units | Plan KiB | B with plan | B without plan | Peak stage without plan |
+|---:|---:|---:|---:|---|
+| 0 | 114 | 278 | 215 | Emit DISK.BIN |
+| 5 | 145 | 327 | 230 | Link C.PLN |
+| 10 | 175 | 380 | 256 | Link C.PLN |
+
+The ten-unit stress kit produces a 92,011-byte compiler. Its 178,743-byte
+plan occupies 175 clusters. In the probed rehearsal the source disk uses
+324 clusters and PLAN starts at 83, leaving 96 free after linking.
+Each file must still fit on one volume. A larger plan or an oversized
+compiler overlay would require further changes.
 
 ### Disk-backed DOS tools
 

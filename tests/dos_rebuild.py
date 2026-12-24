@@ -1,6 +1,9 @@
 """Two DOS generations with real 8086 code and emulated DOS file calls."""
 from collections import Counter
+import argparse
+import json
 from pathlib import Path
+import subprocess
 import shutil
 import struct
 import sys
@@ -15,13 +18,12 @@ def allocated(size):
     return (size+1023)//1024*1024
 
 
-def generation(seed, work, bounds, slot, sources, reference):
+def generation(seed, work, bounds, slot, sources, reference, separate):
     work.mkdir()
-    peak = 0
+    peaks = {}
     totals = Counter()
 
     def step(tool, source, name, **opts):
-        nonlocal peak
         dest = work/name
         embedded = tool.startswith('AW')
         exe = tool if embedded else 'AWC' if tool=='C' else 'TWE'
@@ -35,14 +37,22 @@ def generation(seed, work, bounds, slot, sources, reference):
             traffic = sum(bounds[bounds.index(p)+1]-p for p in loads)
             totals.update(loads=len(loads), bytes=traffic)
             print(name, 'overlay loads', len(loads), 'bytes', traffic)
-        used = sum(allocated(p.stat().st_size) for p in work.iterdir())
+        # Replay the same writes under both placements. During AWL the plan
+        # grows while temporary files shrink. Their maxima need not coincide.
+        live = sum(allocated(p.stat().st_size) for p in work.iterdir() if p != dest)
+        combined = live + report['work_peak']
         if tool=='AWL':
-            used += report['work_peak'] - allocated(report['output'])
-        elif report['scratch']:
-            used += allocated(report['scratch']) + 1024  # private directory
-        assert used <= 354*1024, (name, used)
-        peak = max(used, peak)
-        print(name, report['output'], 'scratch', report['scratch'], 'work KiB', used//1024, flush=True)
+            split = live + report['scratch_peak']
+            print('Separate plan KiB', allocated(report['output'])//1024)
+        else:
+            plan_file = work/'C.PLN'
+            split = combined - (allocated(plan_file.stat().st_size) if plan_file.exists() else 0)
+        for layout, size in [('combined',combined),('split',split)]:
+            if size > peaks.get(layout,(0,None))[0]:
+                peaks[layout] = (size,name)
+        assert (split if separate else combined) <= 354*1024, (name, combined, split)
+        print(name, report['output'], 'scratch', report['scratch'], 'B KiB combined',
+              combined//1024, 'split', split//1024, flush=True)
         return dest
 
     def emit(src, dest):
@@ -81,13 +91,22 @@ def generation(seed, work, bounds, slot, sources, reference):
     for name in files:
         assert (work/name).read_bytes() == (reference/name).read_bytes(), name
     print('Compiler overlay loads', totals['loads'], 'bytes', totals['bytes'])
-    print('Nine identical files, peak work KiB', peak//1024, flush=True)
-    return peak
+    for layout,(size,name) in peaks.items():
+        print(layout, 'peak B KiB', size//1024, 'at', name)
+    print('Nine identical files', flush=True)
+    return peaks
 
 
-def rebuild(root):
+def rebuild(root, extended=False, separate=False):
     reference = root/'reference'
-    bounds, slot = build(reference)
+    if extended or separate:
+        command = ['node', ROOT/'tests/extended-dos.js', reference, '--json']
+        if separate:
+            command.append('--work')
+        data = json.loads(subprocess.check_output(command))
+        bounds, slot = data['bounds'], data['slot']
+    else:
+        bounds, slot = build(reference)
     units = (reference/'units.lst').read_text().splitlines()
     sources = [(u+'.WAS', reference/(u+'.TW'), u+'.WAS') for u in units]
     for name, backend in [('NEAR','near'), ('LOAD','loader86'), ('EMIT','stream'), ('DISK','disk86')]:
@@ -102,11 +121,22 @@ def rebuild(root):
     original = [f.read_bytes() for f in inputs]
     for i in (1,2):
         work = root/str(i)
-        generation(seed, work, bounds, slot, sources, reference)
+        peaks = generation(seed, work, bounds, slot, sources, reference, separate)
+        if separate:
+            assert peaks['combined'][0] > 354*1024, 'Stress kit must outgrow one work disk'
+        if i==1:
+            first = peaks
+        else:
+            assert first == peaks
         assert original == [f.read_bytes() for f in inputs]
         seed = work
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    kits = parser.add_mutually_exclusive_group()
+    kits.add_argument('--extended', action='store_true', help='five extra compiler units')
+    kits.add_argument('--work', action='store_true', help='ten extra units and a separate plan disk')
+    args = parser.parse_args()
     with TemporaryDirectory() as folder:
-        rebuild(Path(folder))
+        rebuild(Path(folder), args.extended, args.work)
