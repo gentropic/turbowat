@@ -67,13 +67,16 @@ one name. Inference reserves the second slot after the expression has
 been parsed. Numeric literals accumulate two words using 16-bit pieces
 so the frozen bootstrap compiler can reproduce the parser.
 
-For explicitly typed module constants and parameter defaults,
+For module constants and parameter defaults,
 [NUM](../../compiler/frontend/numbers.tw) reuses its iterative operator
-stack. Column 108 holds the high word instead of a per-operand type
-when the declaration supplies a common wide type. The separate
-[FOLD](../../compiler/frontend/fold.tw) unit computes with i32 pairs
-using shift-and-add multiplication and unsigned magnitude division.
-It returns the low word and places the high word at 952. Column 72
+stack. Column 80 holds low and high words at rows 2i and 2i+1.
+Column 108 holds the left type, or the outer width while evaluating
+a conversion argument. A wide declaration supplies a common width
+outside conversions. Inferred operations use runtime promotion rules.
+[FOLD](../../compiler/frontend/fold.tw) computes with i32 pairs using
+shift-and-add multiplication and unsigned magnitude division. Its
+reduction returns the low word and uses the idle path scratch words
+948 and 952 for the high word and type. Column 72
 stores a module constant's high word. Parameter rows already use 72
 for default presence, so they use their idle hash link at 112 for the
 high word. Omitted arguments emit both words at the call site. No

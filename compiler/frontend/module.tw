@@ -60,9 +60,10 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
             if t< -7 {
                 p = evaluateAs(p+1,end,t)
                 // Parameter rows have no hash chain. Keep the high word there.
-                z = save(row,112,load32(952))
+                z = save(row,112,load32(948))
             } else {
                 p = evaluateAs(p+1,end,0)
+                if load32(952)< -7 { z = fail(24) }
                 if t< -2 { z = checkDefault(t,load32(4)) }
             }
             z = save(row,68,load32(4))

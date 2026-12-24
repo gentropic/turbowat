@@ -8,7 +8,6 @@ import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
 import "TYPES" "scalarType" fn scalarType(p:i32,q:i32) -> i32
 import "NUM" "evaluateAs" fn evaluateAs(p:i32,end:i32,wide:i32) -> i32
-import "NUM" "evaluate" fn evaluate(p:i32,end:i32) -> i32
 import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
 // The Wasm prefix itself is emitted once all bodies are complete.
 import "STREAM" "write" fn write(p:i32,b:i32) -> i32
@@ -204,12 +203,13 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     p = skip(need(p,end,61),end)
     if t< -7 {
         p = evaluateAs(p,end,t)
-        z = save(row,72,load32(952))
     } else {
-        p = evaluate(p,end)
+        p = evaluateAs(p,end,0)
         if t==-1 { t = load32(952) }
-        z = checkDefault(t,load32(4))
+        else { if load32(952)< -7 { z = fail(24) } }
     }
+    if t< -7 { z = save(row,72,load32(948)) }
+    else { z = checkDefault(t,load32(4)) }
     z = save(row,64,t)
     z = save(row,56,start)
     z = save(row,60,q-start)

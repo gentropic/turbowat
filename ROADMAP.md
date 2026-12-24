@@ -54,9 +54,46 @@ on B during linking and packaging. With ten extra units the peak falls
 from 380 to 256 KiB. Next use the measured peaks to
 guide scratch placement and larger compiler overlays. Preserve two
 generations on 48 KiB and recheck overlay traffic on record-heavy programs.
-[Wide module expressions and defaults](examples/wide-defaults.tw) fold
-integer operators at the declared width. Next measure nested division
-code size and extend constant inference and conversions. Define size aliases for memory64 separately.
+[Wide module expressions and defaults](examples/wide-defaults.tw) now
+support inferred integer constants, checked conversions and explicit
+truncation. Measure nested division code size alongside the next changes.
+
+### Language development sequence
+
+Use one small library routine and a real application as clients of each
+new capability. Keep canonical Wasm, explicit costs, fast builds and
+small-host recovery as acceptance criteria. Track compiler size, peak
+working storage and diagnostics alongside the language tests. Keep
+resource limits out of source semantics. Establish speed and safety
+claims through reproducible tests.
+
+1. **Consistent initialization.** Next extend defaults beyond scalars and
+   empty arrays. Share aggregate initialization rules across constants,
+   declarations, arguments and returns. Test nested records, arrays,
+   omitted arguments, copying and invalid fields on direct and area calls.
+   Include source positions and expected and actual types in diagnostics.
+2. **Everyday programs.** Start with byte strings, typed slices and
+   iteration in libwat and TWBox. Follow with text, namespaces and
+   visibility, enums, tagged unions, matching, optional and error
+   results, propagation and scoped cleanup. Exercise a real file utility.
+3. **Memory safety.** Design reference lifetimes with slices before
+   allowing views to escape. Test arena resets, ownership transfer,
+   scoped borrowing and stale generational handles. Isolate unsafe
+   operations explicitly. Remove runtime checks only with evidence
+   that the checked cases are impossible.
+4. **Abstraction.** Explore parametric generics, structural constraints,
+   compile-time functions and reflection, callbacks, explicit captures
+   and iterators. Prototype disk-backed specialization and deduplication
+   on the compiler and libwat. Measure code growth and incremental builds.
+5. **Numerics and systems.** Use GSLIB and STAR93 to drive floating and
+   fixed point, vectors and SIMD. Include systems SIMD, address-sized
+   types, Memory64, atomics, FFI, volatile operations and target
+   intrinsics. Define size aliases for Memory64 separately. Exercise
+   hardware access on PicoCalc and Unkernel.
+
+Prioritize the first two groups and the safety foundations. Keep
+composition and predictable allocation central. Use the compiler,
+TWBox, libwat and embedded Wasm hosts to test portability throughout.
 
 **STAR93** joins TWBox and GSLIB as a full application port goal. The first
 [libwat fixed-point routines](src/libwat/fixed.tw) cover Q16.16 and

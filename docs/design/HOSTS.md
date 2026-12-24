@@ -59,10 +59,10 @@ An independent validator is still needed for targets beyond V8.
 
 ## DOS overlay traffic
 
-The fourteen frontend units total 45,814 Wasm bytes. FOLD evaluates
-constant arithmetic in its own overlay. Compared with e04d7be the
-frontend grows by 1,471 Wasm bytes, AWC.BIN grows from 65,171 to
-67,540 bytes and AWC.EXE grows from 3,296 to 3,392 bytes. The code
+The fourteen frontend units total 46,440 Wasm bytes. FOLD evaluates
+constant arithmetic in its own overlay. Compared with 9008dfe, integer
+inference and conversions add 626 Wasm bytes. AWC.BIN grows from
+67,540 to 68,598 bytes. AWC.EXE remains 3,392 bytes. The code
 slot remains 14,992 bytes. NUM handles numeric
 intrinsics and constant expressions. PREFIX writes the early
 sections once. MODULE can now handle common parameter types directly.
@@ -263,7 +263,7 @@ before MODULE. AWP and AWB reproduce the cross-built files from that
 plan, then the 8086 loads MODULE above 64 KiB and recompiles STREAM.
 AWL regenerates the same extended plan under DOS 2. The separate
 [floppy rehearsal](../DEVELOPMENT.md#dos-recovery-rehearsal) uses five
-extra source units. Its 80,960-byte compiler starts MODULE at 74,708
+extra source units. Its 82,018-byte compiler starts MODULE at 75,730
 and fits the same 14,992-byte code slot as the regular build.
 
 TWE opens a trusted image from its working directory or from the path
@@ -272,7 +272,11 @@ to the loader segment. The optional path adds 32 bytes to TWE.EXE
 after alignment. AWB carries the loader generator.
 Check all three packaging commands when changing that generator.
 The floppy batch starts with the matching AWC overlay on drive B.
-It frees that space before running AWL.
+When the complete source disk fits by placing AWC.EXE on B as well,
+the builder checks both seed files fit together and stages the launcher
+as TWSEED.LDR. This adds four clusters on B during compilation. The
+batch frees both inputs before running AWL. Multi-volume builds keep
+the launcher with the sources.
 
 The [volume planner](../../tools/dos-volumes.mjs) counts the generated
 batch, DOS files, tools and complete sources against the 354 data

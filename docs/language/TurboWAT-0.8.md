@@ -208,9 +208,17 @@ let hi = wrap32(b>>32)
   referenced wide constant must match the declared signedness.
   Earlier narrow constants widen by value. Comparisons and logical
   negation produce zero or one. Division errors are compile-time errors.
-  Use operators directly. Numeric conversion calls are outside this
-  constant grammar. [Wide defaults](../../examples/wide-defaults.tw)
-  shows a named argument skipping two parameters.
+* With no annotation, a module constant uses the runtime expression
+  rules. A suffix, a previous wide constant or a conversion can supply
+  the width. For example, `const Scale = 1i64 << 32` gives 4294967296.
+  An unsuffixed literal still needs to fit the ordinary i32 literal rules.
+* Conversion arguments use their own expression types even inside an
+  explicitly wide initializer. Consequently `i64(1 << 32)` gives 1 and
+  `i64(1) << 32` gives 4294967296. Checked narrowing fails at compile
+  time for out-of-range constants. Use `wrap32` to take the low word
+  deliberately. Array dimensions and narrow defaults require a
+  narrow result. [Wide defaults](../../examples/wide-defaults.tw)
+  combines inferred constants, conversions and named arguments.
 * [Measure](../../examples/measure.tw) combines packed records, arrays,
   private calls and multiple results. Use `frames auto` or `frames area32`
   for wide calls. Memory64 selects address width independently.

@@ -235,3 +235,46 @@ test('deep wide defaults fold to the same Wasm as literal defaults',()=>{
     const expr='(1<<32)+'+'('.repeat(400)+'(15*3)/5'+')'.repeat(400);
     assert.deepEqual(make(expr),make('4294967305'));
 });
+
+// Compile each expression twice. An ordinary local exercises runtime
+// lowering, while the module constant exercises the bootstrap evaluator.
+function words(expr,constant) {
+    const binding=(constant?'const':'let')+' value='+expr+'\n';
+    const source=(constant?binding:'')+'export fn run(n:i32)->i32{'+
+        (constant?'':binding)+'return wrap32(u64(value)>>>n)}';
+    const wasm=compile(Buffer.from(source),modules);
+    const f=new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run;
+    return [f(0),f(32)];
+}
+
+test('inferred integer constants use runtime widths, signs and cast order',()=>{
+    for (const expr of [
+        '1i64<<32','1<<32u64','i64(1<<32)','i64(1)<<32','~0u64>>63',
+        '0xffffffff+1i64','u32(-1)+1i64','-1i64<1u64','(5i64==5u64)<<32',
+        '0x8000000000000000u64/3','-9223372036854775808i64%7',
+        'u64(-1)','u64(u32(-1))','i64(u32(-1))','i64(u64(-1))',
+        'i32(-2147483648i64)','i32(2147483647u64)','u32(4294967295i64)',
+        'u8(wrap32(0x1000000ffu64))','i64(i8(-3))*7',
+        'wrap32(1u64<<46)','u64(1)+i64(2)*u32(-1)','u32(-1)>>32u64',
+        '!(1i64<<32)','i64(9)+i64(3)*2','u64(-5i64)/u64(7)'
+    ]) assert.deepEqual(words(expr,true),words(expr,false),expr);
+});
+
+test('wide context resumes after a conversion and preserves outer operands',()=>{
+    assert.equal(folded('i64','','(1<<32)+i64(1<<32)+(2<<32)'),0x300000001n);
+    assert.equal(folded('u64','','u32(-1)+1'),0x100000000n);
+    assert.equal(folded('u64','const X=-1i64','u64(X)'),0xffffffffffffffffn);
+    assert.equal(folded('i64','','div_u(wrap32(9u64),3)<<32'),3n<<32n);
+    assert.deepEqual(words('i64('.repeat(250)+'1u64'+')'.repeat(250),true),[1,0]);
+});
+
+test('wide constant conversions reject lossy narrowing before code generation',()=>{
+    for (const expr of ['i32(2147483648u64)','i32(-2147483649i64)','u32(-1i64)',
+        'u32(1i64<<32)','i32(0xffffffffffffffffu64)','u8(1u64)','wrap16(1u64)',
+        'div_u(1i64,2)','rem_u(3,2i64)','1i64/0','-9223372036854775808i64 / -1'])
+        assert.throws(()=>words(expr,true),/Compiler error/,expr);
+    for (const src of ['const X:i32=2i64','fn f(n:i32=2u64)->i32{return n}',
+        'struct R {data:[2u64]i32}'])
+        assert.throws(()=>compile(Buffer.from(src+' export fn run(n:i32)->i32{return n}'),modules),
+                      /Compiler error/,src);
+});

@@ -1,7 +1,7 @@
 frames area32
-const Scale:i64 = 1 << 32
-const Offset:i64 = (Scale * 21 + 5) / 3
-fn adjust(x:i64 = Offset, y:i64 = -Scale * 2, bias:i32 = 1) -> i64 {
+const Scale = 1i64 << 32
+const Offset = (Scale * 21 + 5) / 3
+fn adjust(x:i64 = Offset, y:i64 = i64(-2) * Scale, bias:i32 = wrap32(Offset)) -> i64 {
     return x + y + bias
 }
 export fn run(n:i32) -> i32 {

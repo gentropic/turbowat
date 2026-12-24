@@ -16,7 +16,8 @@ const read = (dir,name)=>fs.readFileSync(path.join(dir,name));
 const files = ['IO.SYS','MSDOS.SYS','COMMAND.COM'].map(name=>({
     name,data:read(system,name),attr:name==='COMMAND.COM'?32:7
 }));
-files.push({name:'AWC.EXE',data:read(kit,'AWC.EXE')});
+const loader = read(kit,'AWC.EXE');
+let loaderOnB = false;
 const link = [], sources = new Map();
 for (const name of ['TWE.EXE','TWE.BIN','AWX.EXE','units.lst'])
     link.push({name,data:read(kit,name)});
@@ -40,7 +41,7 @@ const boot = read(system,'BOOT.BIN');
 // Carry progress in the seed's filename. REN needs no additional clusters.
 const hash = createHash('sha256').update(boot).update(seed);
 if (separate) hash.update('separate-plan');
-for (const {name,data} of [...files,...link,...sources.values()])
+for (const {name,data} of [...files,{name:'AWC.EXE',data:loader},...link,...sources.values()])
     hash.update(name+':'+data.length+':').update(data);
 function ticket(index) {
     return hash.copy().update(String(index)).digest('hex').slice(0,8).toUpperCase()+'.OVL';
@@ -49,12 +50,14 @@ function ticket(index) {
 function batch(ids,index,last) {
     const input = !index && last ? 'TWSEED.OVL' : ticket(index);
     const lines = ['ECHO OFF','IF NOT EXIST B:'+input+' GOTO BUSY'];
+    if (loaderOnB) lines.push('IF NOT EXIST B:TWSEED.LDR GOTO BUSY');
     if (separate && last) lines.push('IF EXIST A:C.PLN GOTO BUSY');
     if (!index) {
         for (const ext of ['BIN','EXE','WAS','PLN','TIM','DAT','TXT'])
             lines.push('IF EXIST B:*.'+ext+' GOTO BUSY');
     } else lines.push('IF EXIST B:AWC.BIN GOTO BUSY');
     lines.push('REN B:'+input+' AWC.BIN','IF NOT EXIST B:AWC.BIN GOTO F');
+    if (loaderOnB) lines.push('REN B:TWSEED.LDR AWC.EXE','IF NOT EXIST B:AWC.EXE GOTO F');
     if (option) lines.push('A:MEM >B:RAM.DAT','IF ERRORLEVEL 1 GOTO F');
     // INT 1Ah returns BIOS ticks since midnight in CX:DX. Record DX
     // then CX on redirected stdout. Share one cluster for intermediate stamps.
@@ -78,7 +81,7 @@ function batch(ids,index,last) {
         lines.push('DEL '+id+'.BIN');
     }
     for (const id of ids) {
-        step('A:AWC','A:'+id+'.TW',id+'.WAS');
+        step(loaderOnB?'B:AWC':'A:AWC','A:'+id+'.TW',id+'.WAS');
         // Long compilations can span multiple BIOS midnights. Timestamp
         // each unit while still leaving room for the linker on B.
         if (option==='--timed') lines.push('A:TICK '+(id===units[0]?'>':'>>')+'B:UNITS.TIM');
@@ -88,6 +91,7 @@ function batch(ids,index,last) {
     if (last) {
         stamp('COMPILED');
         lines.push('DEL AWC.BIN');
+        if (loaderOnB) lines.push('DEL AWC.EXE');
         wrap('NEAR','L');
         stamp('LINKER');
         const plan = separate ? 'A:C.PLN' : 'C.PLN';
@@ -121,16 +125,26 @@ function batch(ids,index,last) {
 }
 
 function layout(ids,index,last) {
-    return [...files,...(last ? link : []),...ids.map(id=>sources.get(id)),batch(ids,index,last)];
+    const compiler = loaderOnB ? [] : [{name:'AWC.EXE',data:loader}];
+    return [...files,...compiler,...(last ? link : []),...ids.map(id=>sources.get(id)),batch(ids,index,last)];
 }
 function fits(entries) {
     // Reserve one root slot for the volume label.
     return entries.length<FORMATS['360'].root && used('360',entries)<=capacity('360');
 }
+// The launcher can share B with its overlay until both are released
+// before linking. Move it only when doing so avoids a volume change.
+const all = [...sources.keys()];
+if (!separate && !fits(layout(all,0,true))) {
+    loaderOnB = true;
+    loaderOnB = fits(layout(all,0,true)) && fits([{data:seed},{data:loader}]);
+}
 const volumes = planVolumes(units,backendIds,layout,fits,separate);
 if (option==='--timed' && volumes.length>1)
     throw Error('Timed recovery needs a single uninterrupted boot');
-const b = makeFloppy('360',[{name:volumes.length===1?'TWSEED.OVL':ticket(0),data:seed}],{label:'TWWORK'});
+const work = [{name:volumes.length===1?'TWSEED.OVL':ticket(0),data:seed}];
+if (loaderOnB) work.push({name:'TWSEED.LDR',data:loader});
+const b = makeFloppy('360',work,{label:'TWWORK'});
 fs.mkdirSync(dest);
 for (const [index,entries] of volumes.entries()) {
     const isPlan = separate && index===volumes.length-1;

@@ -523,6 +523,23 @@ def test_wide_defaults(tools,tmp_path):
             [(0,6),(2,8),(-1,5)])
 
 
+def test_inferred_integer_constants(tools,tmp_path):
+    src = b"""frames auto
+        const All = u64(-1)
+        const High = (All / 3) >> 32
+        const Width = u32(High & 7)
+        const Bias = i64(u32(0xffffffff)) + 2
+        fn pick(x:i64=Bias, y:i32=i32(Width))->i32 {
+            return wrap32(x >> 32) + y
+        }
+        export fn run(n:i32)->i32 {
+            let a:[Width]i32=[]
+            a[0]=pick()
+            return a[0]+n
+        }"""
+    execute(tools,tmp_path,src,[(0,6),(-1,5),(36,42)])
+
+
 def test_numeric_defaults(tools,tmp_path):
     execute(tools,tmp_path,(ROOT/'examples/numbers.tw').read_bytes(),
             [(0,0),(0x002a0000,42),(-1,255)])

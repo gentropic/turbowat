@@ -1,3 +1,5 @@
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+import "LEX" "unsignedOp" fn unsignedOp(op:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 
 // The frozen bridge lacks division and left shift.
@@ -43,7 +45,7 @@ export fn numeric(op:i32,a:i32,b:i32) -> i32 {
     return value
 }
 
-export fn apply(op:i32,a:i32,b:i32) -> i32 {
+fn apply(op:i32,a:i32,b:i32) -> i32 {
     let value = 0
     if op==0x0845 { value = !b }
     if op==0x0873 { value = ~b }
@@ -109,7 +111,7 @@ fn divide64(op:i32,a:i32,h:i32,b:i32,k:i32) -> i32 {
     return a
 }
 
-export fn apply64(op:i32,a:i32,h:i32,b:i32,k:i32) -> i32 {
+fn apply64(op:i32,a:i32,h:i32,b:i32,k:i32) -> i32 {
     let x = 0
     let y = 0
     let i = 0
@@ -170,4 +172,59 @@ export fn apply64(op:i32,a:i32,h:i32,b:i32,k:i32) -> i32 {
     }
     store32(952,y)
     return x
+}
+
+// A reduction returns the low word, high word (948) and type (952).
+// The two operand words share the paged value column.
+fn extend(t:i32,x:i32,y:i32) -> i32 {
+    if t>=-7 {
+        y = x>>31
+        if t==-2 { y = 0 }
+    }
+    return y
+}
+
+export fn combine(op:i32,i:i32,t:i32,b:i32,k:i32) -> i32 {
+    const rank = op>>8
+    let l = get(i,108)
+    let a = get(2*i,80)
+    let h = 0
+    if rank==8 { l = 0 a = 0 }
+    if (l< -7) | ((rank!=5) & (t< -7)) {
+        h = extend(l,a,get(2*i+1,80))
+        k = extend(t,b,k)
+        if (l==-9) | ((rank!=5) & (t==-9)) {
+            op = unsignedOp(op)
+            t = -9
+        } else { t = -8 }
+        b = apply64(op,a,h,b,k)
+        k = load32(952)
+    } else {
+        if (rank==5) | (l==-2) { t = l }
+        if t==-2 { op = unsignedOp(op) } else { t = 0 }
+        b = apply(op,a,b)
+        k = 0
+    }
+    if (op&255)<80 { t = 0 }
+    store32(948,k)
+    store32(952,t)
+    return b
+}
+
+// Conversion arguments use their own expression types. Check discarded
+// bits exactly as WIDE.convert64 does for runtime values.
+export fn convert(op:i32,t:i32,x:i32,y:i32) -> i32 {
+    let z = 0
+    if (op==139) | (op==140) { y = extend(t,x,y) }
+    else {
+        if (t< -7) & (op!=141) {
+            if op==132 {
+                if (y!=(x>>31)) | ((t==-9) & (x<0)) { z = fail(24) }
+            } else { if (op!=133) | y { z = fail(24) } }
+        }
+        y = 0
+    }
+    store32(948,y)
+    if (op==132) | (op==141) { op = 131 }
+    return 131-op
 }

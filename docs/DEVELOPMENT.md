@@ -194,13 +194,15 @@ node tw.js dos build/dos-native
 node tools/dos-floppies.mjs build/dos-native build build/dos-media
 ```
 
-Keep each generated set together. In the standard kit A contains DOS, four seed files,
-the unmodified sources and RECOVER.BAT. It uses 352 of 354 data
-clusters with the local DOS 2 files. B starts with a 66-cluster copy
-of the matching compiler overlay named TWSEED.OVL. Boot a write-protected
+Keep each generated set together. In the standard kit A contains DOS,
+the emitter, its overlay, AWX, unmodified sources and RECOVER.BAT.
+It uses 351 of 354 data clusters with the local DOS 2 files. B starts
+with the matching compiler overlay TWSEED.OVL (67 clusters) and its
+launcher TWSEED.LDR (four clusters). The builder puts the launcher
+on B only when that saves an A disk. Boot a write-protected
 copy of A with a fresh writable copy of its B image. Run `A:RECOVER`
-from the root. The batch renames the overlay to AWC.BIN on B, switches
-to B for compilation and removes that input before linking. Use a fresh
+from the root. The batch restores AWC.BIN and, when present, AWC.EXE on B.
+It removes both seed files from B before linking. Use a fresh
 set for each generation. The batch passes `A:\TWE.BIN` explicitly
 so TWE can run from A while writing its replacement on B.
 
@@ -230,7 +232,7 @@ node tools/boot-dos.mjs build/dos-native build build/dos-proof
 
 To exercise both volume changes and 32-bit file positions, generate a
 [stress kit](../tests/extended-dos.js). Five small source units move
-MODULE to offset 74,708. With the memory probe, A uses 205 clusters
+MODULE to offset 75,730. With the memory probe, A uses 208 clusters
 and A2 uses 198. Run from the repository root with fresh output paths.
 
 ```sh
@@ -249,7 +251,7 @@ node tools/boot-dos.mjs build/large-kit build build/large-proof 165 --work
 ```
 
 The runner generates private images with `--probe`. For the regular kit this replaces
-RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (353 clusters on A). The timed image takes 354 clusters.
+RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (352 clusters on A). The timed image takes 354 clusters.
 Timing requires one uninterrupted boot per generation. The builder
 rejects multi-volume kits in `--timed` mode.
 DOSBox-X boots silently at maximum cycles. It holds the images open

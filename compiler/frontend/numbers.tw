@@ -1,6 +1,6 @@
 import "FOLD" "numeric" fn numeric(op:i32,a:i32,b:i32) -> i32
-import "FOLD" "apply" fn apply(op:i32,a:i32,b:i32) -> i32
-import "FOLD" "apply64" fn apply64(op:i32,a:i32,h:i32,b:i32,k:i32) -> i32
+import "FOLD" "combine" fn combine(op:i32,i:i32,t:i32,b:i32,k:i32) -> i32
+import "FOLD" "convert" fn convert(op:i32,t:i32,x:i32,y:i32) -> i32
 import "TYPES" "query" fn query(k:i32,p:i32,end:i32) -> i32
 import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
 import "LEX" "digit" fn digit(c: i32) -> i32
@@ -11,7 +11,6 @@ import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
-import "LEX" "unsignedOp" fn unsignedOp(op:i32) -> i32
 import "TYPES" "binary" fn binary(c:i32,b:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
@@ -20,7 +19,7 @@ import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 
-// Mode 1 emits a runtime literal. Mode 0 is the i32 evaluator.
+// Mode 1 emits a runtime literal. Mode 0 infers the literal type.
 // A negative mode supplies the type of a wide module constant.
 fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
     const start = p
@@ -60,7 +59,7 @@ fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
     if letter(c) {
         d = word(p,end)
         t = 38-keyword(p,d)
-        if !runtime | (t> -8) { ignore = fail(4) }
+        if (t> -8) | (t< -9) { ignore = fail(4) }
         p = d
     }
     if runtime<0 {
@@ -72,8 +71,9 @@ fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
     } else {
         if !hex & (t==-8) & (y<0) & (!negative | (y!=0x80000000) | (x!=0)) { ignore = fail(4) }
     }
-    if runtime<0 {
-        store32(952,y)
+    if runtime!=1 {
+        store32(948,y)
+        store32(952,t)
     }
     if runtime==1 {
         ignore = small68(x)
@@ -157,7 +157,7 @@ export fn intrinsic(p:i32,q:i32) -> i32 {
 
 // Compile-time integer expressions share the lexer and operator descriptors
 // with runtime expressions. Use the idle, paged expression columns:
-// 76 = operator, 80 = left operand, 108 = left type or high word in a wide context.
+// 76 = operator, 80 = left operand, 108 = left type. Casts save the outer width.
 export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
     let high = 0
     let top = 0
@@ -202,12 +202,15 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
                             t = get(row,64)
                             p = q
                             if t< -7 {
-                                if t!=wide { z = fail(24) }
+                                if (wide!=0) & (t!=wide) { z = fail(24) }
                                 high = get(row,72)
-                            } else { if (wide!=0) & (t!=-2) { high = value>>31 } }
+                            }
                         } else {
-                            op = intrinsic(p,q)
-                            if wide | !op | (op==141) { z = fail(4) }
+                            if (op==46) | (op==47) { op = op+93 }
+                            else { op = intrinsic(p,q) }
+                            if !op { z = fail(4) }
+                            z = save(top,108,wide)
+                            wide = 0
                             p = need(q,end,40)
                             z = save(top,76,op)
                             top = top+1
@@ -219,7 +222,11 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
                         if !digit(c) { z = fail(4) }
                         b = 0
                         if top { b = get(top-1,76)==0x086b }
-                        if ok() { p = integer(p,end,b,wide) if wide { high = load32(952) } }
+                        if ok() {
+                            p = integer(p,end,b,wide)
+                            high = load32(948)
+                            t = load32(952)
+                        }
                     }
                     value = load32(4)
                 }
@@ -235,26 +242,17 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
                 if ((q>>8)==1) & ((op>>8)==1) { z = fail(7) }
                 if (q>>8)>=(op>>8) {
                     top = top-1
-                    if wide {
-                        if wide==-9 { q = unsignedOp(q) }
-                        value = apply64(q,get(top,80),get(top,108),value,high)
-                        high = load32(952)
-                    } else {
-                        if (q>>8)!=8 {
-                            if ((q>>8)==5) | (get(top,108)==-2) { t = get(top,108) }
-                        }
-                        if t==-2 { q = unsignedOp(q) } else { t = 0 }
-                        if (q&255)<80 { t = 0 }
-                        value = apply(q,get(top,80),value)
-                    }
+                    value = combine(q,top,t,value,high)
+                    high = load32(948)
+                    t = load32(952)
                     q = -1
                 }
             }
             if q>=0 {
                 if op {
                     z = save(top,76,op)
-                    z = save(top,80,value)
-                    if wide { t = high }
+                    z = save(2*top,80,value)
+                    if t< -7 { z = save(2*top+1,80,high) }
                     z = save(top,108,t)
                     top = top+1
                     p = p+1+(((op>>8)==5) | ((op<=0x014e) & (b==61)))+(op==0x0576)
@@ -264,20 +262,25 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
                         // Strength zero marks parentheses and calls. A
                         // binary intrinsic gains bit 7 after its comma.
                         if (q>0) & (q<128) {
-                            if c!=44 { z = fail(4) }
-                            z = save(top-1,80,value)
+                            if (c!=44) | (t< -7) { z = fail(4) }
+                            z = save(2*(top-1),80,value)
                             z = save(top-1,76,q+128)
                             operand = 1
                         } else {
                             if c!=41 { z = fail(4) }
                             top = top-1
                             if q {
-                                if q>138 { q = q-128 }
-                                t = 0
+                                wide = get(top,108)
+                                if q>141 { q = q-128 }
                                 if q>=132 {
-                                    if q>132 { t = 131-q }
-                                    z = checkDefault(t,value)
-                                } else { value = numeric(q,get(top,80),value) }
+                                    t = convert(q,t,value,high)
+                                    high = load32(948)
+                                    if t>=-7 { z = checkDefault(t,value) }
+                                } else {
+                                    if t< -7 { z = fail(24) }
+                                    value = numeric(q,get(2*top,80),value)
+                                    t = 0
+                                }
                             }
                         }
                         p = p+1
@@ -285,13 +288,25 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
                 }
             }
         }
+        if wide {
+            if !operand {
+                if t>=-7 {
+                    high = value>>31
+                    if t==-2 { high = 0 }
+                } else { if t!=wide { z = fail(24) } }
+                t = wide
+            }
+        }
     }
-    if wide { t = high }
+    store32(948,high)
     store32(952,t)
     store32(4,value)
     return p
 }
 
 export fn evaluate(p:i32,end:i32) -> i32 {
-    return evaluateAs(p,end,0)
+    let z = 0
+    p = evaluateAs(p,end,0)
+    if load32(952)< -7 { z = fail(24) }
+    return p
 }
