@@ -148,6 +148,9 @@ while removing them and Python from required builds.
 - [x] Build the [standalone Windows driver](docs/DEVELOPMENT.md#native-windows-driver) for single-source `tw compile`, `tw build` and `tw run` without Node. Keep `twc.exe` independent for recovery.
 - [x] Port [TWMAKE job and file services to Windows](docs/design/HOSTS.md#native-twmake-on-windows-x64) and compare clean and incremental builds.
 - [x] [Rebuild all three Windows tools](docs/DEVELOPMENT.md#rebuild-the-windows-kit) from manifests with TWMAKE alone and verify two byte-identical generations.
+- [x] Bind [TWBox platform services](docs/TWBOX.md) from one Windows unit in native TW and TWMAKE. Check clean and cached builds against the assembled adapter.
+- [ ] Replace the Linux and DOS TWBox stream adapters in the production build with TurboWAT emitters. Test standalone builds against the GNU references and measure DOS workspace separately from compiler recovery.
+- [ ] Extend platform services to multi-unit graphs with per-unit memory and explicit provider precedence.
 - [x] Emit [x86-64 application gates and standalone Linux ELF images](compiler/backend/app64.tw) and compare with GNU gates and Wasm.
 - [x] Emit [8086 graph gates](compiler/backend/app86.tw) and relocate near calls in TurboWAT. Compare the full images to GNU output and the results and memory to Wasm.
 - [x] [Emit DOS overlay calls and loader fixups](compiler/backend/loader86.tw) in TurboWAT and reproduce all four DOS files without Python or GNU binutils.

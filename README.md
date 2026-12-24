@@ -240,6 +240,16 @@ node runtime/streams.js build/twbox/twbox.wasm echo Hello
 node runtime/streams.js build/twbox/twbox.wasm wc -l README.md ROADMAP.md
 ```
 
+On Windows x64 with the native tools, join the source once and build
+with either command. Both produce the same executable.
+
+~~~powershell
+.\tools\join-twbox.ps1 twbox.tw
+.\tw.exe build twbox.tw -o twbox.exe
+.\twmake.exe twbox.exe MAIN=twbox.tw
+.\twbox.exe wc -l README.md
+~~~
+
 With [GNU ELF binutils configured](docs/DEVELOPMENT.md), build the
 multicall and standalone commands for all four targets. On Windows use
 the executables in the `windows` subdirectory.

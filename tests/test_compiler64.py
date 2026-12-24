@@ -668,6 +668,17 @@ def check_windows_make(folder, parent, shell, env):
     subprocess.run([shell, '-NoProfile', '-File', kit/'tools/rebuild-windows.ps1',
                     parent, tool, '-TwMake'], cwd=kit, env=env, timeout=60, check=True)
     tool = check_windows_kit(folder, parent, tool, env)
+    # This check also runs without the optional binutils reference suite.
+    joined = wd/'twbox.tw'
+    subprocess.run([shell, '-NoProfile', '-File', ROOT/'tools/join-twbox.ps1', joined],
+                   cwd=wd, env=env, timeout=15, check=True)
+    box = wd/'box.exe'
+    subprocess.run([kit/'tw.exe', 'build', joined, '-o', box], cwd=wd, env=env,
+                   timeout=15, check=True)
+    expected = box.read_bytes()
+    subprocess.run([tool, box, f'MAIN={joined}'], cwd=wd, env=env, timeout=15, check=True)
+    assert box.read_bytes() == expected
+    assert subprocess.check_output([box,'echo','hello'], env=env, timeout=5) == b'hello\n'
     app = wd/'sum.exe'
     subprocess.run([tool, app, 'PARTS=examples/abi/parts.tw', 'MAIN=examples/abi/combine.tw'],
                    cwd=kit, env=env, timeout=15, check=True)

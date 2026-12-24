@@ -597,18 +597,33 @@ entry pair with a [single-source frontend](../../compiler/make/single.tw)
 and [application pipeline](../../compiler/make/program.tw). A TW line
 before the first unit tells the Windows driver emitter to generate
 the command parser and application path. LINK checks that this variant
-has a PACK leaf and preserves the boundary between fixed and growable
+binds the PACK and WIN leaves and preserves the boundary between fixed and growable
 units. The driver builds from source using the same compiler linker
 as the recovery tool.
 
 The frontend keeps the Wasm bytes unchanged and records the exported
 entry index separately. For native output the driver joins the prefix,
 tail and body in the linker workspace. EMIT produces an object and
-APP64 links a one-unit graph. Build passes the graph to PACK for PE32+
+APP64 links an import-free one-unit graph. Build passes the graph to PACK for PE32+
 output. Run uses a separate zeroed data allocation, copies the graph
 to writable pages, switches them to execute/read, flushes the instruction
 cache and calls the same root gate. It never requests writable executable
 pages. Native execution is for trusted programs only.
+
+For `build` the frontend appends a private table and count to the spool.
+The emitter sees only the original Wasm extent. A nonempty table selects
+WIN's stream path. Each 16-byte record carries an eight-byte zero-padded
+service name, its length and its i32 parameter count. Windows TWMAKE
+constructs the same records from the checked interface in the edge slots
+of a single-unit graph. The driver sets word 1096 for this capability.
+Both paths require the platform namespace, area32 with i32 parameters
+and result, a 64 KiB frame page, a fixed raw page and a direct i32 entry.
+
+WIN mode -2 receives table, output, capacity, count, entry offset, object
+and object size in words 0 through 24. It measures the adapter, resolves
+the guest entry and IAT calls, patches the import jumps in declaration
+order and wraps the result as PE32+. Mode -1 wraps preassembled code
+for the independent reference build.
 
 ## Native TWMAKE on Windows x64
 

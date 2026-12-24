@@ -153,17 +153,17 @@ fn bind(r:i32,provider:i32) -> i32 {
     const mk = load32(1192)
     const app = find(1196,3)*mk
     const kit = find(1060,3)*mk
-    const win = find(1064,3)*mk
+    const win = find(1064,3)*(mk | load32(1184))
     let valid = 0
     if r==kit {
         // KIT reuses the compiler linker. Its HOST binding emits drivers.
         if provider==host { provider = win }
         valid = (provider==emitter) | (provider==win)
     }
-    if (r==host) & mk { valid = (provider==app) | (provider==pack) }
+    if (r==host) & mk { valid = (provider==app) | (provider==pack) | (provider==win) }
     if r==linker {
         valid = (provider==emitter) | (provider==host) | (provider==hash) |
-                (provider==jobs) | ((provider==pack) & !mk)
+                (provider==jobs) | ((provider==pack) & !mk) | ((provider==win) & load32(1184))
     }
     if (r!=kit) & (r!=host) & (r!=linker) {
         valid = (r!=win) & (r!=app) & (r!=pack) & (r!=jobs) & (r!=emitter) & (r!=hash) &
@@ -420,6 +420,7 @@ export fn run(n:i32) -> i32 {
                 store32(r+20,size)
                 let grow = 0
                 if len==4 { grow = same(p,1120,4) | same(p,1124,4) | same(p,1160,4) | same(p,1164,4) | same(p,1172,4) | same(p,1188,4) }
+                if (len==3) & load32(1184) { grow = same(p,1064,3) }
                 if (len==3) & load32(1192) { grow = same(p,1196,3) | same(p,1060,3) | same(p,1064,3) }
                 next = object(r,cursor(),grow)
                 if prev { store32(prev,r) }

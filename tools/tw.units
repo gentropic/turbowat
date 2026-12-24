@@ -19,4 +19,5 @@ MODULE=compiler/make/single.tw
 EMIT=compiler/backend/x86_64.tw
 HOST=compiler/backend/app64.tw
 PACK=compiler/backend/pe64.tw
+WIN=compiler/backend/win64.tw
 LINK=compiler/make/program.tw

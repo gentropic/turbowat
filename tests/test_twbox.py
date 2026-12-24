@@ -1,5 +1,7 @@
 """Run the generated MZ image with only DOS handle I/O and exit services."""
 from pathlib import Path
+import os
+import shutil
 import platform
 import struct
 import subprocess
@@ -235,3 +237,55 @@ def test_windows_stream_link(box, tmp_path):
     r = subprocess.run([*cli, bad, '-o', output], capture_output=True)
     assert r.returncode and b'Invalid platform signature' in r.stderr
     assert output.read_bytes() == expected
+
+
+@pytest.mark.skipif(sys.platform != 'win32' or platform.machine().lower() not in ('amd64','x86_64'),
+                    reason='native Windows x64 tools')
+def test_native_windows_streams(box, tmp_path):
+    # Only the seed and independent assembly oracle need the development host.
+    seed = tmp_path/'twc.exe'
+    subprocess.run(['node', ROOT/'tw.js', 'host', 'windows', '-o', seed], check=True)
+    shell = shutil.which('pwsh') or shutil.which('powershell')
+    tw, make = tmp_path/'tw.exe', tmp_path/'twmake.exe'
+    src, out = tmp_path/'joined.tw', tmp_path/'native.exe'
+    cache = tmp_path/'cache'
+    cache.mkdir()
+
+    def invoke(*args, success=True):
+        r = subprocess.run(args, env=dict(os.environ, PATH=''), cwd=ROOT,
+                           capture_output=True, timeout=60)
+        assert (r.returncode == 0) == success, (args, r.returncode, r.stderr)
+        return r.stdout
+
+    for dest, flag in [(tw,'-Tw'), (make,'-TwMake')]:
+        invoke(shell, '-NoProfile', '-File', ROOT/'tools/rebuild-windows.ps1', seed, dest, flag)
+    invoke(shell, '-NoProfile', '-File', ROOT/'tools/join-twbox.ps1', src)
+    assert src.read_bytes() == (box/'twbox.tw').read_bytes()
+    wasm = tmp_path/'box.wasm'
+    invoke(tw, 'compile', src, '-o', wasm)
+    assert wasm.read_bytes() == (box/'twbox.wasm').read_bytes()
+    invoke(tw, 'run', src, success=False)
+    for name in ['echo','cat','head','wc','yes','twbox']:
+        unit = src if name=='twbox' else box/(name+'.tw')
+        expected = (box/'windows'/(name+'.exe')).read_bytes()
+        for command in [(tw,'build',unit,'-o',out), (make,out,f'MAIN={unit}')]:
+            invoke(*command)
+            assert out.read_bytes() == expected
+    command = (make,'--cache',cache,out,f'MAIN={src}')
+    invoke(*command)
+    timestamp = out.stat().st_mtime_ns
+    invoke(*command)
+    assert out.stat().st_mtime_ns == timestamp
+    data = tmp_path/'a\u00e7\u00e3o.bin'
+    data.write_bytes(bytes(range(256))*33)
+    assert invoke(out,'cat',data) == data.read_bytes()
+    for old, new in [('platform','external'), ('readFile','notAFile'),
+                     ('handle:i32','handle:u32'), ('p:i32,n:i32,handle:i32','p:i32,n:i32'),
+                     ('run(n:i32)', 'run(n:u32)')]:
+        # The unused import still has to satisfy its declared contract.
+        text = 'frames area32 auto\nimport "platform" "readFile" fn f(p:i32,n:i32,handle:i32)->i32\n'
+        text += 'export fn run(n:i32)->i32{return 0}'
+        src.write_text(text.replace(old,new))
+        for bad in [(tw,'build',src,'-o',out), (make,out,f'MAIN={src}'), command]:
+            invoke(*bad, success=False)
+            assert out.read_bytes() == expected

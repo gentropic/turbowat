@@ -710,6 +710,10 @@ fn runGraphCode() -> i32 {
         z = op(0x5dc3)
         z = mark(LunitJob())
     }
+    if tool() {
+        z = op(0x418b4644) // command for the single-source frontend
+        z = op(0x89460c)
+    }
     z = jump(0xe8,Lcompiler_run()) // call compiler_run
     z = op(0x5d) // pop rbp
     z = op(0xc3) // ret
@@ -717,6 +721,8 @@ fn runGraphCode() -> i32 {
     z = op(0x448b56fc) // mov r10d,[rsi-4]
     z = op(0x4183c202) // add r10d,2
     if make() {
+        z = operand(0xc786,1096) // Windows platform services available
+        z = word(1)
         z = op(0x83be) // cmp dword ptr [rsi+1080],1
         z = word(1080)
         z = octet(1)
@@ -1783,6 +1789,374 @@ fn finish(size:i32,streams:i32) -> i32 {
     return end
 }
 
+// Stream applications use the same PE writer and IAT as the tools.
+// The guest has two fixed pages. The lower page holds area32 frames.
+// Keep runtime/streams-win64.s as an independently assembled reference.
+fn streamApi(slot:i32) -> i32 {
+    let z = op(0xff15)
+    return word(8*slot-4032-here()-4)
+}
+fn Sstart() -> i32 { return 1600 }
+fn Sstartup_failed() -> i32 { return 1604 }
+fn Sexit() -> i32 { return 1608 }
+fn Senter() -> i32 { return 1612 }
+fn Shost_more() -> i32 { return 1616 }
+fn Shost_arg() -> i32 { return 1620 }
+fn Sarg_length() -> i32 { return 1624 }
+fn Sconvert_arg() -> i32 { return 1628 }
+fn Sconsume() -> i32 { return 1632 }
+fn Shost_open() -> i32 { return 1636 }
+fn Shost_close() -> i32 { return 1640 }
+fn Shost_readFile() -> i32 { return 1644 }
+fn Shost_read() -> i32 { return 1648 }
+fn Sread_bytes() -> i32 { return 1652 }
+fn Seof() -> i32 { return 1656 }
+fn Shost_write() -> i32 { return 1660 }
+fn Shost_error() -> i32 { return 1664 }
+fn Soutput() -> i32 { return 1668 }
+fn Sconsole_loop() -> i32 { return 1672 }
+fn Sraw_output() -> i32 { return 1676 }
+fn Stransferred() -> i32 { return 1680 }
+fn Sinvalid() -> i32 { return 1684 }
+fn Soversized() -> i32 { return 1688 }
+fn Sfailed() -> i32 { return 1692 }
+fn Sfinish() -> i32 { return 1696 }
+fn Sguest_run() -> i32 { return 1700 }
+
+// Align the Win64 stack and save the guest trap and memory registers.
+// RDI points to the input record. Sfinish stores the result and unwinds.
+fn streamEnter() -> i32 {
+    let z = op(0x55) // push rbp
+    z = op(0x4889e5) // mov rbp,rsp
+    z = op(0x4883e4f0) // and rsp,-16
+    z = op(0x4883ec60) // sub rsp,0x60
+    z = operand(0x4c,0x40245c89) // mov QWORD PTR [rsp+0x40],r11
+    z = operand(0x4c,0x48245489) // mov QWORD PTR [rsp+0x48],r10
+    z = op(0x8b4510) // mov eax,DWORD PTR [rbp+0x10]
+    z = op(0x488d3c06) // lea rdi,[rsi+rax*1]
+    return z
+}
+
+// Validate the guest span before adding the raw page base.
+fn streamBuffer() -> i32 {
+    let z = op(0x8b07) // mov eax,DWORD PTR [rdi]
+    z = op(0x448b6f04) // mov r13d,DWORD PTR [rdi+0x4]
+    z = operand(0xba,0x10000) // mov edx,0x10000
+    z = op(0x29c2) // sub edx,eax
+    z = jump(0x0f82,Sinvalid()) // jb
+    z = op(0x4139d5) // cmp r13d,edx
+    z = jump(0x0f87,Sinvalid()) // ja
+    z = operand(0x4c8da406,0x10000) // lea r12,[rsi+rax*1+0x10000]
+    return z
+}
+
+// Convert a UTF-8 span into private UTF-16 scratch above both pages.
+fn streamDecode() -> i32 {
+    let z = operand(0xb9,0xfde9) // mov ecx,0xfde9
+    z = operand(0xba,0x8) // mov edx,0x8
+    z = op(0x4d89e0) // mov r8,r12
+    z = op(0x4589e9) // mov r9d,r13d
+    z = operand(0x488d86,0x20000) // lea rax,[rsi+0x20000]
+    z = operand(0x48,0x20244489) // mov QWORD PTR [rsp+0x20],rax
+    z = op(0x48c74424) // mov QWORD PTR [rsp+0x28],0x10000
+    z = operand(0x28,0x10000)
+    z = streamApi(10) // MultiByteToWideChar
+    return z
+}
+
+fn streamCode() -> i32 {
+    let z = mark(Sstart())
+    z = op(0x4883ec38) // sub rsp,0x38
+    z = op(0x31c9) // xor ecx,ecx
+    z = operand(0xba,0x40040) // mov edx,0x40040
+    z = operand(0x41b8,0x3000) // mov r8d,0x3000
+    z = operand(0x41b9,0x4) // mov r9d,0x4
+    z = streamApi(1) // VirtualAlloc
+    z = op(0x4885c0) // test rax,rax
+    z = short(0x74,Sstartup_failed()) // je
+    z = op(0x488d7040) // lea rsi,[rax+0x40]
+    z = streamApi(0) // GetCommandLineW
+    z = op(0x4889c1) // mov rcx,rax
+    z = op(0x488d56ec) // lea rdx,[rsi-0x14]
+    z = streamApi(14) // CommandLineToArgvW
+    z = op(0x4885c0) // test rax,rax
+    z = short(0x74,Sstartup_failed()) // je
+    z = op(0x4883c008) // add rax,0x8
+    z = op(0x488946f0) // mov QWORD PTR [rsi-0x10],rax
+    z = op(0xff4eec) // dec DWORD PTR [rsi-0x14]
+    z = jump(0xe8,Senter()) // call
+    z = op(0x89c1) // mov ecx,eax
+    z = op(0x48c1e820) // shr rax,0x20
+    z = short(0x74,Sexit()) // je
+    z = operand(0xb9,0xfd) // mov ecx,0xfd
+    z = short(0xeb,Sexit()) // jmp
+    z = mark(Sstartup_failed())
+    z = operand(0xb9,0x47) // mov ecx,0x47
+    z = mark(Sexit())
+    z = streamApi(4) // ExitProcess
+    z = mark(Senter())
+    z = op(0x55) // push rbp
+    z = op(0x4989e3) // mov r11,rsp
+    z = op(0x6a00) // push 0x0
+    z = jump(0xe8,Sguest_run()) // call
+    z = op(0x5d) // pop rbp
+    z = op(0xc3) // ret
+    z = mark(Shost_more())
+    z = streamEnter()
+    z = op(0x31c0) // xor eax,eax
+    z = op(0x837eec00) // cmp DWORD PTR [rsi-0x14],0x0
+    z = op(0x0f9fc0) // setg al
+    z = jump(0xe9,Sfinish()) // jmp
+    z = mark(Shost_arg())
+    z = streamEnter()
+    z = streamBuffer()
+    z = op(0x837eec00) // cmp DWORD PTR [rsi-0x14],0x0
+    z = jump(0x0f8e,Sfailed()) // jle
+    z = op(0x4c8b46f0) // mov r8,QWORD PTR [rsi-0x10]
+    z = op(0x4d8b00) // mov r8,QWORD PTR [r8]
+    z = op(0x4531c9) // xor r9d,r9d
+    z = mark(Sarg_length())
+    z = operand(0x6643,0x483c83) // cmp WORD PTR [r8+r9*2],0x0
+    z = short(0x74,Sconvert_arg()) // je
+    z = op(0x41ffc1) // inc r9d
+    z = short(0xeb,Sarg_length()) // jmp
+    z = mark(Sconvert_arg())
+    z = op(0x31c0) // xor eax,eax
+    z = op(0x4585c9) // test r9d,r9d
+    z = short(0x74,Sconsume()) // je
+    z = op(0x4585ed) // test r13d,r13d
+    z = jump(0x0f84,Soversized()) // je
+    z = operand(0xb9,0xfde9) // mov ecx,0xfde9
+    z = operand(0xba,0x80) // mov edx,0x80
+    z = operand(0x4c,0x20246489) // mov QWORD PTR [rsp+0x20],r12
+    z = operand(0x4c,0x28246c89) // mov QWORD PTR [rsp+0x28],r13
+    z = op(0x48c74424) // mov QWORD PTR [rsp+0x30],0x0
+    z = operand(0x30,0x0)
+    z = op(0x48c74424) // mov QWORD PTR [rsp+0x38],0x0
+    z = operand(0x38,0x0)
+    z = streamApi(9) // WideCharToMultiByte
+    z = op(0x85c0) // test eax,eax
+    z = short(0x75,Sconsume()) // jne
+    z = streamApi(6) // GetLastError
+    z = op(0x83f87a) // cmp eax,0x7a
+    z = jump(0x0f84,Soversized()) // je
+    z = jump(0xe9,Sinvalid()) // jmp
+    z = mark(Sconsume())
+    z = operand(0x48,0x8f04683) // add QWORD PTR [rsi-0x10],0x8
+    z = op(0xff4eec) // dec DWORD PTR [rsi-0x14]
+    z = jump(0xe9,Sfinish()) // jmp
+    // Keep one owned HANDLE outside guest memory. Token zero names it.
+    z = mark(Shost_open())
+    z = streamEnter()
+    z = streamBuffer()
+    z = operand(0x48,0xf87e83) // cmp QWORD PTR [rsi-0x8],0x0
+    z = jump(0x0f85,Sfailed()) // jne
+    z = op(0x4139d5) // cmp r13d,edx
+    z = jump(0x0f83,Sinvalid()) // jae
+    z = operand(0x43,0x2c3c80) // cmp BYTE PTR [r12+r13*1],0x0
+    z = jump(0x0f85,Sinvalid()) // jne
+    z = streamDecode()
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,Sfailed()) // je
+    z = operand(0x488d8e,0x20000) // lea rcx,[rsi+0x20000]
+    z = operand(0x66c7,0x4104) // mov WORD PTR [rcx+rax*2],0x0
+    z = operand(0xba,0x80000000) // mov edx,0x80000000
+    z = operand(0x41b8,0x7) // mov r8d,0x7
+    z = op(0x4531c9) // xor r9d,r9d
+    z = op(0x48c74424) // mov QWORD PTR [rsp+0x20],0x3
+    z = operand(0x20,0x3)
+    z = op(0x48c74424) // mov QWORD PTR [rsp+0x28],0x80
+    z = operand(0x28,0x80)
+    z = op(0x48c74424) // mov QWORD PTR [rsp+0x30],0x0
+    z = operand(0x30,0x0)
+    z = streamApi(5) // CreateFileW
+    z = op(0x4883f8ff) // cmp rax,0xffffffffffffffff
+    z = jump(0x0f84,Sfailed()) // je
+    z = op(0x488946f8) // mov QWORD PTR [rsi-0x8],rax
+    z = op(0x31c0) // xor eax,eax
+    z = jump(0xe9,Sfinish()) // jmp
+    z = mark(Shost_close())
+    z = streamEnter()
+    z = op(0x833f00) // cmp DWORD PTR [rdi],0x0
+    z = jump(0x0f85,Sfailed()) // jne
+    z = op(0x31c9) // xor ecx,ecx
+    z = op(0x48874ef8) // xchg QWORD PTR [rsi-0x8],rcx
+    z = op(0x4885c9) // test rcx,rcx
+    z = jump(0x0f84,Sfailed()) // je
+    z = streamApi(8) // CloseHandle
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,Sfailed()) // je
+    z = op(0x31c0) // xor eax,eax
+    z = jump(0xe9,Sfinish()) // jmp
+    z = mark(Shost_readFile())
+    z = streamEnter()
+    z = streamBuffer()
+    z = op(0x837f0800) // cmp DWORD PTR [rdi+0x8],0x0
+    z = jump(0x0f85,Sfailed()) // jne
+    z = op(0x488b4ef8) // mov rcx,QWORD PTR [rsi-0x8]
+    z = op(0x4885c9) // test rcx,rcx
+    z = jump(0x0f84,Sfailed()) // je
+    z = short(0xeb,Sread_bytes()) // jmp
+    z = mark(Shost_read())
+    z = streamEnter()
+    z = streamBuffer()
+    z = operand(0xb9,0xfffffff6) // mov ecx,0xfffffff6
+    z = streamApi(2) // GetStdHandle
+    z = op(0x4889c1) // mov rcx,rax
+    z = mark(Sread_bytes())
+    z = op(0x4c89e2) // mov rdx,r12
+    z = op(0x4589e8) // mov r8d,r13d
+    z = operand(0x4c,0x50244c8d) // lea r9,[rsp+0x50]
+    z = op(0x48c74424) // mov QWORD PTR [rsp+0x20],0x0
+    z = operand(0x20,0x0)
+    z = streamApi(7) // ReadFile
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f85,Stransferred()) // jne
+    z = streamApi(6) // GetLastError
+    z = op(0x83f86d) // cmp eax,0x6d
+    z = short(0x74,Seof()) // je
+    z = op(0x83f826) // cmp eax,0x26
+    z = jump(0x0f85,Sfailed()) // jne
+    z = mark(Seof())
+    z = op(0x31c0) // xor eax,eax
+    z = jump(0xe9,Sfinish()) // jmp
+    z = mark(Shost_write())
+    z = streamEnter()
+    z = streamBuffer()
+    z = operand(0xb9,0xfffffff5) // mov ecx,0xfffffff5
+    z = short(0xeb,Soutput()) // jmp
+    z = mark(Shost_error())
+    z = streamEnter()
+    z = streamBuffer()
+    z = operand(0xb9,0xfffffff4) // mov ecx,0xfffffff4
+    // Consoles need wide text. Preserve bytes on pipes and files.
+    z = mark(Soutput())
+    z = streamApi(2) // GetStdHandle
+    z = op(0x4989c6) // mov r14,rax
+    z = op(0x4889c1) // mov rcx,rax
+    z = operand(0x48,0x5024548d) // lea rdx,[rsp+0x50]
+    z = streamApi(11) // GetConsoleMode
+    z = op(0x85c0) // test eax,eax
+    z = short(0x74,Sraw_output()) // je
+    z = streamDecode()
+    z = op(0x85c0) // test eax,eax
+    z = short(0x74,Sraw_output()) // je
+    z = op(0x89c7) // mov edi,eax
+    z = operand(0x4c8da6,0x20000) // lea r12,[rsi+0x20000]
+    z = mark(Sconsole_loop())
+    z = op(0x4c89f1) // mov rcx,r14
+    z = op(0x4c89e2) // mov rdx,r12
+    z = op(0x4189f8) // mov r8d,edi
+    z = operand(0x4c,0x50244c8d) // lea r9,[rsp+0x50]
+    z = op(0x48c74424) // mov QWORD PTR [rsp+0x20],0x0
+    z = operand(0x20,0x0)
+    z = streamApi(12) // WriteConsoleW
+    z = op(0x85c0) // test eax,eax
+    z = short(0x74,Sfailed()) // je
+    z = op(0x8b442450) // mov eax,DWORD PTR [rsp+0x50]
+    z = op(0x85c0) // test eax,eax
+    z = short(0x74,Sfailed()) // je
+    z = op(0x4d8d2444) // lea r12,[r12+rax*2]
+    z = op(0x29c7) // sub edi,eax
+    z = short(0x75,Sconsole_loop()) // jne
+    z = op(0x4489e8) // mov eax,r13d
+    z = short(0xeb,Sfinish()) // jmp
+    z = mark(Sraw_output())
+    z = op(0x4c89f1) // mov rcx,r14
+    z = op(0x4c89e2) // mov rdx,r12
+    z = op(0x4589e8) // mov r8d,r13d
+    z = operand(0x4c,0x50244c8d) // lea r9,[rsp+0x50]
+    z = op(0x48c74424) // mov QWORD PTR [rsp+0x20],0x0
+    z = operand(0x20,0x0)
+    z = streamApi(3) // WriteFile
+    z = op(0x85c0) // test eax,eax
+    z = short(0x74,Sfailed()) // je
+    z = mark(Stransferred())
+    z = op(0x8b442450) // mov eax,DWORD PTR [rsp+0x50]
+    z = short(0xeb,Sfinish()) // jmp
+    z = mark(Sinvalid())
+    z = operand(0xb8,0xfffffffd) // mov eax,0xfffffffd
+    z = short(0xeb,Sfinish()) // jmp
+    z = mark(Soversized())
+    z = operand(0xb8,0xfffffffe) // mov eax,0xfffffffe
+    z = short(0xeb,Sfinish()) // jmp
+    z = mark(Sfailed())
+    z = operand(0xb8,0xffffffff) // mov eax,0xffffffff
+    z = mark(Sfinish())
+    z = op(0x8b4d18) // mov ecx,DWORD PTR [rbp+0x18]
+    z = op(0x89040e) // mov DWORD PTR [rsi+rcx*1],eax
+    z = operand(0x4c,0x40245c8b) // mov r11,QWORD PTR [rsp+0x40]
+    z = operand(0x4c,0x4824548b) // mov r10,QWORD PTR [rsp+0x48]
+    z = op(0x31c0) // xor eax,eax
+    z = op(0xc9) // leave
+    z = op(0xc21000) // ret 0x10
+    return z
+}
+
+// Records contain two zero-padded name words, length and i32 arity.
+// Both callers check the platform namespace and area32 types.
+fn service(p:i32) -> i32 {
+    const a = load32(p)
+    const b = load32(p+4)
+    const n = load32(p+8)
+    const args = load32(p+12)
+    let target = -1
+    if (n==4) & (args==0) & (a==0x65726f6d) & (b==0x0) { target = load32(Shost_more()) }
+    if (n==3) & (args==2) & (a==0x677261) & (b==0x0) { target = load32(Shost_arg()) }
+    if (n==4) & (args==2) & (a==0x6e65706f) & (b==0x0) { target = load32(Shost_open()) }
+    if (n==5) & (args==1) & (a==0x736f6c63) & (b==0x65) { target = load32(Shost_close()) }
+    if (n==8) & (args==3) & (a==0x64616572) & (b==0x656c6946) { target = load32(Shost_readFile()) }
+    if (n==4) & (args==2) & (a==0x64616572) & (b==0x0) { target = load32(Shost_read()) }
+    if (n==5) & (args==2) & (a==0x74697277) & (b==0x65) { target = load32(Shost_write()) }
+    if (n==5) & (args==2) & (a==0x6f727265) & (b==0x72) { target = load32(Shost_error()) }
+    return target
+}
+
+// Measure before writing. Object offsets stay relative to the first
+// guest byte, including the five-byte jump stub for each import.
+fn streamImage() -> i32 {
+    const table = load32(0)
+    const out = load32(4)
+    const cap = load32(8)
+    const count = load32(12)
+    const entry = load32(16)
+    const src = load32(20)
+    const bytes = load32(24)
+    let size = -1
+    store32(1184,0)
+    store32(1192,0)
+    store32(1200,0)
+    store32(1204,0)
+    store32(1208,0)
+    let z = streamCode()
+    const header = here()
+    if (count>=0) & (count<=bytes/5) & (entry>=count*5) & (entry<bytes) {
+        size = -15
+        if bytes<=cap-2048-header {
+            store32(Sguest_run(),header+entry)
+            store32(1200,0)
+            store32(1204,out+232)
+            z = streamCode()
+            const code = out+232+header
+            let i = 0
+            while i<bytes {
+                store8(code+i,load8(src+i))
+                i = i+1
+            }
+            i = 0
+            while i<count {
+                const target = service(table+16*i)
+                if (target<0) | (load8(code+5*i)!=0xe9) { store32(1208,1) }
+                store32(code+5*i+1,target-header-5*i-5)
+                i = i+1
+            }
+            size = -1
+            if !load32(1208) { size = finish(232+header+bytes,1) }
+        }
+    }
+    return size
+}
+
 export fn run(base:i32) -> i32 {
     let size = 0
     // -1 cannot name a LINK image (its prefix alone is 232 bytes).
@@ -1794,13 +2168,14 @@ export fn run(base:i32) -> i32 {
         if (n>0) & (out>=4096) & (out<=memsize()*65536-2048) {
             if n<=memsize()*65536-out-2048 { size = finish(232+n,1) }
         }
-    } else { if base<0 { size = finish(0-base,0) }
+    } else { if base==-2 { size = streamImage() }
+    else { if base<0 { size = finish(0-base,0) }
     else {
         store32(1200,0)
         store32(1204,base)
         store32(1208,0)
         size = driver()
         if load32(1208) { size = -1 }
-    } }
+    } } }
     return size
 }

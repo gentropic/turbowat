@@ -1,23 +1,90 @@
-// Keep the Wasm stream untouched. A native application additionally
-// needs an exported direct run(i32) -> i32 with no unresolved imports.
+// Only build carries a private binding table after the Wasm body.
+// compile always publishes canonical Wasm. run accepts numeric jobs only.
 import "FRONT" "run" fn compile(n:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "write" fn write(p:i32,b:i32) -> i32
 
+fn put(x:i32) -> i32 {
+    const p = load32(800)
+    let z = 0
+    if load32(804)>0 {
+        if load32(804)==2147483615 { store32(804,-6) }
+        else {
+            z = write(p,x&255)
+            store32(800,p+1)
+            store32(804,load32(804)+1)
+        }
+    }
+    return z
+}
+fn word(x:i32) -> i32 {
+    let z = put(x)
+    z = put(x>>8)
+    z = put(x>>16)
+    return put(x>>24)
+}
+
+fn spelling(p:i32,n:i32) -> i32 {
+    let x = 0
+    let i = 0
+    while (i<n) & (i<4) {
+        x = x | (write(0,p-load32(0)+i)<<(8*i))
+        i = i+1
+    }
+    return x
+}
+fn binding(i:i32) -> i32 {
+    const unit = get(i,36)
+    const p = get(i,44)
+    const n = get(i,48)
+    const first = get(i-1,120)
+    const end = get(i,120)
+    let valid = (get(i,32)==-1) & (get(i,40)==8) & (n>0) & (n<=8)
+    if valid {
+        valid = (spelling(unit,4)==0x74616c70) & (spelling(unit+4,4)==0x6d726f66)
+        let j = first
+        while j<end {
+            if get(get(j,124),64) { valid = 0 }
+            j = j+1
+        }
+        let z = word(spelling(p,n))
+        z = word(spelling(p+4,n-4))
+        z = word(n)
+        z = word(end-first)
+    }
+    return valid
+}
+
 export fn run(n:i32) -> i32 {
-    const size = compile(n)
+    const build = load32(12)==1
+    let size = compile(n)
+    const count = load32(1280)
     let entry = -1
-    if (size>0) & !load32(1280) & !load8(863) {
-        let i = 0
+    if (size>0) & (!count | build) & !load8(863) {
+        let i = count
         while i<load32(924) {
             if (get(i,32)==1) & (get(i,24)==3) & (get(i,28)==1) {
                 const p = get(i,20)-load32(0)
                 if (write(0,p)==114) & (write(0,p+1)==117) & (write(0,p+2)==110) {
-                    entry = i
+                    if !count | ((get(i,36)==0) & (get(i,120)-get(i-1,120)==1)) {
+                        if !count | !get(get(get(i-1,120),124),64) { entry = i }
+                    }
                 }
             }
             i = i+1
         }
+    }
+    if build & (entry>=0) {
+        store32(800,32+load32(844))
+        store32(804,size)
+        if (count!=0) & (load32(28)!=65536) { entry = -1 }
+        let i = 0
+        while (i<count) & (entry>=0) {
+            if !binding(i) { entry = -1 }
+            i = i+1
+        }
+        let z = word(count)
+        size = load32(804)
     }
     store32(12,entry)
     return size

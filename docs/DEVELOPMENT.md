@@ -4,6 +4,11 @@ Name work after the behavior it changes. Start with a small valid program,
 a diagnostic or trap case and an observable result. Keep each change
 reviewable. Update limits, design decisions and measurements with the code.
 
+A feature is complete on a supported host when the self-hosted tools can
+build and exercise it there. Test the installed tools with an empty PATH
+and compare with an independent implementation where practical. Keep
+cross-build prototypes and remaining dependencies explicit in the roadmap.
+
 Derive capacities from the target format, available storage or a caller's
 explicit budget. A starting buffer size is a tuning choice. Grow, stream
 or spill when it fills. Keep bootstrap workspace sizes out of application
@@ -358,8 +363,11 @@ machine. Keep `twc.exe` for rebuilding the tools.
   No temporary module or application is written. Only use trusted source.
   Code runs inside the driver with its process permissions.
 
-The first native driver handles one source file. For `build` and `run`,
-use wasm32 with no imports and a direct exported `run(i32) -> i32`.
+The native driver handles one wasm32 source with a direct exported
+`run(i32) -> i32`. In-memory `run` requires an import-free program.
+`build` also supports the [Windows stream services](TWBOX.md#try-it)
+used by TWBox. Windows TWMAKE can build that same unit with or without
+its cache. Other imports require explicit providers in a TWMAKE graph.
 Invalid application inputs return 72. In-memory execution requires
 permission to make code executable. Failure to do so returns 73.
 The same argument bounds, trap status and memory costs apply as for
@@ -441,9 +449,10 @@ A unit importing the [TWBox platform services](TWBOX.md#memory-and-interfaces)
 instead receives the Windows stream adapter. It requires `frames area32 auto`
 or equivalent area32 imports, two fixed memory pages and a direct
 `run(i32) -> i32`. The driver passes zero and exits with the return value.
-This path uses GNU ELF AS and LD at build time. The native Windows
-application needs only the system DLLs. The standalone compiler driver
-has not yet acquired these platform bindings.
+The Node CLI, native `tw.exe build` and Windows TWMAKE all use the
+[TurboWAT adapter](../compiler/backend/win64.tw). The native tools
+require only Windows. The all-target reference build separately assembles
+the Windows adapter with GNU ELF AS and LD for byte comparison.
 
 ~~~powershell
 node tools/twbox.js build/twbox --wasm

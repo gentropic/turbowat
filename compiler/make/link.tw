@@ -404,6 +404,10 @@ fn resolve(r:i32,p:i32,n:i32,sig:i32) -> i32 {
                             }
                         } else {
                             if (load32(got)!=0) | (load32(got+4)!=4) { z = fail(3) }
+                            // A stream entry must be exactly run(i32) -> i32.
+                            if (load32(1096)==1) & !load32(load32(1116)) & (load32(r+28)>0) {
+                                if (load32(got+12)!=1) | load32(got+16) | load32(got+20) { z = fail(3) }
+                            }
                         }
                     }
                     hit = load32(load32(r+40)+8*i+4)
@@ -415,6 +419,36 @@ fn resolve(r:i32,p:i32,n:i32,sig:i32) -> i32 {
     store32(1104,saved)
     if hit<0 { z = fail(3) }
     return hit
+}
+
+// The Windows driver advertises the single-unit platform adapter at
+// 1096. Explicit graph providers always take precedence.
+fn platform(p:i32,n:i32) -> i32 {
+    let valid = 0
+    if (load32(1096)==1) & (n==8) & !load32(load32(1116)) {
+        valid = (load32(p)==0x74616c70) & (load32(p+4)==0x6d726f66)
+    }
+    return valid
+}
+fn serviceEdge(r:i32,e:i32,p:i32,n:i32,sig:i32) -> i32 {
+    let z = 0
+    const args = load32(sig+12)
+    if (load32(r+16)!=2) | (load32(r+20)!=2) | (load32(r+24)!=65536) |
+       (n<1) | (n>8) | (load32(sig)!=1) | (load32(sig+4)!=4*args) |
+       (load32(sig+8)!=4) { z = fail(3) }
+    let i = 0
+    while (i<=args) & ok() {
+        if load32(sig+16+4*i) { z = fail(3) }
+        i = i+1
+    }
+    if ok() {
+        store32(e,0)
+        store32(e+4,0)
+        z = copy(e,p,n)
+        store32(e+8,n)
+        store32(e+12,args)
+    }
+    return z
 }
 
 fn edges(r:i32) -> i32 {
@@ -435,10 +469,12 @@ fn edges(r:i32) -> i32 {
         z = leb()
         if ok() {
             const dst = find(unit,len)
-            if !dst | (dst==r) { z = fail(3) }
+            const builtin = !dst & platform(unit,len)
+            if (!dst & !builtin) | (dst==r) { z = fail(3) }
             const sig = load32(load32(r+56)+4*i)
             const e = reserve(16)
-            if ok() {
+            if ok() & builtin { z = serviceEdge(r,e,fnName,n,sig) }
+            if ok() & !builtin {
                 store32(e,load32(dst+12))
                 store32(e+4,resolve(dst,fnName,n,sig))
                 if load32(sig) {
@@ -902,8 +938,10 @@ fn dependencies(r:i32) -> i32 {
             else {
                 const provider = find(p+2,sep-p-2)
                 const hit = providerKey(provider,sep+1,stop-sep-1)
+                const builtin = !provider & platform(p+2,sep-p-2)
+                if builtin { z = append(p,stop-p) }
                 if hit { z = append(hit,64) }
-                else {
+                if !hit & !builtin {
                     // Keep the failing caller and import for the diagnostic.
                     store32(1460,r)
                     store32(1464,p+2)

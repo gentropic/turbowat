@@ -14,7 +14,24 @@ node runtime/streams.js build/twbox/twbox.wasm echo "Hello from TurboWAT"
 node runtime/streams.js build/twbox/twbox.wasm wc -c README.md ROADMAP.md
 ```
 
-For the native builds, configure GNU ELF binutils as described in
+With a [current Windows kit](DEVELOPMENT.md#native-windows-driver),
+PowerShell can join the files in [source order](../src/twbox/sources.txt).
+Either native driver can then build the multicall executable with an
+empty PATH. The resulting program needs only the Windows system DLLs.
+
+~~~powershell
+.\tools\join-twbox.ps1 twbox.tw
+.\tw.exe build twbox.tw -o twbox.exe
+.\twmake.exe twbox.exe MAIN=twbox.tw
+.\twbox.exe echo Hello
+~~~
+
+These bindings apply to one compilation unit importing platform services.
+Explicit unit graphs still resolve their own imports. The native in-memory
+runner and import-free builds use the numeric interface. Use the multicall
+program for `true` and `false` exit statuses or the reference builds below.
+
+For the four-target reference build, configure GNU ELF binutils as described in
 [Development](DEVELOPMENT.md). The builder uses AS and LD to assemble
 the platform adapters. The applications themselves need no Node or libc.
 
@@ -129,7 +146,7 @@ must fit in the raw page and the host's command line. DOS has a much
 shorter PSP command tail. These commands use no scratch files.
 
 The [Wasm](../runtime/streams.js), [Linux](../runtime/streams64.s),
-[Windows](../runtime/streams-win64.s) and
+[Windows](../compiler/backend/win64.tw) and
 [DOS](../runtime/dos/streams86.s) adapters target two 64 KiB pages.
 The DOS executable also reserves a 4 KiB stack. Including the PSP and
 excluding its 32-byte MZ header, TWBOX.EXE reserves 156,672 bytes.
@@ -142,6 +159,9 @@ a 65,536-unit UTF-16 scratch buffer and 64 bytes of state. Its single
 owned file handle stays in native memory. The guest uses token zero.
 The executable imports only KERNEL32 and SHELL32. [WIN](../compiler/backend/win64.tw)
 packages the same x86-64 object used on Linux with a different host adapter.
+The [Windows assembly reference](../runtime/streams-win64.s) remains a
+byte-for-byte check. Linux and DOS stream images still require the Node
+cross-builder and GNU binutils for their adapters.
 
 ## Verification
 

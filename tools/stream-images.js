@@ -69,7 +69,7 @@ function object64(unit,tools,{names,run}) {
     const {code,offsets} = filter(tools.x64,unit.wasm,'-c');
     const jumps = names.map((name,i)=>[offsets[i],name]);
     const labels = ['image:', '.set guest_run,image+'+offsets[run.index]];
-    return {code,jumps,labels};
+    return {code,jumps,labels,entry:offsets[run.index]};
 }
 
 function windows({code,jumps,labels},tools) {
@@ -91,4 +91,30 @@ module.exports = function images(unit,tools) {
     return {dos,linux,windows:windows(obj,tools)};
 };
 
-module.exports.windows = (unit,tools)=>windows(object64(unit,tools,bindings(unit)),tools);
+// The CLI uses the same binding table and PE emitter as native TW and
+// TWMAKE. Keep the all-target builder above as an assembly oracle.
+module.exports.windows = (unit,tools)=>{
+    const {code,jumps,entry} = object64(unit,tools,bindings(unit));
+    const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(tools.win64)).exports;
+    const table = 4096, src = table+16*jumps.length, out = src+code.length;
+    let cap = 4096;
+    for (;;) {
+        if (out+cap>0x7fff0000) throw Error('Windows stream image too large');
+        if (out+cap>memory.buffer.byteLength)
+            memory.grow(Math.ceil((out+cap-memory.buffer.byteLength)/65536));
+        const bytes = Buffer.from(memory.buffer);
+        [table,out,cap,jumps.length,entry,src,code.length].forEach((x,i)=>bytes.writeUInt32LE(x,i*4));
+        jumps.forEach(([offset,name],i)=>{
+            if (offset!==5*i) throw Error('Invalid platform relocation');
+            const p = table+16*i;
+            bytes.write(name,p);
+            bytes.writeUInt32LE(name.length,p+8);
+            bytes.writeUInt32LE(unit.interface.imports[i].params.length,p+12);
+        });
+        code.copy(bytes,src);
+        const n = run(-2);
+        if (n===-15) { cap *= 2; continue; }
+        if (n<1536+code.length || n>cap) throw Error('Invalid Windows stream image');
+        return bytes.subarray(out,out+n);
+    }
+};

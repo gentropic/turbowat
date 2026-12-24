@@ -8,23 +8,24 @@ function source(command='twbox') {
     if (!all && !commands.includes(command)) throw Error('Unknown command '+command);
     const parts = ['frames area32 auto'];
     const include = name => parts.push(c.read('../src/'+name+'.tw').toString());
+    if (all) {
+        c.read('../src/twbox/sources.txt').toString().trim().split(/\r?\n/).forEach(include);
+        return Buffer.from(parts.join('\n')+'\n');
+    }
     if (!['true','false'].includes(command)) {
-        const files = all || ['cat','head','wc'].includes(command);
+        const files = ['cat','head','wc'].includes(command);
         if (files) include('libwat/files');
         include('libwat/io');
         include('libwat/args');
-        if (all || command==='head') include('libwat/match');
+        if (command==='head') include('libwat/match');
         include('libwat/streams');
         if (files) include('libwat/inputs');
-        if (all || command==='head') include('libwat/parse');
-        if (all || command==='wc') include('libwat/format');
+        if (command==='head') include('libwat/parse');
+        if (command==='wc') include('libwat/format');
     }
-    for (const name of all ? commands : [command]) include('twbox/'+name);
-    if (all) include('twbox/main');
-    else {
-        const entry = command==='true' ? 'succeed' : command==='false' ? 'fail' : command;
-        parts.push('export fn run(seed:i32)->i32 { return '+entry+'() }');
-    }
+    include('twbox/'+command);
+    const entry = command==='true' ? 'succeed' : command==='false' ? 'fail' : command;
+    parts.push('export fn run(seed:i32)->i32 { return '+entry+'() }');
     return Buffer.from(parts.join('\n')+'\n');
 }
 
