@@ -60,7 +60,7 @@ The Node and DOS compiler drivers default to 64-byte refills.
 The JS host holds the input and result in memory. Its process footprint
 does not measure the DOS working set.
 
-The DOS overlay image is 45,537 bytes on disk. Its 16,736-byte code slot
+The DOS overlay image is 46,600 bytes on disk. Its 17,568-byte code slot
 holds the resident pair plus the largest overlay. The binary requires
 matching gates and loader. Rebuild them together and measure both
 working storage and disk space. The compiler process budget excludes

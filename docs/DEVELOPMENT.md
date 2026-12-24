@@ -93,12 +93,12 @@ launches, warm compilation, peak process RSS and overlay traffic.
 node tw.js build
 node --test tests/compiler.test.js tests/memory.test.js
 node tools/bench.js
+node tw.js dos
 uv sync --locked
-uv run --locked python tools/dos.py
 uv run --locked python -m pytest -p no:faulthandler -q
 ~~~
 
-The first three commands require only Node. Benchmarks report medians of
+The first four commands require only Node. Benchmarks report medians of
 21 warmed in-process runs and byte counts. They exclude process startup
 and disk emulation. Record the machine and runtime when comparing changes.
 
@@ -112,12 +112,20 @@ against both explicit forms across 240 signatures and call patterns.
 
 The Node 8086 and DOS emit commands accept `-O0`, `-Os`, `-Oz` and `-O2`.
 
-For DOS use Python 3.11+, Unicorn and GNU ELF binutils supporting i386.
-Set AS, LD and NM to the tool paths when necessary. On zero-gravitas,
-load the local settings with `. ./build/zero-gravitas.ps1` in PowerShell.
-The DOS builder writes build/dos. The near linker reports calls and unit
-boundaries. Python partitions the image, assembles overlay gates and
-packages the loader. AWC and TWE use [paged records](design/STORAGE.md).
+Run `node tw.js dos` to cross-build in build/dos, or pass an output
+directory. Node runs the Wasm tools and forwards the near linker's
+unit and call events to [LOADER86](../compiler/backend/loader86.tw).
+TurboWAT partitions the overlay image, emits the host code and gates,
+patches calls and packages both MZ loaders. The command prints the
+overlay bounds and code slot as JSON. The [Python adapter](../tools/dos.py)
+keeps benchmarks and the emulator harness on the same production path.
+
+The full tests use Python 3.11+, Unicorn and GNU ELF binutils supporting
+i386 for [reference builds](../tests/dos_gnu.py). Set AS, LD and NM
+to the tool paths when necessary. On zero-gravitas, load the local
+settings with `. ./build/zero-gravitas.ps1` in PowerShell.
+
+AWC and TWE use [paged records](design/STORAGE.md).
 Redirect stdin from an ordinary file and keep the working directory
 writable. The storage notes include the full DOS stress test command.
 The tests emulate the loaders with guarded memory and DOS file services.
@@ -126,7 +134,7 @@ Compare status, result, traps and memory with Node and both native targets.
 [Native area32 linking](design/ABI.md#native-area32-linking) emits
 gates in TurboWAT for both targets. Pass `--gnu-reference` after
 `--typed` for the 8086 comparison or after `--x86-64` for System V.
-GNU tools remain necessary for these comparisons and the DOS overlays. Run
+GNU tools remain necessary for the independent reference comparisons. Run
 `uv run --locked python -m pytest -q -k "typed_near or native_area"`
 to compare the original Wasm graph with both native images in Unicorn.
 The test harness supplies separate page mappings and checks memory as

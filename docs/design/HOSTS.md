@@ -135,7 +135,7 @@ results justify changing it. Never cap program size to improve a benchmark.
 | [tw.js](../../tw.js) rebuilds from the seed on every invocation. [host.js](../../compiler/host.js) binds hooks, shares memory, pages records, patches output and validates Wasm. | Install the verified frontend once. Supply native file and record services. Compare output, diagnostics, short reads, failed writes and workspace reuse against the Wasm implementation. |
 | [interface.js](../../compiler/interface.js) serializes source metadata and verifies typed graphs. [link.js](../../compiler/link.js) executes independent Wasm instances. | Implement graph checks and interface reading and writing in TurboWAT. Retain source names and defaults for rebuilds, and preserve digest checks, nominal type comparison, calling forms and ordered results. Keep the Wasm engine as a reference. |
 | [Native link driver](../../tools/link.js) plans relocations. [APP86](../../compiler/backend/app86.tw) and [APP64](../../compiler/backend/app64.tw) emit the gates and apply call fixups. [assemble.js](../../tools/assemble.js) supplies GNU reference images for tests. | Move the 8086 plan writer and typed interface checks to the small host. Preserve byte comparisons and test results and memory against Wasm. |
-| [dos.py](../../tools/dos.py) partitions overlays, patches calls, assembles the loader and gates, reads symbols with nm and packages MZ files. | Generate the overlay map and gates from typed relocation records. Emit the loader and MZ header from maintained sources. Compare gate targets, segment sizes, disk behavior and recovery. |
+| [LOADER86](../../compiler/backend/loader86.tw) partitions overlays, patches calls and emits loaders and MZ headers. [dos.js](../../tools/dos.js) supplies host files. | Run the near linker and packager with disk-backed inputs on the small host. Keep the Python and GNU implementation as a test oracle. |
 | Tests and benchmarks use Node, Python, Unicorn and other host tools. | Keep independent oracles. A release build and a recovery drill must succeed with those tools absent. |
 
 The ordinary native emitters and the [DOS](../../compiler/backend/pack86.tw)
@@ -143,6 +143,35 @@ and [Linux](../../compiler/backend/pack64.tw) filter packagers already
 produce machine code in TurboWAT. Reuse them. There is no need to build a
 general assembler to replace a few families of gates. Copying preassembled
 blobs into a release would still leave their reconstruction unresolved.
+
+## DOS overlay cross-build
+
+`node tw.js dos` runs NEAR in the raw link mode. Node collects its
+numeric events and passes LOADER86 a little-endian header containing
+the tool selector (67 for AWC or 69 for TWE), raw byte length, unit
+count and call count. Unit starts, call offsets and raw code follow.
+All fields except the code bytes are 32-bit words. TWE has no map.
+The result gives the code reservation and EXE length in two words,
+then the complete EXE and BIN files. Use trusted compiler output.
+
+The first two units stay resident. Each subsequent unit has a file
+offset and length in a four-byte directory entry. AWC reserves the
+resident size plus the largest overlay, rounded to a paragraph.
+For every near call, including the initial call at offset 2, the
+packager computes the target with 16-bit IP wrap. Same-partition
+calls stay relative. Calls back into resident code get a displacement
+adjustment. Dense helpers that return through SI are copied once per
+target. A gate for a normal call loads the callee and restores the
+caller before returning to the instruction following that call.
+
+The first pass measures code and assigns labels. The second writes
+the loader, fixes displacements and installs the hook offsets. The
+DOS 2 process budget includes the PSP, loaded host, code reservation,
+data and stack. AWC consumes 23,168 bytes and TWE 22,144 bytes.
+The DOS 2 emulator also compiles LOADER86 to the same 8,253-byte Wasm
+module as Node and native Linux. The [reference build](../../tests/dos_gnu.py) checks all four files
+against the original assembly. The host still buffers the near image,
+map and result. A 48 KiB recovery drill needs a disk-backed build path.
 
 ## Linux x86-64 compiler
 
@@ -250,7 +279,7 @@ Ten failed bundle tests preserved the previous output. A separate
 cross-host relink checked the native-produced Wasm against the tracked
 checkpoints and produced the same ELF.
 
-All eight frontend units, twelve backend tools, 37 examples and one
+All eight frontend units, thirteen backend tools, 37 examples and one
 10,000-function case matched Node with both named output and stdout.
 Four errors matched by status and byte position. An output limit
 of 64 bytes failed during writing and preserved the previous file.
@@ -486,10 +515,10 @@ expressions, including shifts of one and 31.
    including the driver. Plan a Windows x64 adapter
    using PE, Windows file services and the Windows calling convention
    at OS boundaries. Keep the internal stack ABI private.
-2. **Own the DOS overlays.** Preserve GNU comparisons for the 8086
-   near gates, mixed graphs, callbacks, traps and crossed pages.
-   Port the DOS overlay patcher and loader to remove nm and the
-   remaining assembler jobs. Raw images require a host adapter.
+2. **Rebuild on DOS.** Preserve GNU comparisons for the 8086
+   near gates and overlay images. Provide disk-backed storage for
+   the near link map, resident code, gates and patches on DOS.
+   Raw images require a host adapter.
 3. **Reduce incremental build overhead.** Profile digest and file costs.
    Evaluate reusing a process while preserving fresh compiler state.
    Keep checking cached output against clean builds.

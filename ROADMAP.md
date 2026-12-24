@@ -63,7 +63,7 @@ while removing them and Python from required builds.
 - [ ] Provide an equivalent Windows x64 compiler adapter and compare its outputs with Linux.
 - [x] Emit [x86-64 application gates and standalone Linux ELF images](compiler/backend/app64.tw) and compare with GNU gates and Wasm.
 - [x] Emit [8086 graph gates](compiler/backend/app86.tw) and relocate near calls in TurboWAT. Compare the full images to GNU output and the results and memory to Wasm.
-- [ ] Emit DOS overlay calls and loader fixups without GNU binutils.
+- [x] [Emit DOS overlay calls and loader fixups](compiler/backend/loader86.tw) in TurboWAT and reproduce all four DOS files without Python or GNU binutils.
 - [x] Build a [local Linux application](docs/design/HOSTS.md#native-twmake-on-linux-x86-64) with native TWMAKE and shell builtins.
 - [x] Add [incremental Linux builds](docs/design/HOSTS.md#incremental-linux-builds), per-export source dependencies and digest-checked local manifests to TWMAKE.
 - [x] Batch verification in TWMAKE and reuse relocatable native objects across links.

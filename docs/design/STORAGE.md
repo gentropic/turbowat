@@ -3,7 +3,7 @@
 The compiler keeps counters, a rolling input window and a prefix buffer
 resident. The amount of program metadata follows the input. The same
 frontend runs with lazily allocated pages in [Node](../../compiler/host.js)
-and a disk cache in [DOS](../../runtime/dos/records.s).
+and a disk cache in [DOS](../../compiler/backend/loader86.tw).
 
 ## Record interface
 
@@ -302,8 +302,7 @@ emulator wall time. Physical hardware timing remains unknown.
 For a faster daily check the suite exercises both 8086 emitters with
 260 helpers, 130 individual local declarations and 100 arguments.
 A separate near-link test resolves a 1,800-character field and executes
-a call across compilation units. Run the full DOS comparison with GNU
-ELF binutils configured in PowerShell.
+a call across compilation units. Run the full DOS comparison in PowerShell.
 
 ~~~powershell
 $env:TURBOWAT_FULL_DOS = '1'

@@ -65,6 +65,7 @@ For the full toolchain with Node.js (tested with 24), run from the repository ro
 
 ~~~sh
 node tw.js build
+node tw.js dos
 node tw.js run examples/sum.tw 12
 node tw.js run examples/points.tw 0
 node tw.js run examples/frames.tw 5
@@ -117,6 +118,12 @@ Run `node examples/abi/link.js` to pass a scene and retrieve two coordinates.
 Run `node examples/direct/link.js` to compile and link two units with
 [generated interfaces](docs/design/ABI.md#generated-direct32-interfaces).
 The caller passes a `Pair` by value and prints 42.
+
+Use `node tw.js dos [directory]` to cross-build the DOS compiler and
+streaming emitter with Node alone. Keep AWC.EXE with AWC.BIN and
+TWE.EXE with TWE.BIN. The [DOS loader](compiler/backend/loader86.tw)
+emits the overlay gates, fixes calls and writes both MZ headers.
+See [DOS verification](docs/DEVELOPMENT.md#verification) for host requirements.
 
 Use `check FILE` for compilation without
 writing a file. `run` expects a closed module exporting `run(i32) -> i32`.

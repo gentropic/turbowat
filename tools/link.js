@@ -8,6 +8,10 @@ const plan = fs.readFileSync(0), width = Number(process.argv[3]);
 // whole graph before emission and feed the linker exactly those bytes.
 const elf = process.argv.includes('--elf64');
 const x64 = elf || process.argv.includes('--x86-64');
+// The DOS kit always links freshly built raw units. Collect the near
+// emitter's numeric events directly instead of reparsing diagnostics.
+const kit = process.argv.includes('--dos-kit');
+const starts = [], calls = [];
 let bridge;
 function checkedInputs() {
     const names = plan.toString('latin1').split(/\r?\n/);
@@ -53,7 +57,7 @@ function checkedInputs() {
     }
     return specs;
 }
-const checked = checkedInputs();
+const checked = kit ? undefined : checkedInputs();
 if (x64) return fs.writeFileSync(1,checked);
 const wasm = bind(fs.readFileSync(process.argv[2]),['refill','write']);
 const out = Buffer.alloc(Number(process.argv[4]==='--typed' ? 65535 : process.argv[4] || 65535));
@@ -101,7 +105,8 @@ function write(p,b) {
     }
     if (p<=-3) return records(p,b);
     if ((p===-1 || p===-2)) {
-        console.error(p,b-2912);
+        if (kit) (p===-2 ? starts : calls).push(b-2912);
+        else console.error(p,b-2912);
         return 0;
     }
     assert(p>=2912 && p<2912+out.length);
@@ -118,5 +123,12 @@ if (size<0) {
 } else {
     assert.equal(fd,undefined);
     const body = out.subarray(0,size);
+    if (kit) {
+        const map = Buffer.alloc(16+4*(starts.length+calls.length));
+        let p = 0;
+        for (const x of [67,size,starts.length,calls.length,...starts,...calls])
+            p = map.writeUInt32LE(x,p);
+        fs.writeFileSync(1,map);
+    }
     fs.writeFileSync(1,bridge ? bridge.finish(body,out.length) : body);
 }

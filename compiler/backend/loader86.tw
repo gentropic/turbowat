@@ -1,0 +1,908 @@
+// AWC and TWE DOS hosts. Measure and assign labels, then emit using
+// final CS offsets. Labels are private workspace words, never files.
+// Memory 0..11 is the filter ABI, 16..60 holds state, 64..511 labels.
+memory 2 65536
+
+fn fail(code:i32) -> i32 {
+    if !load32(16) { store32(16,code) }
+    return 0
+}
+fn ok() -> i32 { return !load32(16) }
+fn pos() -> i32 { return load32(20) }
+fn final() -> i32 { return load32(24) }
+fn capacity() -> i32 { return load32(28) }
+fn resident() -> i32 { return load32(32) }
+fn size() -> i32 { return load32(36) }
+fn mark(label:i32) -> i32 {
+    let z = 0
+    if final() & (load32(label)!=pos()) { z = fail(3) }
+    store32(label,pos())
+    return z
+}
+fn put(p:i32,x:i32) -> i32 {
+    store8(p,x)
+    store8(p+1,x>>8)
+    return 0
+}
+fn get(p:i32) -> i32 { return load8(p)+256*load8(p+1) }
+fn b(x:i32) -> i32 {
+    const p = pos()
+    let z = 0
+    if p>=65536 { z = fail(2) }
+    else {
+        if final() & ok() { store8(load32(4)+40+p,x) }
+        store32(20,p+1)
+    }
+    return z
+}
+// Instruction bytes in reading order, immediate words little endian.
+fn op(x:i32) -> i32 {
+    let z = 0
+    if x&0xff000000 { z = b(x>>24) }
+    if x&0xffff0000 { z = b(x>>16) }
+    if x&0xffffff00 { z = b(x>>8) }
+    return b(x)
+}
+fn word(x:i32) -> i32 {
+    let z = b(x)
+    return b(x>>8)
+}
+fn imm(code:i32,x:i32) -> i32 {
+    let z = op(code)
+    return word(x)
+}
+fn setWord(addr:i32,x:i32) -> i32 {
+    let z = imm(0xc706,addr)
+    return word(x)
+}
+fn rel(code:i32,target:i32) -> i32 {
+    let z = b(code)
+    return word(target-pos()-2)
+}
+fn call(label:i32) -> i32 { return rel(0xe8,load32(label)) }
+fn jump(label:i32) -> i32 { return rel(0xe9,load32(label)) }
+fn short(code:i32,label:i32) -> i32 {
+    const d = load32(label)-pos()-2
+    let z = 0
+    if final() & ((d< -128) | (d>127)) { z = fail(3) }
+    z = b(code)
+    return b(d)
+}
+fn distant(code:i32,label:i32) -> i32 {
+    let z = b(code^1)
+    z = b(3)
+    return jump(label)
+}
+fn align() -> i32 {
+    let z = 0
+    while ((pos()&15)!=0) & ok() { z = b(0) }
+    return z
+}
+
+fn LRaw() -> i32 { return 64 }
+fn LFilename() -> i32 { return 68 }
+fn LBadLoad() -> i32 { return 72 }
+fn LImage() -> i32 { return 76 }
+fn LRead() -> i32 { return 80 }
+fn LMore() -> i32 { return 84 }
+fn LComplete() -> i32 { return 88 }
+fn LRefill() -> i32 { return 92 }
+fn LWrite() -> i32 { return 96 }
+fn LLoaded() -> i32 { return 100 }
+fn LDos2() -> i32 { return 104 }
+fn LOpened() -> i32 { return 108 }
+fn LRemove() -> i32 { return 112 }
+fn LFailed() -> i32 { return 116 }
+fn LSeek() -> i32 { return 120 }
+fn LSuccess() -> i32 { return 124 }
+fn LDone() -> i32 { return 128 }
+fn LFlush() -> i32 { return 132 }
+fn LSend() -> i32 { return 136 }
+fn LCopy() -> i32 { return 140 }
+fn LBody() -> i32 { return 144 }
+fn LFull() -> i32 { return 148 }
+fn LCopied() -> i32 { return 152 }
+fn LChunk() -> i32 { return 156 }
+fn LBadExit() -> i32 { return 160 }
+fn LErase() -> i32 { return 164 }
+fn LCleaned() -> i32 { return 168 }
+fn LSeek32() -> i32 { return 172 }
+fn LSent() -> i32 { return 176 }
+fn LRecord() -> i32 { return 180 }
+fn LStream() -> i32 { return 184 }
+fn LSource() -> i32 { return 188 }
+fn LBadWrite() -> i32 { return 192 }
+fn LEarlier() -> i32 { return 196 }
+fn LAccepted() -> i32 { return 200 }
+fn LPrefix() -> i32 { return 204 }
+fn LCell() -> i32 { return 208 }
+fn LBadRecord() -> i32 { return 212 }
+fn LLocate() -> i32 { return 216 }
+fn LDisk() -> i32 { return 220 }
+fn LAccess() -> i32 { return 224 }
+fn LReplace() -> i32 { return 228 }
+fn LReady() -> i32 { return 232 }
+fn LSwitch() -> i32 { return 236 }
+fn LReadCell() -> i32 { return 240 }
+fn LStored() -> i32 { return 244 }
+fn LRow() -> i32 { return 248 }
+fn LClean() -> i32 { return 252 }
+fn LReadRow() -> i32 { return 256 }
+fn LEmpty() -> i32 { return 260 }
+fn LLoad() -> i32 { return 264 }
+fn LLoadError() -> i32 { return 268 }
+fn LReadError() -> i32 { return 272 }
+fn LUnits() -> i32 { return 276 }
+
+// Verify the two hooks before replacing their prologues. Preserve
+// the subtraction helper in the first stub.
+fn startup(paged:i32) -> i32 {
+    const raw = load32(LRaw())
+    let z = op(0xfc0e1f) // cld, DS = CS
+    z = imm(0xba,load32(LFilename()))
+    z = imm(0xb8,0x3d00)
+    z = op(0xcd21)
+    z = short(0x72,LBadLoad())
+    z = op(0x89c3)
+    z = imm(0xba,raw)
+    if paged {
+        z = imm(0x891e,load32(LImage()))
+        z = imm(0xb9,resident())
+        z = call(LRead())
+        z = short(0x72,LBadLoad())
+    } else {
+        z = imm(0xb9,capacity())
+        z = mark(LMore())
+        z = op(0x51b43f)
+        z = op(0xcd2159)
+        z = short(0x72,LBadLoad())
+        z = op(0x09c0)
+        z = short(0x74,LComplete())
+        z = op(0x01c229c1)
+        z = short(0x75,LMore())
+        z = short(0xeb,LBadLoad())
+        z = mark(LComplete())
+        z = imm(0x81ea,raw)
+        z = op(0x83fa46)
+        z = short(0x72,LBadLoad())
+        z = op(0xb43ecd21)
+        z = short(0x72,LBadLoad())
+    }
+    z = imm(0x813e,raw+6)
+    z = word(0x8955)
+    z = short(0x75,LBadLoad())
+    z = imm(0x813e,raw+45)
+    z = word(0x8955)
+    z = short(0x75,LBadLoad())
+    z = imm(0x833e,raw+43)
+    z = b(4)
+    z = short(0x75,LBadLoad())
+    z = imm(0x833e,raw+67)
+    z = b(8)
+    z = short(0x75,LBadLoad())
+    z = imm(0xc606,raw+6)
+    z = b(0xe9)
+    z = setWord(raw+7,load32(LRefill())-raw-9)
+    z = imm(0xc606,raw+45)
+    z = b(0xe9)
+    z = setWord(raw+46,load32(LWrite())-raw-48)
+    z = short(0xeb,LLoaded())
+    z = mark(LBadLoad())
+    z = op(0xb8fe4c)
+    z = op(0xcd21)
+    z = mark(LFilename())
+    if paged { z = op(0x415743) } // AWC
+    else { z = op(0x413a5c) z = op(0x545745) } // A:\TWE
+    z = op(0x2e42494e)
+    z = b(0)
+    return mark(LLoaded())
+}
+
+// The AWC body spool shares a file with record pages. TWE writes
+// directly to stdout. Both own their scratch file until cleanup.
+fn workspace(paged:i32,base:i32,block:i32,h:i32) -> i32 {
+    let z = op(0x8cc8)
+    z = imm(0x05,(load32(LRaw())+capacity())>>4)
+    z = op(0x8ed88ec0)
+    z = op(0x31ff31c0)
+    z = imm(0xb9,(h+32+block)>>1)
+    z = op(0xf3ab)
+    z = imm(0xb8,0x7000)
+    z = op(0x8ec0)
+    z = setWord(0,base)
+    if paged {
+        z = setWord(4,32)
+        z = setWord(8,-33)
+        z = setWord(10,0x7fff)
+        z = setWord(1296,block)
+    } else {
+        z = setWord(4,h)
+        z = setWord(8,-1)
+        z = setWord(1216,block)
+    }
+    z = setWord(h,1)
+    if !paged {
+        z = setWord(14,0x4f54)
+        z = setWord(36,0x2d03)
+        z = setWord(38,0x7a4f) // -Oz
+    }
+    // DOS 3+ create-new. DOS 2 uses a newly created directory.
+    z = setWord(h+13,0x5754)
+    z = setWord(h+15,0x3831)
+    z = setWord(h+17,0x242e)
+    z = setWord(h+19,0x2424)
+    z = imm(0xb8,0x3000)
+    z = op(0xcd213c02)
+    z = short(0x72,LBadLoad())
+    z = short(0x74,LDos2())
+    z = imm(0xba,h+13)
+    z = op(0x31c9b45b)
+    z = op(0xcd21)
+    if paged { z = short(0x72,LBadLoad()) }
+    else { z = distant(0x72,LBadLoad()) }
+    z = short(0xeb,LOpened())
+    z = mark(LDos2())
+    z = setWord(h+8,0x5754)
+    z = setWord(h+10,0x3831)
+    z = imm(0xba,h+8)
+    z = op(0xb439cd21)
+    z = distant(0x72,LBadLoad())
+    z = imm(0xc606,h+12)
+    z = b(92)
+    z = imm(0xba,h+8)
+    z = op(0x31c9b43c)
+    z = op(0xcd21)
+    z = short(0x73,LOpened())
+    z = op(0xb0fe50)
+    if paged { z = jump(LRemove()) }
+    else { z = short(0xeb,LRemove()) }
+    z = mark(LOpened())
+    z = imm(0xa3,h+30)
+    if paged { z = imm(0xa3,h) }
+    return z
+}
+
+fn invoke(paged:i32,h:i32) -> i32 {
+    // Size stdin, rewind it, call the loaded program with DX:AX.
+    let z = op(0x31db31c9)
+    z = op(0x31d2)
+    z = imm(0xb8,0x4202)
+    z = op(0xcd21)
+    if paged { z = distant(0x72,LFailed()) }
+    else { z = short(0x72,LFailed()) }
+    z = op(0x525031d2)
+    z = call(LSeek())
+    z = op(0x585a)
+    z = call(LRaw())
+    if paged {
+        z = imm(0xf7c2,0x8000)
+        z = short(0x74,LSuccess())
+        z = op(0xf7d8)
+        z = short(0xeb,LDone())
+        z = mark(LSuccess())
+        z = b(0x52)
+    } else {
+        z = op(0x09d2)
+        z = short(0x75,LFailed())
+    }
+    z = b(0x50)
+    z = call(LFlush())
+    z = b(0x59)
+    if paged { z = b(0x5a) }
+    z = imm(0x2b0e,h+2)
+    if paged {
+        // Remove body and already flushed prefix from the final size.
+        z = imm(0x1b16,h+28)
+        z = imm(0x2b0e,h+22)
+        z = imm(0x1b16,h+24)
+        z = short(0x75,LFailed())
+        z = imm(0x81f9,928)
+        z = short(0x77,LFailed())
+        z = imm(0x81f9,2574)
+        z = short(0x77,LFailed())
+        z = imm(0xba,32)
+        z = imm(0xbb,1)
+        z = call(LSend())
+        z = op(0x31f631ff)
+        z = mark(LCopy())
+        z = imm(0x8b1e,h)
+        z = op(0x89f989f2)
+        z = call(LBody())
+        z = imm(0x8b0e,h+2)
+        z = imm(0xa1,h+28)
+        z = op(0x29f119f8)
+        z = short(0x72,LFailed())
+        z = op(0x09c0)
+        z = short(0x75,LFull())
+        z = short(0xe3,LCopied())
+        z = op(0x83f940)
+        z = short(0x76,LChunk())
+        z = mark(LFull())
+        z = imm(0xb9,64)
+        z = mark(LChunk())
+        z = imm(0xba,h+32)
+        z = b(0x51)
+        z = call(LRead())
+        z = b(0x59)
+        z = short(0x72,LFailed())
+        z = op(0x01ce83d7)
+        z = b(0)
+        z = imm(0xba,h+32)
+        z = imm(0xbb,1)
+        z = call(LSend())
+        z = short(0xeb,LCopy())
+        z = mark(LCopied())
+        z = op(0x31c0)
+    }
+    z = short(0x75,LFailed())
+    z = op(0x30c0)
+    z = short(0xeb,LDone())
+    z = mark(LFailed())
+    z = op(0xb0ff)
+    z = mark(LDone())
+    // Release only scratch resources this run created.
+    z = b(0x50)
+    z = imm(0x8b1e,h+30)
+    z = op(0xb43ecd21)
+    z = short(0x72,LBadExit())
+    z = imm(0xba,h+13)
+    z = imm(0x803e,h+12)
+    z = b(0)
+    z = short(0x74,LErase())
+    z = imm(0xba,h+8)
+    z = mark(LErase())
+    z = op(0xb441cd21)
+    z = short(0x72,LBadExit())
+    z = imm(0x803e,h+12)
+    z = b(0)
+    z = short(0x74,LCleaned())
+    z = mark(LRemove())
+    z = imm(0xc606,h+12)
+    z = b(0)
+    z = imm(0xba,h+8)
+    z = op(0xb43acd21)
+    z = short(0x72,LBadExit())
+    z = mark(LCleaned())
+    z = op(0x58b44c)
+    z = op(0xcd21)
+    z = mark(LBadExit())
+    z = op(0xb8ff4c)
+    return op(0xcd21)
+}
+
+// For a paged stream, logical offset n maps to 2*(n & -128)+(n&127).
+fn io(paged:i32,h:i32,base:i32,block:i32) -> i32 {
+    let z = mark(LSeek())
+    z = op(0x31c9)
+    if paged {
+        z = op(0x09db)
+        z = short(0x74,LSeek32())
+        z = mark(LBody())
+        z = op(0x88d0247f)
+        z = op(0xd1e2d1d1)
+        z = imm(0xf7c1,0x8000)
+        z = short(0x75,LFailed())
+        z = op(0x88c2)
+    }
+    z = mark(LSeek32())
+    z = imm(0xb8,0x4200)
+    z = op(0xcd21)
+    z = short(0x72,LFailed())
+    z = b(0xc3)
+    // Retry short writes. Never issue AH=40h with a zero count.
+    z = mark(LSend())
+    z = short(0xe3,LSent())
+    z = op(0xb440cd21)
+    z = short(0x72,LFailed())
+    z = op(0x09c0)
+    z = short(0x74,LFailed())
+    z = op(0x01c229c1)
+    z = short(0x75,LSend())
+    z = mark(LSent())
+    z = b(0xc3)
+    z = mark(LFlush())
+    z = imm(0x8b1e,h)
+    if paged {
+        z = imm(0x8b16,h+2)
+        z = imm(0x8b0e,h+28)
+        z = call(LBody())
+    }
+    z = imm(0xba,h+32)
+    z = imm(0x8b0e,h+4)
+    z = imm(0x010e,h+2)
+    if paged {
+        z = imm(0x8316,h+28)
+        z = b(0)
+    }
+    z = setWord(h+4,0)
+    z = short(0xeb,LSend())
+    z = mark(LRefill())
+    z = op(0x5589e5)
+    z = op(0x8b4e04)
+    z = imm(0xba,base)
+    z = op(0x31db)
+    z = op(0xb43fcd21)
+    z = distant(0x72,LFailed())
+    z = op(0x31d25d)
+    z = op(0xc20400)
+
+    // Negative selectors address records. Zero rereads source bytes.
+    z = mark(LWrite())
+    z = op(0x5589e5)
+    z = op(0x8b5e08)
+    z = op(0x837e0aff)
+    z = short(0x74,LRecord())
+    z = op(0x09db)
+    z = short(0x75,LStream())
+    z = op(0x837e0a00)
+    z = distant(0x74,LSource())
+    z = mark(LStream())
+    if paged {
+        z = op(0x8b560a)
+        z = op(0x83eb20)
+        z = op(0x83da00)
+        z = short(0x72,LBadWrite())
+    } else { z = imm(0x81eb,h) }
+    z = op(0x8a4604)
+    z = imm(0x2b1e,h+2)
+    if paged { z = imm(0x1b16,h+28) }
+    z = short(0x72,LEarlier())
+    if paged { z = short(0x75,LBadWrite()) }
+    z = imm(0x3b1e,h+4)
+    z = short(0x77,LBadWrite())
+    z = imm(0x8887,h+32)
+    z = short(0x72,LAccepted())
+    z = imm(0xff06,h+4)
+    if paged {
+        z = imm(0x833e,h+4)
+        z = b(block)
+    } else {
+        z = imm(0x813e,h+4)
+        z = word(block)
+    }
+    z = short(0x72,LAccepted())
+    z = call(LFlush())
+    z = short(0xeb,LAccepted())
+    // A patch before the buffered tail needs a seek in each direction.
+    z = mark(LEarlier())
+    z = imm(0xa2,h+6)
+    z = imm(0x031e,h+2)
+    if paged {
+        z = imm(0x1316,h+28)
+        z = op(0x89d1)
+    }
+    z = op(0x89da)
+    z = imm(0x8b1e,h)
+    if paged { z = call(LBody()) }
+    else { z = call(LSeek()) }
+    z = imm(0xba,h+6)
+    z = imm(0xb9,1)
+    z = call(LSend())
+    z = imm(0x8b16,h+2)
+    if paged {
+        z = imm(0x8b0e,h+28)
+        z = call(LBody())
+    } else { z = call(LSeek()) }
+    z = mark(LAccepted())
+    z = op(0x31c0995d)
+    z = op(0xc20800)
+    z = mark(LBadWrite())
+    return jump(LFailed())
+}
+
+// Word columns use even selectors for reads and odd ones for writes.
+// Two hot rows stay resident. All later rows share one dirty cache.
+fn records(h:i32,row:i32,hot:i32,cache:i32,out:i32,base:i32) -> i32 {
+    let z = mark(LRecord())
+    z = op(0xf7db)
+    z = op(0x83fb01)
+    z = distant(0x74,LPrefix())
+    z = op(0x8b4604)
+    z = op(0x8b5606)
+    z = op(0x83fb02)
+    z = short(0x75,LCell())
+    z = imm(0xa3,row+4)
+    z = imm(0x8916,row+6)
+    z = short(0xeb,LAccepted())
+    z = mark(LCell())
+    z = op(0x83eb04)
+    z = op(0x83fb7d)
+    z = short(0x77,LBadRecord())
+    z = op(0xf6c301)
+    z = short(0x74,LLocate())
+    z = imm(0xa1,row+4)
+    z = imm(0x8b16,row+6)
+    z = mark(LLocate())
+    z = imm(0x81fa,128)
+    z = short(0x73,LBadRecord())
+    z = op(0x09d2)
+    z = short(0x75,LDisk())
+    z = op(0x83f802)
+    z = short(0x73,LDisk())
+    z = op(0xb107d3e0)
+    z = op(0x01c3)
+    z = imm(0x81c3,hot)
+    z = short(0xeb,LAccess())
+    z = mark(LDisk())
+    z = imm(0x3b06,row)
+    z = short(0x75,LReplace())
+    z = imm(0x3b16,row+2)
+    z = short(0x74,LReady())
+    z = mark(LReplace())
+    z = call(LSwitch())
+    z = mark(LReady())
+    z = imm(0x81c3,cache)
+    z = mark(LAccess())
+    z = op(0xf6c301)
+    z = short(0x74,LReadCell())
+    z = op(0x8b4604)
+    z = op(0x8b5606)
+    z = op(0x8947ff)
+    z = op(0x895701)
+    z = imm(0x81fb,cache)
+    z = short(0x72,LStored())
+    z = imm(0xc606,h+26)
+    z = b(1)
+    z = mark(LStored())
+    z = jump(LAccepted())
+    z = mark(LReadCell())
+    z = op(0x8b07)
+    z = op(0x8b5702)
+    z = op(0x5dc20800)
+    z = mark(LBadRecord())
+    z = jump(LFailed())
+    z = mark(LPrefix())
+    z = op(0x8b4e04)
+    z = imm(0x81f9,928)
+    z = short(0x77,LBadRecord())
+    z = imm(0x010e,h+22)
+    z = imm(0x8316,h+24)
+    z = b(0)
+    z = imm(0xba,out)
+    z = imm(0xbb,1)
+    z = call(LSend())
+    z = jump(LAccepted())
+
+    // Each file page pairs 128 body bytes with one record.
+    z = mark(LRow())
+    z = imm(0x8b16,row)
+    z = imm(0x8b0e,row+2)
+    z = op(0x83ea02)
+    z = op(0x83d900)
+    z = op(0x88cd88f1)
+    z = op(0x88d6b280)
+    z = jump(LSeek32())
+    z = mark(LSwitch())
+    z = op(0x535250)
+    z = imm(0x8b1e,h+30)
+    z = imm(0x803e,h+26)
+    z = b(0)
+    z = short(0x74,LClean())
+    z = call(LRow())
+    z = imm(0xba,cache)
+    z = imm(0xb9,128)
+    z = call(LSend())
+    z = imm(0xc606,h+26)
+    z = b(0)
+    z = mark(LClean())
+    z = imm(0x8f06,row)
+    z = imm(0x8f06,row+2)
+    z = call(LRow())
+    z = imm(0xba,cache)
+    z = imm(0xb9,128)
+    z = mark(LReadRow())
+    z = op(0xb43fcd21)
+    z = short(0x72,LBadRecord())
+    z = op(0x09c0)
+    z = short(0x74,LEmpty())
+    z = op(0x01c229c1)
+    z = short(0x75,LReadRow())
+    z = op(0x5bc3)
+    z = mark(LEmpty())
+    z = op(0x89d3c607)
+    z = b(0)
+    z = b(0x42)
+    z = short(0xe2,LEmpty())
+    z = op(0x5bc3)
+
+    // Restore the sequential input cursor after the random byte read.
+    z = mark(LSource())
+    z = op(0x31db)
+    z = op(0x8b5604)
+    z = op(0x8b4e06)
+    z = call(LSeek32())
+    z = imm(0xba,h+6)
+    z = imm(0xb9,1)
+    z = op(0xb43fcd21)
+    z = distant(0x72,LBadRecord())
+    z = op(0x83f801)
+    z = distant(0x75,LBadRecord())
+    z = imm(0x8b16,1304)
+    z = imm(0x8b0e,1306)
+    z = imm(0x81ea,base)
+    z = op(0x83d900)
+    z = call(LSeek32())
+    z = op(0x31c0)
+    z = imm(0xa0,h+6)
+    z = op(0x995dc208)
+    return b(0)
+}
+
+// Overlay service. Preserve DX:AX and DS across the seek and exact read.
+fn loader() -> i32 {
+    let z = mark(LImage())
+    z = word(0)
+    z = mark(LLoad())
+    z = op(0x50521e)
+    z = op(0x0e1f)
+    z = imm(0x8b1e,load32(LImage()))
+    z = op(0x8b1431c9)
+    z = imm(0xb8,0x4200)
+    z = op(0xcd21)
+    z = short(0x72,LLoadError())
+    z = op(0x8b4c02)
+    z = imm(0xba,load32(LRaw())+resident())
+    z = call(LRead())
+    z = short(0x72,LLoadError())
+    z = op(0x1f5a58c3)
+    z = mark(LLoadError())
+    z = b(0x1f)
+    z = jump(LFailed())
+    z = mark(LRead())
+    z = op(0xb43fcd21)
+    z = short(0x72,LReadError())
+    z = op(0x09c0)
+    z = short(0x74,LReadError())
+    z = op(0x01c229c1)
+    z = short(0x75,LRead())
+    z = b(0xc3)
+    z = mark(LReadError())
+    return op(0xf9c3)
+}
+
+// Index zero combines STREAM and LEX. The remaining file offsets
+// are both the partition boundaries and the loader's seek targets.
+fn count() -> i32 { return load32(load32(0)+8)-1 }
+fn start(i:i32) -> i32 {
+    let p = 0
+    if i {
+        if i==count() { p = size() }
+        else { p = load32(load32(0)+20+4*i) }
+    }
+    return p
+}
+fn owner(p:i32) -> i32 {
+    let lo = 0
+    let hi = count()
+    while hi-lo>1 {
+        const mid = (lo+hi)>>1
+        if start(mid)>p { hi = mid }
+        else { lo = mid }
+    }
+    return lo
+}
+fn local(p:i32,i:i32) -> i32 {
+    let offset = p
+    if i { offset = p-start(i)+resident() }
+    return offset
+}
+
+// Dense helpers return through SI. Copy each distinct body once next
+// to the gates. Scratch grows by one pair of words per unique helper.
+fn helper(raw:i32,t:i32,limit:i32) -> i32 {
+    let p = load32(40)
+    const end = load32(44)
+    let addr = 0
+    let z = 0
+    while p<end {
+        if load32(p)==t { addr = load32(p+4) }
+        p = p+8
+    }
+    if !addr {
+        const n = load8(raw+t-1)
+        if (n<3) | (n>limit-t) | (load8(raw+t-2)!=0xeb) { z = fail(1) }
+        if ok() {
+            if get(raw+t+n-2)!=0xe6ff { z = fail(1) }
+        }
+        if end>memsize()*65536-8 {
+            if memgrow(1)== -1 { z = fail(2) }
+        }
+        if ok() {
+            addr = pos()
+            store32(end,t)
+            store32(end+4,addr)
+            store32(44,end+8)
+            let i = 0
+            while i<n {
+                z = b(load8(raw+t+i))
+                i = i+1
+            }
+        }
+    }
+    return addr
+}
+
+fn select(i:i32) -> i32 {
+    let z = imm(0xbe,load32(LUnits())+4*(i-1))
+    return call(LLoad())
+}
+fn relocate(raw:i32,site:i32) -> i32 {
+    const t = (site+3+get(raw+site+1)) & 65535
+    const caller = owner(site)
+    const callee = owner(t)
+    const slot = local(site,caller)
+    const target = local(t,callee)
+    const origin = load32(LRaw())
+    let addr = origin+target
+    let z = 0
+    if (load8(raw+site)!=0xe8) | (t>=size()) | (site+3>start(caller+1)) { z = fail(1) }
+    if (caller!=callee) & ok() {
+        if callee {
+            if load8(raw+t)==0x5e {
+                addr = helper(raw,t,start(callee+1))
+            } else {
+                if t+3>start(callee+1) { z = fail(1) }
+                else {
+                    if (get(raw+t)!=0x8955) | (load8(raw+t+2)!=0xe5) { z = fail(1) }
+                }
+                // Discard the near return IP before calling a callee
+                // that pops its arguments. Reload the suspended caller.
+                addr = pos()
+                z = b(0x5e)
+                z = select(callee)
+                z = rel(0xe8,origin+target)
+                if caller { z = select(caller) }
+                z = rel(0xe9,origin+slot+3)
+            }
+        }
+        if final() & ok() { z = put(load32(4)+40+origin+site+1,addr-origin-slot-3) }
+    }
+    return z
+}
+
+fn overlays(raw:i32,calls:i32) -> i32 {
+    let z = loader()
+    z = mark(LUnits())
+    let i = 1
+    while (i<count()) & ok() {
+        z = word(start(i))
+        z = word(start(i+1)-start(i))
+        i = i+1
+    }
+    store32(44,load32(40))
+    // The entry call is synthesized by NEAR before the first event.
+    z = relocate(raw,2)
+    let p = calls
+    let next = 6
+    while (p<raw) & ok() {
+        const site = load32(p)
+        if (site<next) | (site>size()-3) { z = fail(1) }
+        else { z = relocate(raw,site) }
+        next = site+3
+        p = p+4
+    }
+    return z
+}
+
+fn host(paged:i32,raw:i32,calls:i32) -> i32 {
+    store32(20,0)
+    let base = 1232
+    let block = 512
+    if paged {
+        base = 1472
+        block = 64
+    }
+    const h = base+block
+    let z = startup(paged)
+    z = workspace(paged,base,block,h)
+    z = invoke(paged,h)
+    z = io(paged,h,base,block)
+    if paged { z = records(h,1216,960,1312,32,base) }
+    else { z = records(h,200,256,512,h,base) }
+    z = align()
+    if paged & ok() {
+        z = overlays(raw,calls)
+        z = align()
+    }
+    return mark(LRaw())
+}
+
+fn header(out:i32,exe:i32,data:i32) -> i32 {
+    const stack = 1024
+    const reserve = (data+capacity()+stack)>>4
+    store32(out,capacity())
+    store32(out+4,exe)
+    const p = out+8
+    let z = put(p,0x5a4d)
+    z = put(p+2,exe&511)
+    store32(p+4,(exe+511)>>9)
+    z = put(p+8,2)
+    z = put(p+10,reserve)
+    z = put(p+12,reserve)
+    z = put(p+14,(exe-32+data+capacity())>>4)
+    store32(p+16,stack)
+    store32(p+20,0)
+    store32(p+24,28)
+    store32(p+28,0)
+    return z
+}
+
+// Input: tool byte as i32 ('C' or 'E'), raw size, unit and call
+// counts, ordered unit and call offsets (all i32), then raw bytes.
+// Output: code slot, MZ size (both i32), MZ file, relocated BIN.
+fn pack(src:i32,n:i32,out:i32) -> i32 {
+    const mode = load32(src)
+    const paged = mode==67
+    const units = load32(src+8)
+    const sites = load32(src+12)
+    store32(36,load32(src+4))
+    let z = 0
+    if (size()<70) | (size()>65535) | (units<0) | (units>size()) |
+       (sites<0) | (sites>size()) | (16+4*(units+sites)+size()!=n) { z = fail(1) }
+    const calls = src+16+4*units
+    const raw = calls+4*sites
+    let data = 2288
+    store32(28,(size()+16)& -16)
+    if paged & ok() {
+        data = 1632
+        if units<3 { z = fail(1) }
+        else {
+            if (load32(src+16)!=6) | (load32(src+20)<=6) |
+               (load32(src+20)>=start(1)) | (start(1)<70) { z = fail(1) }
+            store32(32,start(1))
+            let i = 1
+            let largest = 0
+            while (i<count()) & ok() {
+                const a = start(i)
+                const limit = start(i+1)
+                if (a<0) | (limit>size()) | (limit<=a) { z = fail(1) }
+                if limit-a>largest { largest = limit-a }
+                i = i+1
+            }
+            store32(28,(resident()+largest+15)& -16)
+        }
+    } else {
+        if (mode!=69) | units | sites { z = fail(1) }
+    }
+    if ok() {
+        store32(24,0)
+        z = host(paged,raw,calls)
+    }
+    const exe = 32+pos()
+    const total = 8+exe+size()
+    if ok() {
+        // Include PSP, loaded host, data, code slot and stack.
+        if 256+pos()+data+capacity()+1024>23504 { z = fail(2) }
+        if total>load32(8) { z = fail(15) }
+    }
+    if ok() {
+        z = header(out,exe,data)
+        let i = 0
+        while i<size() {
+            store8(out+8+exe+i,load8(raw+i))
+            i = i+1
+        }
+        store32(24,1)
+        z = host(paged,raw,calls)
+    }
+    return total
+}
+
+export fn run(n:i32) -> i32 {
+    const src = load32(0)
+    const out = load32(4)
+    const cap = load32(8)
+    const room = memsize()*65536
+    let result = -1
+    if (src>=512) & (src<=room) & (n>=16) & (n<=room-src) &
+       (out>=512) & (out<=room) & (cap>=0) & (cap<=room-out) &
+       ((out+cap<=src) | (src+n<=out)) {
+        store32(16,0)
+        store32(20,0)
+        store32(40,out+cap)
+        if src+n>out+cap { store32(40,src+n) }
+        result = pack(src,n,out)
+        if !ok() { result = -load32(16) }
+    }
+    return result
+}

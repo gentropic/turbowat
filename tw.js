@@ -10,11 +10,12 @@ function main([command,file,...args]) {
         const image = require('./tools/compiler64')(modules);
         return fs.writeFileSync(args[1],image,{mode:0o755});
     }
-    if (command==='build' && !args.length) {
-        const dir = file || path.join(__dirname,'build/compiler');
+    if ((command==='build' || command==='dos') && !args.length) {
+        const dir = file || path.join(__dirname,'build',command==='dos' ? 'dos' : 'compiler');
         fs.mkdirSync(dir,{recursive:true});
         const write = (name,data)=>fs.writeFileSync(path.join(dir,name),data);
-        write('units.lst',Object.keys(units).join('\r\n')+'\r\n');
+        const plan = Object.keys(units).join('\r\n')+'\r\n';
+        write('units.lst',plan);
         for (const [id,name] of Object.entries(units)) {
             const source = read('frontend/'+name+'.tw');
             if (!compile(source,modules).equals(modules[id])) throw Error(id+' failed self-rebuild');
@@ -26,7 +27,11 @@ function main([command,file,...args]) {
             tools[name] = backend(name,modules);
             write(name+'.wasm',tools[name]);
         }
-        write('TWE.BIN',filter(tools.i8086,tools.stream,'-Oz'));
+        const stream = filter(tools.i8086,tools.stream,'-Oz');
+        if (command==='dos') {
+            const result = require('./tools/dos')(dir,plan,stream,tools.loader86,write);
+            console.log(JSON.stringify(result));
+        } else write('TWE.BIN',stream);
         return;
     }
     if (command==='filter' && ['dos','linux'].includes(file) && args.length===3 && args[1]==='-o') {
@@ -66,7 +71,7 @@ function main([command,file,...args]) {
         console.log(new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run(n));
         return;
     }
-    throw Error('Usage: node tw.js build [dir] | host linux -o twc | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-O0|-Os|-Oz|-O2]');
+    throw Error('Usage: node tw.js build [dir] | dos [dir] | host linux -o twc | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-O0|-Os|-Oz|-O2]');
 }
 
 try { main(process.argv.slice(2)); }

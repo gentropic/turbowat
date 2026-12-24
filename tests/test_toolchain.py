@@ -322,6 +322,16 @@ def test_nominal_record_argument(tools,tmp_path):
     compile_all(tools,tmp_path,src,24)
 
 
+def test_rebuild_loader_under_dos2(tools,tmp_path):
+    folder,bounds,slot = tools
+    out = tmp_path/'LOADER.WAS'
+    r = invoke('C',(folder/'AWC.EXE').read_bytes(),folder,
+               ROOT/'compiler/backend/loader86.tw',out,application=True,
+               overlay=bounds,code_bytes=slot,dos=2,record_io=Counter(),timeout_us=180_000_000)
+    assert r['total']<=23504 and r['status']==0
+    assert out.read_bytes()==(folder/'loader86.wasm').read_bytes()
+
+
 def test_rebuild_overlay_units(tools,tmp_path):
     folder,bounds,slot = tools
     d = folder
@@ -1208,6 +1218,14 @@ def test_minimum(tools,tmp_path):
        'immutable','block'])
 def test_reject(tools,tmp_path,body,status):
     compile_all(tools,tmp_path,program(body),status)
+
+def test_dos_loader_reference(tools,tmp_path):
+    import dos_gnu
+    folder,bounds,slot = tools
+    assert dos_gnu.build(tmp_path)==(bounds,slot)
+    for name in ('AWC.BIN','AWC.EXE','TWE.BIN','TWE.EXE'):
+        assert (folder/name).read_bytes()==(tmp_path/name).read_bytes(), name
+
 
 def test_checkpoint(tools):
     folder = tools[0]

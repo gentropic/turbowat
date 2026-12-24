@@ -28,8 +28,62 @@ for (const [id,file] of Object.entries(units)) {
         assert.deepEqual(compile(read('frontend/'+file+'.tw'),modules,1),modules[id]);
     });
 }
-for (const name of ['i8086','dos','x86_64','near','link64','driver64','app86','app64'])
+for (const name of ['i8086','dos','x86_64','near','link64','driver64','app86','loader86','app64'])
     test('rebuild '+name,()=>checkpoint(name+'.wasm',backend(name,modules)));
+
+test('DOS kit reproduces checkpoints with only the Node host',()=>{
+    const dir = mkdtempSync(path.join(tmpdir(),'tw dos '));
+    try {
+        const absent = path.join(dir,'missing');
+        const env = {...process.env,PATH:absent,AS:absent,LD:absent,NM:absent};
+        const map = JSON.parse(execFileSync(process.execPath,
+            [path.join(__dirname,'../tw.js'),'dos',dir],{env}));
+        assert.equal(map.bounds[0],0);
+        assert.equal(map.bounds.at(-1),readFileSync(path.join(dir,'AWC.BIN')).length);
+        const overlay = map.bounds.slice(2).map((end,i)=>end-map.bounds[i+1]);
+        assert.equal(map.slot,(map.bounds[1]+Math.max(...overlay)+15)&~15);
+        for (const name of ['AWC.EXE','AWC.BIN','TWE.EXE','TWE.BIN'])
+            checkpoint(name,readFileSync(path.join(dir,name)));
+    } finally { rmSync(dir,{recursive:true,force:true}); }
+});
+
+test('DOS overlay relocation shares helpers and rejects broken maps',()=>{
+    const loader = backend('loader86',modules);
+    const raw = Buffer.alloc(180,0x90);
+    const calls = [[2,140],[10,100],[13,100],[84,30],[131,100],[145,80]];
+    raw.set([0x55,0x89,0xe5],80);
+    raw.set([0x55,0x89,0xe5],140);
+    raw.set([0xeb,4,0x5e,0x90,0xff,0xe6],98);
+    for (const [at,to] of calls) {
+        raw[at] = 0xe8;
+        raw.writeInt16LE(to-at-3,at+1);
+    }
+    const fields = [67,raw.length,4,calls.length-1,6,45,80,130,...calls.slice(1).map(([p])=>p)];
+    const plan = Buffer.alloc(fields.length*4+raw.length);
+    fields.forEach((n,i)=>plan.writeUInt32LE(n,i*4));
+    const start = fields.length*4;
+    raw.copy(plan,start);
+    const result = filter(loader,plan,undefined,32);
+    assert.equal(result.readUInt32LE(0),144);
+    const end = 8+result.readUInt32LE(4);
+    const target = p=>end+p+3+result.readInt16LE(end+p+1);
+    assert.equal(target(10),target(13));
+    assert.equal(target(131)-50,target(10));
+    assert.deepEqual(result.subarray(target(10),target(10)+4),raw.subarray(100,104));
+    assert.equal(target(84),end+30);
+    assert.equal(result[target(2)],0x5e);
+    assert.equal(result[target(145)-50],0x5e);
+    for (const [p,v] of [[0,0],[4,179],[8,0xffffffff],[12,6],[16,7],[24,45],[28,181],
+                         [32,11],[36,10],[48,178],[start+10,0],[start+99,0xff],[start+140,0]]) {
+        const bad = Buffer.from(plan);
+        bad.writeUInt32LE(v,p);
+        assert.throws(()=>filter(loader,bad),{status:1});
+    }
+    const large = Buffer.alloc(16+22000);
+    large.writeUInt32LE(69);
+    large.writeUInt32LE(22000,4);
+    assert.throws(()=>filter(loader,large),{status:2});
+});
 
 test('8086 relocations share gates and reject malformed numeric plans',()=>{
     const tool = backend('app86',modules);
