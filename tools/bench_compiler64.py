@@ -44,6 +44,26 @@ def benchmark(folder, wd):
                                      'PARTS=examples/abi/parts.tw','MAIN=examples/abi/combine.tw'])
     assert app.read_bytes() == (folder/'app').read_bytes()
 
+    # Same executable, stdin snapshot and process setup. Compare the
+    # in-memory digest with an equally sized copy and an empty hash.
+    def profile(mode, path):
+        samples = []
+        with path.open('rb') as stream:
+            for _ in range(32):
+                stream.seek(0)
+                start = perf_counter_ns()
+                subprocess.run([tool,mode],stdin=stream,stdout=subprocess.DEVNULL,
+                               check=True,**options)
+                samples.append((perf_counter_ns()-start)/1e6)
+        return round(median(samples[1:]),3)
+
+    empty = wd/'empty'
+    empty.touch()
+    report['hash_empty'] = profile('--hash',empty)
+    report['hash_tool'] = profile('--hash',tool)
+    report['hash_wide'] = profile('--hash',src)
+    report['copy_wide'] = profile('--copy',src)
+
     cache = wd/'cache'
     cache.mkdir()
     shell = ['/bin/sh','tools/twmake.sh']

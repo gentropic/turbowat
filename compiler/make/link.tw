@@ -768,40 +768,279 @@ fn fileKey(dst:i32,required:i32) -> i32 {
     store32(1112,start)
     return n
 }
-fn plan() -> i32 {
+// Scheduler records share find()'s name prefix. Keep manifests and keys,
+// reuse the file workspace for source and binary snapshots. Offsets:
+// 12/16 manifest, 20 saved key, 24 action, 28 previous action,
+// 32 source, 96 frontend, 160 native, 224 dependencies (64 hex each).
+fn fingerprint(dst:i32,p:i32) -> i32 {
     const start = free()
-    let z = fileKey(1200,1) // tool
-    z = fileKey(1232,0) // output
-    z = hex(1232)
+    let z = hex(p)
+    if ok() { z = copy(dst,start,64) }
+    store32(1112,start)
+    return z
+}
+
+fn inspectSlot(r:i32,phase:i32) -> i32 {
+    const ticket = path()
+    const len = pos()-ticket-1
+    let z = 0
+    let prior = 0
+    if phase {
+        if len!=193 { z = fail(1) }
+        if ok() { prior = load8(ticket) }
+    } else { if len { z = fail(1) } }
+    store32(r+28,prior)
+    const reuse = prior==45 // '-' means untouched during this invocation
+    if reuse {
+        z = copy(r+32,ticket+1,192)
+        z = path()
+        z = path()
+    } else {
+        z = digest(load32(r+4),load32(r+8),1232)
+        z = fileKey(1264,1)
+        z = fingerprint(r+32,1264)
+        if (phase!=0) & ok() {
+            if !same(r+32,ticket+1,64) { z = fail(5) }
+        }
+        z = fileKey(1296,0)
+        if (phase!=0) & (z<=0) { z = fail(1) }
+        store32(r+24,z)
+    }
+    const metaPath = path()
+    const meta = free()
+    const n = snapshot(metaPath)
+    store32(r+12,meta)
+    store32(r+16,n)
+    if reuse { z = path() }
+    else {
+        const ready = (load32(r+24)>0) & (n>=67)
+        if ready & ok() {
+            z = digest(meta,n,1328)
+            z = digest(1200,160,1140)
+            z = copy(1360,meta+2,64)
+        } else { z = zeroKey(1140) }
+        z = fingerprint(r+96,1140)
+        z = copy(1328,1200,32)
+        const bytes = fileKey(1424,0)
+        if ready & (bytes>=52) & ok() {
+            z = digest(1328,128,1140)
+        } else { z = zeroKey(1140) }
+        z = fingerprint(r+160,1140)
+        if phase==2 {
+            if !ready | (bytes<52) | !same(r+96,ticket+65,64) { z = fail(5) }
+        }
+    }
+    const keyPath = path()
+    const key = free()
+    const size = snapshot(keyPath)
+    store32(r+20,0)
+    if (size==195) & ok() {
+        if (load8(key+64)==32) & (load8(key+129)==32) & (load8(key+194)==10) {
+            store32(r+20,key)
+        }
+    }
+    let action = 45
+    if !phase & ok() {
+        if !load32(r+20) | (n<67) { action = 67 }
+        else { if !same(key,r+96,64) { action = 67 } }
+    }
+    store32(r+24,action)
+    return action
+}
+
+// Scan within one verified manifest. Delimiters cannot occur in names.
+fn until(p:i32,end:i32,c:i32) -> i32 {
+    let stop = p
+    let found = 0
+    while (stop<end) & !found {
+        if load8(stop)==c { found = 1 }
+        else { stop = stop+1 }
+    }
+    return stop
+}
+fn providerKey(r:i32,p:i32,n:i32) -> i32 {
+    let hit = 0
+    if r {
+        let q = load32(r+12)
+        const end = q+load32(r+16)
+        while (q<end) & !hit {
+            const stop = until(q,end,10)
+            if (load8(q)==69) & (stop-q==n+67) {
+                if (load8(q+n+2)==34) & same(p,q+2,n) { hit = q+n+3 }
+            }
+            q = stop+1
+        }
+    }
+    return hit
+}
+
+fn dependencies(r:i32) -> i32 {
+    const start = free()
+    let p = load32(r+12)
+    const end = p+load32(r+16)
+    let z = 0
+    while (p<end) & ok() {
+        const stop = until(p,end,10)
+        if load8(p)==73 {
+            const sep = until(p+2,stop,34)
+            if (sep<=p+2) | (sep>=stop-1) { z = fail(1) }
+            else {
+                const provider = find(p+2,sep-p-2)
+                const hit = providerKey(provider,sep+1,stop-sep-1)
+                if hit { z = append(hit,64) }
+                else {
+                    // Keep the failing caller and import for the diagnostic.
+                    store32(1460,r)
+                    store32(1464,p+2)
+                    store32(1468,sep)
+                    store32(1472,stop)
+                    z = fail(3)
+                }
+            }
+        }
+        p = stop+1
+    }
+    z = digest(start,free()-start,1140)
+    store32(1112,start)
+    z = fingerprint(r+224,1140)
+    return z
+}
+
+// Decide only after every provider has a current interface, including
+// forward references and callbacks. Recompilation cannot change another
+// unit's declared defaults. It needs no recursive fixed-point search.
+fn schedule(r:i32,phase:i32) -> i32 {
+    const key = load32(r+20)
+    let z = dependencies(r)
+    let redo = 1
+    let machine = 1
+    if key {
+        redo = !same(key+65,r+224,64)
+        machine = !same(key+130,r+160,64)
+    }
+    if load32(r+28)==67 { redo = 0 }
+    let action = 45
+    if phase!=2 {
+        if redo { action = 68 } // D: source dependency changed
+        if machine {
+            action = 69 // E: generate machine code
+            if redo { action = 66 } // B: both
+        }
+    }
+    store32(r+24,action)
+    return action
+}
+
+fn decision(imageKey:i32,executable:i32) -> i32 {
+    const start = free()
+    let r = load32(1116)
+    let z = 0
+    while (r!=0) & ok() {
+        z = append(r+96,128)
+        r = load32(r)
+    }
+    z = digest(start,free()-start,1140)
+    store32(1112,start)
+    z = fingerprint(1480,1140)
+    let action = 76 // L: link
+    if executable & ok() {
+        const n = snapshot(imageKey)
+        if (n==130) & ok() {
+            if same(start,1480,64) & same(start+65,1544,64) &
+               (load8(start+64)==32) & (load8(start+129)==10) { action = 85 }
+        }
+        store32(1112,start)
+    }
+    return action
+}
+
+fn plan() -> i32 {
+    const phase = byte()-48
+    const executable = byte()-48
+    let z = fileKey(1200,1)
+    const imageSize = fileKey(1232,0)
+    z = fingerprint(1544,1232)
+    const imageKey = path()
+    let prev = 0
+    let stage = 0
     let done = 0
+    store32(1116,0)
+    store32(1460,0)
+    if (phase<0) | (phase>2) { z = fail(1) }
     while !done & ok() {
         const label = path()
         const len = pos()-label-1
         if !len { done = 1 }
         else {
-            // Frontend identity covers tool, name, source, object and manifest.
-            z = digest(label,len,1232)
-            z = fileKey(1264,1)
-            z = hex(1264)
-            const obj = fileKey(1296,0)
-            const meta = fileKey(1328,0)
-            // The manifest starts with W" and 64 hex digits of Wasm
-            // digest. Its binding is verified before any reuse decision.
-            if (obj>0) & (meta>=67) & ok() {
-                z = copy(1360,free()+2,64)
-                z = digest(1200,160,1140)
-            } else { z = zeroKey(1140) }
-            z = hex(1140)
-            // Native identity deliberately excludes argument labels/defaults.
-            z = copy(1328,1200,32)
-            const code = fileKey(1424,0)
-            if (obj>0) & (meta>=67) & (code>=52) & ok() {
-                z = digest(1328,128,1140)
-            } else { z = zeroKey(1140) }
-            z = hex(1140)
+            const r = reserve(288)
+            if find(label,len) { z = fail(3) }
+            if ok() {
+                store32(r,0)
+                store32(r+4,label)
+                store32(r+8,len)
+                if prev { store32(prev,r) }
+                else { store32(1116,r) }
+                prev = r
+                if inspectSlot(r,phase)==67 { stage = 67 }
+            }
         }
     }
-    if pos()!=load32(1108) { z = fail(1) }
+    if !prev | (pos()!=load32(1108)) { z = fail(1) }
+    let r = load32(1116)
+    if !stage {
+        while (r!=0) & ok() {
+            if schedule(r,phase)!=45 { stage = 69 }
+            r = load32(r)
+        }
+    }
+    if !stage & ok() { stage = decision(imageKey,executable & (imageSize>0)) }
+    const start = free()
+    if load32(1460) {
+        // Printable unresolved name for the shell. X always stops publication.
+        store32(1100,0)
+        r = load32(1460)
+        z = put(88)
+        z = put(32)
+        z = append(load32(r+4),load32(r+8))
+        z = put(32)
+        z = append(load32(1464),load32(1468)-load32(1464))
+        z = put(46)
+        z = append(load32(1468)+1,load32(1472)-load32(1468)-1)
+        z = put(10)
+    } else {
+        const final = (stage==76) | (stage==85)
+        z = put(stage)
+        if final {
+            z = put(32)
+            z = append(1480,64)
+        }
+        z = put(10)
+        r = load32(1116)
+        while (r!=0) & ok() {
+            if final {
+                const key = load32(r+20)
+                let write = 1
+                if key {
+                    write = !(same(key,r+96,64) & same(key+65,r+224,64) & same(key+130,r+160,64))
+                }
+                if write {
+                    z = put(87)
+                    z = put(32)
+                    z = append(r+96,64)
+                    z = put(32)
+                    z = append(r+224,64)
+                    z = put(32)
+                    z = append(r+160,64)
+                } else { z = put(45) }
+            } else {
+                z = put(load32(r+24))
+                z = put(32)
+                z = append(r+32,192)
+            }
+            z = put(10)
+            r = load32(r)
+        }
+    }
     return start
 }
 

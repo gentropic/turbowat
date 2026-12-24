@@ -270,6 +270,46 @@ fn getslot(d:i32) -> i32 {
     return put(0x50)
 }
 
+// Recognize unsigned shifts and rotates expressed in the bootstrap
+// subset. A failed lookahead must leave offsets and diagnostics intact.
+// The first local.get was already checked against this function's slots.
+fn shifted(d:i32) -> i32 {
+    const start = load32(12)
+    const limit = load32(24)
+    const errorAt = load32(28)
+    let kind = 0
+    let shift = 0
+    if (limit-start>=6) & !load32(16) {
+        if (load8(start)==65) & (load8(start+2)==117) & (load8(start+3)==65) {
+            shift = load8(start+1)
+            if (shift>0) & (shift<32) {
+                store32(12,start+4)
+                const mask = 0x7fffffff>>(shift-1)
+                if (leb(1)==mask) & (read()==113) & !load32(16) {
+                    kind = 0xc1e8 // shr eax,imm8
+                    const tail = load32(12)
+                    if limit-tail>=6 {
+                        if (read()==32) & (leb(0)==((0-d)>>2)-1) & (read()==65) &
+                           (leb(1)==mask+1) & (read()==108) & (read()==114) & !load32(16) {
+                            kind = 0xc1c8 // ror eax,imm8
+                        } else { store32(12,tail) }
+                    }
+                }
+                if !kind { store32(12,start) }
+                store32(16,0)
+                store32(28,errorAt)
+            }
+        }
+    }
+    let z = put(0x8b)
+    z = atSlot(d)
+    if kind {
+        z = pair(kind)
+        z = put(shift)
+    }
+    return put(0x50)
+}
+
 fn setslot(d:i32) -> i32 {
     let z = pair(0x5889)
     return atSlot(d)
@@ -584,7 +624,7 @@ fn body(f:i32) -> i32 {
             if (op==32) | (op==33) {
                 if op==32 {
                     sp = sp+1
-                    z = getslot(d)
+                    z = shifted(d)
                 } else {
                     if !sp { z = fail(9) }
                     sp = sp-1

@@ -224,12 +224,32 @@ def check_incremental(kit,tool,wd,env):
     out.write_bytes(b'damaged')
     assert compare([],50,[])[-1].startswith('link ')
     lib.write_text('export fn add(n:i32)->i32 { return n }')
-    invoke(*command,*plan,success=False)
+    log = invoke(*command,*plan,success=False)
+    assert 'Unresolved import: extra lib.other' in log,log
     lib.write_text('invalid source')
     invoke(*command,*plan,success=False)
     lib.write_text(original)
     compare(['lib','extra','main'],49)
-    print('Native cache hits, export invalidation, SHA-256, corruption and clean parity verified')
+    # A provider can come later in the plan and import its own caller.
+    # Quoted delimiters in the private manifest leave spaces intact.
+    cycle = [f'first unit={lib}',f'main={main}']
+    lib.write_text('frames 32 area32 import "main" "again" fn again(n:i32)->i32 '
+                   'export area32 fn bounce(n:i32)->i32 { return again(n)+1 }')
+    main.write_text('frames 32 area32 import "first unit" "bounce" fn bounce(n:i32)->i32 '
+                    'export area32 fn again(n:i32)->i32 { return n+1 } '
+                    'export fn run(n:i32)->i32 { return bounce(n) }')
+    plan[:] = cycle
+    compare(['first unit','main'],42,['first unit','main'])
+    compare([],42,[])
+    main.write_text(main.read_text().replace('again(n:i32)','again(v:i32)').replace('n+1','v+1'))
+    compare(['main','first unit'],42,[])
+    invoke(*command,*cycle[:-1],success=False)
+    compare([],42,[])
+    # Missing plan commit and an absent source must not publish a file.
+    bad = subprocess.run([tool,'--plan'],input=b'00broken',capture_output=True,env=env,timeout=5)
+    assert bad.returncode==72 and not bad.stdout
+    invoke(*command,'first unit=missing.tw',cycle[1],success=False)
+    print('Native scheduling, cycles, export invalidation, SHA-256 and cache recovery verified')
 
 
 def check_twmake(folder,cases,exe,wd):

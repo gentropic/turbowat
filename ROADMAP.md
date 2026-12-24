@@ -66,7 +66,8 @@ while removing them and Python from required builds.
 - [x] Build a [local Linux application](docs/design/HOSTS.md#native-twmake-on-linux-x86-64) with native TWMAKE and shell builtins.
 - [x] Add [incremental Linux builds](docs/design/HOSTS.md#incremental-linux-builds), per-export source dependencies and digest-checked local manifests to TWMAKE.
 - [x] Batch verification in TWMAKE and reuse relocatable native objects across links.
-- [ ] Move dependency scheduling into the native tool, profile digest costs and support independently validated external interfaces.
+- [x] Schedule dependency rebuilds in native TWMAKE and profile digest costs against copy and startup controls.
+- [ ] Move job execution and publication into the native host and support independently validated external interfaces.
 - [ ] Extend the two-generation check to the full native kit, then prove recovery from the declared seed.
 
 - Bring the archived incremental builder, library selection, segmented

@@ -83,184 +83,70 @@ if [ -z "$cache" ]; then
     exit 0
 fi
 
-# Batch snapshots in one native process. The plan carries NUL-delimited
-# paths, never shell syntax. A blank field commits the stream.
+# Native scheduler. The shell supplies paths, runs the selected jobs and
+# passes the planner's receipts back unchanged within this invocation.
 umask 077
-scan() {
-    selected=$1
-    shift
-    batch=$({
+phase=0
+report=
+while :; do
+    executable=0
+    if [ -f "$out" ] && [ -x "$out" ] && [ ! -L "$out" ]; then executable=1; fi
+    report=$({
+        printf '%s%s%s\0%s\0%s\0' "$phase" "$executable" "$tool" "$out" "$cache/image.key"
         i=0
-        printf '%s\0' "$tool" "$out"
+        if [ "$phase" != 0 ]; then read -r header; fi
         for spec do
-            case "$selected" in
-                all|*" $i "*)
-                    select_unit "$spec"
-                    printf '%s\0' "$name" "$src" "$slot.two" "$slot.twi" "$slot.twn" ;;
-            esac
+            select_unit "$spec"
+            receipt=
+            if [ "$phase" != 0 ]; then
+                read -r action data
+                receipt=$action$data
+            fi
+            printf '%s\0' "$name" "$receipt" "$src" "$slot.two" "$slot.twi" "$slot.twn" "$slot.key"
             i=$((i+1))
         done
         printf '\0'
-    } | "$tool" --plan)
-    if [ "$selected" = all ]; then
-        report=$batch
-        return
-    fi
-    # Refresh only slots written since the last scan. Read their new
-    # keys on stdin and retain untouched rows from the old report on fd 3.
-    i=0
+    } <<PREVIOUS | "$tool" --plan
+$report
+PREVIOUS
+    )
     {
-        read -r image
-        read -r previous <&3
-        merged=$image
+        read -r stage state
+        case "$stage" in
+            C) phase=1 ;;
+            E) phase=2 ;;
+            L|U) ;;
+            X) printf 'Unresolved import: %s\n' "$state" >&2; exit 72 ;;
+            *) exit 72 ;;
+        esac
+        i=0
         for spec do
-            for column in source frontend native; do
-                read -r value <&3
-                case "$selected" in *" $i "*) read -r value ;; esac
-                merged="$merged
-$value"
-            done
+            select_unit "$spec"
+            read -r action data
+            case "$action" in
+                C|D|B)
+                    printf 'compile %s\n' "$name" >&2
+                    "$tool" "$src" -o "$slot.two"
+                    "$tool" --deps < "$slot.two" -o "$slot.twi" ;;
+                W) printf '%s\n' "$data" | "$tool" --copy -o "$slot.key" ;;
+                -|E) ;;
+                *) exit 72 ;;
+            esac
+            case "$action" in
+                E|B)
+                    printf 'emit %s\n' "$name" >&2
+                    "$tool" --emit < "$slot.two" -o "$slot.twn" ;;
+            esac
             i=$((i+1))
         done
-    } <<NEW 3<<OLD
-$batch
-NEW
+    } <<PLAN
 $report
-OLD
-    report=$merged
-}
-row() {
-    read -r source_id
-    read -r front
-    read -r native
-    old= deps= machine=
-    if [ -f "$slot.key" ]; then
-        read -r old deps machine < "$slot.key" || old=
-    fi
-}
-compile_unit() {
-    printf 'compile %s\n' "$name" >&2
-    "$tool" "$src" -o "$slot.two"
-    "$tool" --deps < "$slot.two" -o "$slot.twi"
-}
-# Finish every provider first, including forward references and cycles.
-scan all "$@"
-i=0
-dirty=' '
-sources=
-{
-    read -r image
-    for spec do
-        select_unit "$spec"
-        row
-        sources="$sources$source_id "
-        if [ "$front" != "$old" ] || [ ! -s "$slot.two" ] || [ ! -s "$slot.twi" ]; then
-            compile_unit
-            dirty="$dirty$i "
-        fi
-        i=$((i+1))
-    done
-} <<EOF
-$report
-EOF
-if [ "$dirty" != ' ' ]; then scan "$dirty" "$@"; fi
-
-# The provider name and field come from an import. Match only that
-# export, so changing an unrelated default need not rebuild this caller.
-provider_key() {
-    j=0
-    for candidate do
-        if [ "${candidate%%=*}" = "$provider" ]; then
-            while IFS='"' read -r tag symbol value; do
-                if [ "$tag" = E ] && [ "$symbol" = "$field" ]; then
-                    dep_id=$dep_id$value
-                    return 0
-                fi
-            done < "$cache/u$j.twi"
-        fi
-        j=$((j+1))
-    done
-    printf 'Unresolved import: %s -> %s.%s\n' "$name" "$provider" "$field" >&2
-    return 1
-}
-dependencies() {
-    while IFS='"' read -r kind provider field; do
-        if [ "$kind" = I ]; then
-            provider_key "$@" || return 1
-        fi
-    done < "$slot.twi"
-}
-
-# A dependency list is a sequence of fixed-width export digests.
-# Retain it directly to avoid launching a process per caller.
-i=0
-refresh=' '
-contracts=
-observed=
-{
-    read -r image
-    for spec do
-        select_unit "$spec"
-        row
-        observed="$observed$source_id "
-        dep_id=D
-        dependencies "$@"
-        contracts="$contracts$dep_id "
-        case "$dirty" in
-            *" $i "*) refresh="$refresh$i " ;;
-            *)
-                if [ "$dep_id" != "$deps" ]; then
-                    compile_unit
-                    refresh="$refresh$i "
-                fi ;;
-        esac
-        if [ "$native" != "$machine" ] || [ ! -s "$slot.twn" ]; then
-            printf 'emit %s\n' "$name" >&2
-            "$tool" --emit < "$slot.two" -o "$slot.twn"
-            refresh="$refresh$i "
-        fi
-        i=$((i+1))
-    done
-} <<EOF
-$report
-EOF
-if [ "$sources" != "$observed" ]; then
-    printf '%s\n' 'Source changed during compilation' >&2
-    exit 65
-fi
-
-if [ "$refresh" != ' ' ]; then scan "$refresh" "$@"; fi
-i=0
-state=
-remaining=$sources
-{
-    read -r image
-    for spec do
-        select_unit "$spec"
-        row
-        if [ "$source_id" != "${remaining%% *}" ]; then
-            printf 'Source changed during compilation: %s\n' "$src" >&2
-            exit 65
-        fi
-        remaining=${remaining#* }
-        dep_id=${contracts%% *}
-        contracts=${contracts#* }
-        case "$refresh" in
-            *" $i "*)
-                printf '%s %s %s\n' "$front" "$dep_id" "$native" | "$tool" --copy -o "$slot.key" ;;
-        esac
-        state=$state$front$native
-        i=$((i+1))
-    done
-} <<EOF
-$report
-EOF
-if [ -f "$out" ] && [ -x "$out" ] && [ ! -L "$out" ] && [ -f "$cache/image.key" ] &&
-   read -r previous expected < "$cache/image.key" &&
-   [ "$state" = "$previous" ] && [ "$image" = "$expected" ]; then
-    printf 'up to date %s\n' "$out" >&2
-    exit 0
-fi
+PLAN
+    case "$stage" in
+        U) printf 'up to date %s\n' "$out" >&2; exit 0 ;;
+        L) break ;;
+    esac
+done
 printf 'link %s\n' "$out" >&2
 publish "$@"
 image=$("$tool" --hash < "$out")

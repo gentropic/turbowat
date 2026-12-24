@@ -73,6 +73,27 @@ def program(body):
     return b'export fn run(n:i32) -> i32 { '+body+b' }'
 
 
+def test_x64_masked_shifts_and_rotates(tools):
+    # Include a different local, wrong multiplier and an unmasked sign bit.
+    for shift in (1,7,16,31):
+        scale = 1 << (32-shift)
+        mask = scale-1
+        for other,factor,keep in [('n',scale,mask),('m',scale,mask),
+                                  ('n',scale-1,mask),('n',scale,mask|0x80000000)]:
+            src = program(f'let m=19 return ((n>>{shift})&0x{keep:x}) | ({other}*0x{factor:x})'.encode())
+            code = subprocess.check_output(['node','-e', '''
+                const c=require('./compiler'), fs=require('fs');
+                process.stdout.write(c.filter(fs.readFileSync(process.argv[1]),c.compile(fs.readFileSync(0),c.build())));
+            ''',tools[0]/'x86_64.wasm'],cwd=ROOT,input=src)
+            rotate = other=='n' and factor==scale and keep==mask
+            if rotate:
+                assert bytes([0xc1,0xc8,shift]) in code
+            for n in [0,1,0x81234567,0xffffffff]:
+                signed = n if n<2**31 else n-2**32
+                value = ((signed>>shift)&keep)|((n if other=='n' else 19)*factor)
+                assert run64(code,n,ZERO,limit=10000)[0]==value & MASK
+
+
 def execute(tools,tmp_path,src,cases,*,bounds_trap=False):
     wasm = compile_all(tools,tmp_path,src)
     dos,linux = images(tools[0],wasm)
