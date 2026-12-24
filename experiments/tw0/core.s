@@ -12,7 +12,19 @@ table:
     .byte plus-table, minus-table, times-table, band-table, bor-table, bxor-table
     .byte shift-table, zero-table, less-table, greater-table
     .byte branch-table, bz-table, invoke-table, enter_frame-table, return_frame-table
+.ifdef console
+    .byte input-table, output-table, execute-table
+.endif
 stop:
+.ifdef console
+    pop edi
+    pop esi
+    test esi,esi
+    jz finished
+    push ecx
+    jmp dispatch
+finished:
+.endif
     hlt                         # result in ECX
 literal:
     push ecx
@@ -86,6 +98,31 @@ dispatch:
     pop ecx                     # common first operand for table operations
     jmp eax
 
+.ifdef console
+input:
+    push ecx
+    in eax,0
+    jmp push_value
+output:
+    xchg eax,ecx
+    out 0,al
+    jmp push_value
+execute:
+    # (code offset, data offset, bytes to clear, argument) -> result
+    pop eax
+    pop edx
+    xchg eax,ecx
+    xchg esi,[esp]
+    add esi,edi
+    push edi
+    push eax
+    add edi,edx
+    push edi
+    xor eax,eax
+    rep stosb
+    pop edi
+    jmp dispatch
+.endif
 zero:
     neg ecx
     sbb eax,eax

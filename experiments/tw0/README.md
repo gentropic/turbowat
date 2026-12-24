@@ -7,6 +7,9 @@ Together they occupy 5,032 bytes before host setup and working memory.
 The 168-byte core wins if the operator has to type the interpreter
 and can load the guest from another medium.
 
+For interactive editing and self-rebuilding, see the [TW0 console](CONSOLE.md).
+Its separate 229-byte profile adds terminal I/O and nested execution.
+
 ## Measurement
 
 | Encoding | 386 core | Seed image | Bridge image | TW0 steps to reproduce the seed |
@@ -56,8 +59,8 @@ on-disk header. Run with just tiny, base or dense to select one.
 Only the two trusted, import-free filters are translated and executed.
 The translator, source loading, setup, output extraction, verification
 and emulator are external. Running the nine modules together requires
-imports, shared workspace and compiler I/O hooks. A future target-side
-translator could remove the second host lowering step. Canonical
+imports, shared workspace and compiler I/O hooks. The console now performs that second
+translation inside the guest after initial provisioning. Canonical
 artifacts remain Wasm. The independent C99 recovery route is unchanged.
 
 ## Machine card

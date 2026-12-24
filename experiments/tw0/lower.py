@@ -49,7 +49,7 @@ PROFILES = ('tiny', 'base', 'dense')
 
 
 def lower(wasm, profile='base'):
-    if profile not in PROFILES:
+    if profile not in (*PROFILES, 'console'):
         raise ValueError("unknown TW0 profile")
     width = 2 if profile == 'dense' else 4
     compact = profile != 'tiny'
@@ -90,7 +90,7 @@ def lower(wasm, profile='base'):
     starts, calls = [], []
 
     def literal(x):
-        if compact and -32 <= x <= 72:
+        if compact and (-29 if profile == 'console' else -32) <= x <= 72:
             out.append(x+55)
         else:
             out.append(LIT)

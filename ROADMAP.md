@@ -289,10 +289,13 @@ and bringing up a new machine. Keep canonical Wasm as the interchange format.
 - [x] [Measure TW0](experiments/tw0/README.md) as an alternative to direct
   interpretation. Reproduce the Wasm seed, generate the bridge and
   compile the nine maintained frontend units under a sub-256-byte 386 core.
-- [ ] Replace TW0's host translator with a TurboWAT implementation.
-  Compare total bootstrap size including the translator, memory, host
-  setup and I/O with direct interpretation in seed/recover.c. Retain
-  the independent C99 recovery path.
+- [x] [Host the bootstrap development environment on TW0](experiments/tw0/CONSOLE.md).
+  Edit source, compile to Wasm, translate and execute inside the guest.
+  Rebuild the compiler, translator and monitor twice with the 229-byte
+  interpreter and verify each image against its parent.
+- [ ] Compare total bootstrap size including translation, memory, host
+  setup and I/O with direct interpretation in seed/recover.c. Measure
+  actual high-water marks and retain the independent C99 recovery path.
 
 - [ ] Document the exact core Wasm subset the bootstrap uses. Reject
   unsupported features explicitly. Port a direct interpreter and minimal

@@ -30,7 +30,7 @@ def assemble(profile, stats=False):
         return (Path(tmp)/'core.bin').read_bytes()
 
 
-def execute(core, code, source):
+def execute(core, code, source, *, console=False):
     if len(source) > 65536-4096:
         raise ValueError("source exceeds frozen filter input")
     m = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_32)
@@ -47,11 +47,12 @@ def execute(core, code, source):
     m.mem_write(DATA, struct.pack('<III', 4096, 65536, 65536))
     m.mem_write(DATA+4096, source)
     m.mem_map(TOP-65536, 65536, rw)
-    m.mem_write(TOP-4, struct.pack('<I', len(source)))
-    for reg, value in [('EBX',CORE+2), ('ESI',CODE), ('EDI',DATA), ('ESP',TOP-4)]:
+    sp = TOP-(12 if console else 4)
+    m.mem_write(sp, struct.pack('<I', len(source)))
+    for reg, value in [('EBX',CORE+2), ('ESI',CODE), ('EDI',DATA), ('ESP',sp)]:
         m.reg_write(getattr(x86, 'UC_X86_REG_'+reg), value)
     m.emu_start(CORE, CORE+len(core), timeout=60_000_000)
-    if m.reg_read(x86.UC_X86_REG_EIP) != CORE+core[2]+3 or m.reg_read(x86.UC_X86_REG_ESP) != TOP:
+    if m.reg_read(x86.UC_X86_REG_EIP) != CORE+core.index(b'\xf4', 2+core[2])+1 or m.reg_read(x86.UC_X86_REG_ESP) != TOP:
         raise RuntimeError("did not halt with one result")
     n = m.reg_read(x86.UC_X86_REG_ECX)
     if not 0 < n <= 65536:
