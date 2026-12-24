@@ -1,0 +1,79 @@
+// Single-source Windows application pipeline. Input is compiler-produced
+// Wasm at 4096, the verified entry index at 1080 and command at 1084.
+// Keep tools' scratch below 1080. Only one unit, so no inter-unit frames.
+memory 2 65536
+import "EMIT" "run" fn emit(n:i32) -> i32
+import "HOST" "run" fn graph(n:i32) -> i32
+import "PACK" "run" fn pe(n:i32) -> i32
+
+fn stage(tool:i32,src:i32,n:i32,out:i32) -> i32 {
+    let size = -15
+    let cap = 4096
+    while size==-15 {
+        const left = 0x7fff0000-out
+        if (out<4096) | (left<=0) { size = -2 }
+        else {
+            if cap>left { cap = left }
+            const pages = (out+cap+65535)>>16
+            if pages>memsize() {
+                if memgrow(pages-memsize())==-1 { size = -2 }
+            }
+            if size==-15 {
+                store32(0,src)
+                store32(4,out)
+                store32(8,cap)
+                store32(12,0)
+                if !tool {
+                    store32(12,0x4f424a)
+                    size = emit(n)
+                } else {
+                    if tool==1 { size = graph(n) }
+                    else { size = pe(n) }
+                }
+                if size==-15 {
+                    if cap==left { size = -2 }
+                    else {
+                        if cap>left-cap { cap = left }
+                        else { cap = cap+cap }
+                    }
+                }
+            }
+        }
+    }
+    return size
+}
+
+export fn run(n:i32) -> i32 {
+    const index = load32(1080)
+    const plan = 4096+n
+    const code = plan+52
+    let size = -1
+    if (index>=0) & (code>plan) {
+        const bytes = stage(0,4096,n,code)
+        if (bytes>0) & (index<((load32(172)-load32(168))>>3)) {
+            const slot = load32(168)+index*8
+            const max = load32(1055)
+            const raw = code+bytes+8
+            if load32(slot)==1 {
+                store32(plan,1)
+                store32(plan+4,load32(slot+4))
+                store32(plan+8,0)
+                store32(plan+12,bytes)
+                store32(plan+16,0)
+                store32(plan+20,load32(1051))
+                store32(plan+24,max)
+                store32(plan+28,0)
+                size = stage(1,plan,52+bytes,raw)
+                if size>0 {
+                    // One eight-byte growth header plus the full wasm32 extent.
+                    store32(raw-8,8+max*65536)
+                    store32(raw-4,max>>16)
+                    if load32(1084)==1 {
+                        size = stage(2,raw-8,size+8,raw+size)
+                    } else { store32(4,raw) }
+                }
+            }
+        }
+    }
+    return size
+}

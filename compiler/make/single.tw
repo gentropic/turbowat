@@ -1,0 +1,24 @@
+// Keep the Wasm stream untouched. A native application additionally
+// needs an exported direct run(i32) -> i32 with no unresolved imports.
+import "FRONT" "run" fn compile(n:i32) -> i32
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+import "STREAM" "write" fn write(p:i32,b:i32) -> i32
+
+export fn run(n:i32) -> i32 {
+    const size = compile(n)
+    let entry = -1
+    if (size>0) & !load32(1280) & !load8(863) {
+        let i = 0
+        while i<load32(924) {
+            if (get(i,32)==1) & (get(i,24)==3) & (get(i,28)==1) {
+                const p = get(i,20)-load32(0)
+                if (write(0,p)==114) & (write(0,p+1)==117) & (write(0,p+2)==110) {
+                    entry = i
+                }
+            }
+            i = i+1
+        }
+    }
+    store32(12,entry)
+    return size
+}

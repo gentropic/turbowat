@@ -15,27 +15,27 @@ without Node or installed TurboWAT tools. See the [recovery runbook](docs/runboo
 
 ## Try it offline
 
-To build a Windows x64 console application with Node.js 24, run the
-following from the checkout root. TurboWAT writes the PE32+ image.
-The example prints `42` and runs independently of the checkout.
-
-~~~powershell
-node tw.js build windows examples/methods.tw -o methods.exe
-.\methods.exe 20
-~~~
-
-See [Windows applications](docs/DEVELOPMENT.md#windows-x64-applications)
-for the entry signature and memory requirements.
-
-On Windows x64, build a [standalone compiler](docs/DEVELOPMENT.md#standalone-windows-compiler)
-with Node.js 24 and the checkout. The resulting executable can rebuild
-itself using PowerShell and the compiler sources.
+On Windows x64, start with a current `twc.exe` or make one using
+Node.js 24. Use PowerShell to build the standalone `tw.exe` driver.
 
 ~~~powershell
 node tw.js host windows -o twc.exe
-.\twc.exe examples\points.tw -o points.wasm
-.\tools\rebuild-windows.ps1 .\twc.exe .\second.exe
+.\tools\rebuild-windows.ps1 .\twc.exe .\tw.exe -Tw
 ~~~
+
+Once built, `tw.exe` can compile, build and run a single source file
+on its own. Both ways of running the example print `42`.
+
+~~~powershell
+.\tw.exe compile examples\methods.tw -o methods.wasm
+.\tw.exe build examples\methods.tw -o methods.exe
+.\methods.exe 20
+.\tw.exe run examples\methods.tw 20
+~~~
+
+Use trusted source with `run`. It executes native code in the same
+process. See the [Windows command guide](docs/DEVELOPMENT.md#native-windows-driver)
+and [compiler rebuild instructions](docs/DEVELOPMENT.md#standalone-windows-compiler).
 
 On Linux x86-64, a standalone `twc` compiles source to Wasm. For a cross-build
 from another host, use Node.js 24. The resulting executable needs only Linux at runtime.

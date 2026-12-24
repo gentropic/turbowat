@@ -2,7 +2,8 @@
 # out of PowerShell's text pipeline, including on Windows PowerShell 5.1.
 param(
     [Parameter(Mandatory, Position=0)][string] $Compiler,
-    [Parameter(Mandatory, Position=1)][string] $Destination
+    [Parameter(Mandatory, Position=1)][string] $Destination,
+    [switch] $Tw
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -13,9 +14,14 @@ try {
     $object = [IO.Path]::GetTempFileName()
     $stream = [IO.File]::OpenWrite($bundle)
     try {
-        foreach ($line in [IO.File]::ReadAllLines("$PSScriptRoot/twc.units")) {
+        $manifest = 'twc.units'
+        if ($Tw) {
+            $manifest = 'tw.units'
+            $stream.Write([Text.Encoding]::ASCII.GetBytes("TW`n"), 0, 3)
+        }
+        foreach ($line in [IO.File]::ReadAllLines("$PSScriptRoot/$manifest")) {
             $name, $source = $line.Split('=')
-            if ($name -eq 'HOST') { $source = 'compiler/backend/win64.tw' }
+            if (!$Tw -and $name -eq 'HOST') { $source = 'compiler/backend/win64.tw' }
             & $twc "$root/$source" -o $object
             if ($LASTEXITCODE) { throw "Compilation of $source failed ($LASTEXITCODE)" }
             $label = [Text.Encoding]::ASCII.GetBytes("$name`n")

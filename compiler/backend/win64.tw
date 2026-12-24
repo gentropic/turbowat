@@ -112,6 +112,20 @@ fn Loom() -> i32 { return 1416 }
 fn Linternal() -> i32 { return 1420 }
 fn Lexit() -> i32 { return 1424 }
 
+// The TW bundle prefix selects the user-facing command graph.
+// R14+68 is compile (0), build (1) or run (2). R14+72 holds the input.
+fn tool() -> i32 { return load32(1184) }
+fn Lcommand() -> i32 { return 1432 }
+fn LwantBuild() -> i32 { return 1436 }
+fn LwantRun() -> i32 { return 1440 }
+fn LargDigit() -> i32 { return 1444 }
+fn LargReady() -> i32 { return 1448 }
+fn LbeginBuild() -> i32 { return 1452 }
+fn LjoinWasm() -> i32 { return 1456 }
+fn Lexecute() -> i32 { return 1460 }
+fn Lpositive() -> i32 { return 1464 }
+fn Ltrapped() -> i32 { return 1468 }
+fn LexecError() -> i32 { return 1472 }
 fn Lreport() -> i32 { return 1428 }
 
 // Emit the failure status and a RIP-relative reference to the bytes
@@ -194,25 +208,51 @@ fn diagnosticCode() -> i32 {
     z = op(0x4883ec20) // sub rsp,32
     z = api(4) // ExitProcess
     z = mark(Lusage())
-    z = message(64,71) // Usage: twc source.tw [-o output.wasm] | twc --link bundle [-o twc.exe]
-    z = op(0x55736167)
-    z = op(0x653a2074)
-    z = op(0x77632073)
-    z = op(0x6f757263)
-    z = op(0x652e7477)
-    z = op(0x205b2d6f)
-    z = op(0x206f7574)
-    z = op(0x7075742e)
-    z = op(0x7761736d)
-    z = op(0x5d207c20)
-    z = op(0x74776320)
-    z = op(0x2d2d6c69)
-    z = op(0x6e6b2062)
-    z = op(0x756e646c)
-    z = op(0x65205b2d)
-    z = op(0x6f207477)
-    z = op(0x632e6578)
-    z = op(0x655d0a)
+    if tool() {
+        z = message(64,86) // Usage: tw compile source [-o module] | tw build source -o program | tw run source [n]
+        z = op(0x55736167)
+        z = op(0x653a2074)
+        z = op(0x7720636f)
+        z = op(0x6d70696c)
+        z = op(0x6520736f)
+        z = op(0x75726365)
+        z = op(0x205b2d6f)
+        z = op(0x206d6f64)
+        z = op(0x756c655d)
+        z = op(0x207c2074)
+        z = op(0x77206275)
+        z = op(0x696c6420)
+        z = op(0x736f7572)
+        z = op(0x6365202d)
+        z = op(0x6f207072)
+        z = op(0x6f677261)
+        z = op(0x6d207c20)
+        z = op(0x74772072)
+        z = op(0x756e2073)
+        z = op(0x6f757263)
+        z = op(0x65205b6e)
+        z = op(0x5d0a)
+    } else {
+        z = message(64,71) // Usage: twc source.tw [-o output.wasm] | twc --link bundle [-o twc.exe]
+        z = op(0x55736167)
+        z = op(0x653a2074)
+        z = op(0x77632073)
+        z = op(0x6f757263)
+        z = op(0x652e7477)
+        z = op(0x205b2d6f)
+        z = op(0x206f7574)
+        z = op(0x7075742e)
+        z = op(0x7761736d)
+        z = op(0x5d207c20)
+        z = op(0x74776320)
+        z = op(0x2d2d6c69)
+        z = op(0x6e6b2062)
+        z = op(0x756e646c)
+        z = op(0x65205b2d)
+        z = op(0x6f207477)
+        z = op(0x632e6578)
+        z = op(0x655d0a)
+    }
     z = mark(LtooLarge())
     z = message(65,39) // Source exceeds signed compiler offsets
     z = op(0x536f7572)
@@ -254,14 +294,37 @@ fn diagnosticCode() -> i32 {
     z = op(0x72616765)
     z = op(0x0a)
     z = mark(LlinkError())
-    z = message(72,28) // Cannot link compiler bundle
-    z = op(0x43616e6e)
-    z = op(0x6f74206c)
-    z = op(0x696e6b20)
-    z = op(0x636f6d70)
-    z = op(0x696c6572)
-    z = op(0x2062756e)
-    z = op(0x646c650a)
+    if tool() {
+        z = message(72,76) // Cannot build: expected standalone Wasm32 with direct export run(i32) -> i32
+        z = op(0x43616e6e)
+        z = op(0x6f742062)
+        z = op(0x75696c64)
+        z = op(0x3a206578)
+        z = op(0x70656374)
+        z = op(0x65642073)
+        z = op(0x74616e64)
+        z = op(0x616c6f6e)
+        z = op(0x65205761)
+        z = op(0x736d3332)
+        z = op(0x20776974)
+        z = op(0x68206469)
+        z = op(0x72656374)
+        z = op(0x20657870)
+        z = op(0x6f727420)
+        z = op(0x72756e28)
+        z = op(0x69333229)
+        z = op(0x202d3e20)
+        z = op(0x6933320a)
+    } else {
+        z = message(72,28) // Cannot link compiler bundle
+        z = op(0x43616e6e)
+        z = op(0x6f74206c)
+        z = op(0x696e6b20)
+        z = op(0x636f6d70)
+        z = op(0x696c6572)
+        z = op(0x2062756e)
+        z = op(0x646c650a)
+    }
     z = mark(LoutputError())
     z = message(74,20) // Cannot write output
     z = op(0x43616e6e)
@@ -626,6 +689,202 @@ fn runGraphCode() -> i32 {
     return refillCode()
 }
 
+// Reassemble the spooled module directly into the growable linker workspace.
+// The entry index survives in the fixed frontend workspace at 1024+12.
+fn applicationCode() -> i32 {
+    let z = 0
+    z = mark(LbeginBuild())
+    z = operand(0x41,0x447e83) // cmp dword ptr [r14+68],0
+    z = jump(0x0f84,Lpublish()) // je publish
+    z = op(0x837e0c00) // cmp dword ptr [rsi+12],0
+    z = jump(0x0f8c,LlinkError()) // jl linkError
+    z = op(0x4889c3) // mov rbx,rax
+    z = operand(0x49039e,0xf0) // add rbx,[r14+240]
+    z = operand(0x49039e,0x108) // add rbx,[r14+264]
+    z = op(0x49895e08) // mov [r14+8],rbx
+    z = operand(0x41c74640,0x1) // mov dword ptr [r14+64],1
+    z = jump(0xe9,LlinkSpace()) // jmp linkSpace
+    z = mark(LjoinWasm())
+    z = operand(0x418b86,0x40c) // mov eax,[r14+1036]
+    z = operand(0x8986,0x438) // mov [rsi+1080],eax
+    z = op(0x418b4644) // mov eax,[r14+68]
+    z = operand(0x8986,0x43c) // mov [rsi+1084],eax
+    z = operand(0x488dbe,0x1000) // lea rdi,[rsi+4096]
+    z = op(0x56) // push rsi
+    z = operand(0x498b8e,0xf0) // mov rcx,[r14+240]
+    z = operand(0x498bb6,0xe0) // mov rsi,[r14+224]
+    z = op(0xf3a4) // rep movsb
+    z = op(0x498b4e50) // mov rcx,[r14+80]
+    z = operand(0x498db6,0x420) // lea rsi,[r14+1056]
+    z = op(0xf3a4) // rep movsb
+    z = operand(0x498b8e,0x108) // mov rcx,[r14+264]
+    z = operand(0x498bb6,0xf8) // mov rsi,[r14+248]
+    z = op(0xf3a4) // rep movsb
+    z = op(0x5e) // pop rsi
+    z = op(0x31c0) // xor eax,eax
+    z = operand(0x498986,0xf0) // mov [r14+240],rax
+    z = op(0x49894650) // mov [r14+80],rax
+    z = jump(0xe9,Linvoke()) // jmp invoke
+
+    // Run only code freshly compiled from trusted local source. Copy to
+    // dedicated writable pages, seal RX and flush before calling APP64.
+    z = mark(Lexecute())
+    z = operand(0x41,0x2447e83) // cmp dword ptr [r14+68],2
+    z = jump(0x0f85,Lpublish()) // jne publish
+    z = op(0x4989c4) // mov r12,rax
+    z = operand(0x498b9e,0xf8) // mov rbx,[r14+248]
+    z = op(0x31c9) // xor ecx,ecx
+    z = op(0x488b53f8) // mov rdx,[rbx-8]
+    z = operand(0x41b8,0x3000) // mov r8d,12288
+    z = operand(0x41b9,0x4) // mov r9d,4
+    z = api(1) // VirtualAlloc
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f84,Loom()) // jz oom
+    z = op(0x4889c5) // mov rbp,rax
+    z = op(0x31c9) // xor ecx,ecx
+    z = op(0x4c89e2) // mov rdx,r12
+    z = operand(0x41b8,0x3000) // mov r8d,12288
+    z = operand(0x41b9,0x4) // mov r9d,4
+    z = api(1) // VirtualAlloc
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f84,Loom()) // jz oom
+    z = op(0x4889de) // mov rsi,rbx
+    z = op(0x4889c7) // mov rdi,rax
+    z = op(0x4889c3) // mov rbx,rax
+    z = op(0x4c89e1) // mov rcx,r12
+    z = op(0xf3a4) // rep movsb
+    z = op(0x4889d9) // mov rcx,rbx
+    z = op(0x4c89e2) // mov rdx,r12
+    z = operand(0x41b8,0x20) // mov r8d,32
+    z = operand(0x4c,0x40244c8d) // lea r9,[rsp+64]
+    z = api(17) // VirtualProtect
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,LexecError()) // jz execError
+    z = operand(0x48c7c1,0xffffffff) // mov rcx,-1
+    z = op(0x4889da) // mov rdx,rbx
+    z = op(0x4d89e0) // mov r8,r12
+    z = api(18) // FlushInstructionCache
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,LexecError()) // jz execError
+    z = op(0x4889ee) // mov rsi,rbp
+    z = op(0x418b7e48) // mov edi,[r14+72]
+    z = op(0x4155) // push r13
+    z = op(0x4156) // push r14
+    z = op(0xffd3) // call rbx
+    z = op(0x415e) // pop r14
+    z = op(0x415d) // pop r13
+    z = op(0x4889c2) // mov rdx,rax
+    z = op(0x48c1ea20) // shr rdx,32
+    z = short(0x75,Ltrapped()) // jnz trapped
+    z = op(0x89c5) // mov ebp,eax
+    z = operand(0xb9,0xfffffff5) // mov ecx,-11
+    z = api(2) // GetStdHandle
+    z = op(0x4889c7) // mov rdi,rax
+    z = op(0x85ed) // test ebp,ebp
+    z = short(0x79,Lpositive()) // jns positive
+    z = operand(0x498d9e,0x320) // lea rbx,[r14+800]
+    z = op(0xc6032d) // mov byte ptr [rbx],45
+    z = operand(0x41bc,0x1) // mov r12d,1
+    z = jump(0xe8,Lsend()) // call send
+    z = op(0xf7dd) // neg ebp
+    z = mark(Lpositive())
+    z = op(0x89e8) // mov eax,ebp
+    z = jump(0xe8,Ldecimal()) // call decimal
+    z = operand(0x498d9e,0x320) // lea rbx,[r14+800]
+    z = op(0xc6030a) // mov byte ptr [rbx],10
+    z = operand(0x41bc,0x1) // mov r12d,1
+    z = jump(0xe8,Lsend()) // call send
+    z = jump(0xe9,Lsuccess()) // jmp success
+    z = mark(Ltrapped())
+    z = operand(0xb9,0x46) // mov ecx,70
+    z = jump(0xe9,Lexit()) // jmp exit
+    z = mark(LexecError())
+    z = message(73,33) // Cannot run native code in memory
+    z = op(0x43616e6e)
+    z = op(0x6f742072)
+    z = op(0x756e206e)
+    z = op(0x61746976)
+    z = op(0x6520636f)
+    z = op(0x64652069)
+    z = op(0x6e206d65)
+    z = op(0x6d6f7279)
+    z = op(0x0a)
+    return z
+}
+
+fn commandCode() -> i32 {
+    let z = 0
+    z = mark(Lcommand())
+    z = op(0x83fb03) // cmp ebx,3
+    z = jump(0x0f82,Lusage()) // jb usage
+    z = op(0x488b5708) // mov rdx,[rdi+8]
+    z = op(0x4883c708) // add rdi,8
+    z = op(0xffcb) // dec ebx
+    z = op(0x66833a63) // cmp word ptr [rdx],99
+    z = short(0x75,LwantBuild()) // jne wantBuild
+    z = operand(0x817a02,0x6d006f) // cmp dword ptr [rdx+2],0x006d006f
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = operand(0x817a06,0x690070) // cmp dword ptr [rdx+6],0x00690070
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = operand(0x817a0a,0x65006c) // cmp dword ptr [rdx+10],0x0065006c
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = operand(0x66,0xe7a83) // cmp word ptr [rdx+14],0
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = jump(0xe9,Largs()) // jmp args
+    z = mark(LwantBuild())
+    z = op(0x66833a62) // cmp word ptr [rdx],98
+    z = short(0x75,LwantRun()) // jne wantRun
+    z = operand(0x817a02,0x690075) // cmp dword ptr [rdx+2],0x00690075
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = operand(0x817a06,0x64006c) // cmp dword ptr [rdx+6],0x0064006c
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = operand(0x66,0xa7a83) // cmp word ptr [rdx+10],0
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = op(0x83fb04) // cmp ebx,4
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = operand(0x41c74644,0x1) // mov dword ptr [r14+68],1
+    z = jump(0xe9,Largs()) // jmp args
+    z = mark(LwantRun())
+    z = operand(0x813a,0x750072) // cmp dword ptr [rdx],0x00750072
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = op(0x837a046e) // cmp dword ptr [rdx+4],110
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = operand(0x41c74644,0x2) // mov dword ptr [r14+68],2
+    z = op(0x83fb02) // cmp ebx,2
+    z = jump(0x0f84,LopenInput()) // je openInput
+    z = op(0x83fb03) // cmp ebx,3
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = op(0x488b7710) // mov rsi,[rdi+16]
+    z = op(0x31c9) // xor ecx,ecx
+    z = op(0x31d2) // xor edx,edx
+    z = op(0x66833e2d) // cmp word ptr [rsi],45
+    z = short(0x75,LargDigit()) // jne argDigit
+    z = op(0x4883c602) // add rsi,2
+    z = op(0xffc1) // inc ecx
+    z = mark(LargDigit())
+    z = op(0x0fb706) // movzx eax,word ptr [rsi]
+    z = op(0x83e830) // sub eax,48
+    z = op(0x83f809) // cmp eax,9
+    z = jump(0x0f87,Lusage()) // ja usage
+    z = op(0x486bd20a) // imul rdx,rdx,10
+    z = op(0x4801c2) // add rdx,rax
+    z = op(0x4889d0) // mov rax,rdx
+    z = op(0x48c1e820) // shr rax,32
+    z = jump(0x0f85,Lusage()) // jnz usage
+    z = op(0x4883c602) // add rsi,2
+    z = op(0x66833e00) // cmp word ptr [rsi],0
+    z = short(0x75,LargDigit()) // jne argDigit
+    z = op(0x85c9) // test ecx,ecx
+    z = short(0x74,LargReady()) // jz argReady
+    z = operand(0x81fa,0x80000000) // cmp edx,0x80000000
+    z = jump(0x0f87,Lusage()) // ja usage
+    z = op(0xf7da) // neg edx
+    z = mark(LargReady())
+    z = op(0x41895648) // mov [r14+72],edx
+    z = jump(0xe9,LopenInput()) // jmp openInput
+    return z
+}
+
 fn driver() -> i32 {
     let z = mark(Lcompiler_run())
     z = operand(0xe9,0)
@@ -651,28 +910,32 @@ fn driver() -> i32 {
     z = api(0) // GetCommandLineW
     z = op(0x4889c1) // mov rcx,rax
     z = op(0x498d5658) // lea rdx,[r14+88]
-    z = api(18) // CommandLineToArgvW
+    z = api(18+2*tool()) // CommandLineToArgvW
     z = op(0x4885c0) // test rax,rax
     z = jump(0x0f84,Loom()) // jz oom
     z = op(0x418b5e58) // mov ebx,[r14+88]
     z = op(0x4889c7) // mov rdi,rax
-    z = op(0x83fb03) // cmp ebx,3
-    z = short(0x74,LcheckLink()) // je checkLink
-    z = op(0x83fb05) // cmp ebx,5
-    z = short(0x75,Largs()) // jne args
-    z = mark(LcheckLink())
-    z = op(0x488b5708) // mov rdx,[rdi+8]
-    z = operand(0x813a,0x2d002d) // cmp dword ptr [rdx],0x002d002d
-    z = jump(0x0f85,Lusage()) // jne usage
-    z = operand(0x817a04,0x69006c) // cmp dword ptr [rdx+4],0x0069006c
-    z = jump(0x0f85,Lusage()) // jne usage
-    z = operand(0x817a08,0x6b006e) // cmp dword ptr [rdx+8],0x006b006e
-    z = jump(0x0f85,Lusage()) // jne usage
-    z = operand(0x66,0xc7a83) // cmp word ptr [rdx+12],0
-    z = jump(0x0f85,Lusage()) // jne usage
-    z = operand(0x41c74640,0x1) // mov dword ptr [r14+64],1
-    z = op(0x4883c708) // add rdi,8
-    z = op(0xffcb) // dec ebx
+    if tool() {
+        z = commandCode()
+    } else {
+        z = op(0x83fb03) // cmp ebx,3
+        z = short(0x74,LcheckLink()) // je checkLink
+        z = op(0x83fb05) // cmp ebx,5
+        z = short(0x75,Largs()) // jne args
+        z = mark(LcheckLink())
+        z = op(0x488b5708) // mov rdx,[rdi+8]
+        z = operand(0x813a,0x2d002d) // cmp dword ptr [rdx],0x002d002d
+        z = jump(0x0f85,Lusage()) // jne usage
+        z = operand(0x817a04,0x69006c) // cmp dword ptr [rdx+4],0x0069006c
+        z = jump(0x0f85,Lusage()) // jne usage
+        z = operand(0x817a08,0x6b006e) // cmp dword ptr [rdx+8],0x006b006e
+        z = jump(0x0f85,Lusage()) // jne usage
+        z = operand(0x66,0xc7a83) // cmp word ptr [rdx+12],0
+        z = jump(0x0f85,Lusage()) // jne usage
+        z = operand(0x41c74640,0x1) // mov dword ptr [r14+64],1
+        z = op(0x4883c708) // add rdi,8
+        z = op(0xffcb) // dec ebx
+    }
     z = mark(Largs())
     z = op(0x83fb02) // cmp ebx,2
     z = short(0x74,LopenInput()) // je openInput
@@ -759,10 +1022,14 @@ fn driver() -> i32 {
     z = jump(0x0f84,Loom()) // jz oom
     z = op(0x8d47fe) // lea eax,[rdi-2]
     z = op(0x8946fc) // mov [rsi-4],eax
-    z = op(0xc786) // mov dword ptr [rsi+1080],0x6b6e696c
-    z = op(0x38040000)
-    z = op(0x6c696e6b)
-    z = operand(0x488d86,0x1000) // lea rax,[rsi+4096]
+    if tool() {
+        z = jump(0xe9,LjoinWasm())
+    } else {
+        z = op(0xc786) // mov dword ptr [rsi+1080],0x6b6e696c
+        z = op(0x38040000)
+        z = op(0x6c696e6b)
+        z = operand(0x488d86,0x1000) // lea rax,[rsi+4096]
+    }
     z = mark(LreadSource())
     z = op(0x498906) // mov [r14],rax
     z = op(0x4889c7) // mov rdi,rax
@@ -792,7 +1059,7 @@ fn driver() -> i32 {
     z = op(0x48c1ea20) // shr rdx,32
     z = jump(0x0f85,Linternal()) // jnz internal
     z = operand(0x41,0x407e83) // cmp dword ptr [r14+64],0
-    z = short(0x75,Llinked()) // jne linked
+    z = jump(0x0f85,Llinked()) // jne linked
     z = op(0x85c0) // test eax,eax
     z = jump(0x0f88,Ldiagnostic()) // js diagnostic
     z = op(0x498b5608) // mov rdx,[r14+8]
@@ -804,7 +1071,8 @@ fn driver() -> i32 {
     z = operand(0x483d,0x500) // cmp rax,1280
     z = jump(0x0f87,Linternal()) // ja internal
     z = op(0x49894650) // mov [r14+80],rax
-    z = jump(0xe9,Lpublish()) // jmp publish
+    if tool() { z = jump(0xe9,LbeginBuild()) }
+    else { z = jump(0xe9,Lpublish()) }
     z = mark(Llinked())
     z = op(0x85c0) // test eax,eax
     z = jump(0x0f8e,LlinkError()) // jle linkError
@@ -816,7 +1084,11 @@ fn driver() -> i32 {
     z = op(0x49c1e210) // shl r10,16
     z = op(0x4c39d2) // cmp rdx,r10
     z = jump(0x0f87,Linternal()) // ja internal
-    z = jump(0xe9,Lpublish()) // jmp publish
+    if tool() {
+        z = jump(0xe9,Lexecute())
+        z = applicationCode()
+    }
+    else { z = jump(0xe9,Lpublish()) }
     return runGraphCode()
 }
 
@@ -855,7 +1127,7 @@ fn headers(out:i32,entry:i32,n:i32) -> i32 {
     store32(opt+152,4096+992) // empty relocation block, all code is relative
     store32(opt+156,12)
     store32(opt+208,4096+64) // IAT
-    store32(opt+212,160)
+    store32(opt+212,160+16*tool())
     store32(data,0x6164722e)
     store32(data+4,0x6174)
     store32(data+8,1024)
@@ -978,6 +1250,31 @@ fn imports(p:i32) -> i32 {
     store32(p+934,0x6772416f)
     store32(p+938,0x5776)
 
+    if tool() {
+        // The loader reads the import names directly from the IAT when
+        // OriginalFirstThunk is zero. Move the shell thunk to slot 20.
+        store32(p,0)
+        store32(p+20,0)
+        store32(p+36,4096+224)
+        store32(p+224,load32(p+208))
+        store32(p+228,0)
+        store32(p+232,0)
+        store32(p+236,0)
+        store32(p+200,4096+944)
+        store32(p+208,4096+968)
+        // VirtualProtect
+        store32(p+946,0x74726956)
+        store32(p+950,0x506c6175)
+        store32(p+954,0x65746f72)
+        store32(p+958,0x7463)
+        // FlushInstructionCache
+        store32(p+970,0x73756c46)
+        store32(p+974,0x736e4968)
+        store32(p+978,0x63757274)
+        store32(p+982,0x6e6f6974)
+        store32(p+986,0x68636143)
+        store32(p+990,0x65)
+    }
     store32(p+992,8192)
     store32(p+996,12)
     return 0

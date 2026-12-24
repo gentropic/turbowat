@@ -16,7 +16,7 @@ def prepare(folder):
     folder.mkdir(parents=True, exist_ok=True)
     for source in [*ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
-                   ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
+                   ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
                    ROOT/'compiler/backend/driver64.tw', ROOT/'compiler/backend/link64.tw',
                    ROOT/'compiler/backend/win64.tw', ROOT/'tools/rebuild-windows.ps1',
                    ROOT/'tools/rebuild-linux.sh']:
@@ -499,7 +499,7 @@ def check_pe(folder):
     # No installed assembler, linker, compiler frontend or runtime required.
     node = shutil.which('node')
     env = dict(os.environ, PATH='')
-    app = folder/'soma aÃƒÂ§ÃƒÂ£o.exe'
+    app = folder/'soma aÃ§Ã£o.exe'
     trap = folder/'trap.exe'
     for exe, plan in [(app, b'PARTS\nMAIN\n'), (trap, b'TRAP\n')]:
         image = subprocess.check_output([node, ROOT/'tools/link.js', 'emit.wasm', '--pe64'],
@@ -521,6 +521,68 @@ def check_pe(folder):
         assert subprocess.check_output([methods, '20'], env=env) == b'42\n'
 
 
+def check_tw(folder, parent, shell, env, cases):
+    kit = folder/'kit'
+    exe = kit/'tw.exe'
+    # Use only the third-generation compiler to produce the daily driver.
+    subprocess.run([shell, '-NoProfile', '-File', kit/'tools/rebuild-windows.ps1',
+                    parent, exe, '-Tw'], cwd=kit, env=env, timeout=60, check=True)
+    wd = folder/'isolated'
+    wd.mkdir()
+    tw = wd/'tw.exe'
+    shutil.copyfile(exe, tw)
+    src = wd/'a\u00e7\u00e3o teste.tw'
+    output = wd/'program.exe'
+
+    def run(*args, status=0):
+        p = subprocess.run([tw,*args], cwd=wd, capture_output=True, env=env, timeout=15)
+        assert p.returncode == status, (args, p.returncode, p.stderr)
+        if status:
+            assert not p.stdout
+        else:
+            assert not p.stderr
+        return p.stdout
+
+    for i, case in enumerate(cases):
+        src.write_bytes((folder/f'{i}.tw').read_bytes())
+        data = run('compile', src, status=case['status'])
+        if not case['status']:
+            assert data == (folder/f'{i}.wasm').read_bytes(), case
+        if case['name'] == 'wide':
+            assert run('run', src, '1') == b'10000\n'
+    src.write_bytes((ROOT/'examples/methods.tw').read_bytes())
+    wasm = wd/'methods.wasm'
+    run('compile', src, '-o', wasm)
+    assert wasm.read_bytes() == run('compile', src)
+    run('build', src, '-o', output)
+    assert output.read_bytes() == (folder/'methods.exe').read_bytes()
+    assert run('run', src, '20') == b'42\n'
+    assert run('run', src) == b'2\n'
+    assert set(wd.iterdir()) == {src, tw, wasm, output}
+    src.write_bytes(b'export fn run(n:i32)->i32 { return n }\nexport fn later()->i32 { return 7 }')
+    for arg, value in [('0',0), ('-17',-17), ('4294967295',-1), ('-2147483648',-2147483648)]:
+        assert run('run', src, arg) == f'{value}\n'.encode()
+    for bad in ('', '-', 'x', '1z', '4294967296', '-2147483649'):
+        run('run', src, bad, status=64)
+    run('run', src, '1', '2', status=64)
+    run('build', src, status=64)
+    run('other', src, status=64)
+    run('run', folder/'trap.tw', '2', status=70)
+    assert run('run', folder/'trap.tw', '1') == b'42\n'
+    old = output.read_bytes()
+    for invalid in (b'export fn different(n:i32)->i32 { return n }',
+                    b'export fn run()->i32 { return 1 }',
+                    b'import "X" "f" fn f(n:i32)->i32 export fn run(n:i32)->i32 { return f(n) }'):
+        src.write_bytes(invalid)
+        assert run('compile', src).startswith(b'\0asm')
+        run('build', src, '-o', output, status=72)
+        run('run', src, status=72)
+        assert output.read_bytes() == old
+    src.write_bytes(b'')
+    run('build', src, '-o', output, status=18)
+    assert output.read_bytes() == old
+
+
 def verify_windows(folder):
     """Use the Linux corpus, including its expected failures, with an empty PATH."""
     exe = folder/'twc.exe'
@@ -536,7 +598,7 @@ def verify_windows(folder):
     def run(*args):
         return subprocess.run([exe, *args], cwd=folder, env=env, capture_output=True, timeout=20)
 
-    src, out = folder/'fonte aÃƒÆ’Ã‚Â§ÃƒÆ’Ã‚Â£o.tw', folder/'saÃƒÆ’Ã‚Â­da final.wasm'
+    src, out = folder/'fonte aÃ§Ã£o.tw', folder/'saÃ­da final.wasm'
     previous = b'previous'
     for i, case in enumerate(cases):
         src.write_bytes((folder/f'{i}.tw').read_bytes())
@@ -599,6 +661,8 @@ def verify_windows(folder):
         if case['name'] in ('win64','link64','x86_64','wide'):
             assert subprocess.check_output([parent,folder/f'{i}.tw'],env=env,timeout=15) == (
                 folder/f'{i}.wasm').read_bytes()
+
+    check_tw(folder, parent, shell, env, cases)
 
     # Change the driver emitter in the private kit. The first child contains
     # the changed emitter and the next child must run the altered driver.

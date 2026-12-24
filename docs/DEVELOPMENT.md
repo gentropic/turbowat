@@ -272,6 +272,38 @@ system disks and machine settings are separate. See the [86Box notes](runbooks/8
 The active host and guarded tests establish compiler and binary parity.
 A full small-machine recovery claim still requires the boot and disk tests.
 
+## Native Windows driver
+
+Build the driver with a [current compiler](#standalone-windows-compiler)
+from this checkout. The script selects the [application units](../tools/tw.units)
+and uses only PowerShell and `twc.exe`. An older compiler from before
+the TW bundle format needs to be updated first.
+
+~~~powershell
+.\tools\rebuild-windows.ps1 .\twc.exe .\tw.exe -Tw
+.\tw.exe compile examples\methods.tw -o methods.wasm
+.\tw.exe build examples\methods.tw -o methods.exe
+.\methods.exe 20
+.\tw.exe run examples\methods.tw 20
+~~~
+
+Both runs print 42. You can copy `tw.exe` alone to another Windows x64
+machine. Keep `twc.exe` for rebuilding the tools.
+
+- `compile` writes the normal Wasm module. Omit `-o` for binary stdout.
+- `build` requires a named output. It emits a PE32+ console program.
+- `run` accepts an optional decimal argument and defaults to zero. It
+  compiles through Wasm to native code in memory and prints the result.
+  No temporary module or application is written. Only use trusted source.
+  Code runs inside the driver with its process permissions.
+
+The first native driver handles one source file. For `build` and `run`,
+use wasm32 with no imports and a direct exported `run(i32) -> i32`.
+Invalid application inputs return 72. In-memory execution requires
+permission to make code executable. Failure to do so returns 73.
+The same argument bounds, trap status and memory costs apply as for
+the [standalone program](#windows-x64-applications).
+
 ## Windows x64 applications
 
 With Node.js 24 and the checkout, build a single unit that exports
@@ -336,8 +368,8 @@ The [script](../tools/rebuild-windows.ps1) uses `tools/twc.units` with
 `compiler/backend/win64.tw` as HOST. It assembles a temporary binary
 bundle of unit names and Wasm and passes it to `twc --link bundle -o
 child.exe`. Use only trusted compiler bundles. The internal linker
-expects the compiler graph and its private ABI. Windows TWMAKE and a
-native application build command remain separate work.
+expects the compiler graph and its private ABI. Use `-Tw` to build the [native driver](#native-windows-driver).
+Multi-unit Windows TWMAKE remains separate work.
 
 Omit `-o` for binary stdout. Prefer `-o` in PowerShell to avoid text
 conversion in older shells. The compiler accepts Unicode paths, stages

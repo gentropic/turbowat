@@ -63,7 +63,7 @@ while removing them and Python from required builds.
 - [x] Run the [Windows x64 compiler adapter](docs/design/HOSTS.md#windows-x64-compiler) and compare its Wasm and diagnostics with Linux.
 - [x] Emit [Windows x64 PE32+ applications](docs/DEVELOPMENT.md#windows-x64-applications) in TurboWAT and exercise the checked multi-unit graph.
 - [x] Emit the [Windows driver](compiler/backend/win64.tw), link trusted bundles natively and [reproduce twc.exe twice](docs/DEVELOPMENT.md#standalone-windows-compiler) without Node or LLVM.
-- [ ] Ship a native `tw.exe` driver for `tw compile` (Wasm), `tw build` (standalone program) and `tw run` (compile and execute). Start with single-source programs as soon as the native Windows build path works without Node. Keep `twc.exe` usable independently for recovery.
+- [x] Build the [standalone Windows driver](docs/DEVELOPMENT.md#native-windows-driver) for single-source `tw compile`, `tw build` and `tw run` without Node. Keep `twc.exe` independent for recovery.
 - [ ] Port TWMAKE job and file services to Windows and compare clean and incremental builds.
 - [x] Emit [x86-64 application gates and standalone Linux ELF images](compiler/backend/app64.tw) and compare with GNU gates and Wasm.
 - [x] Emit [8086 graph gates](compiler/backend/app86.tw) and relocate near calls in TurboWAT. Compare the full images to GNU output and the results and memory to Wasm.

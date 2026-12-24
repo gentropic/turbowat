@@ -402,6 +402,26 @@ in the driver emitter. The grandchild must show the edited message.
 Windows-produced Wasm also reproduces the Linux compiler with the
 reference linker. See the [rebuild commands](../DEVELOPMENT.md#standalone-windows-compiler).
 
+## Native Windows driver
+
+The [TW manifest](../../tools/tw.units) replaces the recovery compiler's
+entry pair with a [single-source frontend](../../compiler/make/single.tw)
+and [application pipeline](../../compiler/make/program.tw). A TW line
+before the first unit tells the Windows driver emitter to generate
+the command parser and application path. LINK checks that this variant
+has a PACK leaf and preserves the boundary between fixed and growable
+units. The driver builds from source using the same compiler linker
+as the recovery tool.
+
+The frontend keeps the Wasm bytes unchanged and records the exported
+entry index separately. For native output the driver joins the prefix,
+tail and body in the linker workspace. EMIT produces an object and
+APP64 links a one-unit graph. Build passes the graph to PACK for PE32+
+output. Run uses a separate zeroed data allocation, copies the graph
+to writable pages, switches them to execute/read, flushes the instruction
+cache and calls the same root gate. It never requests writable executable
+pages. Native execution is for trusted programs only.
+
 ## Native TWMAKE on Linux x86-64
 
 Given an installed `twc`, a shell and this checkout, build TWMAKE and

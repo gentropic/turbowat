@@ -170,8 +170,9 @@ fn relocate(r:i32) -> i32 {
                 const host = find(1160,4)
                 const hash = find(1164,4)
                 const jobs = find(1172,4)
-                if (r==jobs) | (r==emitter) | (r==host) | (r==hash) | (provider==linker) |
-                   ((r==linker)!=((provider==emitter) | (provider==host) | (provider==hash) | (provider==jobs))) { z = fail(3) }
+                const pack = find(1188,4)
+                if (r==pack) | (r==jobs) | (r==emitter) | (r==host) | (r==hash) | (provider==linker) |
+                   ((r==linker)!=((provider==emitter) | (provider==host) | (provider==hash) | (provider==jobs) | (provider==pack))) { z = fail(3) }
                 const target = resolve(provider,fnName,n,load32(s))
                 z = jump(at,load32(r+20)+offset,target)
             }
@@ -326,6 +327,8 @@ fn header(out:i32,size:i32) -> i32 {
 // Input at 4096 is
 // NAME LF followed by one compiler-produced Wasm, repeated until END LF.
 export fn run(n:i32) -> i32 {
+    // A TW line selects the Windows application driver graph.
+    store32(1184,(n>=3) & ((load32(4096)&0xffffff)==0x0a5754))
     const driver = generate(0)
     const start = 4096
     const out = start+n
@@ -335,7 +338,7 @@ export fn run(n:i32) -> i32 {
     let z = 0
     let size = 232+driver
     store32(1100,0)
-    store32(1104,start)
+    store32(1104,start+3*load32(1184))
     store32(1108,out)
     store32(1112,0)
     store32(1120,0x4b4e494c)
@@ -344,6 +347,7 @@ export fn run(n:i32) -> i32 {
     store32(1160,0x54534f48)
     store32(1164,0x48534148)
     store32(1172,0x53424f4a)
+    store32(1188,0x4b434150) // PACK
     // Zero is the stage-zero host. Only TWMAKE handles cache commands.
     if (load32(1080)!=0) & (load32(1080)!=0x6b6e696c) { z = fail(1) }
     if (n<0) | (driver<24) | (driver>0x7fff0000-4096) | (out<start) | (next<out) { z = fail(2) }
@@ -351,6 +355,7 @@ export fn run(n:i32) -> i32 {
     if ok() {
         if generate(out+232)!=driver { z = fail(2) }
         store32(1180,load32(out+252)==0x34365754) // TW64
+        if load32(1184) & !load32(1180) { z = fail(3) }
     }
     while !done & ok() {
         const p = cursor()
@@ -373,7 +378,7 @@ export fn run(n:i32) -> i32 {
                 store32(r+16,0)
                 store32(r+20,size)
                 let grow = 0
-                if len==4 { grow = same(p,1120,4) | same(p,1124,4) | same(p,1160,4) | same(p,1164,4) | same(p,1172,4) }
+                if len==4 { grow = same(p,1120,4) | same(p,1124,4) | same(p,1160,4) | same(p,1164,4) | same(p,1172,4) | same(p,1188,4) }
                 next = object(r,cursor(),grow)
                 if prev { store32(prev,r) }
                 else { store32(1112,r) }
@@ -384,6 +389,7 @@ export fn run(n:i32) -> i32 {
     }
     if cursor()!=out { z = fail(1) }
     if ok() {
+        if (find(1188,4)!=0)!=load32(1184) { z = fail(3) }
         z = entries(out)
         let r = load32(1112)
         while (r!=0) & ok() {
