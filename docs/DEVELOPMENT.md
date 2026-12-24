@@ -94,7 +94,7 @@ launches, warm compilation, peak process RSS and overlay traffic.
 
 ~~~sh
 node tw.js build
-node --test tests/compiler.test.js tests/memory.test.js
+node --test tests/*.test.js
 node tools/bench.js
 node tw.js dos
 uv sync --locked
@@ -190,15 +190,23 @@ node tw.js dos build/dos-native
 node tools/dos-floppies.mjs build/dos-native build build/dos-media
 ```
 
-Keep each generated pair together. A contains DOS, four seed files,
+Keep each generated set together. In the standard kit A contains DOS, four seed files,
 the unmodified sources and RECOVER.BAT. It uses 350 of 354 data
 clusters with the local DOS 2 files. B starts with a 64-cluster copy
 of the matching compiler overlay named TWSEED.OVL. Boot a write-protected
 copy of A with a fresh writable copy of its B image. Run `A:RECOVER`
 from the root. The batch renames the overlay to AWC.BIN on B, switches
 to B for compilation and removes that input before linking. Use a fresh
-pair for each generation. The batch passes `A:\TWE.BIN` explicitly
+set for each generation. The batch passes `A:\TWE.BIN` explicitly
 so TWE can run from A while writing its replacement on B.
+
+When the kit outgrows A.img, the builder writes A2.img, A3.img and so
+on. Each is bootable and carries its own batch file. Keep B mounted
+and writable throughout. Wait for the batch to finish and return to the
+DOS prompt before changing A. Insert the indicated volume and run
+`A:RECOVER` again. Only the last volume links and packages the tools.
+A wrong volume reports an order error. Retry with the requested disk.
+After a failed or interrupted compilation start over with a fresh B.
 
 For an unattended rehearsal, also provide build/MEM2.COM and set
 DOSBOX to the DOSBox-X executable. Run from the checkout with a
@@ -208,27 +216,32 @@ new output directory. On zero-gravitas load the settings above.
 node tools/boot-dos.mjs build/dos-native build build/dos-proof
 ```
 
-To exercise 32-bit file positions on the same media, generate a separate
-[stress kit](../tests/extended-dos.js). Three small source units move
-MODULE above byte 65,535. This uses 354 of 354 clusters on A with the
-memory probe. Run from the repository root with fresh output paths.
+To exercise both volume changes and 32-bit file positions, generate a
+[stress kit](../tests/extended-dos.js). Five small source units move
+MODULE to offset 72,399. With the memory probe, A uses 203 clusters
+and A2 uses 198. Run from the repository root with fresh output paths.
 
 ```sh
 node tests/extended-dos.js build/extended-kit
 node tools/boot-dos.mjs build/extended-kit build build/extended-proof 165
 ```
 
-For the regular kit the runner generates private images with `--probe`. This replaces
+The runner generates private images with `--probe`. For the regular kit this replaces
 RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (351 clusters on A). The timed image takes 352 clusters.
+Timing requires one uninterrupted boot per generation. The builder
+rejects multi-volume kits in `--timed` mode.
 DOSBox-X boots silently at maximum cycles. It holds the images open
 until exit. Allow 120 seconds per boot or append a different positive
 limit in seconds. If the guest runs out of time, retry in a new
 directory with a larger limit. Keep the run directories for inspection.
 
 Each boot must report 48 KiB through the BIOS, DOS 2.x and a
-23,504-byte free block. The verifier compares A byte for byte, checks
-both FAT copies on B, follows the cluster chains and compares all nine
-outputs against the original kit. The second boot uses seed binaries
+23,504-byte free block. The runner boots each A volume in order with
+the same B. Between boots it checks the compiler overlay and every
+completed Wasm file against the cross-build. The verifier compares
+every A volume byte for byte, checks both FAT copies on B, follows
+the cluster chains and compares all nine outputs against the original
+kit. The second generation uses seed binaries
 extracted from the first work disk, unchanged sources and a fresh B.
 DOS timestamps can differ between work disks. The conventional memory
 limit leaves extended memory configured in DOSBox-X. For hardware

@@ -258,8 +258,8 @@ The [extended image test](../../tests/test_disk86.py) adds extra units
 before MODULE. AWP and AWB reproduce the cross-built files from that
 plan, then the 8086 loads MODULE above 64 KiB and recompiles STREAM.
 AWL regenerates the same extended plan under DOS 2. The separate
-[floppy rehearsal](../DEVELOPMENT.md#dos-recovery-rehearsal) uses three
-extra source units. Its 73,223-byte compiler starts MODULE at 67,031
+[floppy rehearsal](../DEVELOPMENT.md#dos-recovery-rehearsal) uses five
+extra source units. Its 78,591-byte compiler starts MODULE at 72,399
 and fits the same 14,992-byte code slot as the regular build.
 
 TWE opens a trusted image from its working directory or from the path
@@ -269,6 +269,19 @@ after alignment. AWB carries the loader generator.
 Check all three packaging commands when changing that generator.
 The floppy batch starts with the matching AWC overlay on drive B.
 It frees that space before running AWL.
+
+The [volume planner](../../tools/dos-volumes.mjs) counts the generated
+batch, DOS files, tools and complete sources against the 354 data
+clusters and 112 root entries including the label. It prefers to split
+at the frontend boundary. Only the final volume needs the linker inputs
+and packaging tools. Each earlier batch closes its outputs and renames
+AWC.BIN on B to an eight-hex-digit name with extension OVL. The name
+depends on the kit contents and next volume index. The next batch
+checks that name before writing and restores AWC.BIN. This guards
+against accidental swaps without allocating another cluster. It provides
+no authentication. Each source must fit alongside DOS and AWC on A.
+The overlay, accumulated Wasm and peak link workspace still have to
+fit on one B at their respective stages.
 
 ### Disk-backed DOS tools
 

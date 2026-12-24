@@ -47,9 +47,11 @@ preserve widths and signedness. Keep i32 layouts stable.
 The [modern cross-builder and DOS tools](docs/design/HOSTS.md#dos-overlay-cross-build)
 can link, package and run overlays above 64 KiB. The compact plan stays
 byte-identical. [Rebalancing the frontend and sharing gate code](docs/design/HOSTS.md#rebalancing-the-thirteen-frontend-units)
-saved 2,000 process bytes. Next tackle multiple source and compiler
-volumes. Keep two-generation recovery on 48 KiB, monitor the packaging
-tools separately and recheck overlay traffic on record-heavy programs.
+saved 2,000 process bytes. [Multi-volume recovery](docs/DEVELOPMENT.md#dos-recovery-rehearsal)
+splits sources and tools across bootable A disks. Next measure peak
+usage on B during linking and packaging, then tackle larger compiler
+overlays and intermediate files across work volumes. Preserve two
+generations on 48 KiB and recheck overlay traffic on record-heavy programs.
 Extend wide module
 constants beyond literals, add typed defaults and measure nested division
 code size. Define size aliases for memory64 separately.

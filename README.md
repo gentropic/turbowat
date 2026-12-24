@@ -203,9 +203,10 @@ TWE.EXE with TWE.BIN. The [DOS loader](compiler/backend/loader86.tw)
 emits the overlay gates, fixes calls and writes both MZ headers.
 The build also produces AWX, AWL, AWP, AWB and AWE for
 [linking and packaging on DOS](docs/DEVELOPMENT.md#disk-backed-dos-tools).
-The [two-boot recovery test](docs/DEVELOPMENT.md#dos-recovery-rehearsal)
+The [two-generation recovery test](docs/DEVELOPMENT.md#dos-recovery-rehearsal)
 reproduces all nine files under DOS 2.0 with 48 KiB of conventional
-memory and two 360 KiB disk images. See [DOS verification](docs/DEVELOPMENT.md#verification) for host requirements.
+memory and two 360 KiB drives. Larger source kits swap disks in A while B
+holds the build. See [DOS verification](docs/DEVELOPMENT.md#verification) for host requirements.
 
 Use `check FILE` for compilation without
 writing a file. `run` expects a closed module exporting `run(i32) -> i32`.

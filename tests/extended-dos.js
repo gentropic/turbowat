@@ -14,7 +14,7 @@ execFileSync(process.execPath,[cli,'dos',dir]);
 const read = name=>fs.readFileSync(path.join(dir,name));
 const write = (name,data)=>fs.writeFileSync(path.join(dir,name),data);
 const units = read('units.lst').toString('ascii').trim().split(/\r?\n/);
-const extra = ['AUXONE','AUXTWO','AUXTHR'];
+const extra = ['AUXONE','AUXTWO','AUXTHR','AUXFOUR','AUXFIVE'];
 const source = 'export fn run(n:i32)->i32 { return n'+'+5'.repeat(445)+' }';
 write('AUXONE.TW',source);
 execFileSync(process.execPath,[cli,'compile','AUXONE.TW','-o','AUXONE.WAS'],{cwd:dir});

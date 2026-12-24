@@ -29,17 +29,24 @@ const next = path.join(output,'guest-kit');
 for (const generation of [1,2]) {
     const dir = path.join(output,'run'+generation);
     run('tools/dos-floppies.mjs',generation===1 ? kit : next,system,dir,'--probe');
-    fs.writeFileSync(path.join(dir,'boot.conf'),config);
-    fs.copyFileSync(path.join(dir,'A.img'),path.join(dir,'before.img'));
-    const log = fs.openSync(path.join(dir,'emulator.log'),'wx');
-    console.log('Booting generation',generation,'at maximum cycles in',dir);
-    try {
-        execFileSync(process.env.DOSBOX,
-            ['-silent','-nopromptfolder','-conf','boot.conf','-time-limit',limit],
-            {cwd:dir,windowsHide:true,stdio:['ignore',log,log],
-             env:{...process.env,SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy'}});
-    } finally {
-        fs.closeSync(log);
+    for (let i=1; ;i++) {
+        const suffix = i===1 ? '' : String(i);
+        const image = 'A'+suffix+'.img';
+        if (!fs.existsSync(path.join(dir,image))) break;
+        fs.writeFileSync(path.join(dir,'boot.conf'),config.replace('A.img',image));
+        fs.copyFileSync(path.join(dir,image),path.join(dir,'before'+suffix+'.img'));
+        const log = fs.openSync(path.join(dir,'emulator'+suffix+'.log'),'wx');
+        console.log('Booting generation',generation,image,'at maximum cycles in',dir);
+        try {
+            execFileSync(process.env.DOSBOX,
+                ['-silent','-nopromptfolder','-conf','boot.conf','-time-limit',limit],
+                {cwd:dir,windowsHide:true,stdio:['ignore',log,log],
+                 env:{...process.env,SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy'}});
+        } finally {
+            fs.closeSync(log);
+        }
+        if (fs.existsSync(path.join(dir,'A'+(i+1)+'.img')))
+            run('tools/check-dos-floppies.mjs',kit,dir,'--handoff',String(i));
     }
     run('tools/check-dos-floppies.mjs',kit,dir,...(generation===1 ? [next] : []));
 }
