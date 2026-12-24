@@ -774,6 +774,35 @@ test('odd-sized by-value calls and typed results preserve the next argument',()=
     }
 });
 
+test('nested dynamic indices preserve exact strides across word boundaries',()=>{
+    for (const mode of ['','frames ','frames area32 ','frames auto ']) {
+        for (let pad=1;pad<=12;pad++) {
+            const app=instantiate(mode+`
+                struct P { tag:u8, v:i16 }
+                struct Packet { h:[${pad}]u8,p:[3]P,end:u8 }
+                export fn run(n:i32)->i32 {
+                    let data:[4]Packet=[]
+                    let i=n/3
+                    let k=n%3
+                    data[i].p[k].tag=42
+                    data[i].p[k].v=-299
+                    data[i].end=77
+                    let b=data
+                    return b[i].p[k].v+b[i].p[k].tag+b[i].end
+                }`);
+            for (let n=0;n<12;n++) {
+                assert.equal(app.run(n),-180);
+                const expected=Buffer.alloc((pad+10)*4);
+                const offset=(pad+10)*Math.floor(n/3)+pad;
+                expected[offset+n%3*3]=42;
+                expected.writeInt16LE(-299,offset+n%3*3+1);
+                expected[offset+9]=77;
+                assert.deepEqual(Buffer.from(app.memory.buffer,0,expected.length),expected);
+            }
+        }
+    }
+});
+
 test('packed return forwarding and cross-unit ABI boundaries',()=>{
     const record='struct P{ x:u8,y:i16 } ';
     for (const mode of ['frames auto ','frames area32 ']) {
