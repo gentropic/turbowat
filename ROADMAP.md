@@ -286,6 +286,9 @@ and bringing up a new machine. Keep canonical Wasm as the interchange format.
 
 ### Interpreter first on a new machine
 
+- [x] [Port the TW0 workstation to a twelve-operation CPU](experiments/tw0/PORTING.md),
+  compare the diagnostic with the 386 and reproduce all three guest tools twice.
+
 - [x] [Measure TW0](experiments/tw0/README.md) as an alternative to direct
   interpretation. Reproduce the Wasm seed, generate the bridge and
   compile the nine maintained frontend units under a sub-256-byte 386 core.

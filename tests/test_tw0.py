@@ -1,5 +1,7 @@
 """TW0 stays separate from production recovery. Exercise its complete seed path."""
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -56,6 +58,10 @@ def test_console_rebuild(console_kit, tmp_path):
         for image in ('core.bin', 'bridge.tw0', 'translate.tw0', 'console.tw0'):
             assert (child/image).read_bytes() == (console_kit/image).read_bytes()
         kit = child
+    check_console_wasm(kit)
+
+
+def check_console_wasm(kit):
     # Independently compile the same sources under V8 and validate every module.
     subprocess.run(['node', '-e', """
         const {filter} = require('./compiler');
@@ -156,3 +162,55 @@ def test_console_files(console_kit, tmp_path):
         const mod = new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));
         require('assert').strictEqual(new WebAssembly.Instance(mod).exports.run(41), 42);
     """, dest/'answer.wasm'], check=True)
+
+
+
+def run_diagnostic_386(core, boot):
+    """Use the same initial RAM, terminal bytes and entry argument on the 386."""
+    import unicorn as uc
+    from unicorn import x86_const as x86
+
+    cpu = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_32)
+    cpu.mem_map(0, len(boot))
+    cpu.mem_write(0, boot)
+    cpu.mem_write(0, core)
+    for reg, value in [('EBX', 2), ('ESI', 0x4000), ('EDI', 0x10000), ('ESP', len(boot)-12)]:
+        cpu.reg_write(getattr(x86, 'UC_X86_REG_'+reg), value)
+    rx = iter([90, 0xffffffff])
+    tx = bytearray()
+    cpu.hook_add(uc.UC_HOOK_INSN, lambda *_: next(rx), None, 1, 0, x86.UC_X86_INS_IN)
+    cpu.hook_add(uc.UC_HOOK_INSN, lambda m, p, w, v, c: tx.append(v),
+                 None, 1, 0, x86.UC_X86_INS_OUT)
+    cpu.emu_start(0, len(core), timeout=5_000_000)
+    assert tx == b'Z'
+    assert cpu.reg_read(x86.UC_X86_REG_ESP) == len(boot)
+    assert cpu.reg_read(x86.UC_X86_REG_ECX) == 0
+    return cpu.mem_read(0x10000, 260)
+
+
+@pytest.mark.backend
+@pytest.mark.binutils
+def test_twelve_operation_port(console_kit, tmp_path):
+    cc = os.getenv('CC') or shutil.which('clang') or shutil.which('cc')
+    if not cc:
+        pytest.skip('C99 compiler needed for the twelve-operation CPU')
+    cpu = tmp_path/('twelve.exe' if os.name == 'nt' else 'twelve')
+    subprocess.run([cc, '-std=c99', '-O3', TW0/'twelve.c', '-o', cpu], check=True)
+    out = tmp_path/'machine'
+    subprocess.run([sys.executable, TW0/'twelve.py', console_kit, out, '--verify', cpu],
+                   check=True, timeout=300)
+    check_console_wasm(out/'verification/third')
+    assert (out/'boot.img').read_bytes() == (out/'verification/rebuilt.img').read_bytes()
+    diag = out/'diagnostic.img'
+    dump = tmp_path/'ram.img'
+    assert subprocess.check_output([cpu, diag, dump], input=b'Z', timeout=10) == b'Z'
+    baseline = run_diagnostic_386((console_kit/'core.bin').read_bytes(), diag.read_bytes())
+    assert dump.read_bytes()[0x10000:0x10000+260] == baseline
+    # Byte I/O includes all values. In particular, 255 is distinct from EOF.
+    assert subprocess.check_output([cpu, diag], input=b'\xff', timeout=10) == b'\xff'
+    for text in [b':run\n:quit\n', b'export fn run(n:i32) -> i32 { return n }\n:run -2147483648\n:quit\n']:
+        assert subprocess.check_output([cpu, out/'boot.img'], input=text, timeout=10) == session(console_kit, text)
+    bad = tmp_path/'bad.img'
+    bad.write_bytes(b'\xc0'+bytes(524287))
+    rejected = subprocess.run([cpu, bad], capture_output=True, timeout=10)
+    assert rejected.returncode and b'undefined opcode' in rejected.stderr
