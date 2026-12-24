@@ -19,13 +19,18 @@ import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 
-fn integer(p:i32,end:i32,negative:i32) -> i32 {
+fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
     const start = p
     const hex = (sourceByte(p)==48) & (peek(p+1,end)==120)
+    const base = 10+6*hex
     let c = 0
     let d = 0
     let x = 0
+    let y = 0
+    let a = 0
+    let b = 0
     let more = 1
+    let t = 0
     let ignore = 0
     if hex { p = p+2 }
     while more & ok() {
@@ -34,27 +39,43 @@ fn integer(p:i32,end:i32,negative:i32) -> i32 {
         if hex & ((c|32)>=97) & ((c|32)<=102) { d = (c|32)-87 }
         else { if !digit(c) { more = 0 } }
         if more {
-            if hex {
-                if x&0xf0000000 { ignore = fail(4) }
-                x = x*16+d
-            } else {
-                if (x<0) | (x>214748364) | ((x==214748364) & (d>7+negative)) {
-                    ignore = fail(4)
-                }
-                x = x*10+d
+            // Two 16-bit limbs per word. Each intermediate fits in
+            // the signed bootstrap arithmetic, including its carry.
+            a = (x&65535)*base+d
+            b = ((x>>16)&65535)*base+(a>>16)
+            x = (a&65535)+b*65536
+            if y | (b>>16) {
+                a = (y&65535)*base+(b>>16)
+                b = ((y>>16)&65535)*base+(a>>16)
+                if b>>16 { ignore = fail(4) }
+                y = (a&65535)+b*65536
             }
             p = p+1
         }
     }
-    if letter(c) | (hex & (p==start+2)) { ignore = fail(4) }
+    if hex & (p==start+2) { ignore = fail(4) }
+    if letter(c) {
+        d = word(p,end)
+        t = 38-keyword(p,d)
+        if !runtime | (t> -8) { ignore = fail(4) }
+        p = d
+    }
+    if !t {
+        if y | (!hex & (x<0) & (!negative | (x!=0x80000000))) { ignore = fail(4) }
+    } else {
+        if !hex & (t==-8) & (y<0) & (!negative | (y!=0x80000000) | (x!=0)) { ignore = fail(4) }
+    }
+    if runtime {
+        ignore = small68(x)
+        if t { ignore = small68(y) }
+        x = t
+    }
     store32(4,x)
     return p
 }
 
 export fn literal(p:i32,end:i32,negative:i32) -> i32 {
-    const q = integer(p,end,negative)
-    const z = small68(load32(4))
-    return q
+    return integer(p,end,negative,1)
 }
 
 // Compile-time i32 expressions share the lexer and operator descriptors
@@ -142,6 +163,7 @@ export fn intrinsic(p:i32,q:i32) -> i32 {
             if lo==0x755f656c { op = 77 } // le_u
             if lo==0x755f6567 { op = 79 } // ge_u
         }
+        if (hi==0x3233) & (lo==0x70617277) { op = 141 } // wrap32
         if (hi==56) | (hi==0x3631) {
             if lo==0x70617277 { op = 128+(hi!=56) } // wrap8, wrap16
             if lo==0x6e676973 { op = 130+(hi!=56) } // sign8, sign16
@@ -251,7 +273,7 @@ export fn evaluate(p:i32,end:i32) -> i32 {
                 if letter(c) {
                     q = word(p,end)
                     op = keyword(p,q)
-                    if op>=41 {
+                    if (op>=41) & (op<=45) {
                         p = query(op,q,end)
                         value = load32(4)
                         if op<=42 { t = -7 }
@@ -261,7 +283,7 @@ export fn evaluate(p:i32,end:i32) -> i32 {
                     if row { value = get(row,68) t = get(row,64) p = q }
                     else {
                         op = intrinsic(p,q)
-                        if !op { z = fail(4) }
+                        if !op | (op==141) { z = fail(4) }
                         p = need(q,end,40)
                         z = save(top,76,op)
                         top = top+1
@@ -272,7 +294,7 @@ export fn evaluate(p:i32,end:i32) -> i32 {
                         if !digit(c) { z = fail(4) }
                         b = 0
                         if top { b = get(top-1,76)==0x086b }
-                        if ok() { p = integer(p,end,b) }
+                        if ok() { p = integer(p,end,b,0) }
                     }
                     value = load32(4)
                 }

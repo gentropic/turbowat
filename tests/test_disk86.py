@@ -35,7 +35,12 @@ def test_disk_link_and_package(kit, tmp_path):
     report = run(kit, 'AWL', units, plan, short=True, dos=2, record_io=io)
     assert not report['status'] and not (kit/'TW18').exists()
     assert plan.read_bytes() == expected
-    assert report['scratch'] + len(expected) < 360*1024
+    _,raw,units,calls = struct.unpack_from('<4I',expected)
+    end = 65536+2*calls
+    assert io['truncate',end] == io['truncate',raw] == 1
+    directory = 16+4*units
+    peak = max(report['scratch']+directory, end+directory+4*calls, raw+len(expected))
+    assert peak < report['scratch']+len(expected)
     print(report, io)
     for tool, name in [('AWP','AWC.EXE'), ('AWB','AWC.BIN')]:
         output = tmp_path/name

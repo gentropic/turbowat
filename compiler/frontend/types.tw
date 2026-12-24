@@ -1,3 +1,4 @@
+import "LEX" "unsignedOp" fn unsignedOp(op:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
@@ -22,7 +23,7 @@ import "LEX" "small68" fn small68(n:i32) -> i32
 // table stores byte sizes for records and byte offsets for fields.
 fn flatBytes(t:i32) -> i32 {
     let n = 4
-    if t==2 { n = 8 }
+    if (t==2) | (t< -7) { n = 8 }
     if isAggregate(t) { n = get(t,68) }
     return n
 }
@@ -119,7 +120,7 @@ export fn checked(t:i32) -> i32 {
 // separate from the width of a stored element.
 export fn storage(t:i32) -> i32 {
     let bytes = 1+!(t&1)
-    if t>=-2 { bytes = layoutBytes(t) }
+    if (t>=-2) | (t< -7) { bytes = layoutBytes(t) }
     return bytes
 }
 
@@ -147,6 +148,7 @@ export fn query(k:i32,p:i32,end:i32) -> i32 {
         else {
             t = resolveType(p,q)
             if t==-1 { t = scalarType(p,q) }
+            if keyword(p,q)>=46 { t = 38-keyword(p,q) }
         }
         if (t==-1) | (t==2) { z = fail(24) }
         if k==45 {
@@ -171,4 +173,250 @@ export fn query(k:i32,p:i32,end:i32) -> i32 {
     }
     store32(4,n)
     return p
+}
+
+// Wide values travel low word first. Spill only the operands of the
+// current reduction. Outer values remain on the Wasm operand stack.
+fn scratch() -> i32 {
+    const i = load32(12)+5
+    if load32(856)<i+7 { store32(856,i+7) }
+    return i
+}
+
+fn high(i:i32,t:i32) -> i32 {
+    let z = 0
+    if t==-2 { z = small68(0) }
+    else { z = emitLocal(i) z = small68(31) z = put(117) }
+    return z
+}
+
+fn spill(i:i32,t:i32) -> i32 {
+    let z = 0
+    if t< -7 { z = set68(i+1) }
+    z = set68(i)
+    if t>=-7 { z = high(i,t) z = set68(i+1) }
+    return z
+}
+
+fn two(i:i32,j:i32,op:i32) -> i32 {
+    let z = emitLocal(i)
+    z = emitLocal(j)
+    return put(op)
+}
+
+// Split a masked shift into a word shift and a bit shift. The carry
+// uses two shifts to keep the zero-count case exact.
+fn shiftPair(i:i32,op:i32) -> i32 {
+    const left = op==116
+    const a = i+1-left
+    const b = i+left
+    const n = i+2
+    let z = two(a,n,op)
+    z = set68(i+4)
+    z = two(b,n,118-2*left)
+    z = emitLocal(a)
+    z = small68(1)
+    z = put(116+2*left)
+    z = emitLocal(n)
+    z = small68(-1)
+    z = put(115)
+    z = put(116+2*left)
+    z = put(114)
+    z = set68(i+5)
+    z = emitLocal(n)
+    z = small68(26)
+    z = put(116)
+    z = small68(31)
+    z = put(117)
+    z = set68(i+6)
+    // b = b ^ ((b ^ a) & mask)
+    z = two(i+5,i+4,115)
+    z = emitLocal(i+6)
+    z = put(113)
+    z = emitLocal(i+5)
+    z = put(115)
+    z = set68(b)
+    if op==117 { z = high(a,0) }
+    else { z = small68(0) }
+    z = emitLocal(i+4)
+    z = put(115)
+    z = emitLocal(i+6)
+    z = put(113)
+    z = emitLocal(i+4)
+    z = put(115)
+    z = set68(a)
+    z = emitLocal(i)
+    return emitLocal(i+1)
+}
+
+// High word of the unsigned low-word product. Accumulate halfword
+// cross products separately so each intermediate fits in 32 bits.
+fn half(i:i32,upper:i32) -> i32 {
+    let z = emitLocal(i)
+    if upper { z = small68(16) z = put(118) }
+    else { z = small68(65535) z = put(113) }
+    return z
+}
+
+fn productPair(i:i32,j:i32) -> i32 {
+    let z = two(i,j,108)
+    z = set68(i+4)
+    z = half(i,1)
+    z = half(j,0)
+    z = put(108)
+    z = half(i,0)
+    z = half(j,0)
+    z = put(108)
+    z = small68(16)
+    z = put(118)
+    z = put(106)
+    z = set68(i+5)
+    z = emitLocal(i+4)
+    z = two(i+1,j,108)
+    z = two(i,j+1,108)
+    z = put(106)
+    z = half(i,1)
+    z = half(j,1)
+    z = put(108)
+    z = put(106)
+    z = half(i+5,1)
+    z = put(106)
+    z = half(i+5,0)
+    z = half(i,0)
+    z = half(j,1)
+    z = put(108)
+    z = put(106)
+    z = small68(16)
+    z = put(118)
+    return put(106)
+}
+
+fn wide(op:i32,rank:i32,l:i32,r:i32) -> i32 {
+    const i = scratch()
+    const j = i+2
+    let t = -8
+    let z = spill(j,r)
+    if rank==8 { l = 0 }
+    if (l==-9) | ((rank!=5) & (r==-9)) { t = -9 }
+    if (rank==8) & (op!=107) {
+        if op==69 { z = two(j,j+1,114) z = put(69) }
+        else {
+            z = small68(-1)
+            z = set68(i)
+            z = two(j,i,115)
+            z = two(j+1,i,115)
+        }
+    } else {
+        z = spill(i,l)
+        if rank==5 {
+            if l>=-7 {
+                // A wide count does not change the left operand width.
+                t = 0
+                if l==-2 { op = unsignedOp(op) t = -2 }
+                z = two(i,j,op)
+            } else {
+                if t==-9 { op = unsignedOp(op) }
+                z = shiftPair(i,op)
+            }
+        } else { if op<80 {
+            if op<72 {
+                z = two(i,j,op)
+                z = two(i+1,j+1,op)
+                z = put(113+(op==71))
+            } else {
+                // The low words decide ties, always unsigned.
+                z = two(i,j,op+1)
+                z = two(i+1,j+1,70)
+                z = put(113)
+                if op>=76 { op = op-4 }
+                z = two(i+1,j+1,op+(t==-9))
+                z = put(114)
+            }
+        } else { if (op==106) | (op==107) {
+            z = two(i,j,op)
+            z = set68(i+4)
+            z = emitLocal(i+4)
+            z = two(i+1,j+1,op)
+            if op==106 { z = two(i+4,i,73) }
+            else { z = two(i,j,73) }
+            z = put(op)
+        } else { if (op>=113) & (op<=115) {
+            z = two(i,j,op)
+            z = two(i+1,j+1,op)
+        } else { if op==108 { z = productPair(i,j) }
+        else { z = fail(24) } } } } }
+    }
+    if op<80 { t = 0 }
+    return t
+}
+
+// A checked narrowing compares the discarded word to the extension
+// of the retained word. wrap32 deliberately discards it.
+export fn convert64(id:i32,t:i32) -> i32 {
+    const i = scratch()
+    let z = 0
+    if id<=-439 {
+        if id==-441 {
+            if t< -7 { z = set68(i) }
+            t = 0
+        } else {
+            if t>=-7 {
+                z = set68(i)
+                z = emitLocal(i)
+                z = high(i,t)
+            }
+            t = id+431
+        }
+    } else {
+        if (id!=-432) & (id!=-433) { z = fail(24) }
+        z = spill(i,t)
+        z = emitLocal(i+1)
+        z = high(i,id+431)
+        z = put(115)
+        if (id==-432) & (t==-9) {
+            // A u64 with bit 31 set cannot denote a negative i32.
+            z = high(i,0)
+            z = put(114)
+        }
+        z = small68(1)
+        z = guard54()
+        z = emitLocal(i)
+        t = id+431
+        if id==-432 { t = 0 }
+    }
+    return t
+}
+
+export fn reduce(top:i32, strength:i32,t:i32) -> i32 {
+    let op = 0
+    let rank = 0
+    let more = 1
+    let ignore = 0
+    while (top>0) & more & ok() {
+        rank = get(top-1,76)>>8
+        if (rank==0) | (rank<strength) { more = 0 }
+        else {
+            if (rank==1) & (strength==1) { ignore = fail(7) }
+            top = top-1
+            op = get(top,76)&255
+            if (t< -7) | ((rank!=8) & (get(top,80)< -7)) {
+                t = wide(op,rank,get(top,80),t)
+            } else {
+                if (rank==8) & (op==115) {
+                    ignore = put(65)
+                    ignore = put(127)
+                }
+                // Small operands promote to i32. Either u32 operand selects
+                // unsigned arithmetic, except shifts use the left type only.
+                if rank!=8 {
+                    if (rank==5) | (get(top,80)==-2) { t = get(top,80) }
+                }
+                if t==-2 { op = unsignedOp(op) } else { t = 0 }
+                if op<80 { t = 0 }
+                ignore = put(op)
+            }
+        }
+    }
+    store32(4,t)
+    return top
 }

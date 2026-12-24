@@ -270,6 +270,32 @@ Direct-only units retain version 1. Typed native links use these same
 checks before emission. A raw near link without sidecars cannot supply
 a cross-memory bridge.
 
+### Proposed integer interfaces
+
+[Wide locals](../language/TurboWAT-0.8.md#wide-integer-locals) use two
+physical i32 words. Keep that implementation detail out of source type
+identity. The current compiler rejects wide signatures and public packed
+leaves. The following is a plan for lifting those restrictions.
+
+1. Preserve the existing encodings for public i32 graphs. Introduce a
+   versioned scalar descriptor for bool and the signed and unsigned
+   widths. Decode into the same logical graph in the Node sidecar reader
+   and the native TWMAKE reader. Never serialize negative compiler IDs.
+2. Check the logical graph first. A pair of i32 results, one i64 and one
+   u64 have the same byte count and three different contracts. A byte
+   array and a bool array also differ. Reject mismatches before emitting
+   a bridge and include the descriptors in export dependency keys.
+3. Derive payload size and physical placement separately. Preserve exact
+   field offsets and array strides inside packed aggregates. Specify
+   inter-argument padding and require the same convention at both ends.
+   For a portable wide call, test low then high i32 on input and a
+   little-endian eight-byte area result. Keep native Wasm i64 signatures
+   distinguishable if added later.
+4. Compare generated callers and providers on independent memories in
+   Wasm, near 8086 and both x86-64 hosts. Cover odd-sized adjacent
+   arguments, page crossings, traps, stale cached providers and old
+   readers encountering a new required descriptor.
+
 ## Native area32 linking
 
 For System V x86-64, each line of the input plan names a unit.

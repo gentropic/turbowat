@@ -32,7 +32,7 @@ Linux x86-64 bootstrap with C99, see [recovering the kit](#recovering-the-kit).
    C sources in seed/ remain available for independent investigation.
 2. The bridge compiles twelve files individually. STREAM handles buffered
    input and patchable output. LEX contains token, symbol, type and address
-   operations. TYPES handles layout and checked conversions. NUM handles numeric
+   operations. TYPES handles layout, conversions and operator reduction. NUM handles numeric
    intrinsics, byte literals and constant expressions. PCKD interns
    dimensions, reads declarations and emits narrow accesses. SHAPE
    resolves paths. CALL resolves receiver chains, plans calls and emits them.
@@ -190,7 +190,7 @@ node tools/dos-floppies.mjs build/dos-native build build/dos-media
 ```
 
 Keep each generated pair together. A contains DOS, four seed files,
-the unmodified sources and RECOVER.BAT. It uses 330 of 354 data
+the unmodified sources and RECOVER.BAT. It uses 339 of 354 data
 clusters with the local DOS 2 files. B starts with a 52-cluster copy
 of the matching compiler overlay named TWSEED.OVL. Boot a write-protected
 copy of A with a fresh writable copy of its B image. Run `A:RECOVER`
@@ -208,7 +208,7 @@ node tools/boot-dos.mjs build/dos-native build build/dos-proof
 ```
 
 The runner generates private images with `--probe`. This replaces
-RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (331 clusters on A).
+RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (340 clusters on A).
 DOSBox-X boots silently at maximum cycles. It holds the images open
 until exit. Allow 120 seconds per boot or append a different positive
 limit in seconds. If the guest runs out of time, retry in a new

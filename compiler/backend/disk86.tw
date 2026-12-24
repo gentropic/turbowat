@@ -184,11 +184,28 @@ fn linker() -> i32 {
     z = b(0x47)
     z = imm(0x3b3e,1528)
     z = short(0x72,LUnits())
+    // The unit directory was the last consumer of the linker rows.
+    // Seek to 65536 + 2*call_count, then truncate with DOS write(CX=0)
+    // before the plan grows. Keep all call words until expansion ends.
+    z = imm(0x8b16,1532)
+    z = op(0xd1e2)
+    z = imm(0xb9,1)
+    z = call(LScratch())
+    z = op(0x31c9)
+    z = op(0xb440)
+    z = call(LDos())
     // Calls in chunks of at most 128 entries, then raw bytes.
     z = imm(0x8b36,1532)
     z = imm(0xb9,1)
     z = imm(0xbf,128)
     z = call(LCopy())
+    // The raw image is the only input still needed.
+    z = imm(0x8b16,1524)
+    z = op(0x31c9)
+    z = call(LScratch())
+    z = op(0x31c9)
+    z = op(0xb440)
+    z = call(LDos())
     z = imm(0x8b36,1524)
     z = op(0x31c9)
     z = imm(0xbf,512)

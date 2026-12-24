@@ -57,6 +57,23 @@ above the live bindings. This keeps intermediate writes away from any
 aggregate being initialized. Validate parameters on entry after restoring
 the direct or area32 layout. Defaults are checked at declaration time.
 
+## Wide scalar lowering
+
+TYPES reduces operators for both widths. IDs −8 and −9 are i64 and
+u64. A wide binding owns consecutive low and high i32 locals. It has
+one name. Inference reserves the second slot after the expression has
+been parsed. Numeric literals accumulate two words using 16-bit pieces
+so the frozen bootstrap compiler can reproduce the parser.
+
+The operand stack carries the low word first. A reduction temporarily
+spills only its operands to reusable locals, preserving suspended outer
+values. The high word uses an unsigned carry or borrow. Multiplication
+combines the upper half of the low-word product with both cross products.
+Shifts use a word mask and a separate carry so counts 0 and 32 remain
+distinct. Comparisons examine low words as unsigned when high words tie.
+The compiler emits ordinary core i32 instructions and needs no helper
+imports, linear memory or native 64-bit support for these operations.
+
 ## Record parameters
 
 Functions take named records and fixed arrays by value. A caller can
@@ -172,6 +189,7 @@ Typed aggregates take the private area32 path.
 | bool, i8, u8 | 1 | 1 |
 | i16, u16 | 1 | 2 |
 | i32, u32 | 1 | 4 |
+| i64, u64 | 2 | 8 (locals only) |
 | Byte view | 2 | 8 for the descriptor, excluding the referenced bytes |
 | Unframed i32 record without arrays | One per scalar leaf | Checked sum of field sizes |
 | Memory-backed record | 3 temporaries | Checked sum of field sizes |

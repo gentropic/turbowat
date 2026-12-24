@@ -4,17 +4,9 @@ struct Acc64 { lo:i32, hi:i32 }
 fn rangeTrap() -> i32 { return bool(2) }
 
 // Signed fixed-point primitives. Shift counts outside 0..31 trap.
-// Form all 64 product bits using signed high and unsigned low halves.
+// Widen before multiplying. Arithmetic shift rounds down.
 export fn mulsh(a:i32,b:i32,sh:i32) -> i32 {
-    let x = a&65535
-    let y = b&65535
-    let lo = x*y
-    let mid = (a>>16)*y+(lo>>>16)
-    let hi = (a>>16)*(b>>16)+(mid>>16)
-    mid = (mid&65535)+x*(b>>16)
-    hi = hi+(mid>>16)
-    lo = (lo&65535)|(mid<<16)
-    if sh { lo = (lo>>>sh)|(hi<<(32-sh)) }
+    let lo = wrap32((i64(a)*b)>>sh)
     if u32(sh)>31 { lo = rangeTrap() }
     return lo
 }

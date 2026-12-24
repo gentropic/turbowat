@@ -134,6 +134,8 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             if (lo==0x6669) { k = 3 } // if
             if (lo==0x65736c65) { k = 5 } // else
             if (lo==0x323369) { k = 7 } // i32
+            if lo==0x343669 { k = 46 } // i64
+            if lo==0x343675 { k = 47 } // u64
             if lo==0x323375 { k = 35 } // u32
             if lo==0x3875 { k = 36 } // u8
             if lo==0x363175 { k = 37 } // u16

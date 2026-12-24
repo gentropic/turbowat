@@ -143,7 +143,10 @@ fn localValue(p:i32,end:i32,i:i32,kind:i32) -> i32 {
             z = set68(i+1)
             delimiter = 93
         }
-        if ok() { p = parse(p,end,delimiter)+(delimiter!=0) }
+        if (kind< -7) | (kind==-1) {
+            if kind==-1 { kind = -2 }
+            p = parse(p,end,kind)
+        } else { if ok() { p = parse(p,end,delimiter)+(delimiter!=0) } }
     }
     return p
 }
@@ -171,6 +174,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
             infer = 0
             kind = pathType()
             if (kind==-1) & (peek(p,end)!=91) { kind = scalarType(p,t) }
+            if keyword(p,t)>=46 { kind = 38-keyword(p,t) }
             if kind==-1 { z = fail(9) }
             p = t
         }
@@ -207,7 +211,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
                 if ok() { p = memoryValue(p,end,i,kind,src) }
             }
             else {
-                if !consumed { p = localValue(p,end,i,kind) }
+                if !consumed { p = localValue(p,end,i,kind-(infer & !kind)) }
                 else {
                     if kind>0 { p = recordValue(p,end,i,kind,src) }
                     else {
@@ -224,8 +228,13 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
                 z = bindType(i,kind)
             }
             if !memoryType(kind) {
+                if kind< -7 {
+                    width = 2
+                    z = save(i+1,0,0)
+                    z = set68(i+1)
+                }
                 z = set68(i)
-                if (kind< -2) & !infer { z = checkSlot(kind,i) }
+                if (kind< -2) & (kind>=-7) & !infer { z = checkSlot(kind,i) }
             }
             if kind==2 {
                 z = save(i+1,0,0)
@@ -267,8 +276,9 @@ fn assign(p:i32,stop:i32,end:i32) -> i32 {
                     }
                 }
                 if (load32(940)==i) | (load32(944)==i) { store32(940,-1) }
+                if kind< -7 { ignore = set68(i+1) }
                 ignore = set68(i)
-                if kind< -2 { ignore = checkSlot(kind,i) }
+                if (kind< -2) & (kind>=-7) { ignore = checkSlot(kind,i) }
                 if kind==2 { ignore = checkView(i) }
             }
         }

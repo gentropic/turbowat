@@ -145,6 +145,11 @@ and returns a checked u8. Try `node tw.js run examples/integers.tw 704643072` fo
 [packed.tw](examples/packed.tw) passes a seven-byte record by value and
 unpacks three typed results. Try `node tw.js run examples/packed.tw 1`.
 
+[wide.tw](examples/wide.tw) returns the high 32 bits of an unsigned square.
+Try `node tw.js run examples/wide.tw 65536` for 1. [Wide locals](docs/language/TurboWAT-0.8.md#wide-integer-locals)
+work on all three backends, including the 8086. Use `i64` or `u64`
+before the operation that needs the extra precision.
+
 [fixed.tw](examples/fixed.tw) imports [libwat fixed-point math](src/libwat/fixed.tw).
 Build it on Windows with
 `twmake half.exe FIXED=src/libwat/fixed.tw MAIN=examples/fixed.tw`.

@@ -166,6 +166,42 @@ export fn run(n:i32) -> i32 {
 * Numeric intrinsics such as `div_u` operate on bits and return i32.
   The same rules apply during constant evaluation.
 
+### Wide integer locals
+
+`i64` and `u64` are available for local `let` and `const` bindings and
+expressions. [Unsigned square](../../examples/wide.tw) and [fixed-point
+multiplication](../../src/libwat/fixed.tw) use the same lowering on Wasm,
+8086 and x86-64. A wide value takes two i32 locals. Both `sizeof` and
+`alignof` report eight. The current public ABI still uses i32 leaves.
+
+~~~text
+let a:i64 = n
+let b = a*0x100000001i64
+let lo = wrap32(b)
+let hi = wrap32(b>>32)
+~~~
+
+* Unsuffixed literals retain their i32 rules. Append `i64` or `u64`
+  directly to decimal or hexadecimal digits. Decimal accepts the full
+  range including `-9223372036854775808i64` and `18446744073709551615u64`.
+  Hex accepts any 64-bit pattern. Unary minus wraps.
+* Widen the operand before arithmetic. An annotation converts the
+  initializer after evaluation. Signed operands extend the sign, unsigned
+  operands extend with zero. Casting between wide types preserves bits.
+* Addition, subtraction, multiplication, unary minus, bitwise complement,
+  AND, OR and XOR wrap to 64 bits. With a wide operand, u64 wins over
+  i64, and i64 wins over u32. Ordering follows that signedness.
+  Comparisons and logical negation yield i32.
+* Shifts use the left operand width. Wide shifts mask the count to six
+  bits. `>>` propagates the sign on i64 and zero-fills on u64. `>>>`
+  always zero-fills.
+* `i32(x)` and `u32(x)` trap if a wide value is outside the destination
+  range. `wrap32(x)` takes the low word as i32. For further narrowing,
+  convert to a 32-bit value first.
+* Wide division and remainder, module constants, parameters, return
+  values, record fields and array elements are pending. Use explicit
+  words at a function boundary. Memory64 selects address width independently.
+
 ### Packed storage
 
 In [Sample](../../examples/packed.tw), the fields start at offsets 0, 1,

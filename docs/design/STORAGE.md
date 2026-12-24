@@ -10,7 +10,7 @@ and a disk cache in [DOS](../../compiler/backend/loader86.tw).
 Header column 72 uses bit 0 for memory storage and bit 1 for packed
 leaves. Field offsets are exact bytes. Splitting TYPES and PCKD out of
 the previous overlays yields a 59,118-byte AWC.BIN and a 16,512-byte
-code slot. The [DOS process](HOSTS.md) uses 23,008 bytes including the PSP.
+code slot. That revision used 23,008 bytes including the PSP. See the [current DOS process](HOSTS.md) for the wide integer build.
 
 ## Record interface
 

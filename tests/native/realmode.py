@@ -186,6 +186,12 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                 record_io['read'] += result
             if bx == 5 and not disk:
                 raw += result
+        elif op == 0x40 and not cx:
+            assert disk and bx == 6
+            size = files[bx].truncate()
+            if record_io is not None:
+                record_io['truncate',size] += 1
+            result = 0
         elif op == 0x40:
             assert DATA <= p < p+cx <= DATA+budget
             if short:

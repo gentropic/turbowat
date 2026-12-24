@@ -426,6 +426,26 @@ def test_numeric_zero_traps(tools,tmp_path,expr):
     assert xt(stream,1,ZERO,dos_trap=True)==(TRAP,ZERO)
 
 
+def test_wide_locals(tools,tmp_path):
+    values = [0,1,-1,31,32,33,63,-2147483648,2147483647]
+    src = (ROOT/'examples/wide.tw').read_bytes()
+    execute(tools,tmp_path,src,[(n,(n&MASK)**2>>32) for n in values])
+    src = program(b"""
+        let x:i64=n
+        let y=x*0x100000003i64+18446744073709551615u64
+        x=(x<<n)-i64(y)
+        return wrap32((x>>32)^x)+(x<0)
+    """)
+    def expected(n):
+        x = ((n<<(n&63))-(n*0x100000003-1))&((1<<64)-1)
+        return (((x>>32)^x)+(x>>63))&MASK
+    (tmp_path/'mixed').mkdir()
+    execute(tools,tmp_path/'mixed',src,[(n,expected(n)) for n in values])
+    (tmp_path/'checked').mkdir()
+    execute(tools,tmp_path/'checked',program(b'return i32(i64(n)*2)'),
+            [(-1,MASK-1),(2147483647,TRAP)])
+
+
 def test_packed_storage(tools,tmp_path):
     src = (ROOT/'examples/packed.tw').read_bytes()
     execute(tools,tmp_path,src,[(0,42),(1,42),(2,TRAP),(-1,TRAP)])

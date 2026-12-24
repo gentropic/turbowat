@@ -1,0 +1,7 @@
+// Return the high word of the full unsigned square.
+// Widen before multiplication to retain every product bit.
+export fn run(n:i32) -> i32 {
+    let x:u64 = u32(n)
+    let square = x*x
+    return wrap32(square>>32)
+}
