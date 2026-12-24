@@ -27,26 +27,44 @@ def dos_image(host, data_bytes, code_bytes):
 
 def mapped(folder, plan):
     wasm = folder/'near.wasm'
-    r = subprocess.run(['node', ROOT/'tools/link.js', wasm, '256', '65535'],
-                       input=plan, cwd=folder, capture_output=True, check=True)
-    rows = [tuple(map(int, l.split())) for l in r.stderr.splitlines() if l.startswith(b'-')]
-    starts = [p for k,p in rows if k == -2]
-    if len(starts) != len(plan.splitlines()) or starts[0] != 6:
+    packet = cmd(['node', ROOT/'tools/link.js', wasm, '256', 'grow', '--dos-kit'], folder, plan)
+    mode, size, units, count = struct.unpack_from('<4I', packet)
+    starts = struct.unpack_from(f'<{units}I', packet, 16)
+    offsets = list(struct.unpack_from(f'<{count}i', packet, 16+4*units))
+    raw = packet[16+4*(units+count):]
+    if (mode != 67 or len(raw) != size or units != len(plan.splitlines())
+            or starts[0] != 6):
         raise ValueError('unit map differs from the frontend plan')
-    return r.stdout, [0, *starts[2:], len(r.stdout)], [2]+[p for k,p in rows if k == -1]
+    # The implicit entry takes the last bank. Other nonzero banks
+    # precede their sites as negative records.
+    extended = size > 65535
+    calls = [(2, offsets.pop() if extended else 0)]
+    records = iter(offsets)
+    for offset in records:
+        bank = 0
+        if extended and offset < 0:
+            bank = -offset
+            offset = next(records)
+        if not 0 <= bank <= 32767 or not calls[-1][0]+3 <= offset <= size-3:
+            raise ValueError('invalid call map')
+        calls.append((offset, bank))
+    return raw, [0, *starts[2:], size], calls
 
 
 def partition(raw, bounds, calls):
     resident = bounds[1]
     gates, patches, helpers = [], {}, set()
     for i in range(1, len(bounds)-1):
-        gates.append(f'unit{i}: .word {bounds[i]}, {bounds[i+1]-bounds[i]}')
+        gates.append(f'unit{i}: .word {bounds[i] & 65535}, {bounds[i+1]-bounds[i]}')
+        if len(raw) > 65535:
+            gates.append(f'.word {bounds[i] >> 16}')
         gates.extend([f'enter{i}: stc', f'jmp loadunit{i}', f'resume{i}: clc',
                       f'loadunit{i}: mov si,offset unit{i}', '.byte 0xe9', '.word load61-.-2'])
-    for p in calls:
+    for p, bank in calls:
         # A near call adds its displacement to the 16-bit IP, including
         # the entry call when the final overlay starts beyond 32 KiB.
         target = (p+3+struct.unpack_from('<h', raw, p+1)[0]) & 0xffff
+        target += bank << 16
         if raw[p] != 0xe8 or not 0 <= target < len(raw):
             raise ValueError('invalid call map')
         caller = bisect_right(bounds, p)-1
@@ -86,6 +104,8 @@ def pack(folder, raw, bounds, calls):
     capacity = (bounds[1]+max(b-a for a,b in zip(bounds[1:], bounds[2:]))+15)&~15
     defs = dict(tool=ord('C'), base=2896, slot=1296, capacity=capacity, imports=1,
                 packed=1, wide=1, named=1, application_tools=1, overlays=1, resident=bounds[1])
+    if len(raw) > 65535:
+        defs['extended_offsets'] = 1
     data_bytes = 1632
     defs.update(records=1, paged=1, segmented=1, base=1472)
     host, symbols = assemble(defs, gates)

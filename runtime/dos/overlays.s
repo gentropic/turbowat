@@ -17,7 +17,11 @@ resume61:
     pop ds
     mov bx,[image61]
     mov dx,[si]
+    .ifdef extended_offsets
+    mov cx,[si+4]
+    .else
     xor cx,cx
+    .endif
     mov ax,0x4200
     int 0x21
     jc error61
