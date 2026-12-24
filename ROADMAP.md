@@ -74,14 +74,13 @@ while removing them and Python from required builds.
 - [x] [Recover the Linux kit](docs/runbooks/SEED.md) from the frozen Wasm seed or entirely from project source with C99. Verify two native rebuilds and an application from the extracted archive.
 - [x] [Link and package on the 8086](docs/design/HOSTS.md#disk-backed-dos-tools) with disk scratch and reproduce all four DOS files under the emulator's 23,504-byte process budget.
 - [x] Regenerate the five DOS adapters including AWX itself under 8086 emulation. Check all nine kit files across [two generations](docs/DEVELOPMENT.md#dos-recovery-rehearsal).
-- [ ] Rehearse the separate small-machine DOS recovery with both drives and an unchanged system disk.
+- [x] Boot DOS 2.0 twice with 48 KiB of conventional memory in DOSBox-X. Rebuild on two 360 KiB drives, compare all nine outputs and verify the system disk remains unchanged.
 
 - Bring the archived incremental builder, library selection, segmented
   DOS and streaming ELF paths onto directly maintained sources. Compare
   clean and incremental builds, including a dependency change.
-- Boot DOS 2 on a 48 KiB machine. Rehearse a complete
-  two-generation recovery from two 360 KiB floppies. Compare both disks
-  and check that the system disk remains unchanged.
+- Repeat the booted recovery on an IBM PC profile with 48 KiB installed
+  in 86Box. Measure 8088 execution and floppy time with BIOS ticks.
 - Keep portable programs in Wasm throughout. Define feature requirements
   for Bootstrap, Systems and Scientific. Exercise SIMD in both Systems
   and Scientific where the target supports it. Test portable fallbacks.

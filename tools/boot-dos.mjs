@@ -1,0 +1,45 @@
+// Boot two generations with DOSBox-X. Use fresh private images for each.
+import fs from 'node:fs';
+import path from 'node:path';
+import {execFileSync} from 'node:child_process';
+
+const [kit,system,output,limit='120'] = process.argv.slice(2);
+if (!output || !process.env.DOSBOX || !/^[1-9][0-9]*$/.test(limit))
+    throw Error('Set DOSBOX to DOSBox-X and run node tools/boot-dos.mjs KIT DOS2 NEW_DIRECTORY [SECONDS]');
+const run = (...args)=>execFileSync(process.execPath,args,{stdio:'inherit',windowsHide:true});
+const config = `[sdl]
+autolock=false
+[dosbox]
+machine=cga
+dos mem limit=48
+[cpu]
+core=normal
+cycles=max
+[mixer]
+nosound=true
+[dos]
+floppy drive data rate limit=0
+[autoexec]
+imgmount 0 A.img -t floppy -fs none
+imgmount 1 B.img -t floppy -fs none
+boot -l a
+`;
+fs.mkdirSync(output);
+const next = path.join(output,'guest-kit');
+for (const generation of [1,2]) {
+    const dir = path.join(output,'run'+generation);
+    run('tools/dos-floppies.mjs',generation===1 ? kit : next,system,dir,'--probe');
+    fs.writeFileSync(path.join(dir,'boot.conf'),config);
+    fs.copyFileSync(path.join(dir,'A.img'),path.join(dir,'before.img'));
+    const log = fs.openSync(path.join(dir,'emulator.log'),'wx');
+    console.log('Booting generation',generation,'at maximum cycles in',dir);
+    try {
+        execFileSync(process.env.DOSBOX,
+            ['-silent','-nopromptfolder','-conf','boot.conf','-time-limit',limit],
+            {cwd:dir,windowsHide:true,stdio:['ignore',log,log],
+             env:{...process.env,SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy'}});
+    } finally {
+        fs.closeSync(log);
+    }
+    run('tools/check-dos-floppies.mjs',kit,dir,...(generation===1 ? [next] : []));
+}

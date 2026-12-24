@@ -110,10 +110,11 @@ before deciding on workstation buffer sizes.
 | methods.tw | 610 | 4,096 | 432 | 177 | 1,116,394 | 588 |
 | abi/scene.tw | 584 | 2,560 | 300 | 119 | 754,553 | 477 |
 
-The compiler process uses 22,352 of 23,504 bytes on the 48 KiB recovery
-profile. Its 16,736-byte code slot holds 9,232 resident bytes plus the
-largest overlay (EXPR, 7,495 bytes), rounded to a paragraph. The rest is
-a 256-byte PSP, 2,704-byte loader, 1,632 data bytes and 1,024 stack bytes.
+The current compiler process uses 23,168 of 23,504 bytes on the 48 KiB
+recovery profile. Its 17,568-byte code slot holds 10,062 resident bytes
+plus the largest overlay (EXPR, 7,494 bytes), rounded to a paragraph.
+The rest is a 256-byte PSP, 2,688-byte loader, 1,632 data bytes and
+1,024 stack bytes.
 Keep stack margin. These samples do not establish worst-case stack use.
 Read counts include the initial resident load. They measure logical I/O,
 not physical floppy revolutions or elapsed time.
@@ -214,7 +215,11 @@ AWC, TWE, their BIN files and AWX. Each generation compiles eight
 frontend units and four backends, builds the other adapters, links the
 compiler and recreates TWE and AWX. The file shim counts allocations
 in 1 KiB clusters and charges a cluster for the scratch directory.
-It supplies no DOS kernel, command processor or physical seek timing.
+The separate [boot test](../DEVELOPMENT.md#dos-recovery-rehearsal)
+runs the DOS kernel and command processor. DOSBox-X reports 48 KiB
+through the BIOS and DOS reports a 23,504-byte free block. Maximum
+cycles and unrestricted floppy throughput make this a correctness
+check. Use the IBM PC profile for timing.
 
 ## Linux x86-64 compiler
 

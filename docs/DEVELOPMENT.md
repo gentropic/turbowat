@@ -185,11 +185,34 @@ node tools/dos-floppies.mjs build/dos-native build build/dos-media
 The A image includes the five seed files, sources and RECOVER.BAT.
 It uses 339 of 354 data clusters with the local DOS 2 files. The
 emulated link peaks at 347 on B. The batch is for one generation.
-To test it, boot a write-protected copy of A with a fresh B and run
-`A:\RECOVER`. Compare A against the original image and all nine outputs
-on B against the kit. A second boot needs a fresh work disk and a
-copy of the system image seeded with the first generation's files.
-The booted two-drive check remains outstanding.
+Boot a write-protected copy of A with a fresh empty B and run
+`A:RECOVER` from the root. Use explicit DOS 2 drive names for the
+binary copy. AWC opens AWC.BIN on the current drive, so B must be
+current during compilation. TWE always reads its companion from A.
+
+For an unattended rehearsal, also provide build/MEM2.COM and set
+DOSBOX to the DOSBox-X executable. Run from the checkout with a
+new output directory. On zero-gravitas load the settings above.
+
+```sh
+node tools/boot-dos.mjs build/dos-native build build/dos-proof
+```
+
+The runner generates private images with `--probe`. This replaces
+RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (340 clusters on A).
+DOSBox-X boots silently at maximum cycles. It holds the images open
+until exit. Allow 120 seconds per boot or append a different positive
+limit in seconds. If the guest runs out of time, retry in a new
+directory with a larger limit. Keep the run directories for inspection.
+
+Each boot must report 48 KiB through the BIOS, DOS 2.x and a
+23,504-byte free block. The verifier compares A byte for byte, checks
+both FAT copies on B, follows the cluster chains and compares all nine
+outputs against the original kit. The second boot uses seed binaries
+extracted from the first work disk, unchanged sources and a fresh B.
+DOS timestamps can differ between work disks. The conventional memory
+limit leaves extended memory configured in DOSBox-X. For hardware
+timing and an installed RAM limit use [86Box](runbooks/86BOX.md).
 
 ### Reference tools
 
