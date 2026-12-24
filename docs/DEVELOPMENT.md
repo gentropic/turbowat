@@ -32,9 +32,10 @@ Linux x86-64 bootstrap with C99, see [recovering the kit](#recovering-the-kit).
    C sources in seed/ remain available for independent investigation.
 2. The bridge compiles twelve files individually. STREAM handles buffered
    input and patchable output. LEX contains token, symbol, type and address
-   operations. TYPES handles layout and checked conversions. NUM handles numeric intrinsics, byte literals and constant
-   expressions. PCKD interns dimensions, reads declarations and emits narrow accesses. SHAPE resolves
-   paths. CALL resolves receiver chains, plans calls and emits them.
+   operations. TYPES handles layout and checked conversions. NUM handles numeric
+   intrinsics, byte literals and constant expressions. PCKD interns
+   dimensions, reads declarations and emits narrow accesses. SHAPE
+   resolves paths. CALL resolves receiver chains, plans calls and emits them.
    EXPR parses expressions. VALUE handles aggregates and byte views.
    STMT handles symbol declarations, bindings, assignment and control. PREFIX writes the Wasm header
    and early sections. MODULE reads declarations and drives emission.

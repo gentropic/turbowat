@@ -50,8 +50,8 @@ Native call stack space limits recursion independently of array storage.
 Dynamic access checks bounds. Constant out-of-range
 indices fail at compile time. Explicit literals emit code per element.
 An empty initializer `[]` clears a stored array with a single loop.
-Replacement literals need space for a temporary copy. Arguments still
-expand to individual words at call boundaries, including empty literals.
+Replacement literals need space for a temporary copy. Flat aggregate arguments
+expand into individual words. Packed arguments use area32 snapshots.
 
 The resident seed accepts up to 61,440 input bytes. The modern emitters
 grow their workspace up to signed byte addressing. The x86-64 emitter
@@ -61,7 +61,7 @@ The Node and DOS compiler drivers default to 64-byte refills.
 The JS host holds the input and result in memory. Its process footprint
 does not measure the DOS working set.
 
-The DOS overlay image is 55,796 bytes on disk. Its 17,216-byte code slot
+The DOS overlay image is 59,118 bytes on disk. Its 16,512-byte code slot
 holds the resident pair plus the largest overlay. The binary requires
 matching gates and loader. Rebuild them together and measure both
 working storage and disk space. The compiler process budget excludes

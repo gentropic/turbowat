@@ -167,17 +167,19 @@ Typed aggregates take the private area32 path.
 
 ## Checked bootstrap layout
 
-| Value | Local slots | Layout in bytes |
+| Value | Local slots | Stored payload in bytes |
 | --- | --- | --- |
-| i32 | 1 | 4 |
+| bool, i8, u8 | 1 | 1 |
+| i16, u16 | 1 | 2 |
+| i32, u32 | 1 | 4 |
 | Byte view | 2 | 8 for the descriptor, excluding the referenced bytes |
 | Unframed i32 record without arrays | One per scalar leaf | Checked sum of field sizes |
 | Memory-backed record | 3 temporaries | Checked sum of field sizes |
 | Fixed array | 3 temporaries | Count times element stride |
 
-`localSlots` answers the binding question. `layoutBytes` gives the size
-of the value in bytes. Use `storage` for the exact payload width and `layoutBytes`
-for the call layout. [Packed aggregates](../language/TurboWAT-0.8.md#packed-storage)
+`localSlots` counts binding slots. `storage` gives the payload width.
+`layoutBytes` keeps a scalar in a four-byte call slot and an aggregate
+at its payload size. Round each area32 argument up to a word. [Packed aggregates](../language/TurboWAT-0.8.md#packed-storage)
 use memory even without arrays. Paths retain the byte remainder alongside
 the word offset. PCKD handles unaligned byte and halfword operations.
 
