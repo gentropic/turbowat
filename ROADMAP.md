@@ -77,7 +77,8 @@ claims through reproducible tests.
    range and indexed iteration and a [streaming word counter](examples/words.tw)
    work today. [Borrowed inputs](examples/borrow.tw) support private
    framed calls and [libwat byte comparisons](src/libwat/bytes.tw).
-   Next use them in TWBox. Follow with text, namespaces and
+   [TWBox](docs/TWBOX.md) uses borrowed command names and buffered I/O.
+   Follow with text, namespaces and
    visibility, enums, tagged unions, matching, optional and error
    results, propagation and scoped cleanup. Exercise a real file utility.
 3. **Memory safety.** Keep read-only slices scoped to their owner.
@@ -267,19 +268,13 @@ The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2
 
 ## TWBOX
 
-Use a [Toybox-inspired command suite](https://github.com/landley/toybox)
-as a practical guide for the Systems profile, libwat and the workstation.
-TWBOX is a working name. Implement commands in TurboWAT and document the
-options each supports. Grow shared routines as commands need them.
-
-**First milestone.** Build one executable per target from the same sources
-for DOS, Linux and a Wasm host. Start with `twbox COMMAND` so dispatch
-works with [the existing argument iterator](docs/experiments/E39.md).
-Include `true`, `false`, `echo`, `yes`, `cat`, `head` and `wc`. Begin with
-standard streams, binary-safe reads and writes, separate diagnostics and
-exit status. Pipe a file larger than RAM through `cat` and `wc -c`. Check
-every byte and the count, including NULs and line endings split across
-buffers. Also build standalone commands with selective linking.
+[TWBox](docs/TWBOX.md) exercises the Systems profile and libwat with a
+[Toybox-inspired](https://github.com/landley/toybox) suite. The first
+standard-stream milestone builds `true`, `false`, `echo`, `yes`, `cat`,
+`head` and `wc` together and separately for DOS, Linux and Wasm.
+[Reference comparisons](tests/twbox_reference.py) cover both Linux builds.
+Next add file handles, paths and explicit stream ownership. Use these to
+accept files in the existing commands and build the first file utilities.
 
 | Next commands | What they exercise |
 | --- | --- |
@@ -291,8 +286,8 @@ buffers. Also build standalone commands with selective linking.
 Use [Toybox's tests](https://github.com/landley/toybox/tree/master/tests)
 and a pinned reference build to compare stdout, stderr, exit status and
 filesystem effects for supported cases. Record executable size, peak RAM,
-scratch space and elapsed time. Publish a command and capability matrix
-before extending the suite to WASI and PicoCalc.
+scratch space and elapsed time. Extend the [command matrix](docs/TWBOX.md)
+before porting the suite to WASI and PicoCalc.
 
 On the 48 KiB PC, compare standalone tools with a resident dispatcher
 that loads one command at a time. Measure floppy reads and command

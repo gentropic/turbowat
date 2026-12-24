@@ -1,0 +1,14 @@
+// Decimal from an argument in the raw buffer. Reject empty input and overflow.
+fn parseCount(n:i32)->i32 {
+    let value = 0
+    if n<=0 { value = -1 }
+    for i in 0..n {
+        let d = load8(i)-'0'
+        if (d<0) | (d>9) | (value>214748364) | ((value==214748364) & (d>7)) {
+            value = -1
+            break
+        }
+        value = value*10+d
+    }
+    return value
+}

@@ -228,6 +228,18 @@ length as the argument. Return the output length or a negative error.
 Use trusted compiler output with the native tools. They consume a restricted
 Wasm profile, and provide no sandbox for arbitrary third-party modules.
 
+## Run TWBox
+
+[TWBox](docs/TWBOX.md) builds seven standard-stream commands from the
+same TurboWAT sources for Wasm, DOS and Linux x86-64. Try the Wasm
+build with Node alone.
+
+```sh
+node tools/twbox.js build/twbox --wasm
+node runtime/streams.js build/twbox/twbox.wasm echo Hello
+node runtime/streams.js build/twbox/twbox.wasm wc -l < README.md
+```
+
 ## Work on the compiler
 
 - [Development and tests](docs/DEVELOPMENT.md) cover the seed, source tree,

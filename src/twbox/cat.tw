@@ -1,0 +1,11 @@
+fn cat()->i32 {
+    let status = 0
+    if nextArg(0,65536)!=-1 { status = usageError() }
+    while !status {
+        let n = checkedRead(4096)
+        if !n { break }
+        if n<0 { status = ioError() }
+        else { if writeAll(0,n) { status = ioError() } }
+    }
+    return status
+}

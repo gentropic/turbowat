@@ -802,7 +802,6 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
             } else {
                 if op==12 {
                     z = check((tag<=2) | !exit,10)
-                    z = expect(0)
                     z = expect(11)
                     z = expect(11)
                     z = patch(branch(-1),tag)
@@ -852,6 +851,36 @@ fn increment(d:i32) -> i32 {
     return put(0)
 }
 
+// A nonzero branch depth targets the nearest loop or its exit.
+// Thread exits forward through the next unconditional jump. This
+// needs just the original patch slot even in the streaming emitter.
+fn loopJump(level:i32,depth:i32) -> i32 {
+    let i = level
+    let tag = 0
+    let exit = 0
+    let z = 0
+    while (i>0) & (tag<=2) {
+        i = i-1
+        tag = write(-12,i)
+    }
+    if tag<=2 { z = fail(10) }
+    else {
+        exit = write(-16,i)
+        if !exit { z = fail(10) }
+        else {
+            if depth==level-i-1 { z = patch(branch(-1),tag) }
+            else {
+                if depth!=level-i { z = fail(10) }
+                else {
+                    z = patch(exit,load32(20))
+                    z = save(i,12,branch(-1))
+                }
+            }
+        }
+    }
+    return z
+}
+
 fn body(f:i32,mode:i32) -> i32 {
     const dense = mode==2
     const fast = mode==3
@@ -865,6 +894,7 @@ fn body(f:i32,mode:i32) -> i32 {
     let op = 0
     let d = 0
     let level = 0
+    let depth = 0
     let pending = -1
     let wr = 0
     let state = 0
@@ -921,7 +951,12 @@ fn body(f:i32,mode:i32) -> i32 {
                 z = put(0xcc)
                 op = 11
             }
-            if op==16 {
+            depth = 0
+            if op==12 { depth = bounded(level-1) }
+            if depth {
+                z = checkStack(sp)
+                z = loopJump(level,depth)
+            } else { if op==16 {
                 sp = invoke(f,sp,fast)
                 hot = 1
             }
@@ -952,7 +987,7 @@ fn body(f:i32,mode:i32) -> i32 {
                         pending = -1
                     } else { z = fail(8) }
                 }
-            }
+            } }
         } else {
             if (op&-2)==32 {
                 if op==32 {

@@ -148,6 +148,12 @@ def test_borrowed_boundary(tools,tmp_path):
     execute(tools,tmp_path,src,[(0,42),(4,TRAP),(5,TRAP)])
 
 
+def test_twbox_dos_compile(tools,tmp_path):
+    src = subprocess.check_output(
+        ['node', '-e', "process.stdout.write(require('./tools/twbox').source())"], cwd=ROOT)
+    compile_all(tools,tmp_path,src)
+
+
 def test_byte_string_fields(tools,tmp_path):
     execute(tools,tmp_path,(ROOT/'examples/fields.tw').read_bytes(),
             [(0,12),(1,42),(2,105),(3,MASK)])

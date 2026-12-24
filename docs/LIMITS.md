@@ -21,7 +21,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 | Generated Wasm per unit | Signed i32 offsets including 32 header bytes | The Node and [Linux](design/HOSTS.md#linux-x86-64-compiler) body buffers expand on demand. DOS patches the body on disk with 32-bit seeks. |
 | Application linear memory | [Target dependent](design/MEMORY.md) | wasm32 supports 0–65,536 pages. Memory64 declarations use signed i32 page counts. Growth depends on the host. |
 | [Diagnostics](design/HOSTS.md#compiler-diagnostics) | First failure, exact numeric status and byte offset | The 736-byte message suffix reuses compiler workspace. Long messages end with an ellipsis. Some errors still point to the parser cursor. |
-| DOS compiler | 22,272-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
+| DOS compiler | 22,272-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. The separate AWL linker now uses all 23,504 bytes. |
 
 See the [binding parser](../compiler/frontend/statements.tw),
 [driver](../compiler/host.js) and [native emitters](../compiler/backend).

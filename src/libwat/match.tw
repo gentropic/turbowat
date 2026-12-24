@@ -1,0 +1,10 @@
+// Compare an argument at raw offset zero with a borrowed byte string.
+fn matchesArg(n:i32,key:[]u8)->i32 {
+    let match = n==key.len
+    if match {
+        for i,b in key {
+            if load8(i)!=b { match = 0 break }
+        }
+    }
+    return match
+}

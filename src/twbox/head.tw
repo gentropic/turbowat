@@ -1,0 +1,27 @@
+fn head()->i32 {
+    let left = 10
+    let status = 0
+    let n = nextArg(0,65536)
+    if n!=-1 {
+        let flag = "-n"
+        if matchesArg(n,flag) {
+            n = nextArg(0,65536)
+            left = parseCount(n)
+            if (left<0) | (nextArg(0,65536)!=-1) { status = usageError() }
+        } else { status = usageError() }
+    }
+    while (left>0) & !status {
+        n = checkedRead(4096)
+        if !n { break }
+        if n<0 { status = ioError() break }
+        view chunk = [0,n]
+        for i,b in chunk {
+            if b=='\n' {
+                left = left-1
+                if !left { n = i+1 break }
+            }
+        }
+        if writeAll(0,n) { status = ioError() }
+    }
+    return status
+}

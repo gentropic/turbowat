@@ -373,11 +373,16 @@ use the same plan format as the resident build.
 
 | Command | Input | Output | Process bytes including PSP |
 | --- | --- | --- | ---: |
-| AWL | unit list and Wasm units | 116,167-byte plan | 22,976 |
+| AWL | unit list and Wasm units | 147,538-byte plan | 23,504 |
 | AWP | plan | AWC.EXE | 23,136 |
 | AWB | plan | AWC.BIN | 23,216 |
 | AWE | TWE.BIN | TWE.EXE | 23,104 |
 | AWX | selector and native code | one of the five adapters | 20,576 |
+
+NEAR now handles nonzero branch depths for loop exits and continues,
+using the same threaded exit patch as STREAM. AWL occupies the full
+23,504-byte DOS 2 block in the 48 KiB recovery profile. Any further
+growth must reclaim space or change the layout first.
 
 AWL creates its own TW18 directory. It needs two temporary files,
 TW10.$$$ for code and TW11.$$$ for records. A third scratch file

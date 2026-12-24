@@ -1,0 +1,25 @@
+export fn run(seed:i32)->i32 {
+    let n = nextArg(0,65536)
+    let status = 0
+    // A command can overwrite the argument buffer. Stop at the first match.
+    while 1 {
+        let nameTrue = "true"
+        if matchesArg(n,nameTrue) { status = succeed() break }
+        let nameFalse = "false"
+        if matchesArg(n,nameFalse) { status = fail() break }
+        let nameEcho = "echo"
+        if matchesArg(n,nameEcho) { status = echo() break }
+        let nameYes = "yes"
+        if matchesArg(n,nameYes) { status = yes() break }
+        let nameCat = "cat"
+        if matchesArg(n,nameCat) { status = cat() break }
+        let nameHead = "head"
+        if matchesArg(n,nameHead) { status = head() break }
+        let nameWc = "wc"
+        if matchesArg(n,nameWc) { status = wc() break }
+        let msg = "usage: twbox {true|false|echo|yes|cat|head|wc} [args...]\n"
+        status = report(msg,2)
+        break
+    }
+    return status
+}

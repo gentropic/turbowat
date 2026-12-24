@@ -1,0 +1,4 @@
+// Include before args.tw. The stream ABI uses raw-page offsets.
+import "platform" "read" fn read(p:i32,n:i32)->i32
+import "platform" "write" fn write(p:i32,n:i32)->i32
+import "platform" "error" fn writeError(p:i32,n:i32)->i32

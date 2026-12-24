@@ -199,8 +199,8 @@ node tools/dos-floppies.mjs build/dos-native build build/dos-media
 ```
 
 Keep each generated set together. With the local DOS 2 files the
-standard kit uses two bootable source volumes (237 and 197 of 354
-data clusters, or 238 and 198 with the memory probe). B starts with
+standard kit uses two bootable source volumes (237 and 198 of 354
+data clusters, or 238 and 199 with the memory probe). B starts with
 the matching compiler overlay (81 clusters). Its filename tracks
 volume order. The launcher stays on A unless moving it to B as
 TWSEED.LDR saves a disk. Boot a write-protected copy of A.img with
@@ -210,7 +210,7 @@ removes these seed files from B before linking. Use a fresh set
 for each generation. The batch passes `A:\TWE.BIN` explicitly
 so TWE can run from A while writing its replacement on B.
 
-The `--timed` layout keeps one uninterrupted boot (347 clusters on A).
+The `--timed` layout keeps one uninterrupted boot (348 clusters on A).
 TWE.BIN stays on A to leave room for the linker on B. The builder stages
 the first sources on B, currently STREAM.TW, LEX.TW, WIDE.TW, TYPES.TW and FOLD.TW.
 The batch deletes each staged copy after successfully compiling it.
@@ -242,7 +242,7 @@ node tools/boot-dos.mjs build/dos-native build build/dos-proof
 To exercise both volume changes and 32-bit file positions, generate a
 [stress kit](../tests/extended-dos.js). Five small source units move
 MODULE to offset 89,730. With the memory probe and a separate link plan,
-A uses 335 clusters, A2 uses 68 and PLAN starts with 82.
+A uses 336 clusters, A2 uses 68 and PLAN starts with 82.
 Run from the repository root with fresh output paths.
 
 ```sh
