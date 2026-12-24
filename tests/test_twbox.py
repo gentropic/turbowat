@@ -20,7 +20,7 @@ def box(tmp_path_factory):
     return directory
 
 
-def dos(path, tail, data=b'', limit=None, chunk=4096):
+def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None):
     image = path.read_bytes()
     h = struct.unpack_from('<14H', image)
     assert h[0] == 0x5a4d and h[3] == 0 and h[4] == 2
@@ -37,12 +37,13 @@ def dos(path, tail, data=b'', limit=None, chunk=4096):
                      (reg.UC_X86_REG_SP, h[8]), (reg.UC_X86_REG_DS, base//16-16),
                      (reg.UC_X86_REG_ES, base//16-16)]:
         m.reg_write(r, value)
-    pos = 0
+    streams = {0: data}
+    positions = {0: 0}
     status = None
     outputs = {1: bytearray(), 2: bytearray()}
 
     def interrupt(cpu, number, unused):
-        nonlocal pos, status
+        nonlocal status
         assert number == 0x21
         op = cpu.reg_read(reg.UC_X86_REG_AH)
         if op == 0x4c:
@@ -52,16 +53,35 @@ def dos(path, tail, data=b'', limit=None, chunk=4096):
         addr = cpu.reg_read(reg.UC_X86_REG_DS)*16+cpu.reg_read(reg.UC_X86_REG_DX)
         fd = cpu.reg_read(reg.UC_X86_REG_BX)
         size = cpu.reg_read(reg.UC_X86_REG_CX)
-        assert stack-65536 <= addr < addr+size <= stack
+        if op != 0x3e:
+            assert stack-65536 <= addr < addr+size <= stack
         n = min(size, chunk)
         flags = cpu.reg_read(reg.UC_X86_REG_EFLAGS) & ~1
-        if op == 0x3f:
-            assert fd == 0
-            part = data[pos:pos+n]
+        if op == 0x3d:
+            assert cpu.reg_read(reg.UC_X86_REG_AL) == 0
+            assert cpu.mem_read(addr+size, 1) == b'\0' and 5 not in streams
+            name = bytes(cpu.mem_read(addr, size))
+            if name in (files or {}):
+                n = 5
+                streams[n] = files[name]
+                positions[n] = 0
+            else:
+                n = 2
+                flags |= 1
+        elif op == 0x3e:
+            assert fd == 5
+            del streams[fd]
+            if fault == 'close':
+                flags |= 1
+        elif op == 0x3f and fault == 'read':
+            flags |= 1
+        elif op == 0x3f:
+            pos = positions[fd]
+            part = streams[fd][pos:pos+n]
             if part:
                 cpu.mem_write(addr, part)
             n = len(part)
-            pos += n
+            positions[fd] += n
         else:
             assert op == 0x40 and fd in outputs
             if fd == 1 and limit is not None:
@@ -76,7 +96,7 @@ def dos(path, tail, data=b'', limit=None, chunk=4096):
 
     m.hook_add(uc.UC_HOOK_INTR, interrupt)
     m.emu_start(base, 0, timeout=10_000_000)
-    assert status is not None
+    assert status is not None and set(streams) == {0}
     return status, bytes(outputs[1]), bytes(outputs[2])
 
 
@@ -113,3 +133,26 @@ def test_linux(box):
     for cmd in [[box/'twbox', 'wc'], [box/'wc']]:
         r = subprocess.run(cmd, input=b'a\0b c\n', capture_output=True, check=True, timeout=5)
         assert r.stdout == b'      1       2       6\n' and not r.stderr
+
+
+@pytest.mark.parametrize('command,args,expected', [
+    ('cat', b'"one two" - last', b'1\n2\x00stdin\nlast'),
+    ('head', b'-n 1 "one two" last', b'==> one two <==\n1\n\n==> last <==\nlast'),
+    ('wc', b'-c "one two" - last', b'      4 one two\n      6 -\n      4 last\n     14 total\n'),
+    ('wc', b'last', b'0 1 4 last\n'),
+])
+def test_dos_files(box, command, args, expected):
+    files = {b'one two': b'1\n2\0', b'last': b'last'}
+    for app, tail in [('twbox', command.encode()+b' '+args), (command, args)]:
+        assert dos(box/(app+'.exe'), b' '+tail, b'stdin\n', files=files, chunk=1) == (0, expected, b'')
+
+
+def test_dos_close_paths(box):
+    files = {b'ok': b'abc'}
+    app = box/'twbox.exe'
+    assert dos(app, b' cat bad ok', files=files) == (1, b'abc', b'twbox: bad: input error\n')
+    for op in ['read', 'close']:
+        result = dos(app, b' cat ok', files=files, fault=op)
+        assert result == (1, b'abc' if op == 'close' else b'', b'twbox: ok: input error\n')
+    assert dos(app, b' cat ok', files=files, limit=1) == (1, b'a', b'twbox: I/O error\n')
+    assert dos(app, b' head -n 0 ok', files=files) == (0, b'', b'')

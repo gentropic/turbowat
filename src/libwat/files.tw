@@ -1,0 +1,6 @@
+// area32 services. Only the application owns handles returned by openRead.
+// Paths carry their byte length plus a trailing NUL for native hosts.
+import "platform" "more" fn moreArgs()->i32
+import "platform" "open" fn openRead(p:i32,n:i32)->i32
+import "platform" "readFile" fn readFile(p:i32,n:i32,handle:i32)->i32
+import "platform" "close" fn closeFile(handle:i32)->i32

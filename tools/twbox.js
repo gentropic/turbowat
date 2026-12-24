@@ -9,10 +9,13 @@ function source(command='twbox') {
     const parts = ['frames area32 auto'];
     const include = name => parts.push(c.read('../src/'+name+'.tw').toString());
     if (!['true','false'].includes(command)) {
+        const files = all || ['cat','head','wc'].includes(command);
+        if (files) include('libwat/files');
         include('libwat/io');
         include('libwat/args');
         if (all || command==='head') include('libwat/match');
         include('libwat/streams');
+        if (files) include('libwat/inputs');
         if (all || command==='head') include('libwat/parse');
         if (all || command==='wc') include('libwat/format');
     }

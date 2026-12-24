@@ -3,18 +3,30 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 
-def check(folder, reference):
+def check(folder, reference, work):
     env = dict(os.environ, LC_ALL='C')
 
     def run(argv, data):
-        result = subprocess.run(argv, input=data, capture_output=True, env=env, timeout=10)
+        result = subprocess.run(argv, input=data, cwd=work, capture_output=True, env=env, timeout=10)
         return result.returncode, result.stdout, result.stderr
 
     assert b'0.8.9' in run([reference, '--version'], b'')[1]
     binary = b'x'*4095+b'\r\n'+bytes(range(256))*8192+b'last'
+    (work/'data').write_bytes(binary)
+    (work/'two words').write_bytes(b'first\r\nsecond')
+    (work/'-x').write_bytes(b'abc\n')
     cases = [
+        (['cat', 'data', '-', 'two words'], b'abc\0'),
+        (['cat', '--', '-x'], b''),
+        (['head', '-n', '1', 'two words', 'data'], b''),
+        (['head', '-n', '1', '-', 'two words'], b'stdin\n'),
+        (['wc', '-c', 'data'], b''),
+        (['wc', 'two words'], b''),
+        (['wc', '-c', 'data', '-', 'two words'], b'abc\0'),
+        (['wc', '-lw', '--', '-x', 'two words'], b''),
         (['true'], b''), (['false'], b''), (['echo'], b''),
         (['echo', 'a b', '', '123'], b''), (['cat'], binary),
         (['head'], binary), (['head', '-n', '1'], binary),
@@ -49,4 +61,5 @@ def check(folder, reference):
 
 
 if __name__ == '__main__':
-    check(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
+    with TemporaryDirectory() as work:
+        check(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(work))

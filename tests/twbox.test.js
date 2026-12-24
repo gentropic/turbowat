@@ -11,6 +11,7 @@ function run(args,input='',options={}) {
     const data=Buffer.from(input), out=[], err=[];
     let pos=0, written=0;
     const status=execute(app,args,{
+        open: options.open,
         read(b) {
             if (read<0) return -1;
             const n=data.copy(b,0,pos,pos+read);
@@ -68,7 +69,7 @@ test('head and wc preserve boundaries and distinguish LF from CR',()=>{
 });
 
 test('usage errors, read failure, zero progress and broken pipes use stderr',()=>{
-    for(const args of [['wc','-x'],['wc','file'],['cat','file'],['head','-n'],
+    for(const args of [['wc','-x'],['cat','-z'],['head','-x'],['head','-n'],
         ['head','-n',''],['head','-n','-1'],['head','-n','2147483648'],['echo','z'.repeat(65537)]])
         assert.deepEqual(run(args),[2,Buffer.alloc(0),'twbox: invalid arguments\n']);
     for(const name of ['cat','head','wc'])
@@ -96,4 +97,66 @@ test('decimal formatting handles counts above the i32 range',()=>{
     const {memory,run}=new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
     assert.equal(run(0),19);
     assert.equal(Buffer.from(memory.buffer,65536,19).toString(),'9223372036854775807');
+});
+
+function memoryFiles(entries,events=[]) {
+    let active=false;
+    return path=>{
+        const name=path.toString();
+        assert.equal(active,false);
+        events.push('open '+name);
+        if (!Object.hasOwn(entries,name)) return null;
+        active=true;
+        const bytes=Buffer.from(entries[name]);
+        let cursor=0;
+        return {
+            read(b) {
+                assert.equal(active,true);
+                const n=bytes.copy(b,0,cursor,cursor+Math.min(3,b.length));
+                cursor+=n;
+                return n;
+            },
+            close() {
+                assert.equal(active,true);
+                events.push('close '+name);
+                active=false;
+            }
+        };
+    };
+}
+
+test('files share a bounded workspace, preserve names and borrow stdin',()=>{
+    const open=memoryFiles({'one two':'a\0b\nsecond','-opt':'one two\n','z':''});
+    assert.deepEqual(run(['cat','--','-opt','-','one two'],'stdin',{open,write:2}),
+        ok('one two\nstdina\0b\nsecond'));
+    assert.deepEqual(run(['head','-n','1','-','one two','-'],'aaa\nbbb\n',{open}),
+        ok('==> - <==\naaa\n\n==> one two <==\na\0b\n\n==> - <==\nbbb\n'));
+    assert.deepEqual(run(['wc','-c','one two','z','-'],'abc',{open}),
+        ok('     10 one two\n      0 z\n      3 -\n     13 total\n'));
+    assert.deepEqual(run(['wc','--','-opt'],'',{open}),ok('1 2 8 -opt\n'));
+    const long='x'.repeat(65475);
+    assert.deepEqual(run(['wc','-c',long],'',{open:memoryFiles({[long]:'xyz'})}),ok('3 '+long+'\n'));
+});
+
+test('one owned handle at a time, including early exits and failures',()=>{
+    const events=[];
+    const open=memoryFiles({a:'abcdef\n',b:'ok\n'},events);
+    assert.deepEqual(run(['cat','missing','b'],'',{open}),
+        [1,Buffer.from('ok\n'),'twbox: missing: input error\n']);
+    assert.deepEqual(run(['head','-n','0','a'],'',{open}),ok(''));
+    assert.deepEqual(run(['cat','a','b'],'',{open,limit:1}),
+        [1,Buffer.from('a'),'twbox: I/O error\n']);
+    assert.deepEqual(events,['open missing','open b','close b','open a','close a','open a','close a']);
+    assert.deepEqual(run(['cat','a']),[1,Buffer.alloc(0),'twbox: a: input error\n']);
+    assert.equal(run(['cat','a\0b'],'',{open})[0],1);
+    assert.equal(events.length,7);
+});
+
+test('Wasm adapter closes an owned file on a guest trap',()=>{
+    const src='frames area32 auto '+c.read('../src/libwat/files.tw')+
+        ' export fn run(n:i32)->i32{store8(0,97) let h=openRead(0,1) return load8(65536)}';
+    const events=[];
+    assert.throws(()=>execute(c.compile(Buffer.from(src),modules),[],
+        {open:memoryFiles({a:'123'},events)}),WebAssembly.RuntimeError);
+    assert.deepEqual(events,['open a','close a']);
 });

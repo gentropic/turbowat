@@ -273,8 +273,10 @@ The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2
 standard-stream milestone builds `true`, `false`, `echo`, `yes`, `cat`,
 `head` and `wc` together and separately for DOS, Linux and Wasm.
 [Reference comparisons](tests/twbox_reference.py) cover both Linux builds.
-Next add file handles, paths and explicit stream ownership. Use these to
-accept files in the existing commands and build the first file utilities.
+[Read-only file handles](src/libwat/files.tw) now let `cat`, `head` and
+`wc` mix named files and borrowed stdin. Next define writable handles,
+safe creation and replacement, file identity and directory iteration
+before building `cp` and `ls`.
 
 | Next commands | What they exercise |
 | --- | --- |

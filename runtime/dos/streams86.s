@@ -23,6 +23,51 @@ start:
     mov ah,0x4c
     int 0x21
 
+host_more:
+    push bp
+    mov bp,sp
+    push ds
+    push es
+    mov ax,cs
+    sub ax,16
+    mov ds,ax
+    xor bx,bx
+    mov bl,[0x80]
+    add bx,0x81
+    mov si,cs:[cursor]
+peek_arg:
+    xor ax,ax
+    cmp si,bx
+    jb peek_byte
+    jmp finish
+peek_byte:
+    lodsb
+    cmp al,32
+    je peek_arg
+    cmp al,9
+    je peek_arg
+    mov ax,1
+    jmp finish
+host_close:
+    push bp
+    mov bp,sp
+    push ds
+    push es
+    mov si,[bp+4]
+    mov bx,[si]
+    mov ah,0x3e
+    int 0x21
+    jnc closed
+    jmp failed
+closed:
+    xor ax,ax
+    jmp finish
+host_open:
+    mov bx,4
+    jmp transfer
+host_readFile:
+    mov bx,5
+    jmp transfer
 host_read:
     xor bx,bx
     jmp transfer
@@ -67,12 +112,28 @@ valid:
     cmp bx,3
     je argument
     jcxz invalid
+    cmp bx,4
+    je open_path
+    mov ah,0x3f
+    cmp bx,5
+    jne standard
+    mov bx,[si+8]
+    jmp use_raw
+standard:
+    or bx,bx
+    jz use_raw
+    inc ah
+    jmp use_raw
+open_path:
+    mov di,dx
+    add di,cx
+    jc invalid
+    cmp byte ptr es:[di],0
+    jne invalid
+    mov ax,0x3d00
+use_raw:
     push es
     pop ds
-    mov ah,0x3f
-    or bx,bx
-    jz transfer_dos
-    inc ah
 transfer_dos:
     int 0x21
     jc failed

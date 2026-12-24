@@ -1,0 +1,78 @@
+// Reserve the top of the raw page for the current operand, leaving
+// space below it for reads and a complete row of three i64 counts.
+fn pathOffset(n:i32)->i32 {
+    let p = 65535
+    if n>0 { p = p-n }
+    return p
+}
+
+fn textOut(text:[]u8,err:i32=0)->i32 {
+    for i,b in text { store8(i,b) }
+    return writeAll(0,text.len,err)
+}
+
+fn inputError(n:i32)->i32 {
+    let prefix = "twbox: "
+    let suffix = ": input error\n"
+    let ignored = 0
+    if n==-1 { ignored = ioError() }
+    else {
+        ignored = textOut(prefix,1)
+        if n>0 { ignored = writeAll(pathOffset(n),n,1) }
+        ignored = textOut(suffix,1)
+    }
+    return 1
+}
+
+// -1 borrows stdin, -2 means open failed. The host never receives
+// a path with embedded NULs. Move backwards in case the ranges overlap.
+fn beginInput(n:i32)->i32 {
+    let handle = -1
+    if n!=-1 {
+        let start = pathOffset(n)
+        let i = n
+        let invalid = !n
+        while i>0 {
+            i = i-1
+            let b = load8(i)
+            if !b { invalid = 1 }
+            store8(start+i,b)
+        }
+        store8(65535,0)
+        if invalid { handle = -2 }
+        else {
+            if (n!=1) | (load8(start)!='-') {
+                handle = openRead(start,n)
+                if handle<0 { handle = -2 }
+            }
+        }
+    }
+    return handle
+}
+
+fn readInput(handle:i32,n:i32,request:i32=4096)->i32 {
+    let room = pathOffset(n)
+    if request>room { request = room }
+    let got = 0
+    if handle==-1 { got = checkedRead(request) }
+    else {
+        got = readFile(0,request,handle)
+        if got>request { got = -1 }
+    }
+    return got
+}
+
+fn endInput(handle:i32)->i32 {
+    let failed = 0
+    if handle>=0 { failed = closeFile(handle)!=0 }
+    return failed
+}
+
+// n==-1 is implicit stdin. Reserve 60 bytes for three 19-digit
+// counts, two separators and a trailing space.
+fn badOperand(n:i32)->i32 {
+    return (n< -1) | (pathOffset(n)<60)
+}
+
+fn option(n:i32)->i32 { return (n>1) & (load8(0)=='-') }
+fn endOptions(n:i32)->i32 { return (n==2) & (load8(0)=='-') & (load8(1)=='-') }

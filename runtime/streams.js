@@ -1,41 +1,84 @@
-// Synchronous area32 host for framed console programs. Each call carries
-// two i32 arguments in the lower page. All raw offsets address the upper page.
+// Synchronous area32 host. Frame records occupy the lower page and raw
+// offsets address the upper page. Embedded callers opt into file access.
 const fs = require('node:fs');
-
-function execute(wasm,args,io={
+const consoleIO = {
     read: b=>fs.readSync(0,b),
     write: b=>fs.writeSync(1,b),
     error: b=>fs.writeSync(2,b)
-}) {
-    let index = 0;
+};
+
+function execute(wasm,args,io=consoleIO) {
+    let index = 0, next = 0;
+    const files = new Map();
+    function transfer(name,input) {
+        if (name==='more') return Number(index<args.length);
+        if (name==='close') {
+            const handle = memory.readInt32LE(input);
+            const file = files.get(handle);
+            if (!file) return -1;
+            files.delete(handle);
+            file.close();
+            return 0;
+        }
+        const p = memory.readUInt32LE(input), n = memory.readUInt32LE(input+4);
+        if (p>65536 || n>65536-p) return name==='arg' ? -3 : -1;
+        const buffer = memory.subarray(65536+p,65536+p+n);
+        if (name==='arg') {
+            if (index>=args.length) return -1;
+            const arg = Buffer.from(args[index]);
+            if (arg.length>n) return -2;
+            index++;
+            return arg.copy(buffer);
+        }
+        if (name==='open') {
+            if (!io.open || !n || buffer.includes(0) || memory[65536+p+n]!==0) return -1;
+            const file = io.open(Buffer.from(buffer));
+            if (!file) return -1;
+            const handle = next++;
+            files.set(handle,file);
+            return handle;
+        }
+        if (name==='readFile') {
+            const file = files.get(memory.readInt32LE(input+8));
+            return file ? file.read(buffer) : -1;
+        }
+        return io[name](buffer);
+    }
     function service(name) {
         return (out,input)=>{
-            const p = memory.readUInt32LE(input), n = memory.readUInt32LE(input+4);
-            let result = -1;
-            if (p<=65536 && n<=65536-p) {
-                const buffer = memory.subarray(65536+p,65536+p+n);
-                if (name==='arg') {
-                    if (index<args.length) {
-                        const arg = Buffer.from(args[index]);
-                        if (arg.length>n) result = -2;
-                        else { result = arg.copy(buffer); index++; }
-                    }
-                } else {
-                    try { result = io[name](buffer); }
-                    catch (e) { if (!e.code) throw e; }
-                }
-            } else if (name==='arg') result = -3;
+            let result;
+            try { result = transfer(name,input); }
+            catch (e) {
+                if (!e.code) throw e;
+                result = -1;
+            }
             memory.writeInt32LE(result,out);
             return 0;
         };
     }
-    const platform = Object.fromEntries(['arg','read','write','error'].map(n=>[n,service(n)]));
+    const names = ['arg','read','write','error','more','open','readFile','close'];
+    const platform = Object.fromEntries(names.map(n=>[n,service(n)]));
     const mod = wasm instanceof WebAssembly.Module ? wasm : new WebAssembly.Module(wasm);
     const instance = new WebAssembly.Instance(mod,{platform});
     const memory = Buffer.from(instance.exports.memory.buffer);
-    return instance.exports.run(0);
+    try { return instance.exports.run(0); }
+    finally {
+        for (const file of files.values()) {
+            try { file.close(); } catch { /* Preserve the original trap. */ }
+        }
+    }
 }
 
 module.exports = execute;
-if (require.main===module)
-    process.exitCode = execute(fs.readFileSync(process.argv[2]),process.argv.slice(3));
+if (require.main===module) {
+    const args = process.argv.slice(3);
+    process.exitCode = execute(fs.readFileSync(process.argv[2]),args,{
+        ...consoleIO,
+        open(path) {
+            // Only paths supplied by the caller are available to the guest.
+            if (!args.some(arg=>path.equals(Buffer.from(arg)))) return null;
+            const fd = fs.openSync(path,'r');
+            return {read:b=>fs.readSync(fd,b),close:()=>fs.closeSync(fd)};
+        }
+    });
+}

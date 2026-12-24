@@ -1,30 +1,15 @@
-fn wc()->i32 {
-    let flags = 0
-    let status = 0
-    while 1 {
-        let n = nextArg(0,65536)
-        if n==-1 { break }
-        if (n<2) | (load8(0)!='-') { status = usageError() break }
-        for i in 1..n {
-            let b = load8(i)
-            if b=='l' { flags = flags|1 }
-            else { if b=='w' { flags = flags|2 }
-            else { if b=='c' { flags = flags|4 }
-            else { status = usageError() break } } }
-        }
-        if status { break }
-    }
-    if !flags { flags = 7 }
+fn countInput(handle:i32,path:i32,flags:i32)->(i32,i64,i64,i64) {
     let lines:i64 = 0
     let words:i64 = 0
     let bytes:i64 = 0
     let inside = 0
-    while !status {
-        let n = checkedRead(4096)
+    let failed = handle==-2
+    while !failed {
+        let n = readInput(handle,path)
         if !n { break }
-        if n<0 { status = ioError() break }
+        if n<0 { failed = 1 break }
         bytes = bytes+i64(n)
-        if bytes<0 { status = ioError() break }
+        if bytes<0 { failed = 1 break }
         if flags&3 {
             let l = 0
             let w = 0
@@ -38,21 +23,82 @@ fn wc()->i32 {
             lines = lines+i64(l)
         }
     }
-    if !status {
-        let p = 0
-        let width = 0
-        if flags & (flags-1) { width = 7 }
-        if flags&1 { p = decimal(p,lines,width) }
-        if flags&2 {
-            if p { store8(p,' ') p = p+1 }
-            p = decimal(p,words,width)
+    return failed,lines,words,bytes
+}
+
+fn counts(flags:i32,width:i32,lines:i64,words:i64,bytes:i64,path:i32)->i32 {
+    let p = 0
+    if flags&1 { p = decimal(p,lines,width) }
+    if flags&2 {
+        if p { store8(p,' ') p = p+1 }
+        p = decimal(p,words,width)
+    }
+    if flags&4 {
+        if p { store8(p,' ') p = p+1 }
+        p = decimal(p,bytes,width)
+    }
+    let failed = 0
+    if path!=-1 {
+        store8(p,' ')
+        failed = writeAll(0,p+1)
+        if !failed {
+            if path==-2 {
+                let label = "total"
+                failed = textOut(label)
+            } else { failed = writeAll(pathOffset(path),path) }
         }
-        if flags&4 {
-            if p { store8(p,' ') p = p+1 }
-            p = decimal(p,bytes,width)
-        }
+        p = 0
+    }
+    if !failed {
         store8(p,'\n')
-        if writeAll(0,p+1) { status = ioError() }
+        failed = writeAll(0,p+1)
+    }
+    return failed
+}
+
+fn wc()->i32 {
+    let flags = 0
+    let status = 0
+    let n = nextArg(0,65536)
+    while option(n) {
+        if endOptions(n) { n = nextArg(0,65536) break }
+        for i in 1..n {
+            let b = load8(i)
+            if b=='l' { flags = flags|1 }
+            else { if b=='w' { flags = flags|2 }
+            else { if b=='c' { flags = flags|4 }
+            else { status = usageError() break } } }
+        }
+        if status { break }
+        n = nextArg(0,65536)
+    }
+    if !flags { flags = 7 }
+    let multi = moreArgs()
+    let width = 0
+    if multi | ((n==-1) & ((flags & (flags-1))!=0)) { width = 7 }
+    let totalLines:i64 = 0
+    let totalWords:i64 = 0
+    let totalBytes:i64 = 0
+    while status!=2 {
+        if badOperand(n) { status = usageError() break }
+        let handle = beginInput(n)
+        let failed,lines,words,bytes = countInput(handle,n,flags)
+        if endInput(handle) { failed = 1 }
+        if failed { status = inputError(n) }
+        else {
+            totalBytes = totalBytes+bytes
+            if totalBytes<0 { status = ioError() break }
+            totalLines = totalLines+lines
+            totalWords = totalWords+words
+            if counts(flags,width,lines,words,bytes,n) { status = ioError() break }
+        }
+        n = nextArg(0,65536)
+        if n==-1 {
+            if multi {
+                if counts(flags,7,totalLines,totalWords,totalBytes,-2) { status = ioError() }
+            }
+            break
+        }
     }
     return status
 }

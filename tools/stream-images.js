@@ -35,9 +35,14 @@ module.exports = function images(unit,tools) {
     const run = exports.find(e=>e.fn==='run');
     if ((imports.length && frameBytes!==65536) || memory.min!==2 || memory.max!==2 ||
         (run?.form ?? unit.interface.form)!=='direct32' || run.arity!==1) throw Error('Expected a framed stream application');
+    // The physical area32 call always carries two offsets, including
+    // for a source signature with zero or three arguments.
+    const arities = new Map(Object.entries({
+        arg:2,read:2,write:2,error:2,more:0,open:2,readFile:3,close:1
+    }));
     const names = imports.map(sig=>{
-        if (sig.unit!=='platform' || !['arg','read','write','error'].includes(sig.fn) ||
-            sig.form!=='area32' || sig.params.join(',')!=='0,0' || sig.result!==0)
+        if (sig.unit!=='platform' || sig.params.length!==arities.get(sig.fn) ||
+            sig.form!=='area32' || sig.params.some(t=>t!==0) || sig.result!==0)
             throw Error('Invalid platform signature');
         return sig.fn;
     });

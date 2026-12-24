@@ -22,6 +22,25 @@ enter:
     pop rbp
     ret
 
+host_more:
+    xor eax,eax
+    cmp qword ptr [r15],0
+    setne al
+    jmp finish
+host_close:
+    mov ecx,[rsp+8]
+    mov edi,[rsi+rcx]
+    mov eax,3
+    push r11
+    syscall                       # Never retry close after EINTR.
+    pop r11
+    jmp finish
+host_open:
+    mov edi,4
+    jmp transfer
+host_readFile:
+    mov edi,5
+    jmp transfer
 host_read:
     xor edi,edi
     jmp transfer
@@ -45,13 +64,36 @@ transfer:
     ja invalid
     cmp edi,3
     je argument
+    cmp edi,4
+    je open_path
+    xor eax,eax
+    cmp edi,5
+    jne standard
+    mov edi,[rsp+8]
+    mov edi,[rsi+rdi+8]
+    jmp buffer
+standard:
+    test edi,edi
+    setne al
+buffer:
     push r11
     push rsi
     lea rsi,[rsi+rcx+65536]
+    jmp transfer_syscall
+open_path:
+    cmp edx,eax
+    jae invalid
+    lea rdi,[rsi+rcx+65536]
+    cmp byte ptr [rdi+rdx],0
+    jne invalid
+    push r11
+    push rsi
+    xor esi,esi                   # O_RDONLY
+    mov eax,2
+transfer_syscall:
+    mov r8d,eax
 retry:
-    xor eax,eax
-    test edi,edi
-    setne al
+    mov eax,r8d
     syscall
     cmp eax,-4
     je retry
