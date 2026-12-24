@@ -37,7 +37,8 @@ if (require.main===module) {
     fs.mkdirSync(dir,{recursive:true});
     const modules = c.build();
     const tools = opts.includes('--wasm') ? null :
-        {near:c.backend('near',modules),x64:c.backend('x86_64',modules)};
+        {near:c.backend('near',modules),x64:c.backend('x86_64',modules),win64:c.backend('win64',modules)};
+    if (tools) fs.mkdirSync(path.join(dir,'windows'),{recursive:true});
     for (const name of opts.includes('--all') ? ['twbox',...commands] : ['twbox']) {
         const input = source(name);
         const unit = c.compileUnit('BOX',input,modules);
@@ -45,10 +46,11 @@ if (require.main===module) {
         fs.writeFileSync(stem+'.tw',input);
         fs.writeFileSync(stem+'.wasm',unit.wasm);
         if (tools) {
-            const {dos,linux} = require('./stream-images')(unit,tools);
+            const {dos,linux,windows} = require('./stream-images')(unit,tools);
             fs.writeFileSync(stem+'.exe',dos);
             fs.writeFileSync(stem,linux,{mode:0o755});
-            console.log(name,'Wasm',unit.wasm.length,'DOS',dos.length,'Linux',linux.length);
+            fs.writeFileSync(path.join(dir,'windows',name+'.exe'),windows);
+            console.log(name,'Wasm',unit.wasm.length,'DOS',dos.length,'Linux',linux.length,'Windows',windows.length);
         }
     }
 }

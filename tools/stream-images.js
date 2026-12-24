@@ -4,7 +4,7 @@ const {filter} = require('../compiler');
 const assemble = require('./assemble');
 const near = require('./near');
 
-function emit(body,sites,bits,extra=[]) {
+function emit(body,sites,bits,extra=[],windows=false) {
     const source = [...extra];
     let p = 0;
     function copy(end) {
@@ -18,6 +18,7 @@ function emit(body,sites,bits,extra=[]) {
         p = site+(bits===64 ? 5 : 3);
     }
     copy(body.length);
+    if (windows) return assemble(body,source,64,'streams-win64.s');
     if (bits===64) return assemble(body,source,64,'streams64.s',true);
     source.push('.balign 16');
     const image = assemble(body,source,32,'dos/streams86.s');
@@ -30,11 +31,26 @@ function emit(body,sites,bits,extra=[]) {
     return Buffer.concat([header,image]);
 }
 
-module.exports = function images(unit,tools) {
+// WIN shares its PE32+ header and import builder with the
+// compiler. The linker leaves a 232-byte prefix ahead of the raw code.
+function windowsImage(tool,code) {
+    const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(tool)).exports;
+    const out = 4096, end = out+2048+code.length;
+    if (end>memory.buffer.byteLength) memory.grow(Math.ceil((end-memory.buffer.byteLength)/65536));
+    const bytes = Buffer.from(memory.buffer);
+    bytes.writeUInt32LE(out,4);
+    bytes.writeUInt32LE(code.length,8);
+    code.copy(bytes,out+232);
+    const n = run(-1);
+    if (n<1536+code.length || out+n>end) throw Error('Invalid Windows stream image');
+    return bytes.subarray(out,out+n);
+}
+
+function bindings(unit) {
     const {imports,exports,frameBytes,memory} = unit.interface;
     const run = exports.find(e=>e.fn==='run');
     if ((imports.length && frameBytes!==65536) || memory.min!==2 || memory.max!==2 ||
-        (run?.form ?? unit.interface.form)!=='direct32' || run.arity!==1) throw Error('Expected a framed stream application');
+        (run?.form ?? unit.interface.form)!=='direct32' || run.arity!==1 || run.params[0]!==0 || run.result!==0) throw Error('Expected a framed stream application');
     // The physical area32 call always carries two offsets, including
     // for a source signature with zero or three arguments.
     const arities = new Map(Object.entries({
@@ -46,6 +62,22 @@ module.exports = function images(unit,tools) {
             throw Error('Invalid platform signature');
         return sig.fn;
     });
+    return {names,run};
+}
+
+function object64(unit,tools,{names,run}) {
+    const {code,offsets} = filter(tools.x64,unit.wasm,'-c');
+    const jumps = names.map((name,i)=>[offsets[i],name]);
+    const labels = ['image:', '.set guest_run,image+'+offsets[run.index]];
+    return {code,jumps,labels};
+}
+
+function windows({code,jumps,labels},tools) {
+    return windowsImage(tools.win64,emit(code,jumps,64,labels,true));
+}
+
+module.exports = function images(unit,tools) {
+    const {names,run} = bindings(unit);
     let site;
     const sites = [];
     const bridge = {
@@ -54,8 +86,9 @@ module.exports = function images(unit,tools) {
         finish(body){ return emit(body,sites,32); }
     };
     const dos = near(tools.near,Buffer.from('BOX\n'),{checked:{BOX:unit},bridge});
-    const {code,offsets} = filter(tools.x64,unit.wasm,'-c');
-    const linux = emit(code,names.map((name,i)=>[offsets[i],name]),64,
-        ['image:', '.set guest_run,image+'+offsets[run.index]]);
-    return {dos,linux};
+    const obj = object64(unit,tools,{names,run});
+    const linux = emit(obj.code,obj.jumps,64,obj.labels);
+    return {dos,linux,windows:windows(obj,tools)};
 };
+
+module.exports.windows = (unit,tools)=>windows(object64(unit,tools,bindings(unit)),tools);

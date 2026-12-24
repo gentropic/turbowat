@@ -15,7 +15,7 @@ routine. Let programs query optional capabilities and provide simple
 fallbacks. A future WASI adapter could reuse these routines.
 
 [TWBox](../TWBOX.md) uses [read-only file services](../../src/libwat/files.tw)
-and [input helpers](../../src/libwat/inputs.tw) on DOS, Linux and Wasm.
+and [input helpers](../../src/libwat/inputs.tw) on DOS, Linux, Windows x64 and Wasm.
 It owns at most one open file and borrows standard input.
 
 The argument iterator starts with command-line arguments. The [DOS filter adapter](../../src/adapters/twc.s)

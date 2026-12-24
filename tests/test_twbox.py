@@ -156,3 +156,82 @@ def test_dos_close_paths(box):
         assert result == (1, b'abc' if op == 'close' else b'', b'twbox: ok: input error\n')
     assert dos(app, b' cat ok', files=files, limit=1) == (1, b'a', b'twbox: I/O error\n')
     assert dos(app, b' head -n 0 ok', files=files) == (0, b'', b'')
+
+
+def test_windows_image(box):
+    import pefile
+    for name in ['twbox', 'true', 'false', 'echo', 'yes', 'cat', 'head', 'wc']:
+        with pefile.PE(str(box/'windows'/(name+'.exe'))) as pe:
+            assert pe.FILE_HEADER.Machine == 0x8664
+            assert pe.OPTIONAL_HEADER.Magic == 0x20b
+            assert pe.OPTIONAL_HEADER.Subsystem == 3
+            # The two 3 KiB programs exceed pefile's 50% zero-byte heuristic
+            # because of PE padding. Check section extents and entry directly.
+            image = (box/'windows'/(name+'.exe')).read_bytes()
+            assert pe.OPTIONAL_HEADER.AddressOfEntryPoint == pe.sections[-1].VirtualAddress
+            assert pe.sections[-1].IMAGE_SCN_MEM_EXECUTE
+            for section in pe.sections:
+                assert 0 < section.Misc_VirtualSize <= section.SizeOfRawData
+                assert section.PointerToRawData+section.SizeOfRawData <= len(image)
+            assert not [w for w in pe.get_warnings() if not w.startswith('Byte 0x00 makes up ')]
+            assert {e.dll.lower() for e in pe.DIRECTORY_ENTRY_IMPORT} == {b'kernel32.dll', b'shell32.dll'}
+            assert all(not (s.IMAGE_SCN_MEM_EXECUTE and s.IMAGE_SCN_MEM_WRITE) for s in pe.sections)
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='native Windows PE')
+def test_windows(box, tmp_path):
+    import os
+    env = dict(os.environ, PATH='')
+    name = 'a\u00e7\u00e3o \u65e5\u672c \U0001f30d.txt'
+    other = 'two words'
+    data = bytes(range(256))*8192 + b'last\x1a\r\n'
+    (tmp_path/name).write_bytes(data)
+    (tmp_path/other).write_bytes(b'first\r\nnext\n')
+    args = ['a b', '', 'c"d', 'trailing slash\\', name]
+    cases = [
+        (['true'], b'', 0, b'', b''),
+        (['false'], b'', 1, b'', b''),
+        (['echo', *args], b'', 0, (' '.join(args)+'\n').encode(), b''),
+        (['cat'], data, 0, data, b''),
+        (['cat', name, '-', other], b'\x00', 0, data+b'\x00first\r\nnext\n', b''),
+        (['cat', 'missing', other], b'', 1, b'first\r\nnext\n', b'twbox: missing: input error\n'),
+        (['head', '-n', '1', other], b'', 0, b'first\r\n', b''),
+        (['wc', '-c', name], b'', 0, f'{len(data)} {name}\n'.encode(), b''),
+        (['wc', '-x'], b'', 2, b'', b'twbox: invalid arguments\n'),
+    ]
+    folder = box/'windows'
+    for args, stdin, status, out, err in cases:
+        for cmd in [[folder/'twbox.exe', *args], [folder/(args[0]+'.exe'), *args[1:]]]:
+            r = subprocess.run(cmd, cwd=tmp_path, input=stdin, capture_output=True, env=env, timeout=10)
+            assert r.returncode == status and r.stderr == err and r.stdout == out, (cmd, r.returncode, r.stderr)
+
+    # A real producer and consumer, including early pipe closure by head.
+    for prefix in [[], [folder/'twbox.exe']]:
+        def command(name, *args):
+            return prefix+[name if prefix else folder/(name+'.exe'), *args]
+        with subprocess.Popen(command('yes', name), stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=env) as producer:
+            try:
+                r = subprocess.run(command('head', '-n', '3'), stdin=producer.stdout,
+                                   capture_output=True, timeout=5, env=env, check=True)
+                assert r.stdout == ((name+'\n')*3).encode() and not r.stderr
+                producer.stdout.close()
+                producer.wait(timeout=5)
+            finally:
+                if producer.poll() is None:
+                    producer.kill()
+
+
+def test_windows_stream_link(box, tmp_path):
+    output = tmp_path/'standalone.exe'
+    cli = ['node', ROOT/'tw.js', 'build', 'windows']
+    subprocess.run([*cli, box/'twbox.tw', '-o', output], check=True)
+    expected = (box/'windows/twbox.exe').read_bytes()
+    assert output.read_bytes() == expected
+    # Same physical area32 arguments, incompatible source signature.
+    bad = tmp_path/'bad.tw'
+    bad.write_text('frames area32 import "platform" "readFile" fn wrong(p:i32,n:i32)->i32 '
+                   'export fn run(n:i32)->i32{return wrong(0,n)}')
+    r = subprocess.run([*cli, bad, '-o', output], capture_output=True)
+    assert r.returncode and b'Invalid platform signature' in r.stderr
+    assert output.read_bytes() == expected

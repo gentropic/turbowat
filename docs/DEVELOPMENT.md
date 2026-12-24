@@ -437,6 +437,20 @@ writes the signed result followed by LF. The example prints 42.
 Exit codes are 0 for success, 64 for invalid arguments, 70 for a guest
 trap, 71 for allocation failure and 74 for output failure.
 
+A unit importing the [TWBox platform services](TWBOX.md#memory-and-interfaces)
+instead receives the Windows stream adapter. It requires `frames area32 auto`
+or equivalent area32 imports, two fixed memory pages and a direct
+`run(i32) -> i32`. The driver passes zero and exits with the return value.
+This path uses GNU ELF AS and LD at build time. The native Windows
+application needs only the system DLLs. The standalone compiler driver
+has not yet acquired these platform bindings.
+
+~~~powershell
+node tools/twbox.js build/twbox --wasm
+node tw.js build windows build/twbox/twbox.tw -o build/twbox-win64.exe
+.\build\twbox-win64.exe wc -l README.md
+~~~
+
 For multiple typed units, pass the same checked unit plan and emitter
 to `tools/link.js` as for `--elf64`, selecting `--pe64` instead. The
 [PE writer](../compiler/backend/pe64.tw) consumes the combined memory

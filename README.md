@@ -231,13 +231,22 @@ Wasm profile, and provide no sandbox for arbitrary third-party modules.
 ## Run TWBox
 
 [TWBox](docs/TWBOX.md) builds seven file and stream commands from the
-same TurboWAT sources for Wasm, DOS and Linux x86-64. Try the Wasm
+same TurboWAT sources for Wasm, DOS, Linux x86-64 and Windows x64. Try the Wasm
 build with Node alone.
 
 ```sh
 node tools/twbox.js build/twbox --wasm
 node runtime/streams.js build/twbox/twbox.wasm echo Hello
 node runtime/streams.js build/twbox/twbox.wasm wc -l README.md ROADMAP.md
+```
+
+With [GNU ELF binutils configured](docs/DEVELOPMENT.md), build the
+multicall and standalone commands for all four targets. On Windows use
+the executables in the `windows` subdirectory.
+
+```powershell
+node tools/twbox.js build/twbox --all
+.\build\twbox\windows\twbox.exe wc -l README.md ROADMAP.md
 ```
 
 ## Work on the compiler

@@ -24,6 +24,15 @@ build/twbox/twbox cat README.md | build/twbox/twbox wc -c
 build/twbox/yes hello | build/twbox/head -n 3
 ```
 
+On Windows x64 use the PE executables in the `windows` subdirectory.
+The .exe files one directory above them are DOS programs. Run the
+following from the repository root in PowerShell after building.
+
+```powershell
+.\build\twbox\windows\twbox.exe wc -l README.md ROADMAP.md
+.\build\twbox\windows\head.exe -n 3 README.md
+```
+
 Copy `TWBOX.EXE` to DOS and use a lowercase command name,
 for example `TWBOX head -n 3 INPUT.TXT`. Keep the build directory
 off PATH. Its standalone programs share names with system commands.
@@ -32,21 +41,21 @@ combined .tw source for each application.
 
 ## Command and size matrix
 
-Sizes are bytes from the file input build on zero-gravitas. ELF layout
+Sizes are bytes from the Windows build on zero-gravitas. ELF layout
 can vary with binutils. Each row uses the same TurboWAT source for all
-three targets. Only selected command files are included in standalone
+four targets. Only selected command files are included in standalone
 builds. Shared library functions within a selected file may remain.
 
-| Command | Supported behaviour | Wasm | DOS MZ | Linux x86-64 ELF |
-| --- | --- | ---: | ---: | ---: |
-| twbox | Select by exact, case-sensitive name | 9,382 | 21,280 | 34,216 |
-| true | Exit 0 | 100 | 608 | 904 |
-| false | Exit 1 | 100 | 608 | 904 |
-| echo | Literal arguments separated by spaces, trailing LF | 1,478 | 3,840 | 5,784 |
-| yes | Repeat a line, default y | 1,551 | 4,016 | 5,952 |
-| cat | Concatenate inputs byte-for-byte | 2,822 | 6,384 | 10,512 |
-| head | First ten lines or `-n N` for 0 through 2147483647 | 3,780 | 8,384 | 13,984 |
-| wc | `-l`, `-w`, `-c`, combinations or all three by default | 6,118 | 14,912 | 22,640 |
+| Command | Supported behaviour | Wasm | DOS MZ | Linux x86-64 ELF | Windows x64 PE |
+| --- | --- | ---: | ---: | ---: | ---: |
+| twbox | Select by exact, case-sensitive name | 9,382 | 21,280 | 34,216 | 36,352 |
+| true | Exit 0 | 100 | 608 | 904 | 3,072 |
+| false | Exit 1 | 100 | 608 | 904 | 3,072 |
+| echo | Literal arguments separated by spaces, trailing LF | 1,478 | 3,840 | 5,784 | 8,192 |
+| yes | Repeat a line, default y | 1,551 | 4,016 | 5,952 | 8,192 |
+| cat | Concatenate inputs byte-for-byte | 2,822 | 6,384 | 10,512 | 12,800 |
+| head | First ten lines or `-n N` for 0 through 2147483647 | 3,780 | 8,384 | 13,984 | 16,384 |
+| wc | `-l`, `-w`, `-c`, combinations or all three by default | 6,118 | 14,912 | 22,640 | 24,576 |
 
 ## Input operands
 
@@ -73,7 +82,13 @@ wc prints a total and pads each count to at least seven columns. It
 also pads multiple counts on implicit stdin. Echo and yes treat
 option-looking arguments literally. DOS quoting groups spaces and tabs
 inside double quotes and removes the quotes. Linux receives argv bytes.
-The Node host encodes its string arguments as UTF-8.
+The Node host encodes its string arguments as UTF-8. Windows uses
+`CommandLineToArgvW` and converts arguments to UTF-8. It converts paths
+back to UTF-16 for `CreateFileW`. Redirected output preserves all bytes
+including NUL, CR and LF. Console output uses `WriteConsoleW` for valid
+UTF-8 chunks and falls back to byte writes for other chunks. A UTF-8
+sequence split across reads can therefore display incorrectly on a
+console using a different code page.
 
 Status 2 indicates invalid arguments or a missing command. Stream errors
 produce status 1. Diagnostics go to stderr. Linux inherits SIGPIPE so
@@ -113,13 +128,20 @@ entire output line, including LF, to fit in 64 KiB. Individual arguments
 must fit in the raw page and the host's command line. DOS has a much
 shorter PSP command tail. These commands use no scratch files.
 
-The [Wasm](../runtime/streams.js), [Linux](../runtime/streams64.s) and
+The [Wasm](../runtime/streams.js), [Linux](../runtime/streams64.s),
+[Windows](../runtime/streams-win64.s) and
 [DOS](../runtime/dos/streams86.s) adapters target two 64 KiB pages.
 The DOS executable also reserves a 4 KiB stack. Including the PSP and
 excluding its 32-byte MZ header, TWBOX.EXE reserves 156,672 bytes.
 This is an allocation budget. Peak live frame usage and Linux process
 RSS are separate measurements. Running these applications on the 48 KiB
 recovery PC needs a smaller application memory model.
+
+The Windows adapter allocates 262,208 bytes for two guest pages,
+a 65,536-unit UTF-16 scratch buffer and 64 bytes of state. Its single
+owned file handle stays in native memory. The guest uses token zero.
+The executable imports only KERNEL32 and SHELL32. [WIN](../compiler/backend/win64.tw)
+packages the same x86-64 object used on Linux with a different host adapter.
 
 ## Verification
 
@@ -133,6 +155,16 @@ The last command uses Linux and the `--all` build. The comparison used
 Ubuntu Toybox 0.8.9+dfsg-1.1ubuntu2 with LC_ALL=C. Twenty-four complete
 cases compare stdout, stderr and exit status. Two yes cases compare
 8,192-byte prefixes. The suite exercises both invocation styles.
+
+To compare Windows builds with the same cases, append
+`--save build/twbox/reference.json` to the Linux comparison command.
+Then run the following on Windows. The saved file contains exit codes
+and digests of the reference streams so binary pipes stay local to each OS.
+
+```powershell
+python tests/twbox_reference.py build/twbox build/twbox/reference.json --windows
+```
+
 DOS tests run generated MZ images under Unicorn with short transfers,
 handle errors and command tails. A DOSBox-X rehearsal opened a file by name, copied 2,367,000
 binary bytes unchanged and counted the same number with `wc -c`.

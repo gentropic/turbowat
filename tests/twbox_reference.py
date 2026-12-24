@@ -1,19 +1,36 @@
-"""Compare built Linux executables to Toybox 0.8.9. No files are installed."""
+"""Compare built Linux or Windows executables to Toybox 0.8.9. No files are installed."""
+import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 
 
-def check(folder, reference, work):
+def check(folder, reference, work, windows=False, save=None):
+    def binary_path(name):
+        return folder/'windows'/(name+'.exe') if windows else folder/name
+
     env = dict(os.environ, LC_ALL='C')
 
     def run(argv, data):
         result = subprocess.run(argv, input=data, cwd=work, capture_output=True, env=env, timeout=10)
         return result.returncode, result.stdout, result.stderr
 
-    assert b'0.8.9' in run([reference, '--version'], b'')[1]
+    # Keep the pipe endpoints on the same OS as the programs under test.
+    # Pass only reference results across the Windows/WSL boundary.
+    results = json.loads(reference.read_text()) if windows else {}
+    if not windows:
+        assert b'0.8.9' in run([reference, '--version'], b'')[1]
+
+    def digest(data):
+        return hashlib.sha256(data).hexdigest()
+
+    def signature(result):
+        status, stdout, stderr = result
+        return [status, digest(stdout), digest(stderr)]
+
     binary = b'x'*4095+b'\r\n'+bytes(range(256))*8192+b'last'
     (work/'data').write_bytes(binary)
     (work/'two words').write_bytes(b'first\r\nsecond')
@@ -37,13 +54,16 @@ def check(folder, reference, work):
         (['wc'], b'x'*4095+b'\r\n'+b'abc\0def tail'),
     ]
     for args, data in cases:
-        expected = run([reference, *args], data)
-        for argv in ([folder/'twbox', *args], [folder/args[0], *args[1:]]):
-            actual = run(argv, data)
+        key = json.dumps([args,digest(data)])
+        if not windows:
+            results[key] = signature(run([reference, *args], data))
+        expected = results[key]
+        for argv in ([binary_path('twbox'), *args], [binary_path(args[0]), *args[1:]]):
+            actual = signature(run(argv, data))
             assert actual == expected, (argv, str(actual)[:120], str(expected)[:120])
 
     def prefix(argv):
-        with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as p:
+        with subprocess.Popen(argv, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as p:
             try:
                 data = p.stdout.read(8192)
                 p.stdout.close()
@@ -54,12 +74,25 @@ def check(folder, reference, work):
                     p.kill()
 
     for args in ([], ['Hello', '', 'world']):
-        expected = prefix([reference, 'yes', *args])
-        assert len(expected) == 8192
-        assert prefix([folder/'twbox', 'yes', *args]) == prefix([folder/'yes', *args]) == expected
+        key = json.dumps(['yes', *args])
+        if not windows:
+            expected = prefix([reference, 'yes', *args])
+            assert len(expected) == 8192
+            results[key] = digest(expected)
+        for cmd in [[binary_path('twbox'), 'yes', *args], [binary_path('yes'), *args]]:
+            assert digest(prefix(cmd)) == results[key]
+    if save:
+        save.write_text(json.dumps(results, indent=2))
     print('Toybox 0.8.9 matched', len(cases), 'complete cases and 2 yes prefixes in both builds')
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('folder', type=Path)
+    parser.add_argument('reference', type=Path, help='Toybox executable or saved results on Windows')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--save', type=Path)
+    mode.add_argument('--windows', action='store_true')
+    args = parser.parse_args()
     with TemporaryDirectory() as work:
-        check(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(work))
+        check(args.folder.resolve(), args.reference.resolve(), Path(work), args.windows, args.save)

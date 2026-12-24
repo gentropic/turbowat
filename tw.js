@@ -37,6 +37,11 @@ function main([command,file,...args]) {
     }
     if (command==='build' && file==='windows' && args.length===3 && args[1]==='-o') {
         const spec = compileUnit('MAIN',fs.readFileSync(args[0]),modules);
+        if (spec.interface.imports.some(sig=>sig.unit==='platform')) {
+            const tools = {x64:backend('x86_64',modules),win64:backend('win64',modules)};
+            const image = require('./tools/stream-images').windows(spec,tools);
+            return fs.writeFileSync(args[2],image,{mode:0o755});
+        }
         const graph = require('./compiler/interface').checkUnits({MAIN:spec});
         const image = require('./tools/area64')(graph,{MAIN:spec},backend('x86_64',modules),'pe',modules);
         return fs.writeFileSync(args[2],image,{mode:0o755});
