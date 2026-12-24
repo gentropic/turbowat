@@ -322,14 +322,15 @@ def test_nominal_record_argument(tools,tmp_path):
     compile_all(tools,tmp_path,src,24)
 
 
-def test_rebuild_loader_under_dos2(tools,tmp_path):
+@pytest.mark.parametrize('backend',['near','loader86','disk86'])
+def test_rebuild_link_tools_under_dos2(tools,tmp_path,backend):
     folder,bounds,slot = tools
-    out = tmp_path/'LOADER.WAS'
+    out = tmp_path/'TOOL.WAS'
     r = invoke('C',(folder/'AWC.EXE').read_bytes(),folder,
-               ROOT/'compiler/backend/loader86.tw',out,application=True,
+               ROOT/'compiler/backend'/(backend+'.tw'),out,application=True,
                overlay=bounds,code_bytes=slot,dos=2,record_io=Counter(),timeout_us=180_000_000)
     assert r['total']<=23504 and r['status']==0
-    assert out.read_bytes()==(folder/'loader86.wasm').read_bytes()
+    assert out.read_bytes()==(folder/(backend+'.wasm')).read_bytes()
 
 
 def test_rebuild_overlay_units(tools,tmp_path):

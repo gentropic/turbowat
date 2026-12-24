@@ -120,6 +120,39 @@ patches calls and packages both MZ loaders. The command prints the
 overlay bounds and code slot as JSON. The [Python adapter](../tools/dos.py)
 keeps benchmarks and the emulator harness on the same production path.
 
+### Disk-backed DOS tools
+
+`node tw.js dos` also builds four standalone 8086 commands. To relink
+from trusted compiler units, work in a fresh writable directory with
+`UNITS.LST` and its eight `.WAS` files. Keep the original tools and
+outputs separate. Run each line only if the previous command succeeded.
+Use ordinary seekable files for redirection. Discard partial outputs on
+error. The compiler link needs room for both the plan and scratch.
+
+```bat
+AWL < UNITS.LST > C.PLN
+AWP < C.PLN > AWC.EXE
+AWB < C.PLN > AWC.BIN
+```
+
+To reproduce the emitter separately, use the installed TWE with
+its matching TWE.BIN on drive A. Copy the backend `stream.wasm`
+to `EMIT.WAS` in the work directory. The frontend unit `STREAM.WAS`
+is a different module.
+
+```bat
+A:\TWE < EMIT.WAS > TWE.BIN
+AWE < TWE.BIN > TWE.EXE
+```
+
+Run `python -m pytest tests/test_disk86.py` with Unicorn to compare
+the plan and files with Node, exercise short transfers and check
+scratch cleanup. See [storage measurements](design/HOSTS.md#disk-backed-dos-tools).
+This check uses an emulated DOS file interface. Booting DOS with
+two bounded disk images is a separate test.
+
+### Reference tools
+
 The full tests use Python 3.11+, Unicorn and GNU ELF binutils supporting
 i386 for [reference builds](../tests/dos_gnu.py). Set AS, LD and NM
 to the tool paths when necessary. On zero-gravitas, load the local

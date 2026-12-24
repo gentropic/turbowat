@@ -123,6 +123,8 @@ Use `node tw.js dos [directory]` to cross-build the DOS compiler and
 streaming emitter with Node alone. Keep AWC.EXE with AWC.BIN and
 TWE.EXE with TWE.BIN. The [DOS loader](compiler/backend/loader86.tw)
 emits the overlay gates, fixes calls and writes both MZ headers.
+The build also produces AWL, AWP, AWB and AWE for
+[linking and packaging on DOS](docs/DEVELOPMENT.md#disk-backed-dos-tools).
 See [DOS verification](docs/DEVELOPMENT.md#verification) for host requirements.
 
 Use `check FILE` for compilation without

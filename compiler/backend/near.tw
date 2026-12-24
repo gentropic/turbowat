@@ -125,7 +125,7 @@ fn requireCount(n:i32) -> i32 {
 }
 
 fn reserved(n:i32) -> i32 {
-    const key = load32(2656)&0xffffff
+    const key = load32(load32(0))&0xffffff
     let bad = 0
     if n==2 { bad = (key&65535)==0x4e4f }
     if n==3 {
@@ -133,7 +133,7 @@ fn reserved(n:i32) -> i32 {
               (key==0x585541) | (key==0x4c554e)
     }
     if n==4 {
-        bad = ((key==0x4d4f43) | (key==0x54504c)) & (load8(2659)>=48) & (load8(2659)<=57)
+        bad = ((key==0x4d4f43) | (key==0x54504c)) & (load8(load32(0)+3)>=48) & (load8(load32(0)+3)<=57)
     }
     return bad
 }
@@ -604,7 +604,8 @@ fn access(wide:i32,wr:i32,offset:i32) -> i32 {
 fn operation(op:i32,dense:i32) -> i32 {
     const wide = (op==40) | (op==54)
     // Private helper IDs. Two banks of 33 BP slots, then literals 0..32.
-    const slot = 1051+2*(op-40)+1973*(op>=128)
+    // Helper IDs 128..226 use the free region below the reader.
+    const slot = 1051+2*(op-40)-1163*(op>=128)
     const base = load32(4)
     let offset = 0
     let start = 0
@@ -966,15 +967,15 @@ export fn run(n:i32) -> i32 {
     store32(24,end)
     store32(28,0)
     store32(32,0)
-    z = check((src!=2656) | (out<2912) | (cap<0) | (cap>65536) | (cap>131072-out),1)
+    z = check(((src!=2656) & (src!=1264)) | (out<2912) | (cap<0) | (cap>65536) | (cap>131072-out),1)
 
     if ok() {
         while i<floor {
             store32(i,0)
             i = i+4
         }
-        i = 3200
-        while i<3400 {
+        i = 64
+        while i<264 {
             store32(i,0)
             i = i+4
         }

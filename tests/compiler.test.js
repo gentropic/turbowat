@@ -28,7 +28,7 @@ for (const [id,file] of Object.entries(units)) {
         assert.deepEqual(compile(read('frontend/'+file+'.tw'),modules,1),modules[id]);
     });
 }
-for (const name of ['i8086','dos','x86_64','near','link64','driver64','app86','loader86','app64'])
+for (const name of ['i8086','dos','x86_64','near','link64','driver64','app86','loader86','disk86','app64'])
     test('rebuild '+name,()=>checkpoint(name+'.wasm',backend(name,modules)));
 
 test('DOS kit reproduces checkpoints with only the Node host',()=>{

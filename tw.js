@@ -29,7 +29,7 @@ function main([command,file,...args]) {
         }
         const stream = filter(tools.i8086,tools.stream,'-Oz');
         if (command==='dos') {
-            const result = require('./tools/dos')(dir,plan,stream,tools.loader86,write);
+            const result = require('./tools/dos')(dir,plan,stream,tools,write);
             console.log(JSON.stringify(result));
         } else write('TWE.BIN',stream);
         return;

@@ -1,6 +1,7 @@
 from contextlib import ExitStack
 from pathlib import Path
 from time import monotonic
+import re
 import struct
 import unicorn as uc
 from unicorn import x86_const as reg
@@ -20,9 +21,10 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     reserve = header[5]*16
     assert header[5] == header[6] and header[8] == STACK
     assert header[7]*16+STACK == len(host)+reserve
-    capacity = code_bytes
+    disk = key in ('AWL','AWP','AWB','AWE')
+    capacity = 0 if disk else code_bytes
     budget = reserve-capacity-STACK
-    assert budget in ((2288,) if key=='E' else (1632,3072) if application and record_io is not None else
+    assert budget in ((2048,) if disk else (2288,) if key=='E' else (1632,3072) if application and record_io is not None else
                       (3072,) if application else (4096,8192,16384,32768,65536))
     code = DATA-capacity-len(host)
     m = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_16)
@@ -45,7 +47,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     scratch = raw = status = 0
     exited = False
     directory = folder/'TW18'
-    spool = (directory if dos==2 else folder)/'TW18.$$$'
+    spool = (directory if dos==2 or disk else folder)/'TW18.$$$'
     version_queries = 0
     made_dir = False
     files = {}
@@ -89,8 +91,13 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                 name = ('GEN.BIN','FIN.BIN')[len(images)]
                 images.append(name)
                 assert 5 not in files
-            assert bytes(cpu.mem_read(p,8)) == name.encode()+b'\0'
-            if phases and not (folder/name).exists():
+            if disk:
+                assert key == 'AWL' and 5 not in files
+                name = bytes(cpu.mem_read(p,13)).split(b'\0')[0].decode()
+                assert re.fullmatch(r'[A-Z0-9_]{1,8}\.WAS', name)
+            else:
+                assert bytes(cpu.mem_read(p,8)) == name.encode()+b'\0'
+            if (phases or disk) and not (folder/name).exists():
                 result,error = 2,True
             else:
                 files[5] = opened.enter_context((folder/name).open('rb', buffering=0))
@@ -100,7 +107,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             result = dos | (11<<8)
             cpu.reg_write(reg.UC_X86_REG_BX, 0xff00)
         elif op in (0x39, 0x3a):
-            assert dos == 2 and bytes(cpu.mem_read(p,5)) == b'TW18\0'
+            assert (dos == 2 or disk) and bytes(cpu.mem_read(p,5)) == b'TW18\0'
             if op == 0x39:
                 try:
                     directory.mkdir()
@@ -112,14 +119,14 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                 directory.rmdir()
                 made_dir = False
         elif op in (0x5b, 0x3c, 0x41):
-            name = (b'TW18\\' if dos==2 else b'') + b'TW18.$$$\0'
+            name = (b'TW18\\' if dos==2 or disk else b'') + b'TW18.$$$\0'
             assert bytes(cpu.mem_read(p,len(name))) == name
-            assert made_dir == (dos==2)
+            assert made_dir == (dos==2 or disk)
             if op == 0x41:
                 assert 6 not in files
                 spool.unlink()
             else:
-                assert op == (0x3c if dos==2 else 0x5b) and cx == 0
+                assert op == (0x3c if dos==2 or disk else 0x5b) and cx == 0
                 if fail_create or spool.exists():
                     result, error = 5, True
                 else:
@@ -132,13 +139,13 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                 record_io['seeks'] += 1
             if bx == 0 and ax == 0x4202 and not phases:
                 cpu.mem_protect(start, DATA-start, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
-            if bx == 5:
+            if bx == 5 and not disk:
                 assert overlay and ax == 0x4200 and cx == 0
                 loads.append(dx)
             result = files[bx].seek((cx<<16)+dx, ax & 255)
             cpu.reg_write(reg.UC_X86_REG_DX, result>>16)
         elif op == 0x3f:
-            if bx == 5:
+            if bx == 5 and not disk:
                 if phases:
                     assert p == code+len(host)+files[5].tell() and p+cx == DATA
                     if not files[5].tell():
@@ -173,7 +180,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             result = len(buf)
             if bx == 6 and record_io is not None:
                 record_io['read'] += result
-            if bx == 5:
+            if bx == 5 and not disk:
                 raw += result
         elif op == 0x40:
             assert DATA <= p < p+cx <= DATA+budget

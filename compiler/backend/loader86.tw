@@ -3,6 +3,30 @@
 // Memory 0..11 is the filter ABI, 16..60 holds state, 64..511 labels.
 memory 2 65536
 
+// The DOS adapter replaces these first two stubs. Offsets in the
+// input plan stay logical. Header and label words remain resident.
+fn fetch(p:i32) -> i32 { return -1 }
+fn send(p:i32,x:i32) -> i32 { return -1 }
+fn disk() -> i32 { return load32(12)==0x4b534944 } // DISK
+fn octet(p:i32) -> i32 {
+    let x = 0
+    if disk() { x = fetch(p) }
+    else { x = load8(p) }
+    return x
+}
+fn field(p:i32) -> i32 {
+    let x = 0
+    if disk() { x = fetch(-p) }
+    else { x = load32(p) }
+    return x
+}
+fn emit(p:i32,x:i32) -> i32 {
+    let z = 0
+    if disk() { z = send(p,x) }
+    else { store8(p,x) }
+    return z
+}
+
 fn fail(code:i32) -> i32 {
     if !load32(16) { store32(16,code) }
     return 0
@@ -24,13 +48,13 @@ fn put(p:i32,x:i32) -> i32 {
     store8(p+1,x>>8)
     return 0
 }
-fn get(p:i32) -> i32 { return load8(p)+256*load8(p+1) }
+fn get(p:i32) -> i32 { return octet(p)+256*octet(p+1) }
 fn b(x:i32) -> i32 {
     const p = pos()
     let z = 0
     if p>=65536 { z = fail(2) }
     else {
-        if final() & ok() { store8(load32(4)+40+p,x) }
+        if final() & ok() { z = emit(load32(4)+40+p,x) }
         store32(20,p+1)
     }
     return z
@@ -662,12 +686,12 @@ fn loader() -> i32 {
 
 // Index zero combines STREAM and LEX. The remaining file offsets
 // are both the partition boundaries and the loader's seek targets.
-fn count() -> i32 { return load32(load32(0)+8)-1 }
+fn count() -> i32 { return load32(48) }
 fn start(i:i32) -> i32 {
     let p = 0
     if i {
         if i==count() { p = size() }
-        else { p = load32(load32(0)+20+4*i) }
+        else { p = field(load32(0)+20+4*i) }
     }
     return p
 }
@@ -689,32 +713,36 @@ fn local(p:i32,i:i32) -> i32 {
 
 // Dense helpers return through SI. Copy each distinct body once next
 // to the gates. Scratch grows by one pair of words per unique helper.
+fn localWord(p:i32) -> i32 { return load8(p)+256*load8(p+1) }
 fn helper(raw:i32,t:i32,limit:i32) -> i32 {
     let p = load32(40)
     const end = load32(44)
     let addr = 0
     let z = 0
     while p<end {
-        if load32(p)==t { addr = load32(p+4) }
-        p = p+8
+        if localWord(p)==t { addr = localWord(p+2) }
+        p = p+4
     }
     if !addr {
-        const n = load8(raw+t-1)
-        if (n<3) | (n>limit-t) | (load8(raw+t-2)!=0xeb) { z = fail(1) }
+        const n = octet(raw+t-1)
+        if (n<3) | (n>limit-t) | (octet(raw+t-2)!=0xeb) { z = fail(1) }
         if ok() {
             if get(raw+t+n-2)!=0xe6ff { z = fail(1) }
         }
-        if end>memsize()*65536-8 {
+        // NEAR's helper IDs are byte-sized. The guest reserves
+        // 512..1535 for every possible ID, followed by I/O buffers.
+        if disk() & (end>1532) { z = fail(2) }
+        if end>memsize()*65536-4 {
             if memgrow(1)== -1 { z = fail(2) }
         }
         if ok() {
             addr = pos()
-            store32(end,t)
-            store32(end+4,addr)
-            store32(44,end+8)
+            z = put(end,t)
+            z = put(end+2,addr)
+            store32(44,end+4)
             let i = 0
             while i<n {
-                z = b(load8(raw+t+i))
+                z = b(octet(raw+t+i))
                 i = i+1
             }
         }
@@ -735,15 +763,15 @@ fn relocate(raw:i32,site:i32) -> i32 {
     const origin = load32(LRaw())
     let addr = origin+target
     let z = 0
-    if (load8(raw+site)!=0xe8) | (t>=size()) | (site+3>start(caller+1)) { z = fail(1) }
+    if (octet(raw+site)!=0xe8) | (t>=size()) | (site+3>start(caller+1)) { z = fail(1) }
     if (caller!=callee) & ok() {
         if callee {
-            if load8(raw+t)==0x5e {
+            if octet(raw+t)==0x5e {
                 addr = helper(raw,t,start(callee+1))
             } else {
                 if t+3>start(callee+1) { z = fail(1) }
                 else {
-                    if (get(raw+t)!=0x8955) | (load8(raw+t+2)!=0xe5) { z = fail(1) }
+                    if (get(raw+t)!=0x8955) | (octet(raw+t+2)!=0xe5) { z = fail(1) }
                 }
                 // Discard the near return IP before calling a callee
                 // that pops its arguments. Reload the suspended caller.
@@ -755,7 +783,12 @@ fn relocate(raw:i32,site:i32) -> i32 {
                 z = rel(0xe9,origin+slot+3)
             }
         }
-        if final() & ok() { z = put(load32(4)+40+origin+site+1,addr-origin-slot-3) }
+        if final() & ok() {
+            const at = load32(4)+40+origin+site+1
+            const delta = addr-origin-slot-3
+            z = emit(at,delta)
+            z = emit(at+1,delta>>8)
+        }
     }
     return z
 }
@@ -775,7 +808,7 @@ fn overlays(raw:i32,calls:i32) -> i32 {
     let p = calls
     let next = 6
     while (p<raw) & ok() {
-        const site = load32(p)
+        const site = field(p)
         if (site<next) | (site>size()-3) { z = fail(1) }
         else { z = relocate(raw,site) }
         next = site+3
@@ -831,11 +864,12 @@ fn header(out:i32,exe:i32,data:i32) -> i32 {
 // counts, ordered unit and call offsets (all i32), then raw bytes.
 // Output: code slot, MZ size (both i32), MZ file, relocated BIN.
 fn pack(src:i32,n:i32,out:i32) -> i32 {
-    const mode = load32(src)
+    const mode = field(src)
     const paged = mode==67
-    const units = load32(src+8)
-    const sites = load32(src+12)
-    store32(36,load32(src+4))
+    const units = field(src+8)
+    const sites = field(src+12)
+    store32(36,field(src+4))
+    store32(48,units-1)
     let z = 0
     if (size()<70) | (size()>65535) | (units<0) | (units>size()) |
        (sites<0) | (sites>size()) | (16+4*(units+sites)+size()!=n) { z = fail(1) }
@@ -847,8 +881,8 @@ fn pack(src:i32,n:i32,out:i32) -> i32 {
         data = 1632
         if units<3 { z = fail(1) }
         else {
-            if (load32(src+16)!=6) | (load32(src+20)<=6) |
-               (load32(src+20)>=start(1)) | (start(1)<70) { z = fail(1) }
+            if (field(src+16)!=6) | (field(src+20)<=6) |
+               (field(src+20)>=start(1)) | (start(1)<70) { z = fail(1) }
             store32(32,start(1))
             let i = 1
             let largest = 0
@@ -878,8 +912,9 @@ fn pack(src:i32,n:i32,out:i32) -> i32 {
     if ok() {
         z = header(out,exe,data)
         let i = 0
+        if disk() { z = send(-1,raw) i = size() }
         while i<size() {
-            store8(out+8+exe+i,load8(raw+i))
+            z = emit(out+8+exe+i,octet(raw+i))
             i = i+1
         }
         store32(24,1)
@@ -894,7 +929,14 @@ export fn run(n:i32) -> i32 {
     const cap = load32(8)
     const room = memsize()*65536
     let result = -1
-    if (src>=512) & (src<=room) & (n>=16) & (n<=room-src) &
+    if disk() & (out==288) & (src==512) & (n>=16) {
+        // Output header lives at 288. Helper pairs start at 512.
+        store32(16,0)
+        store32(20,0)
+        store32(40,512)
+        result = pack(src,n,out)
+        if !ok() { result = -load32(16) }
+    } else { if !disk() & (src>=512) & (src<=room) & (n>=16) & (n<=room-src) &
        (out>=512) & (out<=room) & (cap>=0) & (cap<=room-out) &
        ((out+cap<=src) | (src+n<=out)) {
         store32(16,0)
@@ -903,6 +945,6 @@ export fn run(n:i32) -> i32 {
         if src+n>out+cap { store32(40,src+n) }
         result = pack(src,n,out)
         if !ok() { result = -load32(16) }
-    }
+    } }
     return result
 }

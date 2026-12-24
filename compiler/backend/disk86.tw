@@ -1,0 +1,707 @@
+// Disk-backed linker and packager DOS hosts. Measure and assign labels, then emit using
+// final CS offsets. Labels are private workspace words, never files.
+// Memory 0..11 is the filter ABI, 16..60 holds state, 64..511 labels.
+memory 2 65536
+
+fn fail(code:i32) -> i32 {
+    if !load32(16) { store32(16,code) }
+    return 0
+}
+fn ok() -> i32 { return !load32(16) }
+fn pos() -> i32 { return load32(20) }
+fn final() -> i32 { return load32(24) }
+fn mark(label:i32) -> i32 {
+    let z = 0
+    if final() & (load32(label)!=pos()) { z = fail(3) }
+    store32(label,pos())
+    return z
+}
+fn put(p:i32,x:i32) -> i32 {
+    store8(p,x)
+    store8(p+1,x>>8)
+    return 0
+}
+fn get(p:i32) -> i32 { return load8(p)+256*load8(p+1) }
+fn b(x:i32) -> i32 {
+    const p = pos()
+    let z = 0
+    if p>=65536 { z = fail(2) }
+    else {
+        if final() & ok() { store8(load32(4)+32+p,x) }
+        store32(20,p+1)
+    }
+    return z
+}
+// Instruction bytes in reading order, immediate words little endian.
+fn op(x:i32) -> i32 {
+    let z = 0
+    if x&0xff000000 { z = b(x>>24) }
+    if x&0xffff0000 { z = b(x>>16) }
+    if x&0xffffff00 { z = b(x>>8) }
+    return b(x)
+}
+fn word(x:i32) -> i32 {
+    let z = b(x)
+    return b(x>>8)
+}
+fn imm(code:i32,x:i32) -> i32 {
+    let z = op(code)
+    return word(x)
+}
+fn setWord(addr:i32,x:i32) -> i32 {
+    let z = imm(0xc706,addr)
+    return word(x)
+}
+fn rel(code:i32,target:i32) -> i32 {
+    let z = b(code)
+    return word(target-pos()-2)
+}
+fn call(label:i32) -> i32 { return rel(0xe8,load32(label)) }
+fn jump(label:i32) -> i32 { return rel(0xe9,load32(label)) }
+fn short(code:i32,label:i32) -> i32 {
+    const d = load32(label)-pos()-2
+    let z = 0
+    if final() & ((d< -128) | (d>127)) { z = fail(3) }
+    z = b(code)
+    return b(d)
+}
+fn distant(code:i32,label:i32) -> i32 {
+    let z = b(code^1)
+    z = b(3)
+    return jump(label)
+}
+fn align() -> i32 {
+    let z = 0
+    while (pos()&15) & ok() { z = b(0) }
+    return z
+}
+
+
+fn LFailed() -> i32 { return 64 }
+fn LRemove() -> i32 { return 68 }
+fn LRaw() -> i32 { return 72 }
+fn LError() -> i32 { return 76 }
+fn LFlushRaw() -> i32 { return 80 }
+fn LFlushCalls() -> i32 { return 84 }
+fn LOut() -> i32 { return 88 }
+fn LUnits() -> i32 { return 92 }
+fn LRow() -> i32 { return 96 }
+fn LRead() -> i32 { return 100 }
+fn LCopy() -> i32 { return 104 }
+fn LClean() -> i32 { return 108 }
+fn LDir() -> i32 { return 112 }
+fn LScratch() -> i32 { return 116 }
+fn LMore() -> i32 { return 120 }
+fn LStop() -> i32 { return 124 }
+fn LBlock() -> i32 { return 128 }
+fn LBytes() -> i32 { return 132 }
+fn LWrite() -> i32 { return 136 }
+fn LFetch() -> i32 { return 140 }
+fn LOpen() -> i32 { return 144 }
+fn LControl() -> i32 { return 148 }
+fn LDos() -> i32 { return 152 }
+fn LResult() -> i32 { return 156 }
+fn LZero() -> i32 { return 160 }
+fn LChar() -> i32 { return 164 }
+fn LFound() -> i32 { return 168 }
+fn LReturn() -> i32 { return 172 }
+fn LSend() -> i32 { return 176 }
+fn LEvent() -> i32 { return 180 }
+fn LPatch() -> i32 { return 184 }
+fn LDone() -> i32 { return 188 }
+fn LStore() -> i32 { return 192 }
+fn LRecord() -> i32 { return 196 }
+fn LSelect() -> i32 { return 200 }
+fn LUnit() -> i32 { return 204 }
+fn LDword() -> i32 { return 208 }
+fn LGet() -> i32 { return 212 }
+fn LRet() -> i32 { return 216 }
+fn LFlush() -> i32 { return 220 }
+fn LShift() -> i32 { return 224 }
+fn LSeek() -> i32 { return 228 }
+fn LPrefix() -> i32 { return 232 }
+fn LOctet() -> i32 { return 236 }
+fn LField() -> i32 { return 240 }
+fn LWindow() -> i32 { return 244 }
+fn LMiss() -> i32 { return 248 }
+fn LHit() -> i32 { return 252 }
+fn LFull() -> i32 { return 256 }
+fn LFill() -> i32 { return 260 }
+fn LByte() -> i32 { return 264 }
+fn LTransfer() -> i32 { return 268 }
+
+// Linker DS 1520..1535 plan header, 1536..1539 selected row,
+// 1540 scratch, 1542 object, 1544..1547 transfer, 1548.. file names.
+// Scratch holds raw bytes at 0, dword call offsets at 65536, and
+// eight-column rows at 0x26000 (at most floor(65535/3) near calls).
+fn linker() -> i32 {
+    let z = setWord(0,1264)
+    z = setWord(4,2912)
+    z = setWord(8,65535)
+    z = setWord(1520,67)
+    // Own the directory before DOS 2 create can truncate anything.
+    z = setWord(1548,0x5754)
+    z = setWord(1550,0x3831)
+    z = setWord(1554,0x5754)
+    z = setWord(1556,0x3831)
+    z = setWord(1558,0x545c)
+    z = setWord(1560,0x3157)
+    z = setWord(1562,0x2e38)
+    z = setWord(1564,0x2424)
+    z = setWord(1566,36)
+    z = imm(0xba,1548)
+    z = op(0xb439cd21)
+    z = distant(0x72,LFailed())
+    z = imm(0xba,1554)
+    z = op(0x31c9)
+    z = op(0xb43ccd21)
+    z = distant(0x72,LRemove())
+    z = imm(0xa3,1540)
+    z = op(0x31c031d2)
+    z = call(LRaw())
+    z = op(0x09d2)
+    z = distant(0x75,LError())
+    z = imm(0xa3,1524)
+    z = call(LFlushRaw())
+    z = call(LFlushCalls())
+    z = imm(0xba,1520)
+    z = imm(0xb9,16)
+    z = call(LOut())
+    // Gather unit starts from column seven.
+    z = op(0x31ff)
+    z = mark(LUnits())
+    z = op(0x89f831d2)
+    z = imm(0xbe,28)
+    z = call(LRow())
+    z = imm(0xba,1544)
+    z = imm(0xb9,4)
+    z = call(LRead())
+    z = imm(0xba,1544)
+    z = imm(0xb9,4)
+    z = call(LOut())
+    z = b(0x47)
+    z = imm(0x3b3e,1528)
+    z = short(0x72,LUnits())
+    // Calls in chunks of at most 128 entries, then raw bytes.
+    z = imm(0x8b36,1532)
+    z = imm(0xb9,1)
+    z = imm(0xbf,128)
+    z = call(LCopy())
+    z = imm(0x8b36,1524)
+    z = op(0x31c9)
+    z = imm(0xbf,512)
+    z = call(LCopy())
+    z = op(0x31ff)
+    z = short(0xeb,LClean())
+    z = mark(LError())
+    z = imm(0xbf,1)
+    z = mark(LClean())
+    z = imm(0x8b1e,1540)
+    z = op(0xb43ecd21)
+    z = op(0x83d700)
+    z = imm(0xba,1554)
+    z = op(0xb441cd21)
+    z = op(0x83d700)
+    z = short(0xeb,LDir())
+    z = mark(LRemove())
+    z = imm(0xbf,1)
+    z = mark(LDir())
+    z = imm(0xba,1548)
+    z = op(0xb43acd21)
+    z = op(0x83d700)
+    z = op(0x89f8)
+    z = op(0xb44ccd21)
+    z = mark(LFailed())
+    z = imm(0xb8,0x4c01)
+    z = op(0xcd21)
+    z = mark(LCopy())
+    z = op(0x31d2)
+    z = call(LScratch())
+    z = mark(LMore())
+    z = op(0x09f6)
+    z = short(0x74,LStop())
+    z = op(0x89f9)
+    z = op(0x39ce)
+    z = short(0x73,LBlock())
+    z = op(0x89f1)
+    z = mark(LBlock())
+    z = op(0x29ce)
+    z = imm(0x81ff,128)
+    z = short(0x75,LBytes())
+    z = op(0xd1e1d1e1)
+    z = mark(LBytes())
+    z = b(0x51)
+    z = imm(0x8b1e,1540)
+    z = imm(0xba,264)
+    z = call(LRead())
+    z = b(0x59)
+    z = imm(0xba,264)
+    z = call(LOut())
+    z = short(0xeb,LMore())
+    z = mark(LStop())
+    z = b(0xc3)
+    z = mark(LOut())
+    z = imm(0xbb,1)
+    z = jump(LWrite())
+
+    // refill(-1) reads stdin. Zero opens the validated name, -2
+    // closes it and positive sizes refill the object window.
+    z = mark(LFetch())
+    z = op(0x5589e5)
+    z = op(0x8b4e04)
+    z = imm(0x8b1e,1542)
+    z = imm(0xba,1264)
+    z = op(0x09c9)
+    z = short(0x74,LOpen())
+    z = short(0x78,LControl())
+    z = op(0xb43f)
+    z = call(LDos())
+    z = short(0xeb,LResult())
+    z = mark(LOpen())
+    z = imm(0xb8,0x3d00)
+    z = call(LDos())
+    z = imm(0xa3,1542)
+    z = short(0xeb,LZero())
+    z = mark(LControl())
+    z = b(0x41)
+    z = short(0x74,LChar())
+    z = op(0xb43e)
+    z = call(LDos())
+    z = mark(LZero())
+    z = op(0x31c0)
+    z = short(0xeb,LResult())
+    z = mark(LChar())
+    z = op(0x4131db)
+    z = imm(0xba,1544)
+    z = op(0xb43f)
+    z = call(LDos())
+    z = op(0x09c0)
+    z = short(0x75,LFound())
+    z = op(0x4899)
+    z = short(0xeb,LReturn())
+    z = mark(LFound())
+    z = imm(0xa0,1544)
+    z = mark(LResult())
+    z = op(0x31d2)
+    z = mark(LReturn())
+    z = imm(0x5dc2,4)
+
+    // write(p,b). Keep both halves of b for row indices and values.
+    z = mark(LSend())
+    z = op(0x5589e5)
+    z = op(0x8b4604)
+    z = op(0x8b5606)
+    z = imm(0xa3,1544)
+    z = imm(0x8916,1546)
+    z = op(0x8b7608)
+    z = op(0x837e0a00)
+    z = short(0x7c,LEvent())
+    z = op(0x89f2)
+    z = imm(0x81ea,2912)
+    // Current 512-byte raw block accepts both appends and fixups.
+    // Older fixups write through to already flushed blocks.
+    z = op(0x89d3)
+    z = imm(0x2b1e,1568)
+    z = short(0x72,LPatch())
+    z = imm(0x81fb,512)
+    z = distant(0x73,LError())
+    z = imm(0x8887,264)
+    z = imm(0x3b1e,1570)
+    z = distant(0x72,LDone())
+    z = b(0x43)
+    z = imm(0x891e,1570)
+    z = imm(0x81fb,512)
+    z = distant(0x75,LDone())
+    z = call(LFlushRaw())
+    z = jump(LDone())
+    z = mark(LPatch())
+    z = op(0x31c9)
+    z = call(LScratch())
+    z = imm(0xb9,1)
+    z = jump(LStore())
+    z = mark(LEvent())
+    z = op(0xf7de)
+    z = op(0x83fe03)
+    z = short(0x77,LRecord())
+    z = short(0x74,LSelect())
+    z = imm(0x2d,2912)
+    z = imm(0xa3,1544)
+    z = setWord(1546,0)
+    z = op(0x4e)
+    z = short(0x75,LUnit())
+    // Keep call offsets as dwords, even across a 64 KiB boundary.
+    z = imm(0xff06,1532)
+    z = imm(0x8b1e,1572)
+    z = imm(0x8987,1584)
+    z = imm(0xc787,1586)
+    z = word(0)
+    z = op(0x83c304)
+    z = imm(0x891e,1572)
+    z = imm(0x81fb,256)
+    z = distant(0x75,LDone())
+    z = call(LFlushCalls())
+    z = jump(LDone())
+    z = mark(LUnit())
+    z = imm(0xa1,1528)
+    z = imm(0xff06,1528)
+    z = op(0x31d2)
+    z = imm(0xbe,28)
+    z = call(LRow())
+    z = short(0xeb,LDword())
+    z = mark(LSelect())
+    z = imm(0xa3,1536)
+    z = imm(0x8916,1538)
+    z = short(0xeb,LDone())
+    z = mark(LRecord())
+    z = op(0x83ee04)
+    z = imm(0xf7c6,1)
+    z = short(0x74,LGet())
+    z = b(0x4e)
+    z = imm(0xa1,1536)
+    z = imm(0x8b16,1538)
+    z = call(LRow())
+    z = mark(LDword())
+    z = imm(0xb9,4)
+    z = mark(LStore())
+    z = imm(0xba,1544)
+    z = call(LWrite())
+    z = mark(LDone())
+    z = op(0x31c031d2)
+    z = short(0xeb,LRet())
+    z = mark(LGet())
+    z = call(LRow())
+    z = imm(0xba,1544)
+    z = imm(0xb9,4)
+    z = call(LRead())
+    z = imm(0xa1,1544)
+    z = imm(0x8b16,1546)
+    z = mark(LRet())
+    z = imm(0x5dc2,8)
+
+    // DS 1568 raw base, 1570 raw length, 1572 call buffer length.
+    z = mark(LFlushRaw())
+    z = imm(0x8b16,1568)
+    z = op(0x31c9)
+    z = call(LScratch())
+    z = imm(0xba,264)
+    z = imm(0x8b0e,1570)
+    z = imm(0x010e,1568)
+    z = setWord(1570,0)
+    z = short(0xeb,LFlush())
+    z = mark(LFlushCalls())
+    z = imm(0xa1,1532)
+    z = imm(0xbb,4)
+    z = op(0xf7e3)
+    z = imm(0x2b06,1572)
+    z = op(0x83da00)
+    z = op(0x89d141)
+    z = op(0x89c2)
+    z = call(LScratch())
+    z = imm(0xba,1584)
+    z = imm(0x8b0e,1572)
+    z = setWord(1572,0)
+    z = mark(LFlush())
+    z = op(0x09c9)
+    z = distant(0x75,LWrite())
+    z = b(0xc3)
+
+    // Signed DOS file offset = row*32 + column + 0x26000.
+    z = mark(LRow())
+    z = imm(0x81fa,1024)
+    z = distant(0x73,LError())
+    z = imm(0xb9,5)
+    z = mark(LShift())
+    z = op(0xd1e0d1d2)
+    z = short(0xe2,LShift())
+    z = op(0x01f0)
+    z = imm(0x05,0x6000)
+    z = op(0x83d202)
+    z = distant(0x78,LError())
+    z = op(0x89d189c2)
+    z = mark(LScratch())
+    z = imm(0x8b1e,1540)
+    return jump(LSeek())
+}
+
+fn package(bin:i32,stream:i32) -> i32 {
+    let z = setWord(0,512)
+    z = setWord(4,288)
+    z = setWord(10,2)
+    z = setWord(12,0x4944)
+    z = setWord(14,0x4b53)
+    z = op(0x31db31c9)
+    z = op(0x31d2)
+    z = imm(0xb8,0x4202)
+    z = call(LDos())
+    // A valid plan fits within 16 + 9*65535 bytes.
+    z = imm(0x81fa,9)
+    z = distant(0x77,LError())
+    if stream {
+        z = setWord(352,69)
+        z = imm(0xa3,356)
+        z = imm(0x8916,358)
+        z = op(0x83c010)
+        z = op(0x83d200)
+    } else {
+        z = imm(0xa3,480)
+        z = imm(0x8916,482)
+        // Cache a prefix for repeated partition lookups. Larger tables
+        // continue through the ordinary seek path.
+        z = op(0x5250)
+        z = imm(0xb9,128)
+        z = op(0x09d2)
+        z = short(0x75,LPrefix())
+        z = op(0x39c8)
+        z = short(0x73,LPrefix())
+        z = op(0x89c1)
+        z = imm(0x3d,16)
+        z = distant(0x72,LError())
+        z = mark(LPrefix())
+        z = op(0x5131c9)
+        z = op(0x31d2)
+        z = call(LSeek())
+        z = b(0x59)
+        z = imm(0xba,352)
+        z = call(LRead())
+        z = op(0x585a)
+        z = imm(0x833e,352)
+        z = b(67)
+        z = distant(0x75,LError())
+    }
+    z = call(LRaw())
+    z = op(0x09d2)
+    z = short(0x78,LError())
+    z = imm(0xb8,0x4c00)
+    z = op(0xcd21)
+    z = mark(LError())
+    z = imm(0xb8,0x4c01)
+    z = op(0xcd21)
+
+    // fetch(+logical byte) or fetch(-logical dword).
+    z = mark(LFetch())
+    z = op(0x5589e5)
+    z = op(0x8b5604)
+    z = op(0x8b4e06)
+    z = op(0x31db09c9)
+    z = short(0x79,LOctet())
+    z = op(0xf7da)
+    z = op(0x83d100)
+    z = op(0xf7d9)
+    z = imm(0x81ea,512)
+    z = op(0x83d900)
+    z = op(0x09c9)
+    z = short(0x75,LField())
+    z = imm(0x81fa,124)
+    z = short(0x77,LField())
+    z = op(0x89d6)
+    z = imm(0x8b84,352)
+    z = imm(0x8b94,354)
+    z = short(0xeb,LReturn())
+    z = mark(LField())
+    z = imm(0xbe,1536)
+    z = imm(0xbf,484)
+    z = call(LWindow())
+    z = op(0x8b048b54)
+    z = b(2)
+    z = short(0xeb,LReturn())
+    z = mark(LOctet())
+    z = imm(0x81ea,512)
+    z = op(0x83d900)
+    z = imm(0xbe,1792)
+    z = imm(0xbf,488)
+    z = call(LWindow())
+    z = op(0x8a04)
+    z = op(0x30e431d2)
+    z = mark(LReturn())
+    z = imm(0x5dc2,4)
+
+    // Separate aligned 256-byte windows for dwords and raw bytes.
+    // SI points at the buffer, DI at its tag (aligned offset + 1).
+    z = mark(LWindow())
+    z = op(0x88d030e4)
+    z = op(0x5030d2)
+    z = b(0x42)
+    z = op(0x3915)
+    z = short(0x75,LMiss())
+    z = op(0x394d02)
+    z = short(0x74,LHit())
+    z = mark(LMiss())
+    z = op(0x8915894d)
+    z = b(2)
+    z = b(0x4a)
+    z = call(LSeek())
+    // DX:AX now holds the aligned position. Clip to remaining input.
+    z = imm(0x8b0e,480)
+    z = op(0x29c1)
+    z = imm(0x8b06,482)
+    z = op(0x19d0)
+    z = distant(0x72,LError())
+    z = short(0x75,LFull())
+    z = op(0x09c9)
+    z = distant(0x74,LError())
+    z = imm(0x81f9,256)
+    z = short(0x72,LFill())
+    z = mark(LFull())
+    z = imm(0xb9,256)
+    z = mark(LFill())
+    z = op(0x89f2)
+    z = call(LRead())
+    z = mark(LHit())
+    z = op(0x5801c6c3)
+
+    // send(-1,raw) starts the final pass. Copy the template once,
+    // then apply relocations to redirected stdout in place.
+    z = mark(LSend())
+    z = op(0x5589e5)
+    z = op(0x8b5608)
+    z = op(0x8b4e0a)
+    z = op(0x09c9)
+    z = short(0x79,LByte())
+    if bin {
+        z = op(0x8b5604)
+        z = op(0x8b4e06)
+        z = imm(0x81ea,512)
+        z = op(0x83d900)
+        z = op(0x31db)
+        z = call(LSeek())
+        z = imm(0x8b36,36)
+        z = setWord(484,0)
+        z = setWord(488,0)
+        z = mark(LCopy())
+        z = imm(0xb9,512)
+        z = op(0x39ce)
+        z = short(0x73,LBlock())
+        z = op(0x89f1)
+        z = mark(LBlock())
+        z = op(0x29ce51)
+        z = op(0x31db)
+        z = imm(0xba,1536)
+        z = call(LRead())
+        z = op(0x5943)
+        z = imm(0xba,1536)
+        z = call(LWrite())
+        z = op(0x09f6)
+        z = short(0x75,LCopy())
+    } else {
+        z = imm(0xbb,1)
+        z = imm(0xba,296)
+        z = imm(0xb9,32)
+        z = call(LWrite())
+    }
+    z = short(0xeb,LDone())
+    z = mark(LByte())
+    z = imm(0xbb,1)
+    z = imm(0x81ea,296)
+    z = op(0x83d900)
+    z = imm(0x2b16,292)
+    z = op(0x83d900)
+    // A negative offset belongs to the EXE, all others to the BIN.
+    z = short(0x78+!bin,LDone())
+    if bin { z = call(LSeek()) }
+    z = op(0x8a4604)
+    z = imm(0xa2,336)
+    z = imm(0xba,336)
+    z = imm(0xb9,1)
+    z = call(LWrite())
+    z = mark(LDone())
+    z = op(0x31c031d2)
+    return imm(0x5dc2,8)
+}
+
+fn driver(link:i32,bin:i32,stream:i32,data:i32) -> i32 {
+    // DS follows the loaded image. Clear all state including handle flags.
+    let z = op(0x8cc8)
+    z = imm(0x05,load32(28))
+    z = op(0x8ed88ec0)
+    z = op(0x31ff31c0)
+    z = imm(0xb9,data>>1)
+    z = op(0xfcf3ab)
+    if link { z = linker() }
+    else { z = package(bin,stream) }
+    // Checked exact transfers. Retry positive short reads and writes.
+    z = mark(LRead())
+    z = op(0xb43f)
+    z = call(LTransfer())
+    z = short(0x75,LRead())
+    z = b(0xc3)
+    z = mark(LWrite())
+    z = op(0xb440)
+    z = call(LTransfer())
+    z = short(0x75,LWrite())
+    z = b(0xc3)
+    z = mark(LTransfer())
+    z = op(0xcd21)
+    z = distant(0x72,LError())
+    z = op(0x09c0)
+    z = distant(0x74,LError())
+    z = op(0x01c229c1)
+    z = b(0xc3)
+    z = mark(LSeek())
+    z = imm(0xb8,0x4200)
+    z = mark(LDos())
+    z = op(0xcd21)
+    z = distant(0x72,LError())
+    z = b(0xc3)
+    return mark(LRaw())
+}
+
+fn hook(p:i32,i:i32,label:i32) -> i32 {
+    store8(p+i,0xe9)
+    return put(p+i+1,load32(label)-load32(LRaw())-i-3)
+}
+
+// Input is one selector byte followed by the -Oz image of NEAR (L)
+// or LOADER86 (P compiler EXE, B compiler BIN, E emitter EXE).
+export fn run(n:i32) -> i32 {
+    const src = load32(0)+1
+    const out = load32(4)
+    const mode = load8(src-1)
+    const link = mode==76
+    const bin = mode==66
+    const stream = mode==69
+    const data = 2048
+    store32(16,0)
+    let z = 0
+    if !(link | bin | stream | (mode==80)) | (n<71) | (n>23504) { z = fail(1) }
+    else {
+        if (get(src+6)!=0x8955) | (get(src+45)!=0x8955) |
+           (get(src+43)!=4) | (get(src+67)!=8) { z = fail(1) }
+    }
+    store32(20,0)
+    store32(24,0)
+    if ok() { z = driver(link,bin,stream,data) }
+    const body = (pos()+n+14)& -16
+    const len = 32+body
+    const reserve = (data+1024)>>4
+    if 256+body+data+1024>23504 { z = fail(2) }
+    if len>load32(8) { z = fail(15) }
+    if ok() {
+        store32(28,body>>4)
+        store32(20,0)
+        store32(24,1)
+        z = driver(link,bin,stream,data)
+        const raw = out+32+pos()
+        let i = 0
+        while (i<n-1) & ok() {
+            z = b(load8(src+i))
+            i = i+1
+        }
+        z = align()
+        z = hook(raw,6,LFetch())
+        z = hook(raw,45,LSend())
+        z = put(out,0x5a4d)
+        z = put(out+2,len&511)
+        store32(out+4,(len+511)>>9)
+        z = put(out+8,2)
+        z = put(out+10,reserve)
+        z = put(out+12,reserve)
+        z = put(out+14,(body+data)>>4)
+        store32(out+16,1024)
+        store32(out+20,0)
+        store32(out+24,28)
+        store32(out+28,0)
+    }
+    if ok() { z = len }
+    else { z = -load32(16) }
+    return z
+}

@@ -4,7 +4,13 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {filter} = require('../compiler');
 
-module.exports = function dos(dir,plan,stream,loader,write) {
+module.exports = function dos(dir,plan,stream,tools,write) {
+    const loader = tools.loader86;
+    for (const [target,modes] of [['near','L'],['loader86','PBE']]) {
+        const raw = filter(tools.i8086,tools[target],'-Oz');
+        for (const mode of modes)
+            write('AW'+mode+'.EXE',filter(tools.disk86,Buffer.concat([Buffer.from(mode),raw])));
+    }
     const mapped = execFileSync(process.execPath,
         [path.join(__dirname,'link.js'),'near.wasm','256','65535','--dos-kit'],
         {cwd:dir,input:plan});

@@ -135,7 +135,7 @@ results justify changing it. Never cap program size to improve a benchmark.
 | [tw.js](../../tw.js) rebuilds from the seed on every invocation. [host.js](../../compiler/host.js) binds hooks, shares memory, pages records, patches output and validates Wasm. | Install the verified frontend once. Supply native file and record services. Compare output, diagnostics, short reads, failed writes and workspace reuse against the Wasm implementation. |
 | [interface.js](../../compiler/interface.js) serializes source metadata and verifies typed graphs. [link.js](../../compiler/link.js) executes independent Wasm instances. | Implement graph checks and interface reading and writing in TurboWAT. Retain source names and defaults for rebuilds, and preserve digest checks, nominal type comparison, calling forms and ordered results. Keep the Wasm engine as a reference. |
 | [Native link driver](../../tools/link.js) plans relocations. [APP86](../../compiler/backend/app86.tw) and [APP64](../../compiler/backend/app64.tw) emit the gates and apply call fixups. [assemble.js](../../tools/assemble.js) supplies GNU reference images for tests. | Move the 8086 plan writer and typed interface checks to the small host. Preserve byte comparisons and test results and memory against Wasm. |
-| [LOADER86](../../compiler/backend/loader86.tw) partitions overlays, patches calls and emits loaders and MZ headers. [dos.js](../../tools/dos.js) supplies host files. | Run the near linker and packager with disk-backed inputs on the small host. Keep the Python and GNU implementation as a test oracle. |
+| [LOADER86](../../compiler/backend/loader86.tw) partitions overlays, patches calls and emits loaders and MZ headers. [dos.js](../../tools/dos.js) supplies host files. | Regenerate the [DOS tools](#disk-backed-dos-tools) on the small host. Keep the Python and GNU implementation as a test oracle. |
 | Tests and benchmarks use Node, Python, Unicorn and other host tools. | Keep independent oracles. A release build and a recovery drill must succeed with those tools absent. |
 
 The ordinary native emitters and the [DOS](../../compiler/backend/pack86.tw)
@@ -168,10 +168,42 @@ The first pass measures code and assigns labels. The second writes
 the loader, fixes displacements and installs the hook offsets. The
 DOS 2 process budget includes the PSP, loaded host, code reservation,
 data and stack. AWC consumes 23,168 bytes and TWE 22,144 bytes.
-The DOS 2 emulator also compiles LOADER86 to the same 8,253-byte Wasm
-module as Node and native Linux. The [reference build](../../tests/dos_gnu.py) checks all four files
-against the original assembly. The host still buffers the near image,
-map and result. A 48 KiB recovery drill needs a disk-backed build path.
+The DOS 2 emulator also compiles NEAR, LOADER86 and DISK86 to the
+same Wasm modules as Node and native Linux. The [reference build](../../tests/dos_gnu.py)
+checks all four files against the original assembly.
+
+### Disk-backed DOS tools
+
+[DISK86](../../compiler/backend/disk86.tw) wraps the -Oz near linker
+or loader generator with an 8086 DOS adapter. The first two functions
+in each raw image are replaceable hooks. Their internal arithmetic
+helper remains in place. The adapter uses a 2,048-byte data segment
+and 1,024-byte stack. The [DOS commands](../DEVELOPMENT.md#disk-backed-dos-tools)
+use the same plan format as the resident build.
+
+| Command | Input | Output | Process bytes including PSP |
+| --- | --- | --- | ---: |
+| AWL | unit list and Wasm units | 83,224-byte plan | 22,768 |
+| AWP | plan | AWC.EXE | 23,152 |
+| AWB | plan | AWC.BIN | 23,216 |
+| AWE | TWE.BIN | TWE.EXE | 23,120 |
+
+AWL exclusively creates the TW18 directory before creating TW18.$$$.
+It buffers sequential code and call offsets separately. Earlier code
+patches write through. Each 32-byte scratch row holds seven independent
+linker columns and one unit start. The current link has a scratch high
+water mark of 189,972 bytes and 38,719 scratch seeks. The plan coexists
+with scratch until cleanup. Together they occupy 273,196 logical bytes,
+before filesystem rounding, directory entries, inputs and other files.
+
+LOADER86 uses a cached prefix and separate 256-byte windows for map
+entries and code. AWP streams the measured MZ header and body. AWB
+copies the raw image in 512-byte blocks, then seeks back to patch calls.
+AWE needs only the emitter file length. [Unicorn tests](../../tests/test_disk86.py)
+compare all four outputs byte for byte, including TWE compiling itself.
+TWE also reproduces the embedded NEAR and LOADER86 code before hook
+installation. Running DISK86 to wrap that code still requires a larger host. The emulator supplies
+files without floppy geometry, DOS memory residency or seek timing.
 
 ## Linux x86-64 compiler
 
@@ -516,9 +548,8 @@ expressions, including shifts of one and 31.
    using PE, Windows file services and the Windows calling convention
    at OS boundaries. Keep the internal stack ABI private.
 2. **Rebuild on DOS.** Preserve GNU comparisons for the 8086
-   near gates and overlay images. Provide disk-backed storage for
-   the near link map, resident code, gates and patches on DOS.
-   Raw images require a host adapter.
+   near gates and overlay images. Rebuild the disk adapters from
+   source on DOS and measure scratch traffic on the two-drive layout.
 3. **Reduce incremental build overhead.** Profile digest and file costs.
    Evaluate reusing a process while preserving fresh compiler state.
    Keep checking cached output against clean builds.
