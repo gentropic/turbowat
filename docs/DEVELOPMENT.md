@@ -47,6 +47,11 @@ file access and platform adapters outside the language implementation.
 
 ## Verification
 
+The [compiler review](design/REVIEW.md) covers architecture, measured
+scaling, generated code and readiness for language changes. Run
+`node tools/bench_review.js` and `uv run --locked python tools/bench_review.py`
+to repeat its probes.
+
 The [compiler host review](design/HOSTS.md) records the dependency
 inventory and native migration tests. With the DOS prerequisites below,
 run `uv run --locked python tools/bench_hosts.py` to measure fresh CLI

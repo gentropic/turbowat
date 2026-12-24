@@ -52,7 +52,7 @@ the feature being built. A milestone can advance several rows.
 | Methods and ergonomics | Preserve static resolution, ordinary function fallback, single evaluation and ordered arguments. Extend receiver syntax to more expressions while retaining composition. |
 | Scalar language | Test division, remainder, shifts, signedness, overflow, short-circuit effects, conversions and literal boundaries on each backend. Specify the traps before optimizing. |
 | Type and library profiles | Track strings, generic code, floating point, SIMD, numerical arrays and wider integers in the [language draft](language/TurboWAT-0.8.md). Verify portable lowering or a precise unsupported-profile result. |
-| Table storage | Reduce disk seeks and scratch space for wide units. Compare compact column pages, more cache on larger hosts, and sorted lookups. Keep the full DOS scale comparison. |
+| Table storage | Address [quadratic name lookup](design/REVIEW.md#data-structures-scaling-and-memory) first. Reduce disk seeks and scratch space for wide units. Compare compact column pages, more cache on larger hosts, and sorted lookups. Keep the full DOS scale comparison. |
 | Input and output | Extend large spool coverage to disk exhaustion, short I/O, partial output recovery and the next LEB width transition. |
 | Decoder coverage | Accept required Wasm sections and instructions consistently across standalone and linked builds. Keep unsupported inputs explicit. |
 | Project and library scale | Cross DOS and Linux symbol directory and dependency record ceilings. Replace host naming restrictions with reversible mappings. Test dependency ordering, cycles and stale tool profiles. |

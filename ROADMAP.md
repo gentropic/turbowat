@@ -34,8 +34,9 @@ constant evaluation. Use source signatures to invalidate dependent builds.
 [Associated functions and uniform calls](examples/methods.tw) now work on
 nested receivers and call results. [Native area32 linking](docs/design/ABI.md#native-area32-linking)
 now produces raw 8086 and System V x86-64 images with a host assembler.
-Next review compiler organization, peak memory, overlay traffic and
-compilation speed. Track executable packaging and small-host linking separately.
+The [compiler review](docs/design/REVIEW.md) prioritizes scalable
+local and field lookup and host diagnostics before freezing the native
+workspace interface. Track executable packaging and small-host linking separately.
 Keep checking the DOS process budget at each step.
 Follow the [interface decisions](docs/design/ABI.md#interface-decisions-for-area32)
 and keep the [running component example](docs/design/ABI.md#one-function-two-boundaries)
@@ -54,6 +55,8 @@ Follow the [compiler host review](docs/design/HOSTS.md). Measure fresh
 and warm builds separately. Keep the Node and GNU paths as references
 while removing them and Python from required builds.
 
+- [ ] Index visible local names, then record fields. Measure both scratch and overlay reads.
+- [ ] Separate logical unit names from DOS filenames and report host signature limits precisely.
 - [ ] Run the eight shared-workspace compiler units in a native host.
 - [ ] Emit graph gates, overlay calls and loader fixups without GNU binutils.
 - [ ] Build and link a local project with TWMAKE and no external build runtime.

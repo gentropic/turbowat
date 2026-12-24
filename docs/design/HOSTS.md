@@ -79,6 +79,10 @@ blobs into a release would still leave their reconstruction unresolved.
 
 ## Delivery order
 
+The [compiler review](REVIEW.md) adds lookup and host-contract work
+before committing to the first host ABI. The order below covers the
+dependency migration itself.
+
 1. **First native compiler host.** Start with a Linux x86-64 command taking
    a local source file and producing Wasm. Bootstrap this first image using
    the existing tools and record that dependency. Reuse the x86-64 object
