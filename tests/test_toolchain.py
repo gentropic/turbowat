@@ -426,6 +426,32 @@ def test_numeric_zero_traps(tools,tmp_path,expr):
     assert xt(stream,1,ZERO,dos_trap=True)==(TRAP,ZERO)
 
 
+def test_packed_storage(tools,tmp_path):
+    src = (ROOT/'examples/packed.tw').read_bytes()
+    execute(tools,tmp_path,src,[(0,42),(1,42),(2,TRAP),(-1,TRAP)])
+    stream = stream_image(tools,tmp_path,(tmp_path/'OUT.WAS').read_bytes())
+    result,mem = xt(stream,1,ZERO,dos_trap=True)
+    assert result==42
+    assert mem[:14]==bytes(7)+bytes([1,254,254,44,1,1,99])
+
+
+def test_packed_page_crossing(tools,tmp_path):
+    src = b"""struct Record { pad:[65535]u8, x:i16, sentinel:u8 }
+        export fn run(n:i32)->i32 {
+            let r:Record = Record {pad:[],x:-1,sentinel:7}
+            r.x=n
+            return r.x+r.sentinel
+        }"""
+    wasm = compile_all(tools,tmp_path,src)
+    dos,linux = images(tools[0],wasm)
+    for n in [-257,32767,32768]:
+        expected = host(js(tmp_path/'OUT.WAS')+['--unreachable'],n,ZERO)
+        assert expected[0]==(TRAP if n==32768 else (n+7)&MASK)
+        assert expected[1][65535:65538]==struct.pack('<hB',-1 if n==32768 else n,7)
+        assert run64(linux,n,ZERO,limit=5000000)==expected
+        assert xt(dos,n,ZERO)==expected
+
+
 def test_typed_integers(tools,tmp_path):
     execute(tools,tmp_path,(ROOT/'examples/integers.tw').read_bytes(),
             [(0,0),(0x2aff0000,42),(0x80000000,128),(-1,255)])

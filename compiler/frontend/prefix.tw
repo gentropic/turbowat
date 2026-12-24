@@ -1,3 +1,14 @@
+import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
+import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "word" fn word(p:i32,end:i32) -> i32
+import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
+import "LEX" "letter" fn letter(c: i32) -> i32
+import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
+import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
+import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
+import "TYPES" "scalarType" fn scalarType(p:i32,q:i32) -> i32
+import "NUM" "evaluate" fn evaluate(p:i32,end:i32) -> i32
+import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
 // The Wasm prefix itself is emitted once all bodies are complete.
 import "STREAM" "write" fn write(p:i32,b:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
@@ -167,4 +178,36 @@ export fn finish(out:i32) -> i32 {
         }
     }
     return z
+}
+
+export fn declareConstant(p:i32,end:i32) -> i32 {
+    const row = load32(932)
+    const start = skip(p,end)
+    const q = word(start,end)
+    const chain = 160+(bucket(start,q)&63)
+    let z = 0
+    let t = -1
+    if !letter(peek(start,end)) | keyword(start,q) { z = fail(9) }
+    if constant(start,q) { z = fail(10) }
+    p = skip(q,end)
+    if peek(p,end)==58 {
+        p = skip(p+1,end)
+        if keyword(p,word(p,end))==7 { t = 0 }
+        else {
+            t = scalarType(p,word(p,end))
+            if t==-1 { z = fail(24) }
+        }
+        p = word(p,end)
+    }
+    p = evaluate(need(p,end,61),end)
+    if t==-1 { t = load32(952) }
+    z = checkDefault(t,load32(4))
+    z = save(row,64,t)
+    z = save(row,56,start)
+    z = save(row,60,q-start)
+    z = save(row,68,load32(4))
+    store32(932,row+1)
+    z = save(row,112,load32(chain))
+    store32(chain,row)
+    return p
 }

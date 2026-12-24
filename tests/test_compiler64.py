@@ -94,7 +94,7 @@ def check_generations(folder, cases, exe, wd):
     rebuild(second, third)
     # Relocate backward and forward. A different unit order must change
     # the code layout but still reproduce the canonical build.
-    names = ['STREAM','LEX','NUM','SHAPE','CALL','EXPR','VALUE','STMT','PREFIX','MODULE','x86_64','driver64','link64']
+    names = ['STREAM','LEX','TYPES','NUM','PCKD','SHAPE','CALL','EXPR','VALUE','STMT','PREFIX','MODULE','x86_64','driver64','link64']
     labels = {'x86_64': 'EMIT', 'driver64': 'HOST', 'link64': 'LINK'}
     units = {labels.get(c['name'], c['name']): (folder/f'{i}.wasm').read_bytes()
              for i, c in enumerate(cases) if c['name'] in names}
@@ -680,7 +680,7 @@ def verify_windows(folder):
     def run(*args):
         return subprocess.run([exe, *args], cwd=folder, env=env, capture_output=True, timeout=20)
 
-    src, out = folder/'fonte aÃ§Ã£o.tw', folder/'saÃ­da final.wasm'
+    src, out = folder/'fonte aÃƒÂ§ÃƒÂ£o.tw', folder/'saÃƒÂ­da final.wasm'
     previous = b'previous'
     for i, case in enumerate(cases):
         src.write_bytes((folder/f'{i}.tw').read_bytes())

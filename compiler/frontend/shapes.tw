@@ -1,7 +1,8 @@
+import "TYPES" "packed" fn packed(t:i32) -> i32
+import "PCKD" "writeSmall" fn writeSmall(t:i32) -> i32
+import "TYPES" "storage" fn storage(t:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
-import "NUM" "evaluate" fn evaluate(p:i32,end:i32) -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
-import "LEX" "enterField" fn enterField(p:i32,q:i32,t:i32,i:i32) -> i32
 import "LEX" "localType" fn localType(i:i32) -> i32
 import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
 import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
@@ -13,7 +14,7 @@ import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
 import "LEX" "guard54" fn guard54() -> i32
 import "LEX" "resultType" fn resultType(f:i32) -> i32
-import "LEX" "localSlots" fn localSlots(t:i32) -> i32
+import "TYPES" "localSlots" fn localSlots(t:i32) -> i32
 import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
@@ -29,19 +30,16 @@ import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
-import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
-import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "memoryType" fn memoryType(t:i32) -> i32
-import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "LEX" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
-import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "LEX" "digit" fn digit(c:i32) -> i32
 import "LEX" "position69" fn position69() -> i32
 
 export fn reserveFrame(t:i32) -> i32 {
     const p = load32(920)
-    const bytes = layoutBytes(t)
+    const bytes = (layoutBytes(t)+3)& -4
     const base = load32(916)
     let limit = 2147483647
     let z = 0
@@ -80,157 +78,14 @@ fn number68(p:i32,end:i32) -> i32 {
     let z = 0
     if !digit(peek(p,end)) { z = fail(25) }
     while digit(peek(p,end)) & ok() {
-        if n>53687091 { z = fail(25) }
+        if (n>214748364) | ((n==214748364) & (peek(p,end)>55)) { z = fail(25) }
         else {
             n = n*10+peek(p,end)-48
-            if n>536870911 { z = fail(25) }
         }
         p = p+1
     }
     z = index69(n)
     return p
-}
-
-// Intern inner dimensions first. Column 92 is scratch during a type
-// annotation and holds literal cursors only after the type is complete.
-fn arrayType(element:i32,n:i32) -> i32 {
-    const end = load32(936)
-    let row = 0
-    let z = 0
-    while (row<end) & ((get(2*row,96)!=element) | (get(2*row+1,96)!=n)) { row = row+1 }
-    if row==end {
-        z = save(2*row,96,element)
-        z = save(2*row+1,96,n)
-        store32(936,end+1)
-    }
-    return 2147483647-row
-}
-
-export fn typeName(p:i32,end:i32) -> i32 {
-    let depth = 0
-    let q = 0
-    let t = 0
-    let z = 0
-    while (peek(p,end)==91) & ok() {
-        p = evaluate(p+1,end)
-        if (position69()<=0) | (position69()>536870911) { z = fail(25) }
-        z = save(depth,92,position69())
-        depth = depth+1
-        p = skip(need(p,end,93),end)
-    }
-    q = word(p,end)
-    t = resolveType(p,q)
-    while (depth>0) & (t>=0) & ok() {
-        depth = depth-1
-        t = arrayType(t,get(depth,92))
-    }
-    store32(952,t)
-    return q
-}
-
-fn appendField(id:i32,t:i32,offset:i32) -> i32 {
-    const size = layoutBytes(t)
-    let z = 0
-    if (offset&3) | (size&3) | (size<4) | (size>2147483647-offset) { z = fail(11) }
-    else {
-        z = save(id,68,offset)
-        offset = offset+size
-    }
-    return offset
-}
-
-// Anonymous result lists share the record layout, but have no name
-// in the type lookup chain. A negative span marks a list header.
-export fn resultCount(t:i32) -> i32 {
-    let n = 0
-    if isAggregate(t) & (t<load32(932)) {
-        if get(t,56)==-1 { n = get(t,64) }
-    }
-    return n
-}
-
-export fn resultName(p:i32,end:i32) -> i32 {
-    const t = load32(932)
-    let i = t
-    let bytes = 0
-    let kind = 0
-    let more = 1
-    let z = 0
-    if peek(p,end)==40 {
-        while more & ok() {
-            p = typeName(skip(p+1,end),end)
-            kind = load32(952)
-            if kind<0 { z = fail(9) }
-            i = i+1
-            if ok() {
-                bytes = appendField(i,kind,bytes)
-                z = save(i,64,kind)
-                p = skip(p,end)
-                more = peek(p,end)==44
-            }
-        }
-        if i-t<2 { z = fail(24) }
-        p = need(p,end,41)
-        z = save(t,56,-1)
-        z = save(t,64,i-t)
-        z = save(t,68,bytes)
-        z = save(t,72,1)
-        store32(932,i+1)
-        store32(952,t)
-    } else { p = typeName(p,end) }
-    return p
-}
-
-export fn declareType(p:i32,end:i32) -> i32 {
-    const t = load32(932)
-    let i = t
-    let chain = 0
-    let bytes = 0
-    let kind = 0
-    let q = 0
-    let z = 0
-    let done = 0
-    while !done & ok() {
-        p = skip(p,end)
-        q = word(p,end)
-        if !letter(peek(p,end)) | keyword(p,q) { z = fail(9) }
-        if i==t {
-            if (lookupName(p,q,0)>=0) | constant(p,q) { z = fail(10) }
-        } else { if enterField(p,q,t,i)>=0 { z = fail(10) } }
-        if ok() {
-            z = save(i,56,p)
-            z = save(i,60,q-p)
-            if i==t {
-                chain = 32+(bucket(p,q)&127)
-                p = need(q,end,123)
-                z = save(t,64,0)
-                z = save(t,72,0)
-            } else {
-                z = save(t,64,i-t)
-                p = skip(need(q,end,58),end)
-                q = typeName(p,end)
-                kind = load32(952)
-                if kind<0 { z = fail(24) }
-                else {
-                    bytes = appendField(i,kind,bytes)
-                    if memoryType(kind) { z = save(t,72,1) }
-                }
-                p = skip(q,end)
-                done = peek(p,end)!=44
-                z = save(i,64,kind)
-                z = save(i,72,0-done)
-                if !done { p = p+1 }
-            }
-            i = i+1
-        }
-    }
-    z = save(t,68,bytes)
-    if ok() {
-        z = save(t,112,load32(chain))
-        store32(chain,t)
-    }
-    store32(932,i)
-    return need(p,end,125)
 }
 
 // Nonnegative destinations are static frame offsets. A negative one
@@ -245,6 +100,7 @@ export fn destination(i:i32,dst:i32) -> i32 {
 
 export fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32 {
     const cursor = i+2
+    const odd = (bytes&3)!=0
     let z = small68(0)
     z = set68(cursor)
     z = put(2)
@@ -267,11 +123,15 @@ export fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32 {
         else { z = frameAddress(src) }
         z = emitLocal(cursor)
         z = put(106)
-        z = memory69(40)
+        if odd {
+            if load8(863) { z = put(173) }
+            z = put(45) z = put(0) z = put(0)
+        } else { z = memory69(40) }
     }
-    z = memory69(54)
+    if odd { z = put(58) z = put(0) z = put(0) }
+    else { z = memory69(54) }
     z = emitLocal(cursor)
-    z = small68(4)
+    z = small68(4-3*odd)
     z = put(106)
     z = set68(cursor)
     z = put(12)
@@ -322,7 +182,8 @@ export fn planCall(n:i32,result:i32) -> i32 {
     while (i<n) & ok() {
         t = get(i,8)
         if t>0 {
-            width = layoutBytes(t)>>2
+            if packed(t) { area = 1 }
+            width = (layoutBytes(t)+3)>>2
             if width>(load32(8)>>2)-words { z = fail(27) }
             words = words+width
             groups = groups+1
@@ -330,7 +191,7 @@ export fn planCall(n:i32,result:i32) -> i32 {
         i = i+1
     }
     if ok() {
-        area = preferArea(words,groups,n-groups,result)
+        area = area | preferArea(words,groups,n-groups,result)
         dst = words+(n-groups)
         if area { dst = 2+n+2*groups }
         store32(12,dst)
@@ -436,15 +297,15 @@ export fn beginArea(f:i32,row:i32,dst:i32) -> i32 {
 // Use scratch locals above any in-progress binding or assignment.
 export fn capture(dst:i32,t:i32,src:i32) -> i32 {
     const i = load32(12)+3
-    const bytes = layoutBytes(t)
+    const bytes = storage(t)
     let z = 0
     if load32(856)<i+3 { store32(856,i+3) }
-    if t { z = transfer(i,dst,src,bytes) }
+    if t>0 { z = transfer(i,dst,src,bytes) }
     else {
         z = set68(i)
         z = frameAddress(dst)
         z = emitLocal(i)
-        z = memory69(54)
+        if t< -2 { z = writeSmall(t) } else { z = memory69(54) }
     }
     return dst+bytes
 }
@@ -455,7 +316,7 @@ export fn endArea(f:i32,row:i32) -> i32 {
     let dst = get(row,80)
     let z = frameAddress(out)
     if get(f,120)==get(f-1,120) { z = small68(0) }
-    else { z = frameAddress(out+layoutBytes(t)) }
+    else { z = frameAddress(out+((layoutBytes(t)+3)& -4)) }
     store32(940,-1)
     z = put(16)
     z = emitIndex(f)
@@ -496,7 +357,7 @@ export fn addIndex(i:i32,t:i32) -> i32 {
     const slot = load32(956)
     let z = emitLocal(slot)
     z = emitLocal(i)
-    z = small68(layoutBytes(arrayElement(t)))
+    z = small68(storage(arrayElement(t)))
     z = put(108)
     z = put(106)
     return set68(slot)
@@ -508,6 +369,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
     let k = 0
     let z = 0
     let n = 0
+    let off = 0
     store32(956,0)
     if memoryType(t) { z = startPath(i) i = 0 }
     while ((peek(p,end)==46) | (peek(p,end)==91)) & ok() {
@@ -523,7 +385,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                         if !k { z = fail(24) }
                         k = get(k,68)
                         if (k<0) | (k>=n) { z = fail(25) }
-                        i = i+k*(layoutBytes(arrayElement(t))>>2)
+                        off = off+k*storage(arrayElement(t))
                     } else {
                         if localType(k)>1 { z = fail(24) }
                         z = emitLocal(k)
@@ -535,7 +397,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                 } else {
                     p = number68(p,end)
                     if position69()>=n { z = fail(25) }
-                    i = i+position69()*(layoutBytes(arrayElement(t))>>2)
+                    off = off+position69()*storage(arrayElement(t))
                 }
                 t = arrayElement(t)
                 p = need(p,end,93)
@@ -555,12 +417,21 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                 k = lookupName(p+1,q,t)
                 if k<0 { z = fail(24) }
                 else {
-                    i = i+(get(k,68)>>2)
+                    off = off+get(k,68)
                     t = fieldType(k)
                 }
             }
             p = q
         }
+    }
+    if i>=0 {
+        if off&3 {
+            z = emitLocal(load32(956))
+            z = small68(off&3)
+            z = put(106)
+            z = set68(load32(956))
+        }
+        i = i+(off>>2)
     }
     store32(948,i)
     store32(952,t)

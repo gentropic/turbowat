@@ -1,0 +1,339 @@
+import "TYPES" "packed" fn packed(t:i32) -> i32
+import "TYPES" "storage" fn storage(t:i32) -> i32
+import "TYPES" "scalarType" fn scalarType(p:i32,q:i32) -> i32
+import "TYPES" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
+import "LEX" "set68" fn set68(i:i32) -> i32
+import "LEX" "address69" fn address69(i:i32) -> i32
+import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
+import "NUM" "evaluate" fn evaluate(p:i32,end:i32) -> i32
+import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
+import "LEX" "enterField" fn enterField(p:i32,q:i32,t:i32,i:i32) -> i32
+import "LEX" "localType" fn localType(i:i32) -> i32
+import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
+import "LEX" "put" fn put(b:i32) -> i32
+import "LEX" "guard54" fn guard54() -> i32
+import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
+import "LEX" "small68" fn small68(n:i32) -> i32
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
+import "STREAM" "ok" fn ok() -> i32
+import "LEX" "letter" fn letter(c: i32) -> i32
+import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
+import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "fail" fn fail(code:i32) -> i32
+import "LEX" "word" fn word(p:i32,end:i32) -> i32
+import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
+import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
+import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
+import "LEX" "memoryType" fn memoryType(t:i32) -> i32
+import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "LEX" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
+import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "LEX" "position69" fn position69() -> i32
+import "LEX" "rawOffset" fn rawOffset() -> i32
+
+// Intern inner dimensions first. Column 92 is scratch during a type
+// annotation and holds literal cursors only after the type is complete.
+fn arrayType(element:i32,n:i32) -> i32 {
+    const end = load32(936)
+    let row = 0
+    let z = 0
+    while (row<end) & ((get(2*row,96)!=element) | (get(2*row+1,96)!=n)) { row = row+1 }
+    if row==end {
+        z = save(2*row,96,element)
+        z = save(2*row+1,96,n)
+        store32(936,end+1)
+    }
+    return 2147483647-row
+}
+
+export fn typeName(p:i32,end:i32) -> i32 {
+    let depth = 0
+    let q = 0
+    let t = 0
+    let z = 0
+    while (peek(p,end)==91) & ok() {
+        p = evaluate(p+1,end)
+        if position69()<=0 { z = fail(25) }
+        z = save(depth,92,position69())
+        depth = depth+1
+        p = skip(need(p,end,93),end)
+    }
+    q = word(p,end)
+    t = resolveType(p,q)
+    if t==-1 { t = scalarType(p,q) }
+    while (depth>0) & (t!=-1) & ok() {
+        depth = depth-1
+        t = arrayType(t,get(depth,92))
+    }
+    store32(952,t)
+    return q
+}
+
+fn appendField(id:i32,t:i32,offset:i32) -> i32 {
+    const size = storage(t)
+    let z = 0
+    if (size<1) | (size>2147483647-offset) { z = fail(11) }
+    else {
+        z = save(id,68,offset)
+        offset = offset+size
+    }
+    return offset
+}
+
+// Anonymous result lists share the record layout, but have no name
+// in the type lookup chain. A negative span marks a list header.
+export fn resultCount(t:i32) -> i32 {
+    let n = 0
+    if isAggregate(t) & (t<load32(932)) {
+        if get(t,56)==-1 { n = get(t,64) }
+    }
+    return n
+}
+
+export fn resultName(p:i32,end:i32) -> i32 {
+    const t = load32(932)
+    let i = t
+    let bytes = 0
+    let kind = 0
+    let more = 1
+    let flags = 1
+    let z = 0
+    if peek(p,end)==40 {
+        while more & ok() {
+            p = typeName(skip(p+1,end),end)
+            kind = load32(952)
+            if kind==-1 { z = fail(9) }
+            if packed(kind) { flags = 3 }
+            i = i+1
+            if ok() {
+                // Results travel in whole words, including narrow scalars.
+                z = save(i,68,bytes)
+                bytes = bytes+((layoutBytes(kind)+3)& -4)
+                if bytes<0 { z = fail(11) }
+                z = save(i,64,kind)
+                p = skip(p,end)
+                more = peek(p,end)==44
+            }
+        }
+        if i-t<2 { z = fail(24) }
+        p = need(p,end,41)
+        z = save(t,56,-1)
+        z = save(t,64,i-t)
+        z = save(t,68,bytes)
+        z = save(t,72,flags)
+        store32(932,i+1)
+        store32(952,t)
+    } else { p = typeName(p,end) }
+    return p
+}
+
+export fn declareType(p:i32,end:i32) -> i32 {
+    const t = load32(932)
+    let i = t
+    let chain = 0
+    let bytes = 0
+    let kind = 0
+    let q = 0
+    let z = 0
+    let done = 0
+    while !done & ok() {
+        p = skip(p,end)
+        q = word(p,end)
+        if !letter(peek(p,end)) | keyword(p,q) { z = fail(9) }
+        if i==t {
+            if (lookupName(p,q,0)>=0) | constant(p,q) { z = fail(10) }
+        } else { if enterField(p,q,t,i)>=0 { z = fail(10) } }
+        if ok() {
+            z = save(i,56,p)
+            z = save(i,60,q-p)
+            if i==t {
+                chain = 32+(bucket(p,q)&127)
+                p = need(q,end,123)
+                z = save(t,64,0)
+                z = save(t,72,0)
+            } else {
+                z = save(t,64,i-t)
+                p = skip(need(q,end,58),end)
+                q = typeName(p,end)
+                kind = load32(952)
+                if kind==-1 { z = fail(24) }
+                else {
+                    bytes = appendField(i,kind,bytes)
+                    if packed(kind) { z = save(t,72,3) }
+                    else { if memoryType(kind) { z = save(t,72,get(t,72)|1) } }
+                }
+                p = skip(q,end)
+                done = peek(p,end)!=44
+                z = save(i,64,kind)
+                z = save(i,72,0-done)
+                if !done { p = p+1 }
+            }
+            i = i+1
+        }
+    }
+    z = save(t,68,bytes)
+    if ok() {
+        z = save(t,112,load32(chain))
+        store32(chain,t)
+    }
+    store32(932,i)
+    return need(p,end,125)
+}
+
+// Check base first, then count against the remaining raw bytes. At
+// exactly 4 GiB the byte limit wraps to zero only when nothing has
+// been subtracted. In that case every unsigned i32 fits.
+export fn checkView(i:i32) -> i32 {
+    let part = 0
+    let z = 0
+    if load8(863) {
+        // Compare the 64-bit end with memory.size in bytes.
+        z = put(63)
+        z = put(0)
+        z = put(66)
+        z = put(16)
+        z = put(134)
+        z = emitLocal(i+1)
+        z = put(173)
+        z = emitLocal(i)
+        z = put(173)
+        z = put(124)
+        z = small68(load32(8))
+        z = put(173)
+        z = put(124)
+        z = put(84)
+        z = small68(1)
+        z = guard54()
+        part = 2
+    }
+    while part<2 {
+        if (load32(28)==load32(1292)) & (load32(28)<32768) {
+            z = emitLocal(i+1-part)
+            z = small68(load32(28)*65536-load32(8)+1)
+            if part { z = emitLocal(i+1) z = put(107) }
+        } else {
+            z = put(63)
+            z = put(0)
+            z = small68(65536)
+            z = put(108)
+            z = small68(load32(8))
+            z = put(107)
+            if part { z = emitLocal(i+1) z = put(107) }
+            z = emitLocal(i+1-part)
+            z = put(73)
+            if (load32(1292)==65536) & !load32(8) {
+                z = put(63)
+                z = put(0)
+                z = small68(65536)
+                z = put(70)
+                if part { z = emitLocal(i+1) z = put(69) z = put(113) }
+                z = put(69)
+                z = put(113)
+            }
+            z = small68(1)
+        }
+        z = guard54()
+        part = part+1
+    }
+    return z
+}
+
+// scan i,s opens a loop. dst += s[i] reads one byte at statement depth.
+export fn sliceOp(p:i32,end:i32,dst:i32) -> i32 {
+    let q = 0
+    let i = 0
+    let s = 0
+    let z = 0
+    p = skip(p,end)
+    q = word(p,end)
+    i = lookup(p,q)
+    if dst<0 { p = need(q,end,44) } // comma
+    else { p = need(q,end,91) } // [
+    p = skip(p,end)
+    q = word(p,end)
+    s = lookup(p,q)
+    p = q
+    if dst>=0 {
+        z = i
+        i = s
+        s = z
+        p = need(p,end,93)
+    }
+    if (i<0) | (s<0) { z = fail(3) }
+    else { if (localType(i)>=2) | (localType(s)!=2) { z = fail(24) } }
+    if (dst<0) | (load32(940)!=i) | (load32(944)!=s) {
+        z = emitLocal(i)
+        z = emitLocal(s)
+        if dst<0 { z = put(73) }
+        else { z = guard54() }
+    }
+    if dst<0 {
+        store32(940,i)
+        store32(944,s)
+    } else {
+        z = emitLocal(dst)
+        z = emitLocal(s+1)
+        if load8(863) { z = put(173) }
+        z = emitLocal(i)
+        if load8(863) { z = put(173) z = put(124) }
+        else { z = put(106) }
+        z = put(45)
+        z = put(0)
+        z = rawOffset()
+        z = put(106)
+    }
+    return p
+}
+
+// Use byte opcodes already implemented by every host. A halfword
+// may cross a page. Never read the padding or the following field.
+fn byteOp(op:i32,offset:i32) -> i32 {
+    let z = put(op)
+    z = put(0)
+    return put(offset)
+}
+
+export fn readSmall(i:i32,t:i32) -> i32 {
+    let z = address69(i)
+    if load8(863) { z = put(173) }
+    z = byteOp(45,0)
+    if !(t&1) {
+        z = address69(i)
+        if load8(863) { z = put(173) }
+        z = byteOp(45,1)
+        z = small68(8)
+        z = put(116)
+        z = put(114)
+    }
+    if (t<=-5) & (t>=-6) {
+        z = small68(16+8*(t&1))
+        z = put(116)
+        z = small68(16+8*(t&1))
+        z = put(117)
+    }
+    return z
+}
+
+// The caller leaves an i32 address below the value. Validate before
+// either store and reuse the same two temporaries for every element.
+export fn writeSmall(t:i32) -> i32 {
+    const v = load32(12)+3
+    let z = set68(v)
+    if load32(856)<v+2 { store32(856,v+2) }
+    z = set68(v+1)
+    z = checkSlot(t,v)
+    z = emitLocal(v+1)
+    if load8(863) { z = put(173) }
+    z = emitLocal(v)
+    z = byteOp(58,0)
+    if !(t&1) {
+        z = emitLocal(v+1)
+        if load8(863) { z = put(173) }
+        z = emitLocal(v)
+        z = small68(8)
+        z = put(118)
+        z = byteOp(58,1)
+    }
+    return z
+}

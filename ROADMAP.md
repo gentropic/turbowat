@@ -37,12 +37,23 @@ aggregate defaults. Track source signatures when invalidating dependent builds.
 signed and unsigned division, remainder, comparisons, masked shifts and
 explicit bit truncation and extension. [Typed integers](examples/integers.tw)
 carry signedness through constants, bindings and private calls. Checked
-narrowing and explicit truncation are separate. Next define packed layout,
-alignment and extension for record fields and array elements. Carry these
-types through result lists and versioned generated interfaces. Keep existing
-i32 layouts stable. Test packed loads and stores, then wider
-integers and floating point against independent Wasm execution. Preserve
-the bootstrap profile and measure the DOS slot before expanding it.
+narrowing and explicit truncation are separate. [Packed fields and arrays](examples/packed.tw)
+now use exact byte widths. Private calls support typed result lists.
+Keep i32 layouts stable. Next carry leaf types through versioned generated
+interfaces and reject incompatible units before linking. Add first-class
+i64 and u64 arithmetic, conversions, calls and storage with independent
+Wasm and native comparisons. Define size aliases for memory64 separately.
+Measure DOS recovery with each change.
+
+**STAR93** joins TWBox and GSLIB as a full application port goal. Start
+with differential tests against the original fixed-point routines for
+Q16.16 and Q2.30, wide products, scaled division, integer roots and
+accumulation. Follow with CORDIC, logarithms and exponentials. Evaluate
+software decimal64 separately. Port projection and statistics, file I/O,
+then interactive rendering, help and printing. Compare known scenes and
+numerical output before expanding adapters across DOS, Win32s, modern
+Windows, Linux, browsers and PicoCalc. Keep reusable math in libwat.
+
 [Loop jumps](examples/loops.tw) and nested returns work across Wasm and
 native emitters. Add lexical cleanup and revisit final-return analysis.
 [Associated functions and uniform calls](examples/methods.tw) now work on

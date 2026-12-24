@@ -1,10 +1,10 @@
-import "NUM" "scalarType" fn scalarType(p:i32,q:i32) -> i32
-import "NUM" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
-import "NUM" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
+import "TYPES" "scalarType" fn scalarType(p:i32,q:i32) -> i32
+import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
+import "TYPES" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
 import "NUM" "evaluate" fn evaluate(p:i32,end:i32) -> i32
-import "NUM" "declareConstant" fn declareConstant(p:i32,end:i32) -> i32
+import "PREFIX" "declareConstant" fn declareConstant(p:i32,end:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
-import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "PREFIX" "finish" fn finish(out:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
@@ -26,13 +26,14 @@ import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "resetTypes" fn resetTypes() -> i32
 import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
-import "LEX" "localSlots" fn localSlots(t:i32) -> i32
-import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "TYPES" "localSlots" fn localSlots(t:i32) -> i32
+import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "LEX" "pathType" fn pathType() -> i32
-import "SHAPE" "typeName" fn typeName(p:i32,end:i32) -> i32
-import "SHAPE" "resultName" fn resultName(p:i32,end:i32) -> i32
+import "TYPES" "packed" fn packed(t:i32) -> i32
+import "PCKD" "typeName" fn typeName(p:i32,end:i32) -> i32
+import "PCKD" "resultName" fn resultName(p:i32,end:i32) -> i32
 import "LEX" "useRawMemory" fn useRawMemory() -> i32
-import "SHAPE" "declareType" fn declareType(p:i32,end:i32) -> i32
+import "PCKD" "declareType" fn declareType(p:i32,end:i32) -> i32
 import "SHAPE" "bindArea" fn bindArea() -> i32
 import "SHAPE" "planCall" fn planCall(n:i32,result:i32) -> i32
 import "VALUE" "materialize" fn materialize(args:i32) -> i32
@@ -214,6 +215,9 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         t = pathType()
         if t==-1 { ignore = fail(9) }
         if (t< -1) & (pub!=0) { ignore = fail(30) }
+        if (t>0) & ((pub!=0) | !(automatic | area)) {
+            if packed(t) { ignore = fail(30) }
+        }
         if ok() {
             // Keep one binding per source parameter until the result
             // type is known. Wide inputs need no speculative flat slots.
@@ -250,6 +254,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             t = pathType()
             if t==-1 { ignore = fail(9) }
             if (t< -1) & (pub!=0) { ignore = fail(30) }
+            if (t>0) & (pub!=0) { if packed(t) { ignore = fail(30) } }
             if (pub!=0) & !area & (t!=0) { ignore = fail(30) }
             if pub!=2 { ignore = save(f,36,t) }
             else { if area {

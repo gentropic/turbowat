@@ -1,3 +1,4 @@
+import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "rawOffset" fn rawOffset() -> i32
 import "SHAPE" "endArea" fn endArea(f:i32,row:i32) -> i32
 import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
@@ -13,10 +14,10 @@ import "LEX" "hashName" fn hashName(h:i32,p:i32,q:i32) -> i32
 import "SHAPE" "beginArea" fn beginArea(f:i32,row:i32,dst:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
 import "LEX" "set68" fn set68(i:i32) -> i32
-import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "LEX" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "LEX" "fieldType" fn fieldType(id:i32) -> i32
-import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "LEX" "localType" fn localType(i:i32) -> i32
 import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
@@ -263,6 +264,7 @@ export fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
     }
     if named & !label & !close { z = fail(17) }
     while (n>0) & more & ok() {
+        if dst>=0 { dst = (dst+3)& -4 }
         param = get(get(id,120)-n,124)
         if label { more = !matches(p,q,param) }
         else { more = close }
@@ -329,4 +331,15 @@ export fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
         } }
     }
     return dst
+}
+
+// Literal fields use the operator stack, so calls and literals can nest
+// without re-entering parse or disturbing a statement's literal stack.
+export fn fieldStart(p:i32,end:i32,field:i32) -> i32 {
+    let z = 0
+    let q = 0
+    p = skip(p,end)
+    q = word(p,end)
+    if !matches(p,q,field) { z = fail(24) }
+    return need(q,end,58)
 }

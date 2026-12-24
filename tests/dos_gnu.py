@@ -41,6 +41,7 @@ def partition(raw, bounds, calls):
     gates, patches, helpers = [], {}, set()
     for i in range(1, len(bounds)-1):
         gates.append(f'unit{i}: .word {bounds[i]}, {bounds[i+1]-bounds[i]}')
+        gates.extend([f'loadunit{i}: mov si,offset unit{i}', '.byte 0xe9', '.word load61-.-2'])
     for p in calls:
         # A near call adds its displacement to the 16-bit IP, including
         # the entry call when the final overlay starts beyond 32 KiB.
@@ -69,10 +70,10 @@ def partition(raw, bounds, calls):
             if raw[target:target+3] != b'\x55\x89\xe5':
                 raise ValueError('expected a function entry')
             name = f'gate{p}'
-            gates.extend([f'{name}: pop si', f'mov si,offset unit{callee}', 'call load61',
+            gates.extend([f'{name}: pop si', f'call loadunit{callee}',
                           f'call raw+{resident+target-bounds[callee]}'])
             if caller:
-                gates.extend([f'mov si,offset unit{caller}', 'call load61'])
+                gates.append(f'call loadunit{caller}')
             gates.append(f'jmp raw+{site+3}')
         patches[p] = (name, -site-3)
     return '\n'.join(gates)+'\n', patches

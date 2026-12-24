@@ -5,6 +5,13 @@ resident. The amount of program metadata follows the input. The same
 frontend runs with lazily allocated pages in [Node](../../compiler/host.js)
 and a disk cache in [DOS](../../compiler/backend/loader86.tw).
 
+## Packed layout checkpoint
+
+Header column 72 uses bit 0 for memory storage and bit 1 for packed
+leaves. Field offsets are exact bytes. Splitting TYPES and PCKD out of
+the previous overlays yields a 59,118-byte AWC.BIN and a 16,512-byte
+code slot. The [DOS process](HOSTS.md) uses 23,008 bytes including the PSP.
+
 ## Record interface
 
 `get(row,column)` and `save(row,column,value)` in

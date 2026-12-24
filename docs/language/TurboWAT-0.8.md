@@ -129,9 +129,11 @@ Diagnose unsupported requirements before publishing a native image.
 ### Implemented integer types
 
 Use `i32`, `u32`, `i8`, `u8`, `i16` and `u16` in module constants, local
-bindings, private parameters, defaults and single private results. Each
-uses one Wasm i32. The five new type names are reserved. Public signatures,
-aggregate leaves and multiple results still use the existing type set.
+bindings, private parameters, defaults, fields, arrays and private result
+lists. A scalar uses one Wasm i32. Public signatures still use i32 leaves.
+`bool` checks for 0 or 1 and accepts `false` and `true`. Comparisons still
+produce i32. The current `isize` and `usize` aliases mean i32 and u32.
+Do not infer a memory64 pointer width from these aliases.
 See [channel extraction](../../examples/integers.tw).
 
 ~~~text
@@ -163,6 +165,21 @@ export fn run(n:i32) -> i32 {
   always zero-fills. Comparisons and logical negation yield i32.
 * Numeric intrinsics such as `div_u` operate on bits and return i32.
   The same rules apply during constant evaluation.
+
+### Packed storage
+
+In [Sample](../../examples/packed.tw), the fields start at offsets 0, 1,
+3, 5 and 6. `sizeof(Sample)` is 7, `alignof(Sample)` is 1 and
+`offsetof(Sample, count)` is 3. Queries take a type name or a local name.
+Use a local to query an array. `sizeof(samples)` is 14 for two samples.
+
+Store bool and 8-bit integers in one byte, 16-bit integers in two and
+32-bit integers in four, little endian. Fields follow declaration order
+without padding. Arrays use the element size as their stride. Scalar
+alignment equals width. Records with typed leaves other than i32 have
+byte alignment. Frame reservations and argument slots round up separately
+to a word. Use `frames auto` or `frames area32` to pass packed records
+or arrays by value. Check the destination range before modifying any byte.
 
 ### Proposed
 

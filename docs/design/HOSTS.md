@@ -26,7 +26,7 @@ The [runbook](../runbooks/SEED.md) documents the trusted inputs.
 One route begins with the 6,132-byte frozen module. The other uses
 [front.c](../../seed/front.c) and its original limits solely to rebuild
 that module from source. Both reproduce the seed, compile a 7,158-byte
-bridge, reproduce all ten frontend units and run the maintained
+bridge, reproduce all twelve frontend units and run the maintained
 backend and linker to emit twc. The old C backend is unused. Only
 the bootstrap needs the system C toolchain and runtime. The script
 uses shell utilities to prepare directories, set permissions and compare
@@ -59,12 +59,12 @@ An independent validator is still needed for targets beyond V8.
 
 ## DOS overlay traffic
 
-The ten frontend units total 36,913 Wasm bytes. NUM handles numeric
+The twelve frontend units total 39,866 Wasm bytes. NUM handles numeric
 intrinsics and constant expressions. PREFIX writes the early
 sections once. MODULE can now handle common parameter types directly.
-Symbol lookup remains resident. STMT owns declarations, CALL emits
+TYPES handles layout and PCKD emits packed accesses. Symbol lookup remains resident. STMT owns declarations, CALL emits
 calls and VALUE handles byte views. Measure traffic again when
-changing these overlay boundaries.
+changing these overlay boundaries. The following measurements predate the split.
 
 | Workload | Loads before | Loads after | Bytes before | Bytes after |
 | --- | ---: | ---: | ---: | ---: |
@@ -131,11 +131,11 @@ before deciding on workstation buffer sizes.
 | methods.tw | 610 | 4,096 | 432 | 177 | 1,116,394 | 588 |
 | abi/scene.tw | 584 | 2,560 | 300 | 119 | 754,553 | 477 |
 
-The current compiler process uses 23,376 of 23,504 bytes on the 48 KiB
-recovery profile. Its 17,216-byte code slot holds 10,522 resident bytes
-plus the largest overlay (SHAPE, 6,687 bytes), rounded to a paragraph.
-The rest is a 256-byte PSP, 3,248-byte loader, 1,632 data bytes and
-1,024 stack bytes. This leaves 128 bytes outside the reserved process.
+The current compiler process uses 23,008 of 23,504 bytes on the 48 KiB
+recovery profile. Its 16,512-byte code slot holds 9,784 resident bytes
+plus the largest overlay (EXPR, 6,715 bytes), rounded to a paragraph.
+The rest is a 256-byte PSP, 3,584-byte loader, 1,632 data bytes and
+1,024 stack bytes. This leaves 496 bytes outside the reserved process.
 Keep stack margin. These samples do not establish worst-case stack use.
 Read counts include the initial resident load. They measure logical I/O,
 not physical floppy revolutions or elapsed time.
@@ -176,10 +176,12 @@ adjustment. Dense helpers that return through SI are copied once per
 target. A gate for a normal call loads the callee and restores the
 caller before returning to the instruction following that call.
 
+Calls to the same overlay share one selection stub that loads the directory entry address into SI and jumps to the loader.
+
 The first pass measures code and assigns labels. The second writes
 the loader, fixes displacements and installs the hook offsets. The
 DOS 2 process budget includes the PSP, loaded host, code reservation,
-data and stack. AWC consumes 23,376 bytes and TWE 22,512 bytes.
+data and stack. AWC consumes 23,008 bytes and TWE 22,512 bytes.
 The DOS 2 emulator also compiles NEAR, LOADER86 and DISK86 to the
 same Wasm modules as Node and native Linux. The [reference build](../../tests/dos_gnu.py)
 checks all four files against an independent assembly implementation.
@@ -203,10 +205,10 @@ use the same plan format as the resident build.
 
 | Command | Input | Output | Process bytes including PSP |
 | --- | --- | --- | ---: |
-| AWL | unit list and Wasm units | 99,492-byte plan | 22,176 |
-| AWP | plan | AWC.EXE | 22,320 |
-| AWB | plan | AWC.BIN | 22,368 |
-| AWE | TWE.BIN | TWE.EXE | 22,272 |
+| AWL | unit list and Wasm units | 105,562-byte plan | 22,176 |
+| AWP | plan | AWC.EXE | 22,352 |
+| AWB | plan | AWC.BIN | 22,416 |
+| AWE | TWE.BIN | TWE.EXE | 22,320 |
 | AWX | selector and native code | one of the five adapters | 19,424 |
 
 AWL exclusively creates the TW18 directory before creating TW18.$$$.
@@ -216,8 +218,8 @@ as words from byte 65536 and expands each chunk backwards in place for
 the 32-bit plan. At most 21845 three-byte calls fit in a near segment.
 Rows start at 0x1b000, beyond the largest possible offset table. Each
 32-byte row holds seven linker columns and one unit start. The current
-link uses 150,036 bytes of scratch. The plan coexists with scratch until
-cleanup. Together they occupy 249,528 logical bytes,
+link uses 152,052 bytes of scratch. The plan coexists with scratch until
+cleanup. Together they occupy 257,614 logical bytes,
 before filesystem rounding, directory entries, inputs and other files.
 
 LOADER86 uses a cached prefix and separate 256-byte windows for map
@@ -262,7 +264,7 @@ before the two entry jumps are patched. LINK owns
 object generation, symbol resolution, relocation and ELF packaging.
 
 An installed compiler and [shell script](../../tools/rebuild-linux.sh)
-can then rebuild all ten frontend units, EMIT, HOST and LINK from source.
+can then rebuild all twelve frontend units, EMIT, HOST and LINK from source.
 The parent generates the child's startup code and links the newly compiled
 HOST into the child. A driver source change therefore affects startup
 in the grandchild. The test changes a diagnostic to verify this. This is a self-rebuild from a trusted native

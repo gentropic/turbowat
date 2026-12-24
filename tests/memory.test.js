@@ -736,7 +736,77 @@ test('integer casts and unsigned operators fold like runtime expressions',()=>{
     }
     for (const src of ['export fn run(n:u8)->i32{return n}', 'export fn run(n:i32)->u32{return n}',
         'import "X" "f" fn f(n:u16)->i32'+program('return 0'),
-        'struct X { x:u8 }'+program('return 0'),program('let a:[2]u16=[] return 0')])
+        'struct X { x:u8 } export fn run(x:X)->i32{return x.x}',program('let a:[2]Missing=[] return 0')])
+        assert.throws(()=>wasm(src),/Compiler error/);
+});
+
+test('packed fields and arrays have byte strides and checked little endian writes',()=>{
+    const decl='struct H {tag:u8,x:i16,count:u16,live:bool,v:u32} ';
+    const layout='let a:[2]H=[] return sizeof(a)+offsetof(H,v)+alignof(H)+sizeof(H)';
+    assert.equal(instantiate(decl+program(layout)).run(0),37);
+    assert.equal(instantiate(program('let a:[1024]u8=[] return sizeof(a)')).run(0),1024);
+    for (const mode of ['','frames ','frames auto ']) {
+        const app=instantiate(mode+decl+program(`
+            let a:[2]H=[]
+            a[1]=H{tag:7,x:-257,count:65535,live:true,v:0xfffffffe}
+            let b=a
+            b[1].x=n
+            let sum=0
+            for r in b { if r.live { sum=sum+r.x } }
+            return sum+(a[1].v>>31)
+        `));
+        assert.equal(app.run(-42),-41);
+        assert.deepEqual([...new Uint8Array(app.memory.buffer,10,10)],[7,255,254,255,255,1,254,255,255,255]);
+        assert.throws(()=>app.run(32768),WebAssembly.RuntimeError);
+        assert.deepEqual([...new Uint8Array(app.memory.buffer,30,10)],[7,255,254,255,255,1,254,255,255,255]);
+    }
+});
+
+test('odd-sized by-value calls and typed results preserve the next argument',()=>{
+    for (const mode of ['frames auto ','frames area32 ']) {
+        const decl=mode+'struct P{ a:i8,b:u16 } '+
+            'fn pair(p:P,d:u8=2)->(i8,u16,bool){return p.a,p.b+d,true} ';
+        const run=instantiate(decl+program('let a,b,c=pair(P{a:-2,b:41}) return a+b+c')).run;
+        assert.equal(run(0),42);
+        const app=instantiate(mode+'fn sum(a:[3]u8=[],b:u8=42)->i32{return a[2]+b} '+
+            program('return sum()+sum([0,1,2],b=1)'));
+        assert.equal(app.run(0),45);
+    }
+});
+
+test('packed return forwarding and cross-unit ABI boundaries',()=>{
+    const record='struct P{ x:u8,y:i16 } ';
+    for (const mode of ['frames auto ','frames area32 ']) {
+        const code=mode+record+
+            'fn make(n:i32)->(P,u8){return P{x:3,y:n},4} '+
+            'fn forward(n:i32)->(P,u8){return make(n)} '+
+            program('let p,k=forward(n) return p.x+p.y+k');
+        assert.equal(instantiate(code).run(35),42);
+    }
+    for (const fn of ['export area32 fn api(p:P)->i32{return p.x}',
+        'export area32 fn api(n:i32)->(i32,u8){return n,1}',
+        'export area32 fn api(n:i32)->[3]u8{return []}',
+        'fn direct32 api(p:P)->i32{return p.x}'])
+        assert.throws(()=>wasm((fn.startsWith('export')?'frames area32 ':'frames auto ')+record+fn),{status:30});
+});
+
+test('packed copies preserve adjacent bytes at unaligned nested offsets',()=>{
+    const src='struct P { x:i8, y:u16 } struct S { a:u8, p:P, b:u8 } '+
+        program('let a:[2]S=[] a[1].b=99 a[1].a=77 a[0].p.y=456 a[1].p=a[0].p return a[1].p.y');
+    const app=instantiate(src);
+    assert.equal(app.run(0),456);
+    assert.deepEqual([...new Uint8Array(app.memory.buffer,5,5)],[77,0,200,1,99]);
+});
+
+test('checked booleans, wasm32 size aliases and layout queries',()=>{
+    const app=instantiate('const S:usize=sizeof(i16) const T:bool=true '+
+        program('let b:bool=false b=n let x:isize=-1 return b+S+T+x'));
+    assert.equal(app.run(1),3);
+    assert.throws(()=>app.run(2),WebAssembly.RuntimeError);
+    assert.equal(instantiate(program('let n1:usize=-1 return n1>>31')).run(0),1);
+    for (const src of ['const X:bool=2'+program('return 0'),program('return offsetof(i32,x)'),
+        program('return sizeof(Unknown)'), 'struct T{x:u8} '+program('return offsetof(T,z)'),
+        'memory64 2 '+program('let x:usize=0 return x')])
         assert.throws(()=>wasm(src),/Compiler error/);
 });
 

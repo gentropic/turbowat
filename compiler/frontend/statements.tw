@@ -1,8 +1,8 @@
-import "VALUE" "sliceOp" fn sliceOp(p:i32,end:i32,dst:i32) -> i32
-import "VALUE" "checkView" fn checkView(i:i32) -> i32
-import "NUM" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
-import "NUM" "checked" fn checked(t:i32) -> i32
-import "NUM" "scalarType" fn scalarType(p:i32,q:i32) -> i32
+import "PCKD" "sliceOp" fn sliceOp(p:i32,end:i32,dst:i32) -> i32
+import "PCKD" "checkView" fn checkView(i:i32) -> i32
+import "TYPES" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
+import "TYPES" "checked" fn checked(t:i32) -> i32
+import "TYPES" "scalarType" fn scalarType(p:i32,q:i32) -> i32
 import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
 import "LEX" "highWord" fn highWord() -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
@@ -29,9 +29,9 @@ import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
 import "LEX" "memoryType" fn memoryType(t:i32) -> i32
 import "LEX" "localType" fn localType(i:i32) -> i32
 import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
-import "LEX" "localSlots" fn localSlots(t:i32) -> i32
-import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
-import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "TYPES" "localSlots" fn localSlots(t:i32) -> i32
+import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 import "LEX" "rawOffset" fn rawOffset() -> i32
@@ -42,12 +42,13 @@ import "LEX" "releaseScope" fn releaseScope(first:i32) -> i32
 import "LEX" "set68" fn set68(i:i32) -> i32
 import "SHAPE" "startPath" fn startPath(i:i32) -> i32
 import "SHAPE" "addIndex" fn addIndex(i:i32,t:i32) -> i32
+import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
 import "LEX" "pathSlot" fn pathSlot() -> i32
 import "LEX" "pathType" fn pathType() -> i32
 import "SHAPE" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
-import "SHAPE" "typeName" fn typeName(p:i32,end:i32) -> i32
-import "SHAPE" "resultCount" fn resultCount(t:i32) -> i32
+import "PCKD" "typeName" fn typeName(p:i32,end:i32) -> i32
+import "PCKD" "resultCount" fn resultCount(t:i32) -> i32
 import "VALUE" "bindResults" fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32
 import "SHAPE" "finishArea" fn finishArea(t:i32) -> i32
 import "EXPR" "parse" fn parse(p:i32,end:i32,delimiter:i32) -> i32
@@ -208,9 +209,10 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
             else {
                 if !consumed { p = localValue(p,end,i,kind) }
                 else {
-                    if kind { p = recordValue(p,end,i,kind,src) }
+                    if kind>0 { p = recordValue(p,end,i,kind,src) }
                     else {
-                        z = select68(src)
+                        if kind< -2 { z = readSmall(src,kind) } else { z = select68(src) }
+                        kind = 0
                         p = parse(p,end,-1)
                     }
                 }
@@ -330,7 +332,7 @@ fn beginFor(p:i32,end:i32,top:i32) -> i32 {
         } else {
             while j<w {
                 if j { z = save(i+1+j,0,0) }
-                z = select68(j)
+                if t< -2 { z = readSmall(j,t) } else { z = select68(j) }
                 z = set68(i+1+j)
                 j = j+1
             }

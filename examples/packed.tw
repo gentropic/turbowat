@@ -1,0 +1,16 @@
+frames auto
+
+// Seven bytes on the wire. The sign and the checked boolean survive a copy.
+struct Sample { tag:u8, delta:i16, count:u16, active:bool, quality:u8 }
+
+fn unpack(item:Sample) -> (i16,u16,bool) {
+    return item.delta, item.count, item.active
+}
+
+export fn run(n:i32) -> i32 {
+    let samples:[2]Sample = []
+    samples[n] = Sample { tag:1, delta:-258, count:300, active:true, quality:99 }
+    let d,c,valid = unpack(samples[n])
+    if valid { return c+d }
+    return 0
+}

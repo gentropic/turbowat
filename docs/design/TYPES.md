@@ -1,7 +1,7 @@
 # Type system and layout
 
 The [LEX module](../../compiler/frontend/lexer.tw) owns the current type
-tables and checked layout queries. Frame ownership is opt-in.
+tables. [TYPES](../../compiler/frontend/types.tw) handles checked layout queries. Frame ownership is opt-in.
 Storage and emission still share code with path resolution.
 
 ## Implemented queries
@@ -9,10 +9,9 @@ Storage and emission still share code with path resolution.
 Each unit starts with `resetTypes`. ID 0 means i32 and 2 means a byte
 view. A view is introduced by the view binding syntax. ID 1 is reserved.
 [Integer types](../language/TurboWAT-0.8.md#implemented-integer-types)
-use IDs −2 through −6 for u32, u8, u16, i8 and i16 respectively.
-The missing-name sentinel remains −1. The additional scalar types are
-available in private single-result signatures and bindings. Public ABI
-metadata, packed fields and array elements need separate layout work.
+use IDs −2 through −7 for u32, u8, u16, i8, i16 and bool respectively.
+The missing-name sentinel remains −1. Private signatures, result lists, fields
+and arrays carry these IDs. Public ABI metadata still requires i32 leaves.
 Binding receives mutability separately from the initial type. Inference
 can change the type while preserving the declaration's mutability.
 LEX owns the `isAggregate` query used by binding, expressions, values,
@@ -50,7 +49,7 @@ lowering rules. Today's emitter assumes i32 leaves.
 
 Numeric operators retain the left type on the paged operator stack.
 LEX selects the corresponding unsigned Wasm opcode for both evaluators.
-A narrow binding uses one ordinary local. NUM checks it with a single
+A narrow binding uses one ordinary local. TYPES checks it with a single
 unsigned comparison after adding the signed bias where needed. For example,
 `i8` accepts `(x + 128) < 256` under wrapping addition and unsigned ordering.
 A checked cast or return uses a reusable scratch slot three positions
@@ -122,7 +121,7 @@ Bind a returned aggregate before accessing its fields directly.
 ## Multiple results
 
 A function can declare two or more ordered results. Each component
-can be an i32, named record or fixed array. See [results.tw](../../examples/results.tw).
+can be a scalar integer, bool, named record or fixed array. See [results.tw](../../examples/results.tw).
 The final return evaluates components left to right into one contiguous
 block. A function may also forward a call with exactly the same ordered
 types. The compiler compares each type, including record identity and
@@ -140,7 +139,7 @@ reserved. Layout, available frame space and engine limits still apply.
 
 ## Fixed arrays
 
-[SHAPE](../../compiler/frontend/shapes.tw) reads dimensions into paged
+[PCKD](../../compiler/frontend/packed.tw) reads dimensions into paged
 scratch storage and interns each pair of element ID and positive count
 from the inside out. Shape IDs descend from the largest signed i32,
 while record and field IDs grow upward in separate columns. A field can
@@ -163,7 +162,8 @@ every component has been evaluated. A same-type path copy can use a
 forward loop because subobjects of the same type are identical or
 disjoint. Recursive record definitions and overlapping slices are outside
 this model. Empty array literals clear the selected range in a loop.
-At a flat call boundary each leaf is still passed separately.
+At a flat call boundary each i32 leaf is still passed separately.
+Typed aggregates take the private area32 path.
 
 ## Checked bootstrap layout
 
@@ -171,16 +171,15 @@ At a flat call boundary each leaf is still passed separately.
 | --- | --- | --- |
 | i32 | 1 | 4 |
 | Byte view | 2 | 8 for the descriptor, excluding the referenced bytes |
-| Unframed record without arrays | One per scalar leaf | Checked sum of field sizes |
+| Unframed i32 record without arrays | One per scalar leaf | Checked sum of field sizes |
 | Memory-backed record | 3 temporaries | Checked sum of field sizes |
 | Fixed array | 3 temporaries | Count times element stride |
 
 `localSlots` answers the binding question. `layoutBytes` gives the size
-of the value in bytes. All current leaves are four-byte aligned, so
-the stride equals the element size. `appendField` checks alignment
-and remaining record space before adding a field. Path resolution
-converts the byte offset to an i32 leaf index for the existing emitter.
-Different field alignments will require padding and new lowering rules.
+of the value in bytes. Use `storage` for the exact payload width and `layoutBytes`
+for the call layout. [Packed aggregates](../language/TurboWAT-0.8.md#packed-storage)
+use memory even without arrays. Paths retain the byte remainder alongside
+the word offset. PCKD handles unaligned byte and halfword operations.
 
 The compiler multiplies count by stride with checked shifts and additions.
 A doubling or addition that would exceed signed byte addressing fails

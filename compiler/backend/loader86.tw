@@ -767,8 +767,9 @@ fn helper(raw:i32,t:i32,limit:i32) -> i32 {
 }
 
 fn select(i:i32) -> i32 {
-    let z = imm(0xbe,load32(LUnits())+4*(i-1))
-    return call(LLoad())
+    // Each directory entry is followed by a shared six-byte loader
+    // stub. A gate needs just one near call per overlay switch.
+    return rel(0xe8,load32(LUnits())+10*(i-1)+4)
 }
 fn relocate(raw:i32,site:i32) -> i32 {
     const t = (site+3+get(raw+site+1)) & 65535
@@ -816,6 +817,8 @@ fn overlays(raw:i32,calls:i32) -> i32 {
     while (i<count()) & ok() {
         z = word(start(i))
         z = word(start(i+1)-start(i))
+        z = imm(0xbe,pos()-4)
+        z = jump(LLoad())
         i = i+1
     }
     store32(44,load32(40))

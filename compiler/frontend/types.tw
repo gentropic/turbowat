@@ -1,0 +1,174 @@
+import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
+import "LEX" "word" fn word(p:i32,end:i32) -> i32
+import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
+import "LEX" "localType" fn localType(i:i32) -> i32
+import "LEX" "memoryType" fn memoryType(t:i32) -> i32
+import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
+import "LEX" "guard54" fn guard54() -> i32
+import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
+import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+import "STREAM" "ok" fn ok() -> i32
+import "LEX" "fail" fn fail(code:i32) -> i32
+import "LEX" "put" fn put(b:i32) -> i32
+import "LEX" "isArray" fn isArray(t:i32) -> i32
+import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
+import "LEX" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
+import "LEX" "set68" fn set68(i:i32) -> i32
+import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
+import "LEX" "small68" fn small68(n:i32) -> i32
+// Scalar locals have one word even when their memory representation is smaller. The layout
+// table stores byte sizes for records and byte offsets for fields.
+fn flatBytes(t:i32) -> i32 {
+    let n = 4
+    if t==2 { n = 8 }
+    if isAggregate(t) { n = get(t,68) }
+    return n
+}
+
+// Memory bindings need a destination, a path address and a copy cursor.
+export fn localSlots(t:i32) -> i32 {
+    let n = 3
+    if !memoryType(t) { n = flatBytes(t)>>2 }
+    return n
+}
+
+fn product(stride:i32,count:i32) -> i32 {
+    let size = 0
+    let z = 0
+    while (count>0) & ok() {
+        if count&1 {
+            if stride>2147483647-size { z = fail(27) }
+            else { size = size+stride }
+        }
+        count = count>>1
+        if count {
+            if stride>1073741823 { z = fail(27) }
+            else { stride = stride+stride }
+        }
+    }
+    return size
+}
+
+export fn layoutBytes(t:i32) -> i32 {
+    const array = isArray(t)
+    let stride = 0
+    let count = 1
+    while isArray(t) & ok() {
+        count = product(count,arrayCount(t))
+        t = arrayElement(t)
+    }
+    stride = flatBytes(t)
+    if array & (t< -2) { stride = 1+!(t&1) }
+    return product(stride,count)
+}
+
+export fn resolveType(p:i32,q:i32) -> i32 {
+    let t = 0
+    if keyword(p,q)!=7 { t = lookupName(p,q,0) }
+    return t
+}
+
+// Scalar IDs -2..-7 never overlap shape rows or the -1 lookup miss.
+export fn scalarType(p:i32,q:i32) -> i32 {
+    let t = keyword(p,q)
+    if (t<35) | (t>40) { t = 34 }
+    return 33-t
+}
+
+fn bias(t:i32) -> i32 {
+    return ((t<=-5) & (t>=-6))*(128+32640*(t==-6))
+}
+
+fn rangeSize(t:i32) -> i32 {
+    return 256+65280*!(t&1)-254*(t==-7)
+}
+
+export fn checkDefault(t:i32,value:i32) -> i32 {
+    let z = 0
+    const x = value+bias(t)
+    if t< -2 {
+        if (x<0) | (x>=rangeSize(t)) { z = fail(24) }
+    }
+    return z
+}
+
+// Check a normalized i32 in a local. Signed ranges become a single
+// unsigned comparison after biasing. The input expression runs once.
+export fn checkSlot(t:i32,i:i32) -> i32 {
+    let z = emitLocal(i)
+    if (t<=-5) & (t>=-6) { z = small68(bias(t)) z = put(106) }
+    z = small68(rangeSize(t))
+    return guard54()
+}
+
+export fn checked(t:i32) -> i32 {
+    const i = load32(12)+3
+    let z = 0
+    if t< -2 {
+        if load32(856)<=i { store32(856,i+1) }
+        z = set68(i)
+        z = checkSlot(t,i)
+        z = emitLocal(i)
+    }
+    return z
+}
+
+// Packed payloads have no interior padding. Keep scalar ABI slots
+// separate from the width of a stored element.
+export fn storage(t:i32) -> i32 {
+    let bytes = 1+!(t&1)
+    if t>=-2 { bytes = layoutBytes(t) }
+    return bytes
+}
+
+export fn packed(t:i32) -> i32 {
+    let flag = 0
+    while isArray(t) & ok() { t = arrayElement(t) }
+    if t< -1 { flag = 1 }
+    if isAggregate(t) { flag = get(t,72)>1 }
+    return flag
+}
+
+// Queries accept a named type or a local binding. A packed record has
+// byte alignment. Freestanding frame reservations are rounded separately.
+export fn query(k:i32,p:i32,end:i32) -> i32 {
+    let q = 0
+    let i = 0
+    let t = 0
+    let z = 0
+    let n = k==41
+    if k>=43 {
+        p = skip(need(p,end,40),end)
+        q = word(p,end)
+        i = lookup(p,q)
+        if i>=0 { t = localType(i) }
+        else {
+            t = resolveType(p,q)
+            if t==-1 { t = scalarType(p,q) }
+        }
+        if (t==-1) | (t==2) { z = fail(24) }
+        if k==45 {
+            if !isAggregate(t) | isArray(t) { z = fail(24) }
+            p = skip(need(q,end,44),end)
+            q = word(p,end)
+            if ok() {
+                i = lookupName(p,q,t)
+                if i<0 { z = fail(24) }
+                else { n = get(i,68) }
+            }
+        } else {
+            if k==43 { n = storage(t) }
+            else {
+                while isArray(t) & ok() { t = arrayElement(t) }
+                n = 4
+                if t< -2 { n = storage(t) }
+                if isAggregate(t) & packed(t) { n = 1 }
+            }
+        }
+        p = need(q,end,41)
+    }
+    store32(4,n)
+    return p
+}

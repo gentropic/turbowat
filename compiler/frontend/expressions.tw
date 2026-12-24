@@ -1,3 +1,5 @@
+import "TYPES" "query" fn query(k:i32,p:i32,end:i32) -> i32
+import "CALL" "fieldStart" fn fieldStart(p:i32,end:i32,field:i32) -> i32
 import "CALL" "emitCall" fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
@@ -17,7 +19,7 @@ import "STREAM" "ok" fn ok() -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "digit" fn digit(c: i32) -> i32
-import "LEX" "literal" fn literal(p:i32,end:i32,negative:i32) -> i32
+import "NUM" "literal" fn literal(p:i32,end:i32,negative:i32) -> i32
 import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
@@ -26,14 +28,14 @@ import "LEX" "isArray" fn isArray(t:i32) -> i32
 import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
 import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
-import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
-import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
-import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
+import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "LEX" "fieldType" fn fieldType(id:i32) -> i32
 import "LEX" "lastField" fn lastField(id:i32) -> i32
 import "LEX" "pathType" fn pathType() -> i32
 import "LEX" "pathSlot" fn pathSlot() -> i32
 import "SHAPE" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
+import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
 import "LEX" "resultType" fn resultType(f:i32) -> i32
 import "LEX" "areaCall" fn areaCall(f:i32) -> i32
@@ -80,17 +82,6 @@ fn reduce(top:i32, strength:i32,t:i32) -> i32 {
     return top
 }
 
-// Literal fields use the operator stack, so calls and literals can nest
-// without re-entering parse or disturbing a statement's literal stack.
-fn fieldStart(p:i32,end:i32,field:i32) -> i32 {
-    let z = 0
-    let q = 0
-    p = skip(p,end)
-    q = word(p,end)
-    if !matches(p,q,field) { z = fail(24) }
-    return need(q,end,58)
-}
-
 // Stop before the next statement, block delimiter or EOF.
 fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     let q = 0
@@ -113,7 +104,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     let field = 0
     let leaf = 0
     let scalar = 0
-    if delimiter<0 { delimiter = 0 }
+    if delimiter<0 { delimiter = 0 scalar = pathType() }
     while !done & ok() {
         p = skip(p,end)
         c = peek(p,end)
@@ -207,7 +198,8 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         if kind<0 { scalar = kind }
                         if isAggregate(kind) {
                             q = resolvePath(q,load32(780),id)
-                            if pathType() { ignore = fail(24) }
+                            scalar = pathType()
+                            if scalar>0 { ignore = fail(24) }
                             id = pathSlot()
                         } else {
                             if peek(q,load32(780))==46 {
@@ -221,7 +213,8 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                                 }
                             } else { if kind==2 { ignore = fail(24) } }
                         }
-                        ignore = select68(id)
+                        if scalar< -2 { if load32(956) { ignore = readSmall(id,scalar) } else { ignore = select68(id) } }
+                        else { ignore = select68(id) }
                         operand = 0
                         p = q
                     } else {
@@ -235,7 +228,12 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             ignore = useRawMemory()
                             id = -231-k
                         }
-                        if id==-1 {
+                        if k>=41 {
+                            p = query(k,q,end)
+                            ignore = small68(load32(4))
+                            if k<=42 { scalar = -7 }
+                            operand = 0
+                        } else { if id==-1 {
                             id = constant(p,q)
                             if !id { ignore = fail(3) }
                             else {
@@ -283,7 +281,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                                     dst = -1
                                 }
                             }
-                        }
+                        } }
                     }
                 } else {
                     op = -1
@@ -317,7 +315,10 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 // Commit each scalar only at the enclosing argument or
                 // literal boundary. Parentheses and builtins stay on stack.
                 if (dst>=0) & !record & ((id>=0) | (id==-2) | isArray(~id)) {
-                    dst = capture(dst,0,0)
+                    kind = 0
+                    if id==-2 { kind = fieldType(get(top-1,80)) }
+                    if isArray(~id) { kind = arrayElement(~id) }
+                    dst = capture(dst,kind,0)
                 }
                 if (top>0) & isArray(~id) {
                     arity = get(top-1,80)

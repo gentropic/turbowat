@@ -63,38 +63,6 @@ export fn put(b:i32) -> i32 {
     return 0
 }
 
-export fn integer(p:i32,end:i32,negative:i32) -> i32 {
-    const start = p
-    const hex = (sourceByte(p)==48) & (peek(p+1,end)==120)
-    let c = 0
-    let d = 0
-    let x = 0
-    let more = 1
-    let ignore = 0
-    if hex { p = p+2 }
-    while more & ok() {
-        c = peek(p,end)
-        d = c-48
-        if hex & ((c|32)>=97) & ((c|32)<=102) { d = (c|32)-87 }
-        else { if !digit(c) { more = 0 } }
-        if more {
-            if hex {
-                if x&0xf0000000 { ignore = fail(4) }
-                x = x*16+d
-            } else {
-                if (x<0) | (x>214748364) | ((x==214748364) & (d>7+negative)) {
-                    ignore = fail(4)
-                }
-                x = x*10+d
-            }
-            p = p+1
-        }
-    }
-    if letter(c) | (hex & (p==start+2)) { ignore = fail(4) }
-    store32(4,x)
-    return p
-}
-
 export fn small68(n:i32) -> i32 {
     let z = put(65)
     while ((n < -64) | (n>=64)) & ok() {
@@ -102,12 +70,6 @@ export fn small68(n:i32) -> i32 {
         n = n>>7
     }
     return put(n&127)
-}
-
-export fn literal(p:i32,end:i32,negative:i32) -> i32 {
-    const q = integer(p,end,negative)
-    const z = small68(load32(4))
-    return q
 }
 
 export fn word(p:i32,end:i32) -> i32 {
@@ -177,9 +139,19 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             if lo==0x363175 { k = 37 } // u16
             if lo==0x3869 { k = 38 } // i8
             if lo==0x363169 { k = 39 } // i16
+            if lo==0x6c6f6f62 { k = 40 } // bool
+            if lo==0x65757274 { k = 41 } // true
             if (lo==0x6e66) { k = 8 } // fn
         } else {
             if (lo==0x75727473) & (hi==0x7463) { k = 18 } // struct
+            if (lo==0x736c6166) & (hi==101) { k = 42 } // false
+            if (lo==0x657a6973) & (hi==0x666f) { k = 43 } // sizeof
+            if (lo==0x67696c61) & (hi==0x666f6e) { k = 44 } // alignof
+            if (lo==0x7366666f) & (hi==0x666f7465) { k = 45 } // offsetof
+            if (hi==101) & !load8(863) {
+                if lo==0x7a697369 { k = 7 } // isize
+                if lo==0x7a697375 { k = 35 } // usize
+            }
             // Only the initial module probe treats frames as a directive.
             if (load32(916)==-2) & (lo==0x6d617266) & (hi==0x7365) { k = 21 }
             if (load32(916)==-2) & (lo==0x61657261) & (hi==0x3233) { k = 30 } // area32
@@ -347,48 +319,6 @@ export fn bindType(i:i32,t:i32) -> i32 {
     return save(i,8,t)
 }
 
-// Bootstrap layout. All leaves are four-byte aligned. The layout
-// table stores byte sizes for records and byte offsets for fields.
-fn flatBytes(t:i32) -> i32 {
-    let n = 4
-    if t==2 { n = 8 }
-    if isAggregate(t) { n = get(t,68) }
-    return n
-}
-
-// Memory bindings need a destination, a path address and a copy cursor.
-export fn localSlots(t:i32) -> i32 {
-    let n = 3
-    if !memoryType(t) { n = flatBytes(t)>>2 }
-    return n
-}
-
-fn product(stride:i32,count:i32) -> i32 {
-    let size = 0
-    let z = 0
-    while (count>0) & ok() {
-        if count&1 {
-            if stride>2147483647-size { z = fail(27) }
-            else { size = size+stride }
-        }
-        count = count>>1
-        if count {
-            if stride>1073741823 { z = fail(27) }
-            else { stride = stride+stride }
-        }
-    }
-    return size
-}
-
-export fn layoutBytes(t:i32) -> i32 {
-    let count = 1
-    while isArray(t) & ok() {
-        count = product(count,arrayCount(t))
-        t = arrayElement(t)
-    }
-    return product(flatBytes(t),count)
-}
-
 export fn matches(p:i32,q:i32,id:i32) -> i32 {
     return matchName(id,56,p,q)
 }
@@ -428,12 +358,6 @@ export fn lookupName(p:i32,q:i32,t:i32) -> i32 {
         }
     }
     return hit
-}
-
-export fn resolveType(p:i32,q:i32) -> i32 {
-    let t = 0
-    if keyword(p,q)!=7 { t = lookupName(p,q,0) }
-    return t
 }
 
 export fn emitIndex(i:i32) -> i32 {
