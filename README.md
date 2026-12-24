@@ -15,6 +15,15 @@ without Node or installed TurboWAT tools. See the [recovery runbook](docs/runboo
 
 ## Try it offline
 
+On Windows x64, build a [standalone compiler](docs/DEVELOPMENT.md#standalone-windows-compiler)
+with Node.js 24, LLVM, the MSVC build tools and Windows SDK. Only the first
+command below needs the build tools.
+
+~~~powershell
+node tw.js host windows -o twc.exe
+.\twc.exe examples\points.tw -o points.wasm
+~~~
+
 On Linux x86-64, a standalone `twc` compiles source to Wasm. For a cross-build
 from another host, use Node.js 24. The resulting executable needs only Linux at runtime.
 Once installed, it can recompile and link itself with a POSIX shell.

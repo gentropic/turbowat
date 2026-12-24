@@ -272,6 +272,31 @@ system disks and machine settings are separate. See the [86Box notes](runbooks/8
 The active host and guarded tests establish compiler and binary parity.
 A full small-machine recovery claim still requires the boot and disk tests.
 
+## Standalone Windows compiler
+
+Run from the checkout root on Windows x64. Install Node.js 24 and
+LLVM with `clang`, `clang-cl` and `lld-link` on PATH. The build uses
+the MSVC static runtime libraries and Windows SDK from the Visual
+Studio C++ build tools. The output directory must exist.
+
+~~~powershell
+node tw.js host windows -o twc.exe
+.\twc.exe examples\methods.tw -o methods.wasm
+~~~
+
+The resulting console executable compiles a source file to Wasm
+with no external tools. Omit `-o` for binary stdout. Prefer `-o` in
+PowerShell to avoid text conversion by older shells. Source paths
+and output paths support Unicode. The compiler writes a sibling
+`.twtmp` file with exclusive creation before replacing a named output.
+A pre-existing temporary file blocks publication and is left alone.
+
+Run `python -m pytest tests/test_compiler64.py` to compare the
+[Windows adapter](design/HOSTS.md#windows-x64-compiler) with the
+reference corpus. Windows currently supports compilation only.
+The Linux commands for linking bundles and running TWMAKE below
+remain Linux-specific.
+
 ## Standalone Linux compiler
 
 Use `node tw.js host linux -o build/twc` with a writable build directory.

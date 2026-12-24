@@ -60,7 +60,9 @@ while removing them and Python from required builds.
 - [x] Emit the compiler host ELF and its import relocations in [TurboWAT](compiler/backend/link64.tw).
 - [x] [Rebuild the Linux compiler](tools/rebuild-linux.sh) twice with only an installed compiler and a POSIX shell.
 - [x] Generate the [Linux syscall driver](compiler/backend/driver64.tw) from maintained source without copying installed code or invoking GNU tools.
-- [ ] Provide an equivalent Windows x64 compiler adapter and compare its outputs with Linux.
+- [x] Run the [Windows x64 compiler adapter](docs/design/HOSTS.md#windows-x64-compiler) and compare its Wasm and diagnostics with Linux.
+- [ ] Emit PE32+ and the Windows driver in TurboWAT, link the trusted bundle natively and reproduce twc.exe twice without Node or LLVM.
+- [ ] Port TWMAKE job and file services to Windows and compare clean and incremental builds.
 - [x] Emit [x86-64 application gates and standalone Linux ELF images](compiler/backend/app64.tw) and compare with GNU gates and Wasm.
 - [x] Emit [8086 graph gates](compiler/backend/app86.tw) and relocate near calls in TurboWAT. Compare the full images to GNU output and the results and memory to Wasm.
 - [x] [Emit DOS overlay calls and loader fixups](compiler/backend/loader86.tw) in TurboWAT and reproduce all four DOS files without Python or GNU binutils.

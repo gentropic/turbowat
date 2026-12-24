@@ -1,4 +1,4 @@
-"""Cross-build with Node, run the same fixtures offline on Linux."""
+"""Cross-build with Node and run matching native Linux and Windows fixtures."""
 import json
 import os
 from pathlib import Path
@@ -465,8 +465,8 @@ def verify(folder):
         print(f'{good} byte-identical modules, {len(cases)-good} matching diagnostics, file checks passed')
 
 
-def relink(folder):
-    # Use only the Linux compiler's outputs for the frontend and emitter.
+def relink(folder, windows=False):
+    # Use only the native compiler's outputs for the frontend and emitter.
     # Check each against the tracked bootstrap checkpoints before execution.
     subprocess.run(['node', '-e', r"""
         const fs = require('node:fs'), path = require('node:path');
@@ -482,11 +482,71 @@ def relink(folder):
             return wasm;
         }
         const modules = Object.fromEntries(Object.keys(units).map(id=>[id,artifact(id,id+'.WAS')]));
-        const image = require('./tools/compiler64')(modules,artifact('x86_64','x86_64.wasm'),
-            artifact('link64','link64.wasm'),artifact('driver64','driver64.wasm'));
+        const tools = ['x86_64','link64','driver64'].map(id=>artifact(id,id+'.wasm'));
+        const image = require('./tools/compiler64')(modules,...tools);
         if (!image.equals(read('twc'))) throw Error('Native compiler rebuild differs');
         console.log('Identical relink from native-produced Wasm:', image.length, 'bytes');
-    """, folder], cwd=ROOT, check=True)
+        if (process.argv[2]==='windows')
+            require('./tools/windows64')(modules,path.join(root,'second.exe'),...tools);
+    """, folder, 'windows' if windows else 'linux'], cwd=ROOT, check=True)
+
+
+def verify_windows(folder):
+    """Use the Linux corpus, including its expected failures, with an empty PATH."""
+    exe = folder/'twc.exe'
+    subprocess.run(['node', 'tw.js', 'host', 'windows', '-o', exe], cwd=ROOT, check=True)
+    image = exe.read_bytes()
+    pe, = struct.unpack_from('<I', image, 60)
+    assert image[:2] == b'MZ' and image[pe:pe+6] == b'PE\0\0\x64\x86'
+    assert struct.unpack_from('<H', image, pe+24)[0] == 0x20b
+    cases = json.loads((folder/'cases.json').read_text())
+    env = dict(os.environ, PATH='')
+
+    def run(*args):
+        return subprocess.run([exe, *args], cwd=folder, env=env, capture_output=True, timeout=20)
+
+    src, out = folder/'fonte ação.tw', folder/'saída final.wasm'
+    previous = b'previous'
+    for i, case in enumerate(cases):
+        src.write_bytes((folder/f'{i}.tw').read_bytes())
+        out.write_bytes(previous)
+        proc = run(src, '-o', out)
+        assert proc.returncode == case['status'] and not proc.stdout, (case, proc)
+        assert proc.stderr == case.get('error', '').encode(), (case, proc.stderr)
+        if proc.returncode:
+            assert out.read_bytes() == previous
+            continue
+        expected = (folder/f'{i}.wasm').read_bytes()
+        assert out.read_bytes() == expected, case
+        pipe = run(src)
+        assert pipe.returncode == 0 and pipe.stdout == expected and not pipe.stderr, case
+        (folder/f'{i}.native').write_bytes(pipe.stdout)
+
+    assert run().returncode == 64
+    assert run('absent').returncode == run(folder).returncode == 66
+    original = (folder/'0.tw').read_bytes()
+    src.write_bytes(original)
+    assert run(src, '-o', src).returncode == 74 and src.read_bytes() == original
+    alias = folder/'alias.tw'
+    try:
+        alias.hardlink_to(src)
+    except OSError as exc:
+        if exc.winerror not in (1, 5, 50):
+            raise
+    else:
+        assert run(src, '-o', alias).returncode == 74 and alias.samefile(src)
+    assert run(src, '-o', folder).returncode == 74
+    assert run(src, '-o', folder/'absent'/'out').returncode == 74
+    temp = Path(str(out)+'.twtmp')
+    temp.write_bytes(b'occupied')
+    assert run(src, '-o', out).returncode == 74
+    assert temp.read_bytes() == b'occupied' and out.read_bytes() == previous
+
+    # Rebuild the Linux ELF from the Windows-produced units, then repackage
+    # the PE with the same stage-zero tools. Neither needs a new Wasm seed.
+    relink(folder, windows=True)
+    assert (folder/'second.exe').read_bytes() == image
+
 
 
 if __name__ == '__main__':
@@ -501,3 +561,7 @@ else:
         if sys.platform == 'linux' and platform.machine() == 'x86_64':
             verify(tmp_path)
             relink(tmp_path)
+        elif sys.platform == 'win32' and platform.machine().lower() in ('amd64', 'x86_64'):
+            if not all(shutil.which(tool) for tool in ('clang', 'clang-cl', 'lld-link')):
+                pytest.skip('Windows compiler packaging requires LLVM')
+            verify_windows(tmp_path)

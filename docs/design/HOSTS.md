@@ -363,6 +363,37 @@ blocked writing the final ELF. Its virtual size was 4,194,796 KiB.
 The shell and producing compiler processes are outside this sample.
 Windows Node measurements above used a different launch environment.
 
+## Windows x64 compiler
+
+[Stage zero](../../tools/windows64.js) asks the existing LINK module
+to reserve its 24-byte driver interface. The Node harness discards
+the ELF header and preserves the relative entry jumps and all internal
+relocations. The [assembly gate](../../runtime/windows64.s) supplies
+the STREAM refill and write jumps. Clang and LLD package the native
+graph and [Windows services](../../runtime/windows64.c) as PE32+.
+The graph still contains the Linux linker units. Only the compiler
+entry is exposed by the Windows command line.
+
+Windows passes the workspace and source length in RCX and RDX.
+The gate saves nonvolatile integer registers, sets RSI to the shared
+workspace and sets R11 to the saved frame for trap returns. Each
+callback realigns the stack, reserves 32 bytes of home space and
+restores R11. Source rereads, scratch columns and output spools use
+the same selectors as Linux. The host keeps the source open through
+publication and checks existing destination file identity, including
+hard links. File operations use wide paths and byte streams.
+
+The [native test](../../tests/test_compiler64.py) runs with an empty
+PATH, checks stdout and named outputs against Node, then uses the
+Windows-produced units to reproduce both the Linux ELF and the Windows
+PE with the stage-zero packagers. On zero-gravitas the 273,920-byte
+build imported only KERNEL32.dll. A separate comparison with the saved
+native Linux run matched 61 Wasm outputs and four diagnostics.
+
+Remaining work includes a TurboWAT PE writer, Windows driver emission,
+native bundle linking, two independent rebuilds and Windows job services
+for TWMAKE. Keep this adapter as a reference during that transition.
+
 ## Native TWMAKE on Linux x86-64
 
 Given an installed `twc`, a shell and this checkout, build TWMAKE and
@@ -578,9 +609,8 @@ expressions, including shifts of one and 31.
 ## Delivery order
 
 1. **Native compiler host.** Preserve Linux self-rebuild parity
-   including the driver. Plan a Windows x64 adapter
-   using PE, Windows file services and the Windows calling convention
-   at OS boundaries. Keep the internal stack ABI private.
+   including the driver. Replace external Windows packaging with a
+   TurboWAT PE writer and driver. Keep the internal stack ABI private.
 2. **Rebuild on DOS.** Preserve GNU comparisons for the 8086
    near gates and overlay images. Measure scratch traffic and
    verify the regenerated adapters on the booted two-drive layout.
