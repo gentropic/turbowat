@@ -36,11 +36,11 @@ def test_disk_link_and_package(kit, tmp_path):
     assert not report['status'] and not (kit/'TW18').exists()
     assert plan.read_bytes() == expected
     _,raw,units,calls = struct.unpack_from('<4I',expected)
-    end = 65536+2*calls
-    assert io['truncate',end] == io['truncate',raw] == 1
     directory = 16+4*units
-    peak = max(report['scratch']+directory, end+directory+4*calls, raw+len(expected))
-    assert peak < report['scratch']+len(expected)
+    assert io['release',7][1] == directory
+    assert directory+4*calls+raw == len(expected)
+    assert io['release',6] == (raw,len(expected))
+    assert report['work_peak'] < report['scratch']+len(expected)
     print(report, io)
     for tool, name in [('AWP','AWC.EXE'), ('AWB','AWC.BIN')]:
         output = tmp_path/name
@@ -67,7 +67,11 @@ def test_extended_overlay(kit, tmp_path):
     data = subprocess.check_output(
         ['node',ROOT/'tools/link.js',kit/'near.wasm','256','grow','--dos-kit'],
         cwd=tmp_path,input=('\n'.join(units)+'\n').encode())
-    plan.write_bytes(data)
+    listing = tmp_path/'units.lst'
+    listing.write_text('\n'.join(units)+'\n')
+    link = run(kit,'AWL',listing,plan,work=tmp_path,dos=2)
+    assert not link['status'] and not (tmp_path/'TW18').exists()
+    assert plan.read_bytes()==data
     _,size,count,words = struct.unpack_from('<4I',data)
     bounds = [0,*struct.unpack_from(f'<{count-2}I',data,24),size]
     assert bounds[-2] > 65535
@@ -112,11 +116,26 @@ def test_emitter_round_trip(kit, tmp_path, tail):
     assert output.read_bytes() == (kit/'TWE.EXE').read_bytes()
 
 
+@pytest.mark.parametrize('ending', [b'',b'\n',b'\r\n'])
+def test_link_directory_count(kit,tmp_path,ending):
+    # The sizing pass must agree with NEAR even without a final newline.
+    subprocess.run(['node',ROOT/'tw.js','compile',ROOT/'examples/wide.tw',
+                    '-o',tmp_path/'ONE.WAS'],check=True)
+    (tmp_path/'TWO.WAS').write_bytes((tmp_path/'ONE.WAS').read_bytes())
+    listing = tmp_path/'units.lst'
+    listing.write_bytes(b'ONE\nTWO'+ending)
+    plan = tmp_path/'C.PLN'
+    assert not run(kit,'AWL',listing,plan,work=tmp_path,dos=2)['status']
+    assert plan.read_bytes()==subprocess.check_output(
+        ['node',ROOT/'tools/link.js',kit/'near.wasm','256','grow','--dos-kit'],
+        cwd=tmp_path,input=listing.read_bytes())
+
+
 def test_link_errors(kit, tmp_path):
     units = tmp_path/'units.lst'
     units.write_bytes(b'MISSING\r\n')
     directory = tmp_path/'TW18'
-    for i, opts in enumerate([{}, {'fail_create':True}, {'disk_limit':128}]):
+    for i, opts in enumerate([{}, {'fail_create':True}, {'fail_create':7}, {'disk_limit':128}]):
         if 'disk_limit' in opts:
             units.write_bytes(b'STREAM\r\n')
             (tmp_path/'STREAM.WAS').write_bytes((kit/'STREAM.WAS').read_bytes())
@@ -126,7 +145,7 @@ def test_link_errors(kit, tmp_path):
             assert io['seeks']
         assert report['status'] and not directory.exists()
     directory.mkdir()
-    scratch = directory/'TW18.$$$'
+    scratch = directory/'TW10.$$$'
     scratch.write_bytes(b'keep')
     report = run(kit, 'AWL', units, tmp_path/'collision', work=tmp_path, dos=2)
     assert report['status'] and scratch.read_bytes() == b'keep'

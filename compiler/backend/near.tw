@@ -671,9 +671,8 @@ fn callSite(entry:i32) -> i32 {
 fn operation(op:i32,dense:i32) -> i32 {
     const wide = (op==40) | (op==54)
     // Private helper IDs. Two banks of 33 BP slots, then literals 0..32.
-    // Helper IDs 128..226 use the free region below the reader.
-    // Map shr_u to unused helper 41 to preserve the DOS workspace.
-    const slot = 1051+2*(op-40)-154*(op==118)-1163*(op>=128)
+    // IDs 40..226 occupy bytes 64..811. Every host keeps full offsets.
+    const slot = 64+4*(op-40)
     const base = load32(4)
     let offset = 0
     let start = 0
@@ -686,8 +685,7 @@ fn operation(op:i32,dense:i32) -> i32 {
     // Preserve both host hook stubs at their original offsets.
     dense = dense & !offset & ((op<194) | (load32(20)-base>=69))
     if dense {
-        if load32(8)>65536 { start = load32(2912+4*op) }
-        else { start = load8(slot)+256*load8(slot+1) }
+        start = load32(slot)
         z = callSite(start+(load32(20)-base+5)*!start)
         z = put(0xe8)
     }
@@ -696,8 +694,7 @@ fn operation(op:i32,dense:i32) -> i32 {
         if dense {
             z = four(0x0200eb00)
             start = load32(20)-base
-            if load32(8)>65536 { store32(2912+4*op,start) }
-            else { store8(slot,start) store8(slot+1,start>>8) }
+            store32(slot,start)
             z = put(0x5e)
         }
         if op<70 { z = access(wide,op>=54,offset) }
@@ -1048,8 +1045,7 @@ export fn run(n:i32) -> i32 {
     const cap = load32(8)
     const end = 2147483647
     const mode = 2
-    const floor = 1051+156*(mode==2)
-    let i = 1051
+    let i = 64
     let count = 0
     let f = 0
     let entry = 0
@@ -1064,20 +1060,9 @@ export fn run(n:i32) -> i32 {
     z = check(((src!=2656) & (src!=1264)) | (out<2912) | (cap<0) | ((cap>65536) & (n!=-33)) | (cap>2147483647-out) | ((n!=-33) & (cap>131072-out)),1)
 
     if ok() {
-        while i<floor {
+        while i<812 {
             store32(i,0)
             i = i+4
-        }
-        i = 64
-        while i<264 {
-            store32(i,0)
-            i = i+4
-        }
-        // The cross-builder streams output to its host, leaving room for
-        // full helper offsets above the input window.
-        if cap>65536 {
-            i = 2912
-            while i<3936 { store32(i,0) i = i+4 }
         }
         store32(1228,1)
         // Push DX:AX, call the final unit's run, return to the host.

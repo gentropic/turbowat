@@ -190,8 +190,8 @@ node tools/dos-floppies.mjs build/dos-native build build/dos-media
 ```
 
 Keep each generated pair together. A contains DOS, four seed files,
-the unmodified sources and RECOVER.BAT. It uses 348 of 354 data
-clusters with the local DOS 2 files. B starts with a 52-cluster copy
+the unmodified sources and RECOVER.BAT. It uses 349 of 354 data
+clusters with the local DOS 2 files. B starts with a 64-cluster copy
 of the matching compiler overlay named TWSEED.OVL. Boot a write-protected
 copy of A with a fresh writable copy of its B image. Run `A:RECOVER`
 from the root. The batch renames the overlay to AWC.BIN on B, switches
@@ -207,8 +207,18 @@ new output directory. On zero-gravitas load the settings above.
 node tools/boot-dos.mjs build/dos-native build build/dos-proof
 ```
 
-The runner generates private images with `--probe`. This replaces
-RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (349 clusters on A). The timed image takes 350 clusters.
+To exercise 32-bit file positions on the same media, generate a separate
+[stress kit](../tests/extended-dos.js). Three small source units move
+MODULE above byte 65,535. This uses 353 of 354 clusters on A with the
+memory probe. Run from the repository root with fresh output paths.
+
+```sh
+node tests/extended-dos.js build/extended-kit
+node tools/boot-dos.mjs build/extended-kit build build/extended-proof 165
+```
+
+For the regular kit the runner generates private images with `--probe`. This replaces
+RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (350 clusters on A). The timed image takes 351 clusters.
 DOSBox-X boots silently at maximum cycles. It holds the images open
 until exit. Allow 120 seconds per boot or append a different positive
 limit in seconds. If the guest runs out of time, retry in a new

@@ -55,6 +55,8 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     version_queries = 0
     made_dir = False
     files = {}
+    lengths = {}
+    work_peak = output_end = 0
     loads = []
     images = []
     restart = False
@@ -66,7 +68,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
         low = min(low, addr-SS)
 
     def interrupt(cpu, number, unused):
-        nonlocal raw, low, scratch, status, exited, version_queries, made_dir, restart
+        nonlocal work_peak, output_end, raw, low, scratch, status, exited, version_queries, made_dir, restart
         if number != 0x21:
             raise ValueError(f'unexpected interrupt {number}')
         # Unicorn callbacks omit the CPU-pushed FLAGS, CS and IP.
@@ -124,22 +126,34 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                 made_dir = False
         elif op in (0x5b, 0x3c, 0x41):
             name = (b'TW18\\' if dos==2 or disk else b'') + b'TW18.$$$\0'
+            handle = 6
+            path = spool
+            if key=='AWL':
+                digit = cpu.mem_read(p+8,1)[0]
+                assert 48 <= digit <= 49
+                handle += digit-48
+                name = name[:8]+bytes([digit])+name[9:]
+                path = directory/name[5:-1].decode()
             assert bytes(cpu.mem_read(p,len(name))) == name
             assert made_dir == (dos==2 or disk)
             if op == 0x41:
-                assert 6 not in files
-                spool.unlink()
+                assert handle not in files
+                path.unlink()
+                if record_io is not None:
+                    record_io['release',handle] = (lengths[handle],files[1].tell())
+                del lengths[handle]
             else:
                 assert op == (0x3c if dos==2 or disk else 0x5b) and cx == 0
-                if fail_create or spool.exists():
+                if fail_create is True or fail_create==handle or path.exists():
                     result, error = 5, True
                 else:
-                    files[6] = opened.enter_context(spool.open('x+b', buffering=0))
-                    result = 6
+                    files[handle] = opened.enter_context(path.open('x+b', buffering=0))
+                    lengths[handle] = 0
+                    result = handle
         elif op == 0x3e:
             files.pop(bx).close()
         elif op == 0x42:
-            if bx == 6 and record_io is not None:
+            if bx in lengths and record_io is not None:
                 record_io['seeks'] += 1
             if bx == 0 and ax == 0x4202 and not phases:
                 cpu.mem_protect(start, DATA-start, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -182,7 +196,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             if buf:
                 cpu.mem_write(p, buf)
             result = len(buf)
-            if bx == 6 and record_io is not None:
+            if bx in lengths and record_io is not None:
                 record_io['read'] += result
             if bx == 5 and not disk:
                 raw += result
@@ -200,10 +214,15 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
                 result, error = 0, True
             else:
                 result = files[bx].write(cpu.mem_read(p,cx))
-                if bx == 6 and record_io is not None:
+                if bx in lengths and record_io is not None:
                     record_io['write'] += result
-                if bx == 6:
-                    scratch = max(scratch, files[bx].tell())
+                if bx in lengths:
+                    lengths[bx] = max(lengths[bx],files[bx].tell())
+                    scratch = max(scratch,sum(lengths.values()))
+                if key=='AWL':
+                    clusters = sum((n+1023)//1024 for n in lengths.values())
+                    output_end = max(output_end,files[1].tell())
+                    work_peak = max(work_peak,clusters+(output_end+1023)//1024+1)
         else:
             raise ValueError(f'unexpected DOS service {ax:x}')
         cpu.reg_write(reg.UC_X86_REG_AX, result & 65535)
@@ -241,6 +260,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
     return dict(tool=key, status=status, data=budget, stack=STACK, stack_used=STACK-low if trace else None,
                 loader=len(host), code=raw, slot=capacity, psp=256,
                 total=256+len(host)+reserve, scratch=scratch, output=dest.stat().st_size,
+                **({'work_peak':work_peak*1024} if key=='AWL' else {}),
                 **({'loads':loads} if overlay else {}),
                 **({'images':images} if phases else {}),
                 **({'instructions':instructions} if count_instructions else {}))

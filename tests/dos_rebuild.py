@@ -36,7 +36,9 @@ def generation(seed, work, bounds, slot, sources, reference):
             totals.update(loads=len(loads), bytes=traffic)
             print(name, 'overlay loads', len(loads), 'bytes', traffic)
         used = sum(allocated(p.stat().st_size) for p in work.iterdir())
-        if report['scratch']:
+        if tool=='AWL':
+            used += report['work_peak'] - allocated(report['output'])
+        elif report['scratch']:
             used += allocated(report['scratch']) + 1024  # private directory
         assert used <= 354*1024, (name, used)
         peak = max(used, peak)

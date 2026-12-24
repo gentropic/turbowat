@@ -174,7 +174,7 @@ then the complete EXE and BIN files. Use trusted compiler output.
 The first two units stay resident. AWC reserves the resident size plus
 the largest overlay, rounded to a paragraph. The cross-builder grows its
 output buffer on demand. NEAR records export arity separately from file
-position and keeps full helper offsets in the host-backed build.
+position and keeps full helper offsets on every host.
 
 For images through 65,535 bytes each directory entry holds a word
 offset and word length. The call table lists sites in increasing order.
@@ -205,7 +205,10 @@ checks all four compact files against an independent assembly implementation.
 The [extended image test](../../tests/test_disk86.py) adds extra units
 before MODULE. AWP and AWB reproduce the cross-built files from that
 plan, then the 8086 loads MODULE above 64 KiB and recompiles STREAM.
-AWL still produces compact plans only.
+AWL regenerates the same extended plan under DOS 2. The separate
+[floppy rehearsal](../DEVELOPMENT.md#dos-recovery-rehearsal) uses three
+extra source units. Its 73,154-byte compiler starts MODULE at 66,962
+and fits the same 16,576-byte code slot as the regular build.
 
 TWE opens a trusted image from its working directory or from the path
 in the DOS command tail. It uses the PSP in place before switching DS
@@ -226,25 +229,31 @@ use the same plan format as the resident build.
 
 | Command | Input | Output | Process bytes including PSP |
 | --- | --- | --- | ---: |
-| AWL | unit list and Wasm units | 116,002-byte plan | 23,280 |
+| AWL | unit list and Wasm units | 116,002-byte plan | 22,976 |
 | AWP | plan | AWC.EXE | 22,960 |
 | AWB | plan | AWC.BIN | 23,024 |
 | AWE | TWE.BIN | TWE.EXE | 22,912 |
-| AWX | selector and native code | one of the five adapters | 19,744 |
+| AWX | selector and native code | one of the five adapters | 20,576 |
 
-AWL exclusively creates the TW18 directory before creating TW18.$$$.
-It buffers sequential code and call offsets separately. Earlier code
-patches write through. Near call offsets fit in 16 bits. AWL stores them
-as words from byte 65536 and expands each chunk backwards in place for
-the 32-bit plan. At most 21845 three-byte calls fit in a near segment.
-Rows start at 0x1b000, beyond the largest possible offset table. Each
-32-byte row holds seven linker columns and one unit start. After writing the
-unit directory, AWL truncates scratch to the end of the call table
-with a zero-length DOS write. After expanding the calls, it truncates
-again to the raw code size. The current build retains 90,952 and then
-65,102 scratch bytes at these boundaries. The combined scratch and
-plan peak is 181,104 logical bytes, before filesystem rounding,
-directory entries, inputs and other files.
+AWL creates its own TW18 directory. It needs two temporary files,
+TW10.$$$ for code and TW11.$$$ for records. A third scratch file
+exhausted the stock DOS 2 file table when opening the next unit.
+The linker releases only files it created and refuses an existing
+directory. Each record has eight dwords, including one unit start.
+
+AWL counts lines in seekable stdin to reserve 16 bytes plus four bytes
+per unit at the start of stdout. It rewinds stdin for NEAR to validate
+the list and stream the actual units. Call records go directly to
+stdout beyond the reserved prefix. Separate 256-byte buffers hold code
+and calls. Earlier code patches use a full CX:DX seek. The final pass
+writes the header and unit starts into the prefix, removes the records
+file, then appends code in 1 KiB blocks using the inactive helper table
+as workspace. No temporary file needs a fixed boundary between regions.
+
+The regular build produces 46,772 bytes of records, 65,102 bytes of code
+and a 116,002-byte plan. Peak scratch plus plan is 181,104 logical bytes.
+With 1 KiB clusters and the private directory the peak is 179 KiB,
+excluding input units and other files already on the disk.
 
 LOADER86 uses a cached prefix and separate 256-byte windows for map
 entries and code. AWP streams the measured MZ header and body. AWB
