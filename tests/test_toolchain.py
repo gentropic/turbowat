@@ -937,6 +937,34 @@ def test_large_names(tools,tmp_path):
     assert wasm.count(long)==3
 
 
+def test_fixed_link(tools,tmp_path):
+    from math import isqrt
+    client = tmp_path/'mean.tw'
+    client.write_text("""
+        struct Acc64 { lo:i32, hi:i32 }
+        import "FIXED" "accAddHi" fn high(a:Acc64,x:i32)->i32
+        import "FIXED" "accDiv" fn mean(a:Acc64,n:i32)->i32
+        import "FIXED" "isqrt32" fn root(n:i32)->i32
+        export fn run(n:i32)->i32 {
+            let a=Acc64 {lo:n,hi:n>>31}
+            a.hi=high(a,n)
+            a.lo=a.lo+n
+            return mean(a,2)+root(n)
+        }
+    """, encoding='ascii')
+    for name,source in [('FIXED','src/libwat/fixed.tw'),('MAIN','examples/fixed.tw'),('MEAN',client)]:
+        subprocess.run(['node',ROOT/'tw.js','compile',ROOT/source,'-o',tmp_path/(name+'.WAS'),
+                        '--unit',name],check=True)
+    def linked(name):
+        return subprocess.check_output(['node',ROOT/'tools/link.js',tools[0]/'near.wasm','17','--typed'],
+                                       cwd=tmp_path,input=b'FIXED\r\n'+name+b'\r\n')
+    image = linked(b'MAIN')
+    mean = linked(b'MEAN')
+    for n in (84,-3,-2147483648,2147483647):
+        assert xt(image,n,ZERO)==((n//2)&MASK,ZERO)
+        assert xt(mean,n,ZERO)==((n+isqrt(n&MASK))&MASK,ZERO)
+
+
 def test_typed_near_link(tools,tmp_path):
     def build_unit(name,src):
         path = tmp_path/(name+'.tw')

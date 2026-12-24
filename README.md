@@ -144,6 +144,23 @@ calls](docs/design/ABI.md#automatic-private-calls). It prints 68.
 and returns a checked u8. Try `node tw.js run examples/integers.tw 704643072` for 42.
 [packed.tw](examples/packed.tw) passes a seven-byte record by value and
 unpacks three typed results. Try `node tw.js run examples/packed.tw 1`.
+
+[fixed.tw](examples/fixed.tw) imports [libwat fixed-point math](src/libwat/fixed.tw).
+Build it on Windows with
+`twmake half.exe FIXED=src/libwat/fixed.tw MAIN=examples/fixed.tw`.
+Running `half.exe 84` gives 42. The example computes the square root of
+one quarter in Q2.30 and multiplies by that factor. Negative products
+round down, so `half.exe -3` gives −2.
+
+For Q16.16 use shift 16, for Q2.30 use 30. `mulsh` retains the low
+32 bits after shifting the full signed product. `divsh` truncates
+toward zero and clamps to ±2147483647, including division by zero
+except that 0/0 returns 0. Both accept shifts 0 through 31.
+`isqrt32` treats the input as unsigned. `fracSqrt` takes a signed
+Q2.30 input and returns zero for nonpositive inputs. Both roots round
+down. For a signed running sum, update `a.hi = accAddHi(a,x)` before
+`a.lo = a.lo+x`. `accDiv(a,n)` divides the two-word sum by a signed
+word, returns zero for n=0 and traps on signed quotient overflow.
 [numbers.tw](examples/numbers.tw) uses [integer operations](docs/language/TurboWAT-0.8.md#i32-operations)
 to extract a byte. Try `node tw.js run examples/numbers.tw 2752512` for 42.
 [named.tw](examples/named.tw) mixes positional and named arguments and

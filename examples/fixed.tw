@@ -1,0 +1,9 @@
+import "FIXED" "mulsh" fn mulsh(a:i32,b:i32,sh:i32) -> i32
+import "FIXED" "divsh" fn divsh(a:i32,b:i32,sh:i32) -> i32
+import "FIXED" "fracSqrt" fn fracSqrt(x:i32) -> i32
+
+// Scale n by the square root of one quarter. The factor is Q2.30.
+export fn run(n:i32) -> i32 {
+    let quarter = divsh(1,4,30)
+    return mulsh(n,fracSqrt(quarter),30)
+}

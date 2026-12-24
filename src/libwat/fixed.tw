@@ -1,0 +1,114 @@
+struct Acc64 { lo:i32, hi:i32 }
+
+// Checked conversion deliberately traps on invalid input.
+fn rangeTrap() -> i32 { return bool(2) }
+
+// Signed fixed-point primitives. Shift counts outside 0..31 trap.
+// Form all 64 product bits using signed high and unsigned low halves.
+export fn mulsh(a:i32,b:i32,sh:i32) -> i32 {
+    let x = a&65535
+    let y = b&65535
+    let lo = x*y
+    let mid = (a>>16)*y+(lo>>>16)
+    let hi = (a>>16)*(b>>16)+(mid>>16)
+    mid = (mid&65535)+x*(b>>16)
+    hi = hi+(mid>>16)
+    lo = (lo&65535)|(mid<<16)
+    if sh { lo = (lo>>>sh)|(hi<<(32-sh)) }
+    if u32(sh)>31 { lo = rangeTrap() }
+    return lo
+}
+
+// Restore one quotient bit per step. The incoming remainder must be
+// smaller than the divisor. Keep the carry when shifting bit 31 out.
+fn quotient(hi:i32,lo:i32,d:i32) -> i32 {
+    let i = 32
+    while i {
+        let carry = hi>>>31
+        hi = (hi<<1)|(lo>>>31)
+        lo = lo<<1
+        if carry | (u32(hi)>=u32(d)) {
+            hi = hi-d
+            lo = lo+1
+        }
+        i = i-1
+    }
+    return lo
+}
+
+fn magnitude(x:i32) -> i32 {
+    if x<0 { x = 0-x }
+    return x
+}
+
+// Truncate towards zero and saturate symmetrically, including division
+// by zero. The zero numerator takes precedence.
+export fn divsh(a:i32,b:i32,sh:i32) -> i32 {
+    let x = magnitude(a)
+    let y = magnitude(b)
+    let q = 2147483647
+    if u32(x>>>(31-sh))<u32(y) {
+        let hi = 0
+        if sh { hi = x>>>(32-sh) }
+        q = quotient(hi,x<<sh,y)
+    }
+    if (a^b)<0 { q = 0-q }
+    if a==0 { q = 0 }
+    if u32(sh)>31 { q = rangeTrap() }
+    return q
+}
+
+// Pass the accumulator as two words. Addition wraps at 64 bits.
+// The low word is a.lo+x. Compute the high word before updating it.
+export fn accAddHi(a:Acc64,x:i32) -> i32 {
+    let lo = a.lo+x
+    return a.hi+(x>>31)+(u32(lo)<u32(a.lo))
+}
+
+// Used for means. Return zero for a zero divisor and trap on an
+// out-of-range signed result.
+export fn accDiv(a:Acc64,n:i32) -> i32 {
+    let hi = a.hi
+    let lo = a.lo
+    if hi<0 {
+        lo = 0-lo
+        hi = 0-hi-(lo!=0)
+    }
+    let d = magnitude(n)
+    let q = 0
+    if n {
+        if u32(hi)>=u32(d) { q = rangeTrap() }
+        q = quotient(hi,lo,d)
+        let neg = (a.hi^n)<0
+        if u32(q)>u32(2147483647+neg) { q = rangeTrap() }
+        if neg { q = 0-q }
+    }
+    return q
+}
+
+export fn isqrt32(x:i32) -> i32 {
+    let r = 0
+    let bit = 1<<30
+    while bit {
+        if u32(x)>=u32(r+bit) {
+            x = x-(r+bit)
+            r = (r>>>1)+bit
+        } else { r = r>>>1 }
+        bit = bit>>>2
+    }
+    return r
+}
+
+// Q2.30 floor square root by descending Newton iteration.
+export fn fracSqrt(x:i32) -> i32 {
+    let y = 1<<30
+    if x>y { y = x }
+    let z = y
+    if x>0 { z = (y+divsh(x,y,30))>>>1 }
+    else { y = 0 }
+    while z<y {
+        y = z
+        z = (y+divsh(x,y,30))>>>1
+    }
+    return y
+}

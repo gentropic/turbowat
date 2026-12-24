@@ -45,10 +45,11 @@ i64 and u64 arithmetic, conversions, calls and storage with independent
 Wasm and native comparisons. Define size aliases for memory64 separately.
 Measure DOS recovery with each change.
 
-**STAR93** joins TWBox and GSLIB as a full application port goal. Start
-with differential tests against the original fixed-point routines for
-Q16.16 and Q2.30, wide products, scaled division, integer roots and
-accumulation. Follow with CORDIC, logarithms and exponentials. Evaluate
+**STAR93** joins TWBox and GSLIB as a full application port goal. The first
+[libwat fixed-point routines](src/libwat/fixed.tw) cover Q16.16 and
+Q2.30 scaling, wide products, scaled division, integer and fractional
+roots and two-word accumulation. Continue differential testing against
+the original as we add CORDIC, logarithms and exponentials. Evaluate
 software decimal64 separately. Port projection and statistics, file I/O,
 then interactive rendering, help and printing. Compare known scenes and
 numerical output before expanding adapters across DOS, Win32s, modern
