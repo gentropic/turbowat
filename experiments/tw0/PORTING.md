@@ -259,3 +259,81 @@ instructions. The interpreter adds 821 bytes (294 instructions) for a
 combined 12,060 bytes of code. The 512 KiB RAM image also includes
 workspace and unused space. Instruction counts alone give no hardware
 timing guarantee.
+
+## Four and sixteen operations
+
+The same guest images run on two variants of the reference CPU. Both
+keep the registers, memory layout, branch encoding and byte devices.
+The emulator selects its instruction set at compile time. The assembler
+and [four-op expansion](four.py) run before boot.
+
+### Four · a subset of the twelve
+
+Keep only LOAD8, STORE8, SUB and JNEG with their existing encodings.
+The first instruction `load8 one z` encodes as `01 00`. At reset z is
+zero, so reading the first byte of code gives +1. Subtract it from
+another zero register to get −1. Keep both values throughout execution.
+
+- Subtract a register from itself to clear it. Subtract a value from
+  zero to negate it, then subtract the negation to add.
+- Branch on the permanent −1 for an unconditional jump. For equality
+  with zero, first exclude negative values, then test whether subtracting
+  one from a copy gives a negative value.
+- Read a word from high byte to low using repeated doubling. To write,
+  store the low byte directly, then collect the top three bytes by
+  testing the sign bit and doubling. AND and XOR scan two words from
+  the top bit down. A logical right shift copies just the top 31 bits.
+
+The generated port4.asm lists every primitive instruction. The generator
+specializes the fixed [sixteen-op source](port16.asm) and its scratch
+registers. It inlines the word transfers. This favors a simple expansion
+over code size. Four suffices under these reset and device assumptions.
+There is no claim of a universal minimum.
+
+### Sixteen · four word transfers
+
+The extra instructions use the same two-register format as LOAD8.
+All transfers use four consecutive little-endian RAM bytes, including
+unaligned addresses. A transfer outside RAM faults. Devices still use
+byte operations.
+
+| Hex | Operation | Effect |
+| --- | --- | --- |
+| C | LOAD32 D S | Load the word at S into D |
+| D | STORE32 D S | Store S at address D |
+| E | POP D S | Read at S, advance S by four, then assign the word to D |
+| F | PUSH D S | Save the value of S, decrement D by four, then store the saved value at D |
+
+Any register can serve as the address. POP also fetches branch
+displacements and literals through IP. The interpreter replaces helper
+calls with these transfers and keeps the result handler address in lr.
+
+### Matched runs
+
+| CPU operations | Core bytes | Diagnostic steps | One kit rebuild | Doubling session |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 8,524 | 80,715 | 7,780,982,787 | 16,435,316 |
+| 12 | 821 | 15,457 | 1,664,968,789 | 3,676,892 |
+| 16 | 564 | 2,654 | 359,496,768 | 1,306,112 |
+
+Counts cover the same inputs as the twelve-operation run above. Each
+variant reproduced all three tools twice and ran the third kit.
+Sixteen uses 78.4% fewer instructions per rebuild than twelve.
+Word transfers can cost multiple bus cycles on real hardware.
+
+On zero-gravitas the Clang -O3 CPU emulators took 5.581 s for twelve
+and 1.196 s for sixteen (medians of three interleaved runs), a 4.67×
+speedup. Four took 21.758 s in one run. Each measurement includes
+launching three processes, loading the images and piping source and
+terminal output. It excludes assembly, RAM dumps and byte comparisons.
+Tests were running concurrently, so treat the times as illustrative.
+
+To repeat the two additional runs with a prepared console kit, choose
+fresh output directories for each verification.
+
+~~~powershell
+foreach ($n in 4,16) {
+    clang -std=c99 -O3 "-DOPS=$n" experiments/tw0/twelve.c -o "build/tw0/cpu$n.exe"
+    .venv/Scripts/python.exe experiments/tw0/twelve.py build/tw0/console "build/tw0/cpu$n" --ops $n --verify "build/tw0/cpu$n.exe"
+}
+~~~

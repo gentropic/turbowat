@@ -14,7 +14,7 @@ DATA = 0x10000
 TOOLS = DATA + 327680
 
 
-def assemble(source):
+def assemble(source, ops=OPS):
     labels = {}
     code = bytearray()
     refs = []
@@ -29,7 +29,7 @@ def assemble(source):
             labels[label] = len(code)
             continue
         try:
-            op = OPS.index(words[0])
+            op = ops.index(words[0])
             if len(words) != (2 if op in (8, 9) else 3):
                 raise ValueError('bad operand count')
             code.append(op*16 + REGS.index(words[1]))
@@ -37,7 +37,7 @@ def assemble(source):
                 width = 4 if op == 3 else 2
                 refs.append((len(code), width, words[2], line))
                 code.extend(bytes(width))
-            elif op < 8:
+            elif op not in (8, 9):
                 code.append(REGS.index(words[2]))
         except ValueError as exc:
             raise ValueError(f'line {line}: {exc}') from exc
@@ -101,13 +101,13 @@ def diagnostic(core):
     return code, ram
 
 
-def verify(cpu, core, kit, dest):
+def verify(cpu, core, kit, dest, count=12):
     def run(boot, text):
         with TemporaryDirectory() as tmp:
             src, dump = Path(tmp)/'boot.img', Path(tmp)/'after.img'
             src.write_bytes(boot)
             p = subprocess.run([cpu, src, dump], input=text, capture_output=True, timeout=120)
-            if p.returncode or b', 12 opcodes' not in p.stderr:
+            if p.returncode or f', {count} opcodes'.encode() not in p.stderr:
                 raise RuntimeError(p.stderr.decode())
             print(p.stderr.decode().strip())
             return p.stdout, dump.read_bytes()[DATA:]
@@ -152,15 +152,25 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('--verify', type=Path, metavar='CPU',
                         help='run diagnostics and two guest rebuilds with this emulator')
+    parser.add_argument('--ops', type=int, choices=(4, 12, 16), default=12)
     args = parser.parse_args()
-    core = assemble((HERE/'port12.asm').read_text())
+    source = (HERE/('port12.asm' if args.ops == 12 else 'port16.asm')).read_text()
+    ops = OPS
+    if args.ops == 4:
+        from four import lower
+        source = lower(source)
+    if args.ops == 16:
+        ops = OPS + 'load32 store32 pop push'.split()
+    core = assemble(source, ops)
     boot = image(args.kit, core)
     args.output.mkdir(parents=True, exist_ok=True)
-    (args.output/'core12.bin').write_bytes(core)
+    if args.ops == 4:
+        (args.output/'port4.asm').write_bytes(source.encode())
+    (args.output/f'core{args.ops}.bin').write_bytes(core)
     (args.output/'boot.img').write_bytes(boot)
     code, probe = diagnostic(core)
     (args.output/'diagnostic.tw0').write_bytes(code)
     (args.output/'diagnostic.img').write_bytes(probe)
     print(len(core), 'interpreter bytes,', len(boot), 'bytes of initialized RAM')
     if args.verify:
-        verify(args.verify.resolve(), core, args.kit, args.output/'verification')
+        verify(args.verify.resolve(), core, args.kit, args.output/'verification', args.ops)

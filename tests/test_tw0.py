@@ -190,14 +190,15 @@ def run_diagnostic_386(core, boot):
 
 @pytest.mark.backend
 @pytest.mark.binutils
-def test_twelve_operation_port(console_kit, tmp_path):
+@pytest.mark.parametrize('ops', [12, 16, 4])
+def test_tw0_cpu_port(console_kit, tmp_path, ops):
     cc = os.getenv('CC') or shutil.which('clang') or shutil.which('cc')
     if not cc:
-        pytest.skip('C99 compiler needed for the twelve-operation CPU')
+        pytest.skip('C99 compiler needed for the reference CPU')
     cpu = tmp_path/('twelve.exe' if os.name == 'nt' else 'twelve')
-    subprocess.run([cc, '-std=c99', '-O3', TW0/'twelve.c', '-o', cpu], check=True)
+    subprocess.run([cc, '-std=c99', '-O3', f'-DOPS={ops}', TW0/'twelve.c', '-o', cpu], check=True)
     out = tmp_path/'machine'
-    subprocess.run([sys.executable, TW0/'twelve.py', console_kit, out, '--verify', cpu],
+    subprocess.run([sys.executable, TW0/'twelve.py', console_kit, out, '--ops', str(ops), '--verify', cpu],
                    check=True, timeout=300)
     check_console_wasm(out/'verification/third')
     assert (out/'boot.img').read_bytes() == (out/'verification/rebuilt.img').read_bytes()
@@ -211,6 +212,9 @@ def test_twelve_operation_port(console_kit, tmp_path):
     for text in [b':run\n:quit\n', b'export fn run(n:i32) -> i32 { return n }\n:run -2147483648\n:quit\n']:
         assert subprocess.check_output([cpu, out/'boot.img'], input=text, timeout=10) == session(console_kit, text)
     bad = tmp_path/'bad.img'
-    bad.write_bytes(b'\xc0'+bytes(524287))
+    # The 16-op CPU has no unused high nibble. Give it an invalid register.
+    first = {4: b'\x20\x00', 12: b'\xc0', 16: b'\xc0\x10'}[ops]
+    bad.write_bytes(first.ljust(524288, b'\0'))
     rejected = subprocess.run([cpu, bad], capture_output=True, timeout=10)
-    assert rejected.returncode and b'undefined opcode' in rejected.stderr
+    error = b'invalid register' if ops == 16 else b'undefined opcode'
+    assert rejected.returncode and error in rejected.stderr

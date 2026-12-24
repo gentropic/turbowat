@@ -288,6 +288,8 @@ and bringing up a new machine. Keep canonical Wasm as the interchange format.
 
 - [x] [Port the TW0 workstation to a twelve-operation CPU](experiments/tw0/PORTING.md),
   compare the diagnostic with the 386 and reproduce all three guest tools twice.
+- [x] Compare [four and sixteen operations](experiments/tw0/PORTING.md#four-and-sixteen-operations)
+  on the same TW0 diagnostic, rebuilds and interactive program.
 
 - [x] [Measure TW0](experiments/tw0/README.md) as an alternative to direct
   interpretation. Reproduce the Wasm seed, generate the bridge and

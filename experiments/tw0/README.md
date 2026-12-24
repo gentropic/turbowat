@@ -1,7 +1,7 @@
 # TW0 · a hand-enterable bootstrap VM
 
 For a new architecture start with the [TW0 porting specification](PORTING.md)
-and its twelve-operation reference CPU.
+and its [four, twelve and sixteen-operation CPUs](PORTING.md#four-and-sixteen-operations).
 
 Can a machine smaller than 256 bytes execute a real TurboWAT compiler?
 On an emulated flat 32-bit 386, yes. The most useful result here is

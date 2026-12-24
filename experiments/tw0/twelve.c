@@ -14,7 +14,10 @@
 typedef uint32_t U;
 static unsigned char mem[512*1024];
 static U r[16], pc;
-static uint64_t counts[12];
+#ifndef OPS
+#define OPS 12
+#endif
+static uint64_t counts[16];
 
 static void fault(const char *message) {
     fprintf(stderr, "CPU at %08lx: %s\n", (unsigned long)pc, message);
@@ -36,9 +39,16 @@ static int run(void) {
     U eof = 0;
     for (;;) {
         U ins = fetch(), op = ins >> 4, d = ins & 15, s = 0;
-        if (op >= 12) fault("undefined opcode");
+#if OPS == 4
+        if (op != 0 && op != 1 && op != 5 && op != 11)
+#elif OPS == 12 || OPS == 16
+        if (op >= OPS)
+#else
+#error Unsupported CPU
+#endif
+            fault("undefined opcode");
         counts[op]++;
-        if (op < 8 && op != 3) {
+        if ((op < 8 && op != 3) || op >= 12) {
             s = fetch();
             if (s >= 16) fault("invalid register");
         }
@@ -61,19 +71,39 @@ static int run(void) {
             } else if (r[d] == UINT32_MAX-1) return (int)(r[s]&255);
             else fault("unmapped write");
             break;
+        case 5: r[d] -= r[s]; break;
+#if OPS != 4
         case 2: r[d] = r[s]; break;
         case 3: r[d] = immediate(4); break;
         case 4: r[d] += r[s]; break;
-        case 5: r[d] -= r[s]; break;
         case 6: r[d] &= r[s]; break;
         case 7: r[d] ^= r[s]; break;
         case 8: r[d] >>= 1; break;
         case 9: pc = r[d]; break;
-        case 10: case 11: {
+        case 10:
+#endif
+        case 11: {
             U target = immediate(2);
             if (op == 10 ? !r[d] : (r[d] >> 31)) pc = target;
             break;
         }
+#if OPS == 16
+        case 12: case 14: { /* LOAD32, post-increment load */
+            U a = r[s];
+            if (a > sizeof mem - 4) fault("unmapped word read");
+            if (op == 14) r[s] += 4;
+            r[d] = mem[a] | ((U)mem[a+1]<<8) | ((U)mem[a+2]<<16) | ((U)mem[a+3]<<24);
+            break;
+        }
+        case 13: case 15: { /* STORE32, pre-decrement store */
+            U value = r[s];
+            if (op == 15) r[d] -= 4;
+            U a = r[d];
+            if (a > sizeof mem - 4) fault("unmapped word write");
+            for (unsigned i = 0; i < 4; ++i) mem[a+i] = (unsigned char)(value >> (8*i));
+            break;
+        }
+#endif
         }
     }
 }
@@ -99,7 +129,7 @@ int main(int argc, char **argv) {
     }
     uint64_t total = 0;
     unsigned used = 0;
-    for (int i = 0; i < 12; ++i) {
+    for (int i = 0; i < 16; ++i) {
         total += counts[i];
         used += counts[i] != 0;
     }
