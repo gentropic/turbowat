@@ -257,7 +257,8 @@ function checkCall(from,expected,to,label) {
 
 function checkUnits(specs) {
     const graph = new Map();
-    for (const [name,spec] of Object.entries(specs)) graph.set(name,checkUnit(name,spec));
+    const entries = specs instanceof Map ? specs : Object.entries(specs);
+    for (const [name,spec] of entries) graph.set(name,checkUnit(name,spec));
     for (const [name,from] of graph)
         for (const sig of from.imports)
             checkCall(from,sig,graph.get(sig.unit),name+' -> '+sig.unit+'.'+sig.fn);

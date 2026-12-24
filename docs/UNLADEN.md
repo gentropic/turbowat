@@ -21,7 +21,7 @@ on a fixed table requires separate evidence.
 | 32,768 elements and explicit initialization | 40,000 elements on all three engines with a constant-size zeroing loop | Counts are interned with the element type. Frame offsets are signed i32. |
 | 65,535 bytes of Wasm | Node and DOS agree on a unit above 64 KiB. DOS patches and copies the body with 32-bit positions. | Signed stream positions, host storage and execution engine limits |
 | 64 KiB x86-64 image | Wider entry offsets, expanding workspace and relocated ELF data. A call beyond 200 KiB executes in Unicorn. | Signed offsets, resident tool memory and the byte filter I/O convention |
-| Fixed symbol pool, 31-byte identifiers and 127-byte import names | Source spans, chunked prefix writing and variable-length linker names | Input must support rereads. The filename adapter still uses DOS 8.3. |
+| Fixed symbol pool, 31-byte identifiers and 127-byte import names | Source spans, chunked prefix writing and variable-length linker names | Input must support rereads. The near linker retains DOS 8.3. System V accepts explicit local aliases. |
 | 24 local slots, 8 parameters, 24 type names and 12 literal levels | Word-sized descriptors, 100 parameters, 256 locals, 100-field records and 64-level literals tested | Target stack size and scalar flattening |
 | 31 pending operators or blocks, 32 native levels and 64 operands | Paged stacks and full-width indices, 100 levels and 100 arguments tested | Engine validation and machine stack |
 | N × W locals for N array elements of width W | Three temporary locals per memory-backed binding and 4 × N × W bytes of memory. Nested arrays and array fields work. | Unframed records without arrays and direct aggregate call signatures still flatten. |
@@ -52,7 +52,7 @@ the feature being built. A milestone can advance several rows.
 | Methods and ergonomics | Preserve static resolution, ordinary function fallback, single evaluation and ordered arguments. Extend receiver syntax to more expressions while retaining composition. |
 | Scalar language | Test division, remainder, shifts, signedness, overflow, short-circuit effects, conversions and literal boundaries on each backend. Specify the traps before optimizing. |
 | Type and library profiles | Track strings, generic code, floating point, SIMD, numerical arrays and wider integers in the [language draft](language/TurboWAT-0.8.md). Verify portable lowering or a precise unsupported-profile result. |
-| Table storage | Address [quadratic name lookup](design/REVIEW.md#data-structures-scaling-and-memory) first. Reduce disk seeks and scratch space for wide units. Compare compact column pages, more cache on larger hosts, and sorted lookups. Keep the full DOS scale comparison. |
+| Table storage | Keep measuring [indexed local and field lookup](design/STORAGE.md#indexed-names). Profile array interning and import duplication next. Reduce disk seeks and scratch space for wide units. Compare compact column pages, more cache on larger hosts, and sorted lookups. Keep the full DOS scale comparison. |
 | Input and output | Extend large spool coverage to disk exhaustion, short I/O, partial output recovery and the next LEB width transition. |
 | Decoder coverage | Accept required Wasm sections and instructions consistently across standalone and linked builds. Keep unsupported inputs explicit. |
 | Project and library scale | Cross DOS and Linux symbol directory and dependency record ceilings. Replace host naming restrictions with reversible mappings. Test dependency ordering, cycles and stale tool profiles. |

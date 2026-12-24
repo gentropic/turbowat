@@ -13,18 +13,30 @@ function checkedInputs() {
     if (names.at(-1)==='') names.pop();
     const paths = names.map(line=>line.replace(/^=/,''));
     const typed = x64 || process.argv.includes('--typed');
-    if (!paths.every(name=>/^[A-Z0-9_]{1,8}$/.test(name))) {
+    // Only the near linker consumes DOS filenames. An x64 line can
+    // explicitly bind a logical import name to a local artifact stem.
+    const entries = paths.map(line=>{
+        if (!x64) return /^[A-Z0-9_]{1,8}$/.test(line) ? [line] : null;
+        // Quoted names follow the source import grammar. Only the stem
+        // ever reaches the filesystem, including on Windows.
+        const match = /^(?:"([\x20-\x21\x23-\x5b\x5d-\x7e]+)"=|([A-Za-z0-9_]+)=)?([A-Za-z0-9_]+)$/.exec(line);
+        if (!match) return null;
+        const [,quoted,alias,stem] = match;
+        if (process.platform==='win32' && /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(stem)) return null;
+        return [quoted || alias || stem,stem];
+    });
+    if (!entries.length || entries.includes(null)) {
         if (typed) throw Error('Invalid typed unit plan');
         return;
     }
     if (!typed && !paths.some(name=>fs.existsSync(name+'.WAS.twi'))) return;
     const specs = Object.create(null);
-    for (const name of paths) {
+    for (const [name,stem=name] of entries) {
         if (specs[name]) throw Error('Duplicate unit '+name);
-        const file = name+'.WAS';
+        const file = stem+'.WAS';
         specs[name] = {wasm:fs.readFileSync(file),interface:JSON.parse(fs.readFileSync(file+'.twi','utf8'))};
     }
-    const checked = require('../compiler/interface').checkUnits(specs);
+    const checked = require('../compiler/interface').checkUnits(new Map(entries.map(([name])=>[name,specs[name]])));
     if (x64) return require('./area64')(checked,specs,fs.readFileSync(process.argv[2]));
     if (Array.from(checked.values()).some(unit=>unit.frameBytes)) {
         for (const name of paths) {

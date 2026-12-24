@@ -272,6 +272,15 @@ a cross-memory bridge.
 
 ## Native area32 linking
 
+For System V x86-64, each line of the input plan names a unit.
+`MainProgram` loads MainProgram.WAS and MainProgram.WAS.twi.
+`LongUnitName=LIB` and `"vendor/math.v1"=LIB` both select LIB.WAS
+and its sidecar, which must identify the requested logical unit.
+Use quotes around printable ASCII import names containing punctuation.
+Only local stems made of letters, digits or underscores reach file I/O.
+The last unit supplies run, even when names look numeric. The near
+bootstrap retains its DOS filename grammar and raw streaming path.
+
 The [provider](../../examples/abi/parts.tw) returns two integers. The
 [caller](../../examples/abi/combine.tw) keeps an array live so the result
 starts at byte 65,532. For input 40 the two words sum to 42. Build with

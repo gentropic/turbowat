@@ -41,6 +41,18 @@ function validateOutput(wasm) {
     const {wide,start,end} = limits(wasm);
     if (!wide || !WebAssembly.validate(Buffer.concat([
         wasm.subarray(0,start),Buffer.of(5,4,1,5,0,0),wasm.subarray(end)
-    ]))) throw Error('Invalid Wasm');
+    ]))) {
+        // Ask the engine for its reason only on failure. Never publish
+        // unvalidated bytes, including on a target capability mismatch.
+        try { new WebAssembly.Module(wasm); }
+        catch (cause) {
+            const counts = /param count of (\d+) exceeds internal limit of (\d+)/.exec(cause.message);
+            if (counts) throw Object.assign(Error('Wasm host rejected signature: '+cause.message,{cause}),{
+                code:'TW_HOST_SIGNATURE',physical:Number(counts[1]),limit:Number(counts[2])
+            });
+            throw Error('Invalid Wasm: '+cause.message,{cause});
+        }
+        throw Error('Invalid Wasm');
+    }
 }
 module.exports = {nativeMemory,limits,validateOutput};

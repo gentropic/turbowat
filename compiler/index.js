@@ -26,7 +26,7 @@ function filter(tool,input,option,capacity=65536) {
         bytes.writeUInt32LE(min,16);
         bytes.writeUInt32LE(max,20);
     } else if (option) {
-        if (!['-Oz','-O2'].includes(option)) throw Error('Unknown optimization');
+        if (!['-O0','-Os','-Oz','-O2'].includes(option)) throw Error('Unknown optimization');
         bytes.writeUInt32LE(0x4f540000,12);
         bytes[36] = option.length;
         bytes.write(option,37);

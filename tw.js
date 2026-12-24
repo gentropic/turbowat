@@ -62,7 +62,7 @@ function main([command,file,...args]) {
         console.log(new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run(n));
         return;
     }
-    throw Error('Usage: node tw.js build [dir] | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-Oz|-O2]');
+    throw Error('Usage: node tw.js build [dir] | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-O0|-Os|-Oz|-O2]');
 }
 
 try { main(process.argv.slice(2)); }

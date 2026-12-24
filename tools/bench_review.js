@@ -59,7 +59,7 @@ for (const n of [999,1000,1001]) {
         try {
             signatures.push({n,mode,bytes:compile(Buffer.from(text),modules).length});
         } catch (err) {
-            if (err.message!=='Invalid Wasm') throw err;
+            if (err.code!=='TW_HOST_SIGNATURE') throw err;
             signatures.push({n,mode,error:err.message});
         }
     }

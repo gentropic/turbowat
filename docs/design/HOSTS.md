@@ -11,6 +11,22 @@ Track three claims separately.
 | Rebuild from a native kit | Rebuild the frontend, emitters, linker, adapters, packagers and driver from maintained sources twice. Compare the two generations. Record every binary input. |
 | Recover from the small seed | Start with the declared seed and a documented way to execute it. Reconstruct the kit without a hidden host tool, cached compiler, generated gate or network access. Rehearse the DOS path separately. |
 
+## Signature policy
+
+Word 1232 in the initial shared workspace carries the target's preferred
+maximum direct parameter count. Zero selects the portable default of
+1,000. The Node compile adapter accepts `{directLimit}` as its sixth
+argument. SHAPE includes the trailing frame base in the comparison.
+Only automatic private calls may switch to area32, and only if the
+tuple fits the frame. The hint never rejects source or overrides an
+explicit ABI. It does not change what the validating engine accepts.
+
+On failure the adapter requests the engine's compile diagnostic. A
+recognized V8 parameter rejection becomes `TW_HOST_SIGNATURE` with
+logical and physical counts and the first matching function. Other
+failures retain the engine reason. No unvalidated output is published.
+An independent validator is still needed for targets beyond V8.
+
 ## Baseline at 6562e4d
 
 Run `uv run --locked python tools/bench_hosts.py` with the

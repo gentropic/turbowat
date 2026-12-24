@@ -259,15 +259,23 @@ export fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32 {
     return put(11)
 }
 
+// Direct calls add a hidden frame base. A zero host hint selects the
+// portable bootstrap policy. Explicit conventions bypass the heuristic.
+fn directLimit() -> i32 {
+    let n = load32(1232)
+    if !n { n = 1000 }
+    return n
+}
+
 // One-call-site size estimate from docs/design/ABI-BENCH.md. Count
-// words before multiplying by costs. Beyond the measured Node signature
+// words before multiplying by costs. Beyond the target signature
 // range prefer an area whenever the tuple fits, even for scalar lists.
 fn preferArea(words:i32,groups:i32,scalars:i32,result:i32) -> i32 {
     const capacity = load32(8)>>2
     const out = layoutBytes(result)>>2
     let area = 0
     if words<=capacity-scalars-out {
-        if words+scalars>=1000 { area = 1 }
+        if words+scalars>=directLimit() { area = 1 }
         else {
             // Budget one live original per aggregate as well as the
             // snapshot. Deeper call chains still need runtime guards.

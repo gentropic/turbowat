@@ -53,7 +53,7 @@ function prepare(modules,shape,area,separate) {
         if (separate && !area && type!=='Point' && e.status===26)
             return {row:{...row,error:'diagnostic 26'},sources};
         // Preserve the failed case for the independent DOS compiler.
-        if (area || type!=='[100]Polygon' || e.message!=='Invalid Wasm') throw e;
+        if (area || type!=='[100]Polygon' || e.code!=='TW_HOST_SIGNATURE') throw e;
         return {row:{...row,error:e.message},sources};
     }
     row.wasmBytes = Object.values(binaries).map(b=>b.length);

@@ -15,12 +15,12 @@ column and a function ID in another.
 
 | Columns | Contents |
 | --- | --- |
-| 0â€“16 | Local source span, type, array base, immutability |
-| 20â€“52 | Function source span, arity, export flag, two import spans, signature index. Definitions reuse columns 36 and 40 for result type and area flag. |
-| 56â€“72 | Record, field or parameter span, count or type, size, offset or default, and flags |
-| 76â€“92 | Operator, remaining arguments, control pairs (84), local left link (88), dimension or literal stack |
-| 96â€“108 | Array element and count pairs (96), local right link (100), parenthesis pairs reused for signature arity at finalization, call ID |
-| 112â€“116 | Previous record or function in a lookup chain. Method suffixes use 112 above the current type rows. |
+| 0–16 | Local source span, type, array base, immutability |
+| 20–52 | Function source span, arity, export flag, two import spans, signature index. Definitions reuse columns 36 and 40 for result type and area flag. |
+| 56–72 | Record, field or parameter span, count or type, size, offset or default, and flags |
+| 76–92 | Operator, remaining arguments, control pairs (84), local left link (88), dimension or literal stack |
+| 96–108 | Array element and count pairs (96), local right link (100), parenthesis pairs reused for signature arity at finalization, call ID |
+| 112–116 | Previous record or function in a lookup chain. Method suffixes use 112 above the current type rows. |
 | 120 | Exclusive end of each function's source parameter list |
 | 124 | Shape row per source parameter across the unit |
 
@@ -63,7 +63,7 @@ exclusive creation. A failed allocation or I/O operation fails the build.
 
 Offsets must fit signed 32-bit file positions. With this layout the
 body stream can occupy up to 1 GiB and stored row indices must be below
-2Â²Â³. Disk space can run out much earlier. Compact column storage and
+2²³. Disk space can run out much earlier. Compact column storage and
 fewer seeks would help on real floppy hardware. The DOS compiler can
 emit Wasm for programs larger than an 8086 can execute. A near native
 image and its stack still need to fit their respective segments.

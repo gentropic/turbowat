@@ -863,6 +863,30 @@ def compare_area(tools,tmp_path,sources,cases):
         assert b''.join(memory[i+8:i+stride] for i in range(0,size,stride))==ref[8:]
 
 
+def test_native_area_logical_names(tools,tmp_path):
+    name = 'LongUnitName'
+    for unit,stem,src in [
+        (name,'LIB','export fn bump(n:i32)->i32 { return n+2 }'),
+        ('MainProgram','MainProgram','import "LongUnitName" "bump" fn bump(n:i32)->i32 '+
+         'export fn run(n:i32)->i32 { return bump(n) }')
+    ]:
+        path = tmp_path/(stem+'.tw')
+        path.write_text(src,encoding='ascii')
+        subprocess.run(['node',ROOT/'tw.js','compile',path,'-o',tmp_path/(stem+'.WAS'),
+                        '--unit',unit],check=True)
+    def link(plan):
+        return subprocess.run(['node',ROOT/'tools/link.js',tools[0]/'x86_64.wasm','--x86-64'],
+                              cwd=tmp_path,input=plan,capture_output=True)
+    good = link(b'LongUnitName=LIB\r\nMainProgram\r\n')
+    assert good.returncode==0,good.stderr
+    quoted = link(b'"LongUnitName"=LIB\nMainProgram\n')
+    assert quoted.returncode==0 and quoted.stdout==good.stdout
+    assert run64(good.stdout,40,bytes(2*len(ZERO)+4096),limit=10000)[0]==42
+    for bad in [b'../LIB',b'LongUnitName=../LIB',b'LongUnitName=LIB=EXTRA',b'LongUnitName=']:
+        result = link(bad+b'\nMainProgram\n')
+        assert result.returncode and not result.stdout and b'Invalid typed unit plan' in result.stderr
+
+
 def test_native_area_fixed_memory(tools,tmp_path):
     compare_area(tools,tmp_path,{'LIB':"""
         frames area32

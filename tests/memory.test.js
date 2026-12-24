@@ -763,3 +763,28 @@ test('qualified exports link by their complete names',()=>{
     const b = unit('b',decl+'export fn Point.read(p:Point)->i32 { return p.x }');
     assert.equal(link({a,b}).a.run(42),42);
 });
+
+test('direct target hint prices hidden frames and leaves explicit calls alone',()=>{
+    const text = 'frames auto fn plus(a:i32,b:i32)->i32 { return a+b }'+program('return plus(n,2)');
+    const target = (limit,src=text)=>compile(Buffer.from(src),modules,1,undefined,undefined,{directLimit:limit});
+    assert.deepEqual(target(2),wasm(text.replace('fn plus','fn area32 plus')));
+    assert.deepEqual(target(3),wasm(text));
+    assert.deepEqual(target(2,text.replace('fn plus','fn direct32 plus')),wasm(text));
+    assert.throws(()=>target(-1),/parameter budget/);
+});
+
+test('Node signature rejection includes logical and physical counts',()=>{
+    const params = Array.from({length:1000},(_,i)=>'p'+i+':i32').join(',');
+    const src = 'fn wide('+params+')->i32 { return p0 }'+program('return n');
+    wasm(src);
+    assert.throws(()=>wasm('frames '+src),{code:'TW_HOST_SIGNATURE',fn:'wide',logical:1000,
+        physical:1001,limit:1000,hiddenFrame:true,form:'direct32'});
+    wasm('frames auto '+src);
+});
+
+test('explicit 8086 optimization modes agree with the backend option parser',()=>{
+    const tool = backend('i8086',modules), code = wasm(program('return n+2'));
+    assert.deepEqual(filter(tool,code,'-O0'),filter(tool,code));
+    assert.ok(filter(tool,code,'-Os').length);
+    assert.throws(()=>filter(tool,code,'-O9'),/Unknown optimization/);
+});

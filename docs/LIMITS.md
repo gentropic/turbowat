@@ -8,17 +8,17 @@ with `git show 19c4baa:docs/LIMITS.md`.
 
 | Resource | Current boundary | What consumes it |
 | --- | --- | --- |
-| Parameters and live values | Growable descriptors and Wasm indices | [Record and array arguments](design/TYPES.md#record-parameters) default to one i32 per leaf. Generated area32 calls use two offsets and a status word. Result lists use checked aggregate storage with no fixed arity. Argument labels follow declaration order. Defaults accept i32 literals. View parameters remain open. The engine can reject oversized signatures or bodies. [Node signature probes](design/REVIEW.md#limits-and-error-quality) include hidden frame parameters. |
+| Parameters and live values | Growable descriptors and Wasm indices | [Record and array arguments](design/TYPES.md#record-parameters) default to one i32 per leaf. Generated area32 calls use two offsets and a status word. Result lists use checked aggregate storage with no fixed arity. Argument labels follow declaration order. Defaults accept i32 literals. View parameters remain open. The engine can reject oversized signatures or bodies. Automatic private calls use the [target hint](design/HOSTS.md#signature-policy). [Node signature probes](design/REVIEW.md#limits-and-error-quality) include hidden frame parameters. |
 | [Method calls](design/TYPES.md#associated-functions-and-receivers) | Paged call and path descriptors | Receivers start with a binding, a field or indexed path, or a named call. Bind arbitrary expressions and returned fields to locals first. |
 | Types, fields and literal depth | [Paged records](design/STORAGE.md) | Record widths and array byte sizes use checked signed i32 arithmetic. |
-| Names | Source file offsets and Wasm section sizes | Imported module and field strings retain the printable ASCII grammar. The shared native plan parser currently imposes one to eight uppercase ASCII letters, digits or underscores even on x86-64. Separate logical names from DOS filenames. |
+| Names | Source file offsets and Wasm section sizes | Imported module and field strings retain the printable ASCII grammar. Only the near linker needs one to eight uppercase letters, digits or underscores. [System V plans](design/ABI.md#native-area32-linking) can map logical names to separate file stems. |
 | Expression and statement depth | One record per active level plus one per active area call | Generated Wasm is also subject to engine validation. |
 | Functions, imports and exports | Full indices and variable-length section counts | Each function needs a signature, code and metadata. The standalone emitters still require the supported import-free profile and a final run export. |
 | Generated interfaces | [Node-hosted direct32](design/ABI.md#generated-direct32-interfaces) | Validation holds the typed graph in host memory. Raw near links lack nominal type checks. [Native area32 links](design/ABI.md#native-area32-linking) need a host assembler. The near target requires two fixed pages per unit. System V x86-64 reserves each maximum. DOS-side verification, executable packaging and Memory64 interfaces remain open. |
 | Native generation | Workspace, signed offsets, target instructions and stack | The 8086 code and stack segments are each at most 64 KiB. x86-64 frame offsets and allocation immediates must fit signed 32 bits. Runtime stack space is independent. |
 | Generated Wasm per unit | Signed i32 offsets including 32 header bytes | The Node body buffer expands on demand. DOS patches the body on disk with 32-bit seeks. |
 | Application linear memory | [Target dependent](design/MEMORY.md) | wasm32 supports 0–65,536 pages. Memory64 declarations use signed i32 page counts. Growth depends on the host. |
-| DOS compiler | 22,352-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
+| DOS compiler | 23,152-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
 
 See the [binding parser](../compiler/frontend/statements.tw),
 [driver](../compiler/host.js) and [native emitters](../compiler/backend).

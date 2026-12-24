@@ -106,9 +106,27 @@ function recordStore() {
     };
 }
 
-function compile(input, modules, block=64, layout, onComplete) {
+function explainSignature(err,get,input,base,count,importCount,frames) {
+    for (let i=0;i<count;i++) {
+        if (get(i,28)!==err.physical) continue;
+        const start = get(i,20)-base;
+        const name = input.toString('ascii',start,start+get(i,24));
+        const logical = get(i,120)-(i ? get(i-1,120) : 0);
+        const hidden = frames && i>=importCount && !get(i,32);
+        Object.assign(err,{logical,fn:name,form:'direct32',hiddenFrame:!!hidden});
+        err.message = name+' (direct32): '+logical+' logical parameters, '+err.physical+
+            ' physical'+(hidden?' including the frame base':'')+
+            ', Node limit '+err.limit+'. '+err.message;
+        break;
+    }
+}
+
+function compile(input, modules, block=64, layout, onComplete, {directLimit=0}={}) {
     const sourceBase = 2896;
     if (!Number.isInteger(block) || block<1) throw Error('Invalid block');
+    if (input.length>0x7ffffffe-sourceBase) throw Error('Source exceeds signed compiler offsets');
+    if (!Number.isInteger(directLimit) || directLimit<0 || directLimit>0x7fffffff)
+        throw Error('Invalid target direct parameter budget');
     const ranges = Object.values(modules).map(limits);
     const initial = Math.max(...ranges.map(r=>r.min));
     const maximum = Math.min(...ranges.map(r=>r.max));
@@ -156,13 +174,20 @@ function compile(input, modules, block=64, layout, onComplete) {
     bytes.writeUInt32LE(sourceBase,0);
     bytes.writeUInt32LE(32,4);
     bytes.writeUInt32LE(0x7fffffff-32,8);
+    bytes.writeUInt32LE(directLimit,1232);
     bytes.writeUInt32LE(block,1296);
     let n = imports.MODULE.run(input.length);
     if (n<0) throw Object.assign(Error('Compiler error '+(-n)+' at byte '+bytes.readUInt32LE(24)),{status:-n});
     const tail = n-used-prefix.reduce((sum,b)=>sum+b.length,0);
     if (pos!==input.length || tail<0 || tail>1280) throw Error('Invalid output');
     const result = Buffer.concat([...prefix,bytes.subarray(32,32+tail),body.subarray(0,used)]);
-    validateOutput(result);
+    try { validateOutput(result); }
+    catch (err) {
+        if (err.code==='TW_HOST_SIGNATURE')
+            explainSignature(err,imports.STREAM.get,input,sourceBase,bytes.readUInt32LE(924),
+                bytes.readUInt32LE(1280),bytes.readUInt32LE(28));
+        throw err;
+    }
     if (layout) layout.rawOrigin = bytes.readUInt32LE(28);
     if (onComplete) onComplete(result,imports.STREAM.get,sourceBase,bytes.readUInt32LE(28));
     return result;
