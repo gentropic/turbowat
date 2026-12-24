@@ -4,11 +4,18 @@ memory 2 65536
 export fn host(id:i32,a:i32,b:i32,c:i32) -> i32 { return -1 }
 
 // 560 and 704 stat buffers, 848..863 decimal scratch, 864 arena cursor.
-// 868 tool, 872 output, 876 cache, 880 image key, 884 first unit.
+// 868 tool, 872 output, 876 cache, 880 image key, 884 first unit,
+// 892 kit mode, 896 optional bundle tag.
 fn init() -> i32 {
     // --make
     store32(128,0x616d2d2d)
     store32(132,0x656b)
+    // --kit, TW, MK, END LF
+    store32(144,0x696b2d2d)
+    store32(148,0x74)
+    store32(152,0x5754)
+    store32(160,0x4b4d)
+    store32(168,0x0a444e45)
     // --cache
     store32(208,0x61632d2d)
     store32(212,0x656863)
@@ -179,14 +186,60 @@ fn nextId() -> i32 {
     return p
 }
 
+fn readFile(path:i32) -> i32 {
+    const start = alloc(0)
+    const left = 0x7fff0000-start
+    let cap = 65536
+    let n = -2
+    let z = 0
+    while n==-2 {
+        if cap>left { cap = left }
+        n = host(1,path,alloc(cap),cap)
+        store32(864,start)
+        if (n==-2) & (cap==left) { z = error(71,376) }
+        if cap>left-cap { cap = left }
+        else { cap = cap*2 }
+    }
+    z = alloc(check(n))
+    return start
+}
+
+// Trusted kit manifests contain NAME=source rows. A leading TW or MK
+// line selects the driver. Normalize LF and CRLF before parsing argv.
+fn manifest(path:i32) -> i32 {
+    let start = readFile(path)
+    const end = alloc(0)
+    let p = start
+    let z = 0
+    while p<end {
+        const c = load8(p)
+        if !c { z = error(64,344) }
+        if c==10 {
+            if (p>start) & (load8(p-1)==13) { store8(p-1,0) }
+            store8(p,0)
+        }
+        p = p+1
+    }
+    if (end>start) & load8(end-1) { store8(alloc(1),0) }
+    if start==end { z = error(64,344) }
+    if equal(start,152) | equal(start,160) {
+        store32(896,start)
+        start = start+3
+    }
+    return start
+}
+
 // Each unit has next, name, source, four cache paths and receipt.
 fn parse(end:i32) -> i32 {
     const tool = 4096
     let p = tool+length(tool)+1
     if equal(p,128) { p = p+7 }
+    const kit = equal(p,144)
+    store32(892,kit)
+    if kit { p = p+6 }
     let cache = 0
     let z = 0
-    if equal(p,208) {
+    if !kit & equal(p,208) {
         cache = p+8
         if (host(4,cache,560,0)!=0) | !(load32(560)&16) { z = error(64,344) }
         p = cache+length(cache)+1
@@ -199,10 +252,16 @@ fn parse(end:i32) -> i32 {
     store32(872,out)
     if !validPath(out) | !validPath(tool) | sameFile(out,tool) { z = error(64,344) }
     p = p+length(p)+1
+    if kit {
+        if (p>=end) | (p+length(p)+1!=end) | sameFile(p,out) { z = error(64,344) }
+        p = manifest(p)
+        end = alloc(0)
+    }
     let tail = 884
     let count = 0
     let id = 862
     store8(id,48)
+    while kit & (p<end) & !load8(p) { p = p+1 }
     while p<end {
         const name = p
         while (load8(p)!=0) & (load8(p)!=61) {
@@ -227,6 +286,7 @@ fn parse(end:i32) -> i32 {
             }
         }
         p = src+length(src)+1
+        while kit & (p<end) & !load8(p) { p = p+1 }
         count = count+1
     }
     if !count { z = error(64,344) }
@@ -242,20 +302,7 @@ fn job(mode:i32,start:i32,dst:i32) -> i32 {
     return check(host(5,alloc(n),n,0))
 }
 fn fileJob(mode:i32,path:i32) -> i32 {
-    const start = alloc(0)
-    const left = 0x7fff0000-start
-    let cap = 65536
-    let n = -2
-    let z = 0
-    while n==-2 {
-        if cap>left { cap = left }
-        n = host(1,path,alloc(cap),cap)
-        store32(864,start)
-        if (n==-2) & (cap==left) { z = error(71,376) }
-        if cap>left-cap { cap = left }
-        else { cap = cap*2 }
-    }
-    z = alloc(check(n))
+    const start = readFile(path)
     return job(mode,start,start)
 }
 fn publish(path:i32,p:i32,n:i32) -> i32 { return check(host(2,path,p,n)) }
@@ -270,6 +317,12 @@ fn build() -> i32 {
     const start = alloc(0)
     const cached = load32(876)
     let z = 0
+    const kit = load32(892)
+    const tag = load32(896)
+    if tag {
+        z = append(tag,2)
+        store8(alloc(1),10)
+    }
     if cached { store8(alloc(1),1) }
     let r = load32(884)
     while r {
@@ -278,11 +331,16 @@ fn build() -> i32 {
         if cached {
             z = field(load32(r+12))
             z = field(load32(r+20))
-        } else { z = fileJob(0,load32(r+8)) }
+        } else { z = fileJob(0-kit,load32(r+8)) }
         r = load32(r)
     }
-    store8(alloc(1),10)
-    z = job(0x6b6e696c,start,start)
+    if kit {
+        z = append(168,4)
+        z = job(1,start,start)
+    } else {
+        store8(alloc(1),10)
+        z = job(0x6b6e696c,start,start)
+    }
     z = publish(load32(872),start,alloc(0)-start)
     store32(864,start)
     return z

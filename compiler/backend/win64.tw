@@ -150,6 +150,10 @@ fn LlinkedJob() -> i32 { return 1556 }
 fn Lcollect() -> i32 { return 1560 }
 fn LcollectLink() -> i32 { return 1564 }
 fn Lcollected() -> i32 { return 1568 }
+fn LplainRun() -> i32 { return 1576 }
+fn LkitRun() -> i32 { return 1580 }
+fn LunitJob() -> i32 { return 1584 }
+fn LappJob() -> i32 { return 1588 }
 fn LinitFrontend() -> i32 { return 1572 }
 fn Lreport() -> i32 { return 1428 }
 
@@ -696,12 +700,31 @@ fn runGraphCode() -> i32 {
     z = op(0x41ff7608) // push qword ptr [r14+8]
     z = operand(0x41,0x407e83) // cmp dword ptr [r14+64],0
     z = short(0x75,LinvokeLink()) // jne invokeLink
+    if make() {
+        z = operand(0x41,0x447e83) // cmp dword ptr [r14+68],0
+        z = short(0x74,LunitJob())
+        z = jump(0xe8,LplainRun()) // Kit modules omit the application interface.
+        z = op(0x5dc3)
+        z = mark(LunitJob())
+    }
     z = jump(0xe8,Lcompiler_run()) // call compiler_run
     z = op(0x5d) // pop rbp
     z = op(0xc3) // ret
     z = mark(LinvokeLink())
     z = op(0x448b56fc) // mov r10d,[rsi-4]
     z = op(0x4183c202) // add r10d,2
+    if make() {
+        z = op(0x83be) // cmp dword ptr [rsi+1080],1
+        z = word(1080)
+        z = octet(1)
+        z = short(0x75,LappJob())
+        z = op(0xc786) // Enter KIT with the normal compiler link selector.
+        z = word(1080)
+        z = word(0x6b6e696c)
+        z = jump(0xe8,LkitRun())
+        z = op(0x5dc3)
+        z = mark(LappJob())
+    }
     z = jump(0xe8,Llink_run()) // call link_run
     z = op(0x5d) // pop rbp
     z = op(0xc3) // ret
@@ -1127,7 +1150,9 @@ fn readHookCode() -> i32 {
     return 0
 }
 
-// One outstanding job. Offset 900 selects frontend (private heap) or linker (virtual reservation).
+// One outstanding job. Offset 900 selects plain Wasm (-1), application
+// unit (0), compiler link (1) or a four-byte application command.
+// Frontends have a private heap and linkers get a virtual reservation.
 fn workerCode() -> i32 {
     let z = 0
     z = mark(Lworker())
@@ -1137,7 +1162,7 @@ fn workerCode() -> i32 {
     z = op(0x49893e) // mov [r14],rdi
     z = op(0x4489e3) // mov ebx,r12d
     z = op(0x85c0) // test eax,eax
-    z = jump(0x0f85,LlinkSpace()) // jnz linkSpace
+    z = jump(0x0f8f,LlinkSpace()) // positive modes are linker jobs
     z = op(0x31c9) // xor ecx,ecx
     z = op(0x31d2) // xor edx,edx
     z = op(0x4531c0) // xor r8d,r8d
@@ -1151,6 +1176,8 @@ fn workerCode() -> i32 {
     z = api(14) // HeapAlloc
     z = op(0x4885c0) // test rax,rax
     z = jump(0x0f84,Loom()) // jz oom
+    z = operand(0x418b96,900) // mov edx,[r14+900]
+    z = op(0x895044) // mov [rax+68],edx
     z = operand(0x498986,0x360) // mov [r14+864],rax
     z = op(0x4989c6) // mov r14,rax
     z = op(0x49895e20) // mov [r14+32],rbx
@@ -1175,7 +1202,7 @@ fn workerCode() -> i32 {
     z = jump(0xe9,LhostReturn()) // jmp hostReturn
     z = mark(Lcollect())
     z = operand(0x4183be84,0x3) // cmp dword ptr [r14+900],0
-    z = short(0x75,LcollectLink()) // jne collectLink
+    z = short(0x7f,LcollectLink()) // jg collectLink
     z = operand(0x498b9e,0x360) // mov rbx,[r14+864]
     z = operand(0x488bb3,0xe0) // mov rsi,[rbx+224]
     z = operand(0x488b8b,0xf0) // mov rcx,[rbx+240]
@@ -1218,6 +1245,10 @@ fn driver() -> i32 {
         z = jump(0xe9,Lstart())
         z = jump(0xe9,LreadHook())
         z = jump(0xe9,LhostHook())
+        z = mark(LplainRun())
+        z = operand(0xe9,0)
+        z = mark(LkitRun())
+        z = operand(0xe9,0)
     }
     z = mark(Lstart())
     z = op(0x4883ec58) // sub rsp, 88

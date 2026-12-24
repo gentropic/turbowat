@@ -446,8 +446,25 @@ code and derives the reservation size from the last unit's base and
 maximum pages. PACK writes a separate PE image before the adapter
 compacts it. The [native tests](../../tests/test_compiler64.py) compare
 the result with the Node link path and repeat the Linux application
-cache scenarios with an empty PATH. The Linux private stdin commands
-and `--kit` recovery mode remain Linux-specific.
+cache scenarios with an empty PATH. The private stdin commands remain
+Linux-specific.
+
+### Native Windows kit rebuilds
+
+For [kit builds](../DEVELOPMENT.md#rebuild-the-windows-kit) the driver
+has two more entry slots at offsets 39 and 44 from the start of code.
+Worker mode -1 calls FRONT directly for plain Wasm. Mode 0 still calls
+MODULE to append the private application interface. Mode 1 calls KIT
+with the completed bundle. Other positive modes go to the application
+linker and planner. The coordinator assembles the bundle in memory and
+publishes only the final executable.
+
+KIT is the same compiler linker used by `twc.exe`. Its HOST import
+binds to WIN, the Windows driver emitter. The application linker keeps
+its HOST binding to the APP and PACK adapter. Both linkers reuse EMIT.
+No installed compiler executable or intermediate Wasm files are needed.
+As with other self-rebuilds, the installed builder emits the current
+generation's driver. Rebuild again to exercise changes to that emitter.
 
 ## Native TWMAKE on Linux x86-64
 

@@ -1,3 +1,4 @@
+TW
 STREAM=compiler/frontend/stream.tw
 LEX=compiler/frontend/lexer.tw
 SHAPE=compiler/frontend/shapes.tw

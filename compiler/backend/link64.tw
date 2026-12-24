@@ -1,5 +1,5 @@
 // Trusted compiler graph only. The emitter and linker share a growable
-// memory. Bytes through 1058 belong to EMIT, 1100..1199 to LINK,
+// memory. Bytes through 1058 belong to EMIT, 1060..1079 and 1100..1199 to LINK,
 // and 1200..4095 to the HOST driver emitter.
 memory 2 65536
 import "EMIT" "run" fn emit(n:i32) -> i32
@@ -141,6 +141,40 @@ fn jump(at:i32,site:i32,target:i32) -> i32 {
     return 0
 }
 
+// Keep growable services out of the fixed frontend. Only LINK can call
+// ordinary services. Windows TWMAKE has two additional private subgraphs.
+fn bind(r:i32,provider:i32) -> i32 {
+    const emitter = find(1124,4)
+    const linker = find(1120,4)
+    const host = find(1160,4)
+    const hash = find(1164,4)
+    const jobs = find(1172,4)
+    const pack = find(1188,4)
+    const mk = load32(1192)
+    const app = find(1196,3)*mk
+    const kit = find(1060,3)*mk
+    const win = find(1064,3)*mk
+    let valid = 0
+    if r==kit {
+        // KIT reuses the compiler linker. Its HOST binding emits drivers.
+        if provider==host { provider = win }
+        valid = (provider==emitter) | (provider==win)
+    }
+    if (r==host) & mk { valid = (provider==app) | (provider==pack) }
+    if r==linker {
+        valid = (provider==emitter) | (provider==host) | (provider==hash) |
+                (provider==jobs) | ((provider==pack) & !mk)
+    }
+    if (r!=kit) & (r!=host) & (r!=linker) {
+        valid = (r!=win) & (r!=app) & (r!=pack) & (r!=jobs) & (r!=emitter) & (r!=hash) &
+                (provider!=win) & (provider!=kit) & (provider!=app) & (provider!=pack) &
+                (provider!=jobs) & (provider!=emitter) & (provider!=hash) &
+                (provider!=linker) & (provider!=host)
+    }
+    if !valid | !provider { provider = fail(3) }
+    return provider
+}
+
 fn relocate(r:i32) -> i32 {
     let i = 0
     let z = 0
@@ -163,26 +197,7 @@ fn relocate(r:i32) -> i32 {
                 const offset = load32(s+4)
                 const at = r+32+offset
                 if (offset!=5*i) | (load8(at)!=0xe9) { z = fail(3) }
-                const provider = find(name,len)
-                // Keep growable services out of the fixed frontend.
-                const emitter = find(1124,4)
-                const linker = find(1120,4)
-                const host = find(1160,4)
-                const hash = find(1164,4)
-                const jobs = find(1172,4)
-                const pack = find(1188,4)
-                // Windows TWMAKE adds one growable adapter above APP and PACK.
-                const mk = load32(1192)
-                const app = find(1196,3)*mk
-                if (r==host) & mk {
-                    if (provider!=app) & (provider!=pack) { z = fail(3) }
-                } else {
-                    const service = (provider==emitter) | (provider==host) | (provider==hash) |
-                                    (provider==jobs) | ((provider==pack) & !mk)
-                    if (r==app) | (provider==app) | ((provider==pack) & mk) | (r==pack) |
-                       (r==jobs) | (r==emitter) | (r==host) | (r==hash) | (provider==linker) |
-                       ((r==linker)!=service) { z = fail(3) }
-                }
+                const provider = bind(r,find(name,len))
                 const target = resolve(provider,fnName,n,load32(s))
                 z = jump(at,load32(r+20)+offset,target)
             }
@@ -293,6 +308,15 @@ fn entries(out:i32) -> i32 {
             if (resolve(jobs,1176,4,4)!=addr) | (atJob+5>load32(slot(jobs,1)+4)) { z = fail(3) }
             z = jump(jobs+32+atJob,addr,263+3*load32(1192))
         }
+        if load32(1192) {
+            const kit = find(1060,3)
+            const front = find(1068,5)
+            if !kit | !front | !find(1064,3) { z = fail(3) }
+            if ok() {
+                z = jump(out+271,271,resolve(front,1148,3,1))
+                z = jump(out+276,276,resolve(kit,1148,3,1))
+            }
+        }
         z = jump(out+232,232,resolve(find(1140,6),1148,3,1))
         z = jump(out+237,237,resolve(find(1120,4),1148,3,1))
     }
@@ -354,6 +378,10 @@ export fn run(n:i32) -> i32 {
     store32(1104,start+3*windowsTool)
     store32(1108,out)
     store32(1112,0)
+    store32(1060,0x54494b) // KIT
+    store32(1064,0x4e4957) // WIN
+    store32(1068,0x4e4f5246) // FRONT
+    store32(1072,0x54)
     store32(1120,0x4b4e494c)
     store32(1124,0x54494d45)
     store32(1128,0x444e45)
@@ -392,7 +420,7 @@ export fn run(n:i32) -> i32 {
                 store32(r+20,size)
                 let grow = 0
                 if len==4 { grow = same(p,1120,4) | same(p,1124,4) | same(p,1160,4) | same(p,1164,4) | same(p,1172,4) | same(p,1188,4) }
-                if (len==3) & load32(1192) { grow = same(p,1196,3) }
+                if (len==3) & load32(1192) { grow = same(p,1196,3) | same(p,1060,3) | same(p,1064,3) }
                 next = object(r,cursor(),grow)
                 if prev { store32(prev,r) }
                 else { store32(1112,r) }

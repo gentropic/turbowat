@@ -15,19 +15,20 @@ try {
     $object = [IO.Path]::GetTempFileName()
     $stream = [IO.File]::OpenWrite($bundle)
     try {
-        $manifest = 'twc.units'
+        $manifest = 'twc-windows.units'
         if ($TwMake) {
             if ($Tw) { throw 'Choose only one driver' }
             $manifest = 'twmake-windows.units'
-            $stream.Write([Text.Encoding]::ASCII.GetBytes("MK`n"), 0, 3)
         }
         if ($Tw) {
             $manifest = 'tw.units'
-            $stream.Write([Text.Encoding]::ASCII.GetBytes("TW`n"), 0, 3)
         }
         foreach ($line in [IO.File]::ReadAllLines("$PSScriptRoot/$manifest")) {
             $name, $source = $line.Split('=')
-            if (!$Tw -and !$TwMake -and $name -eq 'HOST') { $source = 'compiler/backend/win64.tw' }
+            if (!$source -and $name -in 'TW','MK') {
+                $stream.Write([Text.Encoding]::ASCII.GetBytes("$name`n"), 0, 3)
+                continue
+            }
             & $twc "$root/$source" -o $object
             if ($LASTEXITCODE) { throw "Compilation of $source failed ($LASTEXITCODE)" }
             $label = [Text.Encoding]::ASCII.GetBytes("$name`n")

@@ -49,6 +49,15 @@ build `twmake.exe` once. It can then work from local sources alone.
 This prints 42. Add `--cache DIR` before `sum.exe` to reuse work across
 builds. Choose an existing directory dedicated to this project.
 
+With a current `twmake.exe`, [rebuild all three Windows tools](docs/DEVELOPMENT.md#rebuild-the-windows-kit)
+directly from source. Run from the checkout root.
+
+```console
+.\twmake.exe --kit next-twc.exe tools\twc-windows.units
+.\twmake.exe --kit next-tw.exe tools\tw.units
+.\twmake.exe --kit next-twmake.exe tools\twmake-windows.units
+```
+
 On Linux x86-64, a standalone `twc` compiles source to Wasm. For a cross-build
 from another host, use Node.js 24. The resulting executable needs only Linux at runtime.
 Once installed, it can recompile and link itself with a POSIX shell.

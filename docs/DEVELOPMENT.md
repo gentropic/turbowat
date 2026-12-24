@@ -329,6 +329,36 @@ Allow one writer per cache and leave the sibling `.twtmp` names free.
 An unsuccessful build can update individual cache files. The next
 build verifies them again. See the [host design](design/HOSTS.md#native-twmake-on-windows-x64).
 
+## Rebuild the Windows kit
+
+A current native Windows TWMAKE and a trusted source checkout suffice.
+Run these commands from the checkout root, using new output names so
+the current tools remain available. The commands work with an empty
+PATH and require no script interpreter.
+
+```console
+.\twmake.exe --kit next-twc.exe tools\twc-windows.units
+.\twmake.exe --kit next-tw.exe tools\tw.units
+.\twmake.exe --kit next-twmake.exe tools\twmake-windows.units
+.\next-twmake.exe --kit third-twmake.exe tools\twmake-windows.units
+```
+
+For the same sources and tool revision the two TWMAKE images should
+match byte for byte. The [native test](../tests/test_compiler64.py)
+does this for all three tools. Windows TWMAKE includes its own compiler
+linker, so omit the separate compiler argument used on Linux.
+
+Each kit build is a clean build. Paths in the manifest are relative
+to the working directory. Use one `NAME=source` row per unit, with LF
+or CRLF endings. A leading `TW` or `MK` line selects the application
+driver or builder. The compiler manifest starts directly with units.
+Only use trusted manifests and sources with this private linker.
+
+If upgrading from a builder without `--kit`, first obtain a current
+[standalone compiler](#standalone-windows-compiler), then bootstrap
+TWMAKE once with `rebuild-windows.ps1 -TwMake`. Older compiler linkers
+lack the extra entry points needed by the current builder.
+
 ## Windows x64 applications
 
 With Node.js 24 and the checkout, build a single unit that exports
@@ -389,12 +419,12 @@ These commands require no C compiler, LLVM, Windows SDK or installed Wasm
 runtime. This is a rebuild from an installed compiler. For recovery
 starting with source alone, see the [Linux workflow](runbooks/SEED.md).
 
-The [script](../tools/rebuild-windows.ps1) uses `tools/twc.units` with
-`compiler/backend/win64.tw` as HOST. It assembles a temporary binary
+The [bootstrap script](../tools/rebuild-windows.ps1) uses the same
+[Windows compiler manifest](../tools/twc-windows.units) as TWMAKE. It assembles a temporary binary
 bundle of unit names and Wasm and passes it to `twc --link bundle -o
 child.exe`. Use only trusted compiler bundles. The internal linker
 expects the compiler graph and its private ABI. Use `-Tw` to build the [native driver](#native-windows-driver).
-Multi-unit Windows TWMAKE remains separate work.
+Use `-TwMake` to build [Windows TWMAKE](#native-windows-twmake).
 
 Omit `-o` for binary stdout. Prefer `-o` in PowerShell to avoid text
 conversion in older shells. The compiler accepts Unicode paths, stages

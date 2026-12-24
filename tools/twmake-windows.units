@@ -1,3 +1,4 @@
+MK
 STREAM=compiler/frontend/stream.tw
 LEX=compiler/frontend/lexer.tw
 SHAPE=compiler/frontend/shapes.tw
@@ -9,6 +10,8 @@ FRONT=compiler/frontend/module.tw
 PREFIX=compiler/frontend/prefix.tw
 MODULE=compiler/make/unit.tw
 EMIT=compiler/backend/x86_64.tw
+KIT=compiler/backend/link64.tw
+WIN=compiler/backend/win64.tw
 APP=compiler/backend/app64.tw
 PACK=compiler/backend/pe64.tw
 HOST=compiler/make/winpack.tw

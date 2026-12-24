@@ -587,6 +587,46 @@ def check_tw(folder, parent, shell, env, cases):
     assert output.read_bytes() == old
 
 
+def check_windows_kit(folder, parent, tool, env):
+    kit = folder/'kit'
+    expected = {'twc': parent, 'tw': kit/'tw.exe', 'twmake': tool}
+    plans = {'twc': 'twc-windows.units', 'tw': 'tw.units', 'twmake': 'twmake-windows.units'}
+    # Only the preceding TWMAKE is invoked. No scripts, compiled modules
+    # or tools in either source tree, and no executable search path.
+    for generation in (1, 2):
+        root = folder/f'native generation {generation}'
+        shutil.copytree(kit/'compiler', root/'compiler')
+        (root/'tools').mkdir()
+        for name, plan in plans.items():
+            path = Path('tools')/plan
+            rows = (kit/path).read_bytes().splitlines()
+            (root/path).write_bytes(b'\r\n'.join(rows) if generation == 1
+                                    else b'\n'.join(rows)+b'\n')
+            dest = root/(name+'.exe')
+            subprocess.run([tool, '--kit', dest, path], cwd=root, env=env,
+                           check=True, timeout=30)
+            assert dest.read_bytes() == expected[name].read_bytes()
+        tool = root/'twmake.exe'
+
+    # A missing unit, malformed manifest or bad link cannot replace the
+    # last compiler, the running builder, a source or the manifest itself.
+    plan = root/'tools'/plans['twc']
+    compiler = root/'twc.exe'
+    bad = root/'bad.units'
+    for data in (b'', b'broken', b'LEX=missing.tw', b'LEX=x\0y',
+                 b'LEX=compiler/frontend/lexer.tw'):
+        bad.write_bytes(data)
+        result = subprocess.run([tool, '--kit', compiler, bad], cwd=root,
+                                env=env, capture_output=True, timeout=15)
+        assert result.returncode and compiler.read_bytes() == parent.read_bytes()
+    for dest in [plan, root/'compiler/frontend/lexer.tw', tool]:
+        saved = dest.read_bytes()
+        result = subprocess.run([tool, '--kit', dest, plan], cwd=root,
+                                env=env, capture_output=True, timeout=15)
+        assert result.returncode == 64 and dest.read_bytes() == saved
+    return tool
+
+
 def check_windows_make(folder, parent, shell, env):
     kit = folder/'kit'
     wd = folder/'build a\u00e7\u00e3o'
@@ -594,6 +634,7 @@ def check_windows_make(folder, parent, shell, env):
     tool = wd/'twmake.exe'
     subprocess.run([shell, '-NoProfile', '-File', kit/'tools/rebuild-windows.ps1',
                     parent, tool, '-TwMake'], cwd=kit, env=env, timeout=60, check=True)
+    tool = check_windows_kit(folder, parent, tool, env)
     app = wd/'sum.exe'
     subprocess.run([tool, app, 'PARTS=examples/abi/parts.tw', 'MAIN=examples/abi/combine.tw'],
                    cwd=kit, env=env, timeout=15, check=True)
