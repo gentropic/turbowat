@@ -129,10 +129,10 @@ before deciding on workstation buffer sizes.
 | methods.tw | 610 | 4,096 | 432 | 177 | 1,116,394 | 588 |
 | abi/scene.tw | 584 | 2,560 | 300 | 119 | 754,553 | 477 |
 
-The current compiler process uses 23,360 of 23,504 bytes on the 48 KiB
-recovery profile. Its 17,648-byte code slot holds 9,898 resident bytes
-plus the largest overlay (EXPR, 7,747 bytes), rounded to a paragraph.
-The rest is a 256-byte PSP, 2,800-byte loader, 1,632 data bytes and
+The current compiler process uses 23,328 of 23,504 bytes on the 48 KiB
+recovery profile. Its 17,456-byte code slot holds 10,607 resident bytes
+plus the largest overlay (STMT, 6,840 bytes), rounded to a paragraph.
+The rest is a 256-byte PSP, 2,960-byte loader, 1,632 data bytes and
 1,024 stack bytes.
 Keep stack margin. These samples do not establish worst-case stack use.
 Read counts include the initial resident load. They measure logical I/O,
@@ -177,7 +177,7 @@ caller before returning to the instruction following that call.
 The first pass measures code and assigns labels. The second writes
 the loader, fixes displacements and installs the hook offsets. The
 DOS 2 process budget includes the PSP, loaded host, code reservation,
-data and stack. AWC consumes 23,360 bytes and TWE 22,176 bytes.
+data and stack. AWC consumes 23,328 bytes and TWE 22,976 bytes.
 The DOS 2 emulator also compiles NEAR, LOADER86 and DISK86 to the
 same Wasm modules as Node and native Linux. The [reference build](../../tests/dos_gnu.py)
 checks all four files against an independent assembly implementation.

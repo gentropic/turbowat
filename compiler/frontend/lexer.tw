@@ -185,6 +185,8 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             if lo==0x676d656d { if hi==0x776f72 { k = 24 } } // memgrow
             if (lo==0x736e6f63) & (hi==0x74) { k = 2 } // const
             if (lo==0x6c696877) & (hi==0x65) { k = 4 } // while
+            if (lo==0x61657262) & (hi==107) { k = 33 } // break
+            if (lo==0x746e6f63) & (hi==0x65756e69) { k = 34 } // continue
             if (lo==0x75746572) & (hi==0x6e72) { k = 6 } // return
             if (lo==0x6f707865) & (hi==0x7472) { k = 9 } // export
             if (lo==0x64616f6c) & (hi==0x38) { k = 10 } // load8
@@ -386,6 +388,18 @@ export fn matches(p:i32,q:i32,id:i32) -> i32 {
     return matchName(id,56,p,q)
 }
 
+// Constants occupy the first shape rows. Reuse their field link
+// column for collision chains. resetTypes clears the bucket heads.
+export fn constant(p:i32,q:i32) -> i32 {
+    let row = load32(160+(bucket(p,q)&63))
+    let hit = 0
+    while (row!=0) & ok() {
+        if matches(p,q,row) { hit = row row = 0 }
+        else { row = get(row,112) }
+    }
+    return hit
+}
+
 export fn fieldType(id:i32) -> i32 { return get(id,64) }
 export fn lastField(id:i32) -> i32 { return get(id,72)<0 }
 
@@ -537,7 +551,7 @@ export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
         q = word(q+1,end)
     }
     if !valid | (keyword(p,q)!=0) |
-       (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (resolveType(p,q)>=0) { ignore = fail(10) }
+       (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (resolveType(p,q)>=0) | (constant(p,q)!=0) { ignore = fail(10) }
     if ok() {
         if slot<0 {
             ignore = save(~slot,20,p)
@@ -557,4 +571,26 @@ export fn highWord() -> i32 {
     z = put(66)
     z = put(32)
     return put(134)
+}
+
+// Packed descriptor. High byte is binding strength, low byte is Wasm opcode.
+// Prefix complement uses xor with an extra -1. Parentheses have strength zero.
+export fn binary(c:i32,b:i32) -> i32 {
+    let op = 0
+    if c==42 { op = 0x076c }
+    if c==43 { op = 0x066a }
+    if c==45 { op = 0x066b }
+    if c==38 { op = 0x0471 }
+    if c==94 { op = 0x0373 }
+    if c==124 { op = 0x0272 }
+    if c==60 { op = 0x0148 }
+    if c==62 { op = 0x014a }
+    if (c==62) & (b==62) { op = 0x0575 }
+    if b==61 {
+        if c==61 { op = 0x0146 }
+        if c==33 { op = 0x0147 }
+        if c==60 { op = 0x014c }
+        if c==62 { op = 0x014e }
+    }
+    return op
 }

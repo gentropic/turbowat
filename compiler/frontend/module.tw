@@ -1,4 +1,6 @@
-import "LEX" "integer" fn integer(p:i32,end:i32,negative:i32) -> i32
+import "PREFIX" "evaluate" fn evaluate(p:i32,end:i32) -> i32
+import "PREFIX" "declareConstant" fn declareConstant(p:i32,end:i32) -> i32
+import "LEX" "isArray" fn isArray(t:i32) -> i32
 import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "PREFIX" "finish" fn finish(out:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
@@ -40,23 +42,22 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
     const row = load32(932)
     const t = load32(952)
     let z = save(i,124,row)
-    let negative = 0
-    let value = 0
     store32(932,row+1)
     z = save(row,56,get(slot,0))
     z = save(row,60,get(slot,4))
     z = save(row,64,t)
     p = skip(p,end)
     if peek(p,end)==61 {
-        if t { z = fail(24) }
-        p = skip(p+1,end)
-        negative = peek(p,end)==45
-        if negative { p = skip(p+1,end) }
-        if !digit(peek(p,end)) { z = fail(4) }
-        if ok() { p = integer(p,end,negative) }
-        value = load32(4)
-        if negative { value = 0-value }
-        z = save(row,68,value)
+        if isArray(t) {
+            p = skip(p+1,end)
+            if peek(p,end)!=91 { z = fail(24) }
+            p = need(p+1,end,93)
+            z = save(row,68,0)
+        } else {
+            if t { z = fail(24) }
+            p = evaluate(p+1,end)
+            z = save(row,68,load32(4))
+        }
         z = save(row,72,1)
     } else {
         if (i>first) & get(row-1,72) { z = fail(17) }
@@ -368,6 +369,9 @@ export fn run(n:i32) -> i32 {
         if (load32(8)&3) | (load32(8)<4) |
            ((load32(28)<32768) & (load32(8)>load32(28)*65536)) { ignore = fail(29) }
     } else { store32(916,0) }
+    while ok() & (keyword(p,word(p,probeEnd(p,end)))==2) {
+        p = declareConstant(p+5,end)
+    }
     while ok() & (keyword(p,word(p,probeEnd(p,end)))==18) {
         p = skip(declareType(p+6,end),end)
     }

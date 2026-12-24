@@ -1,12 +1,12 @@
 TW
 STREAM=compiler/frontend/stream.tw
 LEX=compiler/frontend/lexer.tw
+PREFIX=compiler/frontend/prefix.tw
 SHAPE=compiler/frontend/shapes.tw
 CALL=compiler/frontend/calls.tw
 EXPR=compiler/frontend/expressions.tw
 VALUE=compiler/frontend/values.tw
 STMT=compiler/frontend/statements.tw
-PREFIX=compiler/frontend/prefix.tw
 FRONT=compiler/frontend/module.tw
 MODULE=compiler/make/single.tw
 EMIT=compiler/backend/x86_64.tw

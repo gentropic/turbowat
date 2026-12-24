@@ -1,3 +1,8 @@
+import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
+import "PREFIX" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
+import "CALL" "zeroArgument" fn zeroArgument(dst:i32,t:i32) -> i32
+import "CALL" "argument" fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32
+import "LEX" "binary" fn binary(c:i32,b:i32) -> i32
 import "LEX" "set68" fn set68(i:i32) -> i32
 import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
 import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
@@ -85,28 +90,6 @@ fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
     return dst
 }
 
-// Packed descriptor. High byte is binding strength, low byte is Wasm opcode.
-// Prefix complement uses xor with an extra -1. Parentheses have strength zero.
-fn binary(c:i32,b:i32) -> i32 {
-    let op = 0
-    if c==42 { op = 0x076c }
-    if c==43 { op = 0x066a }
-    if c==45 { op = 0x066b }
-    if c==38 { op = 0x0471 }
-    if c==94 { op = 0x0373 }
-    if c==124 { op = 0x0272 }
-    if c==60 { op = 0x0148 }
-    if c==62 { op = 0x014a }
-    if (c==62) & (b==62) { op = 0x0575 }
-    if b==61 {
-        if c==61 { op = 0x0146 }
-        if c==33 { op = 0x0147 }
-        if c==60 { op = 0x014c }
-        if c==62 { op = 0x014e }
-    }
-    return op
-}
-
 fn pushop(top:i32, op:i32) -> i32 {
     let ignore = 0
     ignore = save(top,76,op)
@@ -145,50 +128,6 @@ fn fieldStart(p:i32,end:i32,field:i32) -> i32 {
     q = word(p,end)
     if !matches(p,q,field) { z = fail(24) }
     return need(q,end,58)
-}
-
-// Advance through one source signature. Complement the remaining count
-// after a label so nested calls keep independent positional/named state.
-// Return the next token, its expected type (952) and packing cursor (4).
-fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
-    const named = n<0
-    let q = 0
-    let eq = 0
-    let label = 0
-    let param = 0
-    let z = 0
-    let more = 1
-    let close = 0
-    if named { n = ~n }
-    p = skip(p,end)
-    store32(952,0)
-    close = peek(p,end)==41
-    if letter(peek(p,end)) {
-        q = word(p,end)
-        eq = skip(q,end)
-        label = (peek(eq,end)==61) & (peek(eq+1,end)!=61)
-    }
-    if named & !label & !close { z = fail(17) }
-    while (n>0) & more & ok() {
-        param = get(get(id,120)-n,124)
-        if label { more = !matches(p,q,param) }
-        else { more = close }
-        if !more {
-            if label { p = eq+1 n = ~n }
-            store32(952,fieldType(param))
-        } else {
-            if !get(param,72) { z = fail(17) }
-            else {
-                z = small68(get(param,68))
-                if dst>=0 { dst = capture(dst,0,0) }
-            }
-            n = n-1
-        }
-    }
-    if !n & !close { z = fail(17) }
-    z = save(row,80,n)
-    store32(4,dst)
-    return p
 }
 
 // Stop before the next statement, block delimiter or EOF.
@@ -265,15 +204,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     if c!=91 { ignore = fail(24) }
                     p = skip(p+1,end)
                     if peek(p,end)==93 {
-                        width = layoutBytes(expected)>>2
-                        if dst>=0 {
-                            dst = capture(dst,expected,-1)
-                            width = 0
-                        }
-                        while (width>0) & ok() {
-                            ignore = small68(0)
-                            width = width-1
-                        }
+                        dst = zeroArgument(dst,expected)
                         p = p+1
                         expected = 0
                         record = 1
@@ -296,8 +227,11 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 } }
             }
         } else { if operand {
-            if digit(c) {
-                p = literal(p,end,(top>0) & (get(top-1,76)==0x086b))
+            if digit(c) | (c==39) {
+                if c==39 {
+                    p = byteLiteral(p,end)
+                    ignore = small68(load32(4))
+                } else { p = literal(p,end,(top>0) & (get(top-1,76)==0x086b)) }
                 operand = 0
             } else {
                 if letter(c) {
@@ -336,7 +270,15 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             ignore = useRawMemory()
                             id = -231-k
                         }
-                        if id==-1 { ignore = fail(3) }
+                        if id==-1 {
+                            id = constant(p,q)
+                            if !id { ignore = fail(3) }
+                            else {
+                                ignore = small68(get(id,68))
+                                operand = 0
+                                p = q
+                            }
+                        }
                         else {
                             p = need(q,end,40)
                             arity = 1

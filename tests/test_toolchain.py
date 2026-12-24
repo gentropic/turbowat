@@ -383,6 +383,23 @@ def test_methods(tools,tmp_path):
     assert xt(stream,20,ZERO)[0]==42
 
 
+def test_loop_jumps(tools,tmp_path):
+    src = (ROOT/'examples/loops.tw').read_bytes()
+    cases = [(0,42),(2,42),(3,44),(4,42),(8,46)]
+    execute(tools,tmp_path,src,cases)
+    stream = stream_image(tools,tmp_path,(tmp_path/'OUT.WAS').read_bytes())
+    for n,result in cases:
+        assert xt(stream,n,ZERO)[0]==result
+
+
+def test_constant_expressions(tools,tmp_path):
+    src = (ROOT/'examples/constants.tw').read_bytes()
+    execute(tools,tmp_path,src,[(-1,0xffffffff),(0,42),(1,43)])
+    stream = stream_image(tools,tmp_path,(tmp_path/'OUT.WAS').read_bytes())
+    for n,result in [(-1,0xffffffff),(0,42)]:
+        assert xt(stream,n,ZERO)[0]==result
+
+
 def test_named_arguments(tools,tmp_path):
     src = (ROOT/'examples/named.tw').read_bytes()
     execute(tools,tmp_path,src,[(0,2),(20,42)])

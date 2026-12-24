@@ -49,8 +49,8 @@ export fn run(n: i32) -> i32 {
 Use ASCII identifiers, braces, whitespace and `//` comments. Declare locals
 in the block that uses them. Parameters and `let` bindings are mutable. A `const`
 binding accepts a runtime initializer and forbids reassignment. Calls take
-positional arguments followed by optional ordered labels. Functions have a single final return
-with one or more results. Private functions can return i32, records or fixed arrays.
+positional arguments followed by optional ordered labels. Functions require a final return
+with one or more results and allow earlier returns in nested blocks. Private functions can return i32, records or fixed arrays.
 Direct imports and exports return i32. Experimental [area32 entries](../design/ABI.md#generated-cross-unit-area32)
 can also return records, fixed arrays and result lists. A unit can export several functions.
 Framed wasm32 units support [private calling convention overrides](../design/ABI.md#mixed-private-calls)
@@ -181,10 +181,12 @@ fn weighted(x: i32, scale: i32 = 1, offset: i32 = 0) -> i32 {
 | `weighted(x = 2, 4)` | Positional argument after a label. |
 | `weighted(2, offset = 3, scale = 4)` | Labels out of declaration order. |
 
-Required parameters precede defaulted parameters. An i32 default is a
-decimal or hexadecimal integer literal with an optional minus sign.
-Check its range at declaration time. An empty call is valid when every
-parameter has a default. Labels work on scalars, records and arrays.
+Required parameters precede defaulted parameters. An i32 default accepts
+a constant expression. A fixed array accepts `[]` to supply a fresh
+zero-filled value, including for arrays of records. See the
+[constants example](../../examples/constants.tw). Nonempty array and
+record defaults remain open. An empty call is valid when every parameter
+has a default. Labels work on scalars, records and arrays.
 Use declaration order and reject unknown, repeated or backward labels.
 Emit supplied arguments once in source order. When a label skips optional
 parameters, emit their constants first. This needs only a cursor through
@@ -194,9 +196,38 @@ Names and defaults are part of the source interface. Renaming a parameter
 can break callers. Changing a default requires rebuilding callers that
 omitted it. An already compiled caller retains its old constant.
 Generated interfaces record names and defaults in `sourceParams`.
-Explicit imports supply the caller's declaration. Incremental dependency
-checks remain planned. A bare Wasm signature alone permits positional
-calls only.
+Explicit imports supply the caller's declaration. Native TWMAKE tracks
+source dependencies per export. A bare Wasm signature alone permits
+positional calls only.
+
+#### Module constants and byte literals
+
+~~~text
+const Digits = 2 * 5
+const Zero:i32 = '0'
+fn decode(c:i32 = Zero + 7, table:[Digits]i32 = []) -> i32 {
+    if c < Zero { return -1 }
+    return c - Zero + table[0]
+}
+~~~
+
+Place module constants after memory and frame directives and before
+types and functions. A module constant can use earlier constants.
+It shares the declaration namespace with types, functions and bindings.
+Local `const` still accepts a runtime initializer.
+
+Use decimal and hexadecimal i32 literals, ASCII bytes such as `'0'`,
+escapes `\n`, `\r`, `\t`, `\0`, `\\`, `\'` and two-digit `\xFF`.
+Byte literals produce i32 values. Constant expressions use parentheses,
+unary `-`, `!`, `~` and the same binary operators and precedence as
+runtime i32 expressions. Literal range checks apply before evaluation.
+Arithmetic wraps to 32 bits and right shifts are signed. Calls, local
+bindings and parameter references are excluded.
+
+Array dimensions accept constant expressions. The folded value must
+be positive and the layout must fit. A single module constant can
+also serve as a checked static index. The compiler keeps evaluation
+state in paged records, with one entry per suspended operation.
 
 #### Associated functions and uniform function call syntax
 
@@ -268,6 +299,14 @@ syntax covers the same examples.
 
 ## 6. Iteration and checked access
 
+### Implemented
+
+Use `break` or `continue` inside `while`, `scan` and fixed-array `for`
+loops. Both target the innermost loop. Continuing a `for` advances its
+index once. A jump or early `return` must finish the current block.
+A function still needs its final top-level return even when every
+branch returns. See [loops](../../examples/loops.tw).
+
 ### Proposed
 
 ~~~text
@@ -335,13 +374,12 @@ two views into the same array. Price each rule on both execution targets.
 
 ### Proposed
 
-Add early returns and lexical `defer`. On normal scope exit or early return,
+Add lexical `defer`. On normal scope exit or early return,
 run registered cleanup in reverse order, once per registration. Compute
 return values first. Never return a view invalidated by cleanup. Model
 shared cleanup blocks and count live exit fixups before adoption.
 
-Start constant evaluation with bounded arithmetic for dimensions and
-defaults. Publish operation and memory limits. Make exhaustion diagnostic.
+Extend constant evaluation to additional types and report resource exhaustion.
 For scientific work, specify literal conversion, rounding, NaNs, signed
 zero, reduction order, random streams and library versions. Use exact
 checks where specified and explicit tolerances elsewhere. Treat build

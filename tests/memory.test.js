@@ -600,6 +600,62 @@ test('nested result copies survive recursion and subsequent calls',()=>{
     }
 });
 
+test('declaration expressions fold to the same Wasm as ordinary literals',()=>{
+    for (const [expr,expected] of [
+        ['1+2*3',7],['(1+2)*3',9],['9-3-2',4],['-2147483648',-2147483648],
+        ['2147483647+1',-2147483648],['0xffffffff*3',-3],['~0 >> 31',-1],
+        ['~(1|2)&7',4],['!0 + (2<3) + (4>=5)',2],['- - 4',4],
+        ['5^3&2',7],['42 >> 32',42],['4!=5',1],['(3<=3)==(2>1)',1],
+        ["'A' + 1",66],["'\\t'",9],["'\\r'",13],["'\\0'",0],
+        ["'\\xFf'",255],["'\\''",39],["'\\\\'",92]
+    ]) {
+        const source = value=>'fn f(x:i32='+value+')->i32 { return x } '+program('return f()');
+        assert.deepEqual(wasm(source(expr)),wasm(source(expected)),expr);
+        assert.equal(instantiate(program('return '+expr)).run(0),expected,expr);
+    }
+    const depth = 1500;
+    const nested = '('.repeat(depth)+'42'+')'.repeat(depth);
+    assert.equal(instantiate('const answer='+nested+program('return answer')).run(0),42);
+});
+
+test('constants survive collisions and appear folded in source interfaces',()=>{
+    const defs = 'const Ab = 21 const BA:i32 = Ab*2 ';
+    const lib = unit('lib',defs+'export fn add(n:i32,k:i32=BA-Ab)->i32 { return n+k }');
+    assert.equal(lib.interface.exports[0].sourceParams[1].default,21);
+    const main = unit('main',defs+'import "lib" "add" fn add(n:i32,k:i32=BA-Ab)->i32 '+
+        program('return add(Ab)'));
+    assert.equal(instantiate(defs+program('let a:[2][BA+1]i32=[] a[1][BA]=Ab return 2*a[1][BA]')).run(0),42);
+    assert.equal(link({main,lib}).main.run(0),42);
+    assert.equal(instantiate('fn id(x:i32)->i32 {return x} '+program("return id(')')+1")).run(0),42);
+});
+
+test('reject invalid compile-time values before a call is needed',()=>{
+    for (const decl of ['const x=y const y=1','const x=x','const x=2 const x=3',
+        'const x=1 struct x { a:i32 }','const x=1 fn x()->i32 {return 1}',
+        'const n=2','const x=memsize()','const x=(1+2','const x=1+',
+        "const x='ab'","const x='\\q'","const x='\\x0'","const x=''","const x='\\xGG'",
+        'fn f(a:i32,b:i32=a+1)->i32 {return b}']) {
+        assert.throws(()=>wasm(decl+program('return n')),/Compiler error/,decl);
+    }
+    for (const body of ['let a:[4-4]i32=[]','let a:[-1]i32=[]','let a:[n]i32=[]',
+        'let a:[2]i32=[] a[Limit]=3','break','if n {continue}','if n {return 1 n=0}',
+        'while n { break n=0 }']) {
+        assert.throws(()=>wasm('const Limit=2 '+program(body+' return n')),/Compiler error/,body);
+    }
+});
+
+test('nested returns, loop jumps and multi-result exits preserve scopes',()=>{
+    const text = 'frames auto fn pair(n:i32)->(i32,i32) { if n {return 20,22} return 1,2 } '+
+        program('let x,y=pair(n) while n { while x { if x {break} } if n {return x+y} n=0 } return y');
+    const {run} = instantiate(text);
+    assert.equal(run(0),2);
+    assert.equal(run(1),42);
+    const depth = 150;
+    const code = program('while n { '+'if n {'.repeat(depth)+'break'+'}'.repeat(depth)+' } return 42');
+    assert.equal(instantiate(code).run(1),42);
+    for (const target of ['x86_64','i8086']) filter(backend(target,modules),wasm(code));
+});
+
 const weighted = 'fn weighted(x:i32,scale:i32=1,offset:i32=0)->i32 { return x*scale+offset } ';
 
 test('ordered labels and inserted defaults emit ordinary positional calls',()=>{
@@ -619,7 +675,7 @@ test('reject missing, unknown, repeated, unordered and malformed arguments',()=>
         assert.throws(()=>wasm(weighted+program('return weighted('+args+')')),/Compiler error/,args);
     }
     for (const params of ['x:i32=1,y:i32','x:i32=2147483648','x:i32=-2147483649',
-        'x:i32=0x100000000','x:i32=0x','x:i32=','x:i32=1+2','x:[1]i32=1','x:i32,y:i32=x']) {
+        'x:i32=0x100000000','x:i32=0x','x:i32=','x:i32=1+','x:[1]i32=1','x:i32,y:i32=x']) {
         assert.throws(()=>wasm('fn bad('+params+')->i32 { return 0 } '+program('return n')),/Compiler error/,params);
     }
 });
@@ -642,6 +698,25 @@ test('labels on aggregates and defaults compose with destructuring and side effe
         `+program('let x,y=pair(p=P { x:tick() },a=[tick()],c=tick()) return x+y'));
         assert.equal(app.run(0),1233);
     }
+});
+
+test('empty array defaults are fresh values on both calling conventions',()=>{
+    for (const mode of ['frames','frames auto','frames area32']) {
+        const app = instantiate(mode+`
+            struct P {x:i32}
+            fn sum(p:[2]P=[], b:i32=1+1)->i32 {
+                let x=p[0].x
+                p[0].x=999
+                return x+b
+            }
+        `+program('return sum(b=40)+sum()'));
+        assert.equal(app.run(0),42);
+        assert.equal(app.run(0),42);
+    }
+    const lib=unit('lib','frames area32 export area32 fn val(a:[2]i32=[])->i32 {return a[0]}');
+    assert.deepEqual(lib.interface.exports[0].sourceParams,[{name:'a',default:[]}]);
+    const caller=unit('caller','frames area32 import "lib" "val" fn val(a:[2]i32=[]) -> i32 '+program('return val()+42'));
+    assert.equal(link({lib,caller}).caller.run(0),42);
 });
 
 test('a late label can skip hundreds of defaults',()=>{

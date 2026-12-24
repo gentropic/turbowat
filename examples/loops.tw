@@ -1,0 +1,21 @@
+// Stop at the first delimiter, ignoring spaces.
+const Space = ' '
+const Stop = ':'
+
+export fn run(n:i32) -> i32 {
+    let bytes:[6]i32 = [20, Space, 22, Stop, 1, 2]
+    let total = 0
+    for c in bytes {
+        if c == Space { continue }
+        if c == Stop { break }
+        total = total + c
+    }
+    while n > 0 {
+        n = n - 1
+        if n > 4 { continue }
+        if n == 3 { break }
+        if n == 1 { break }
+        total = total + n
+    }
+    return total
+}

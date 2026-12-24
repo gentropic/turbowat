@@ -104,6 +104,15 @@ Nodes live on disk alongside their declarations. Each child is a row
 plus one, zero for absent. There is no fixed chain length or recursion.
 A long shared traversal can still cost linear time for one lookup.
 
+Module constants precede type declarations in the shape rows. Bytes
+160 through 223 hold hash buckets, with full span comparisons and
+collision links in column 112. The prefix overlay evaluates declaration
+expressions using the inactive operator and argument columns (76 and
+80). Array lengths are parsed outside runtime expressions. A static
+index inside an expression reads a single constant directly to avoid
+disturbing suspended operators. Defaulted arrays reuse the ordinary
+empty-literal emitter and require no serialized array payload.
+
 The root and indexed local count occupy bytes 1224 and 1228, after the
 DOS cache tags and before the prefix uses that storage. Lookup catches
 up to the published slot count. Scope exit removes nodes newest first,

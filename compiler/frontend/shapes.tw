@@ -1,3 +1,5 @@
+import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
+import "PREFIX" "evaluate" fn evaluate(p:i32,end:i32) -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "LEX" "enterField" fn enterField(p:i32,q:i32,t:i32,i:i32) -> i32
 import "LEX" "localType" fn localType(i:i32) -> i32
@@ -110,8 +112,8 @@ export fn typeName(p:i32,end:i32) -> i32 {
     let t = 0
     let z = 0
     while (peek(p,end)==91) & ok() {
-        p = number68(skip(p+1,end),end)
-        if !position69() { z = fail(25) }
+        p = evaluate(p+1,end)
+        if (position69()<=0) | (position69()>536870911) { z = fail(25) }
         z = save(depth,92,position69())
         depth = depth+1
         p = skip(need(p,end,93),end)
@@ -193,7 +195,7 @@ export fn declareType(p:i32,end:i32) -> i32 {
         q = word(p,end)
         if !letter(peek(p,end)) | keyword(p,q) { z = fail(9) }
         if i==t {
-            if lookupName(p,q,0)>=0 { z = fail(10) }
+            if (lookupName(p,q,0)>=0) | constant(p,q) { z = fail(10) }
         } else { if enterField(p,q,t,i)>=0 { z = fail(10) } }
         if ok() {
             z = save(i,56,p)
@@ -516,11 +518,19 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                 if letter(peek(p,end)) {
                     q = word(p,end)
                     k = lookup(p,q)
-                    if (k<0) | (localType(k)>1) { z = fail(24) }
-                    z = emitLocal(k)
-                    z = small68(n)
-                    z = guard54()
-                    z = addIndex(k,t)
+                    if k<0 {
+                        k = constant(p,q)
+                        if !k { z = fail(24) }
+                        k = get(k,68)
+                        if (k<0) | (k>=n) { z = fail(25) }
+                        i = i+k*(layoutBytes(arrayElement(t))>>2)
+                    } else {
+                        if localType(k)>1 { z = fail(24) }
+                        z = emitLocal(k)
+                        z = small68(n)
+                        z = guard54()
+                        z = addIndex(k,t)
+                    }
                     p = q
                 } else {
                     p = number68(p,end)

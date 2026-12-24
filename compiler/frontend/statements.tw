@@ -1,3 +1,4 @@
+import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
 import "LEX" "highWord" fn highWord() -> i32
 import "LEX" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
@@ -412,6 +413,28 @@ fn advanceFor(i:i32) -> i32 {
     return set68(i)
 }
 
+// Each intervening if contributes one label. A loop has two:
+// the back edge and its enclosing exit. A trailing continue directly
+// in the loop already reaches the usual increment and back edge.
+fn loopJump(top:i32,exit:i32) -> i32 {
+    let i = top
+    let kind = 0
+    let z = 0
+    while (i>0) & (kind!=4) & (kind!=6) {
+        i = i-1
+        kind = get(2*i,84)
+    }
+    if (kind!=4) & (kind!=6) { z = fail(13) }
+    else {
+        if exit | (top>i+1) {
+            if !exit & (kind==6) { z = advanceFor(get(2*i+1,84)) }
+            z = put(12)
+            z = emitIndex(top-i-1+exit)
+        }
+    }
+    return z
+}
+
 // 3 = then, 4 = loop, 5 = else. Delay the end of a then arm
 // until the next token tells us whether there is an else.
 export fn statements(p:i32,end:i32,area:i32) -> i32 {
@@ -474,18 +497,29 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 }
             }
             if k==6 {
-                if top!=0 { ignore = fail(13) }
+                if load32(928) { p = returnValue(stop,end,load32(928)) }
                 else {
-                    if load32(928) { p = returnValue(stop,end,load32(928)) }
-                    else {
-                        if area { ignore = emitLocal(0) }
-                        p = expression(stop,end)
-                    }
-                    if area { ignore = finishArea(load32(928)) }
+                    if area { ignore = emitLocal(0) }
+                    p = expression(stop,end)
+                }
+                if area { ignore = finishArea(load32(928)) }
+                if top {
+                    // Return must finish its arm. Leave the closing brace
+                    // to the usual scope and pending-else handling.
+                    p = skip(p,end)
+                    if peek(p,end)!=125 { ignore = fail(13) }
+                    ignore = put(15)
+                } else {
                     p = need(p,end,125)
                     ignore = put(11)
                     done = 1
                 }
+            }
+            if (k==33) | (k==34) {
+                p = skip(stop,end)
+                if peek(p,end)!=125 { ignore = fail(13) }
+                ignore = loopJump(top,k==33)
+                k = 0
             }
             if (k==12) | (k==13) | (k==28) | (k==29) {
                 ignore = useRawMemory()

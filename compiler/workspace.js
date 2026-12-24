@@ -83,7 +83,7 @@ function metadata(bytes,get,input,base) {
     }
     function parameter(i) {
         const row = get(i,124), source = {name:name(row,56)};
-        if (get(row,72)) source.default = get(row,68);
+        if (get(row,72)) source.default = get(row,64) ? [] : get(row,68);
         return {source,type:get(row,64)};
     }
     function shape(id) {

@@ -1,0 +1,16 @@
+frames auto
+const Width = 2 * (1 + 3)
+const Digit:i32 = '0'
+const Bias = (Width >> 1) + 1
+
+fn area32 score(c:i32 = Digit + Bias, pad:[Width]i32 = [], scale:i32 = Width - 2) -> i32 {
+    if c < Digit { return -1 }
+    return (c - Digit) * scale + pad[0]
+}
+
+export fn run(n:i32) -> i32 {
+    let table:[Width + 1]i32 = []
+    table[Width] = score(scale = 2)
+    if n < 0 { return score('\n') }
+    return n + table[Width] + score() + 2
+}

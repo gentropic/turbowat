@@ -29,8 +29,12 @@ sites and nested frame pressure before changing defaults. Preserve
 explicit overrides and published signatures.
 [Multiple results](docs/design/TYPES.md#multiple-results) now work in private
 calls and across Node, 8086 and x86-64 area32 links. [Named arguments and defaults](examples/named.tw)
-support ordered labels and i32 literals. Extend defaults alongside typed
-constant evaluation. Use source signatures to invalidate dependent builds.
+support ordered labels, folded i32 expressions and empty array defaults.
+[Module constants](examples/constants.tw) work in dimensions, static indices
+and function bodies. Extend evaluation to future scalar types and general
+aggregate defaults. Track source signatures when invalidating dependent builds.
+[Loop jumps](examples/loops.tw) and nested returns work across Wasm and
+native emitters. Add lexical cleanup and revisit final-return analysis.
 [Associated functions and uniform calls](examples/methods.tw) now work on
 nested receivers and call results. [Native area32 linking](docs/design/ABI.md#native-area32-linking)
 now produces raw 8086 and System V x86-64 images without a host assembler.

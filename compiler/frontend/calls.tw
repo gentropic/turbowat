@@ -1,3 +1,7 @@
+import "PREFIX" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
+import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
+import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
+import "LEX" "small68" fn small68(n:i32) -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "LEX" "hashName" fn hashName(h:i32,p:i32,q:i32) -> i32
 import "SHAPE" "beginArea" fn beginArea(f:i32,row:i32,dst:i32) -> i32
@@ -103,6 +107,7 @@ fn afterCall(p:i32,end:i32) -> i32 {
             c = peek(p,end)
             if (c==47) & (peek(p+1,end)==47) { p = skip(p,end) }
             else {
+                if c==39 { p = byteLiteral(p,end)-1 }
                 if c==40 {
                     z = save(hi,104,p)
                     z = save(hi+1,104,link)
@@ -204,4 +209,66 @@ export fn receivers(top:i32,dst:i32,wanted:i32) -> i32 {
     store32(952,wanted)
     store32(4,dst)
     return top
+}
+
+// Empty array literals and omitted array arguments have the same value.
+// Area calls clear their own argument storage on every invocation.
+export fn zeroArgument(dst:i32,t:i32) -> i32 {
+    let width = layoutBytes(t)>>2
+    let z = 0
+    if dst>=0 { dst = capture(dst,t,-1) }
+    else {
+        while (width>0) & ok() {
+            z = small68(0)
+            width = width-1
+        }
+    }
+    return dst
+}
+
+// Advance through one source signature. Complement the remaining count
+// after a label so nested calls keep independent positional/named state.
+// Return the next token, its expected type (952) and packing cursor (4).
+export fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
+    const named = n<0
+    let q = 0
+    let eq = 0
+    let label = 0
+    let param = 0
+    let z = 0
+    let more = 1
+    let close = 0
+    if named { n = ~n }
+    p = skip(p,end)
+    store32(952,0)
+    close = peek(p,end)==41
+    if letter(peek(p,end)) {
+        q = word(p,end)
+        eq = skip(q,end)
+        label = (peek(eq,end)==61) & (peek(eq+1,end)!=61)
+    }
+    if named & !label & !close { z = fail(17) }
+    while (n>0) & more & ok() {
+        param = get(get(id,120)-n,124)
+        if label { more = !matches(p,q,param) }
+        else { more = close }
+        if !more {
+            if label { p = eq+1 n = ~n }
+            store32(952,fieldType(param))
+        } else {
+            if !get(param,72) { z = fail(17) }
+            else {
+                if fieldType(param) { dst = zeroArgument(dst,fieldType(param)) }
+                else {
+                    z = small68(get(param,68))
+                    if dst>=0 { dst = capture(dst,0,0) }
+                }
+            }
+            n = n-1
+        }
+    }
+    if !n & !close { z = fail(17) }
+    z = save(row,80,n)
+    store32(4,dst)
+    return p
 }
