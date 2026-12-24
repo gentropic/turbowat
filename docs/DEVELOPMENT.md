@@ -47,6 +47,11 @@ file access and platform adapters outside the language implementation.
 
 ## Verification
 
+The [compiler host review](design/HOSTS.md) records the dependency
+inventory and native migration tests. With the DOS prerequisites below,
+run `uv run --locked python tools/bench_hosts.py` to measure fresh CLI
+launches, warm compilation, peak process RSS and overlay traffic.
+
 ~~~sh
 node tw.js build
 node --test tests/compiler.test.js tests/memory.test.js

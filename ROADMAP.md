@@ -50,6 +50,15 @@ Keep 48 KiB recovery as an independent goal with disk-backed passes.
 
 ## Toolchain and recovery
 
+Follow the [compiler host review](docs/design/HOSTS.md). Measure fresh
+and warm builds separately. Keep the Node and GNU paths as references
+while removing them and Python from required builds.
+
+- [ ] Run the eight shared-workspace compiler units in a native host.
+- [ ] Emit graph gates, overlay calls and loader fixups without GNU binutils.
+- [ ] Build and link a local project with TWMAKE and no external build runtime.
+- [ ] Verify two clean native generations, then prove recovery from the declared seed.
+
 - Bring the archived incremental builder, library selection, segmented
   DOS and streaming ELF paths onto directly maintained sources. Compare
   clean and incremental builds, including a dependency change.
