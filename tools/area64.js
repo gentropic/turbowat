@@ -1,61 +1,45 @@
-// Link the typed graph into a position-independent System V image.
-// The emitter keeps all internal calls relative to their unit.
-const {filter} = require('../compiler');
-const assemble = require('./assemble');
+// Translate a checked interface graph to numeric object records. No
+// application names or source text enter the native linker.
+const {filter,backend,build} = require('../compiler');
 
-module.exports = function area64(graph,specs,backend) {
+module.exports = function area64(graph,specs,emitter,elf=false) {
     const units = [...graph.values()], root = units.at(-1);
     const run = root.exports.get('run');
     if (run?.form!=='direct32' || run.arity!==1)
         throw Error('Final unit needs a direct run(i32) entry');
-    const parts = [], source = ['boot:','push rbp','mov r11,rsp','mov r9,rsi'];
-    let bytes = 0, size = 0;
+    const indices = new Map(), objects = [];
+    let bytes = 0;
+    for (const [name] of graph) {
+        indices.set(name,objects.length);
+        objects.push(filter(emitter,specs[name].wasm,'-c'));
+        bytes += 8+65536*specs[name].interface.memory.max;
+        if (!Number.isSafeInteger(bytes)) throw Error('Native memory layout overflow');
+    }
+    const plan = Buffer.alloc(12+40*units.length);
+    plan.writeUInt32LE(units.length);
+    plan.writeUInt32LE(objects.at(-1).offsets[run.index],4);
+    plan.writeUInt32LE(Number(elf),8);
+    const chunks = [plan];
     for (const [name,u] of graph) {
+        const i = indices.get(name), obj = objects[i];
         const {min,max} = specs[name].interface.memory;
-        const obj = filter(backend,specs[name].wasm,'-c');
-        u.slot = 8*(parts.length+1);
-        u.label = 'unit'+parts.length;
-        u.base = bytes+8;
-        u.min = min;
-        u.offsets = obj.offsets;
-        bytes = u.base+max*65536;
-        size += obj.code.length;
-        if (!Number.isSafeInteger(bytes) || size>0x7fffffff)
-            throw Error('Native object layout overflow');
-        parts.push(obj.code);
-        source.push('push 0','select_unit '+u.base+','+min,
-            'cmp dword ptr [rsi-4],'+(max-min),'ja trap');
-    }
-    source.push('select_unit '+root.base+','+root.min,'push rdi',
-        'call '+root.label+'+'+root.offsets[run.index],'mov rsp,r11','pop rbp','ret');
-    let offset = 0;
-    for (const [i,u] of units.entries()) {
-        source.push(u.label+':');
+        [obj.code.length,u.imports.length,min,max,u.frameBytes].forEach((v,j)=>
+            plan.writeUInt32LE(v,12+i*40+j*4));
+        const edges = Buffer.alloc(16*u.imports.length);
         for (const [j,sig] of u.imports.entries()) {
-            if (u.offsets[j]!==5*j) throw Error('Invalid import relocation');
-            source.push('.byte 0xe9','.long gate'+i+'_'+j+'-.-4');
+            if (obj.offsets[j]!==5*j) throw Error('Invalid import relocation');
+            const k = indices.get(sig.unit);
+            if (k===i) throw Error('Value imports require distinct unit memories');
+            const entry = objects[k].offsets[units[k].exports.get(sig.fn).index];
+            const area = sig.form==='area32';
+            edges.writeUInt32LE(k,16*j);
+            edges.writeUInt32LE(entry,16*j+4);
+            edges.writeUInt32LE(area ? sig.inputBytes+sig.outputBytes : 8*sig.arity,16*j+8);
+            edges.writeInt32LE(area ? sig.outputBytes : -1,16*j+12);
         }
-        const skip = 5*u.imports.length;
-        source.push('.incbin "body.bin",'+(offset+skip)+','+(parts[i].length-skip));
-        offset += parts[i].length;
+        chunks.push(edges,obj.code);
     }
-    for (const [i,from] of units.entries()) {
-        for (const [j,sig] of from.imports.entries()) {
-            const to = graph.get(sig.unit);
-            if (to===from) throw Error('Value imports require distinct unit memories');
-            const fn = to.exports.get(sig.fn);
-            const entry = to.label+'+'+to.offsets[fn.index];
-            source.push('gate'+i+'_'+j+':');
-            const args = [to.base,to.min,to.slot,from.min,entry];
-            if (sig.form==='area32') {
-                const total = sig.outputBytes+sig.inputBytes;
-                source.push('area '+args.concat(from.slot,sig.outputBytes,total,
-                    from.frameBytes-total,to.frameBytes-total).join(','));
-            } else source.push('direct '+args.concat(8*sig.arity).join(','));
-        }
-    }
-    const image = assemble(Buffer.concat(parts),source,64);
-    if (image.length>0x7fffffff) throw Error('Native relative call range exceeded');
+    const image = filter(backend('app64',build()),Buffer.concat(chunks));
     console.error('memory bytes',bytes);
     return image;
 };

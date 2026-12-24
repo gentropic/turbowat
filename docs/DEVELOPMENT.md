@@ -91,8 +91,9 @@ writable. The storage notes include the full DOS stress test command.
 The tests emulate the loaders with guarded memory and DOS file services.
 Compare status, result, traps and memory with Node and both native targets.
 
-[Native area32 linking](design/ABI.md#native-area32-linking) uses the
-same GNU assembler and linker settings. Run
+[Native area32 linking](design/ABI.md#native-area32-linking) uses GNU
+tools for 8086 and the x86-64 reference implementation. The production
+x86-64 path uses TurboWAT. Run
 `uv run --locked python -m pytest -q -k "typed_near or native_area"`
 to compare the original Wasm graph with both native images in Unicorn.
 The test harness supplies separate page mappings and checks memory as
@@ -131,9 +132,8 @@ A full small-machine recovery claim still requires the boot and disk tests.
 ## Standalone Linux compiler
 
 Use `node tw.js host linux -o build/twc` with a writable build directory.
-The [bootstrap driver](../tools/compiler64.js) needs GNU ELF x86-64 as
-and ld. Set AS and LD for a cross-build. On zero-gravitas the existing
-PowerShell settings for DOS also support this target. Copy twc to
+The [bootstrap driver](../tools/compiler64.js) needs only Node and
+the checkout, including for a Windows cross-build. Copy twc to
 Linux x86-64 and give it execute permission if the transfer loses
 the mode. Run `./twc source.tw -o output.wasm`, or omit `-o` for stdout.
 
@@ -150,10 +150,12 @@ cmp twc second
 cmp second third
 ~~~
 
-A matching source revision and driver should reproduce the same bytes.
+A matching source revision should reproduce the same bytes.
 The [linker](../compiler/backend/link64.tw) regenerates the ELF, code
-and jumps. The driver comes from the running compiler. Rebootstrap after
-editing runtime/compiler64.s. The internal `--link` mode is for trusted
+and jumps. After editing [driver64.tw](../compiler/backend/driver64.tw),
+rebuild once to install the new emitter and again to use it for the
+startup code. Compare the second and third generations. The GNU
+reference in runtime/compiler64.s is used only by tests. The internal `--link` mode is for trusted
 compiler modules only. Use fresh output paths for rebuild tests.
 
 ### Independent checks

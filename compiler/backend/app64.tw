@@ -1,0 +1,453 @@
+// Checked graph to System V code or a standalone Linux application.
+// Unit records (40 bytes) contain code size, import count, min/max
+// pages and frame size. The remaining five words are private scratch.
+// Each edge is (provider, entry offset, bytes, result bytes or -1).
+memory 2 65536
+
+fn fail(n:i32) -> i32 {
+    if !load32(16) { store32(16,n) }
+    return 0
+}
+fn pos() -> i32 { return load32(20) }
+fn b(x:i32) -> i32 {
+    const p = pos()
+    let z = 0
+    if p<load32(24) {
+        store8(p,x)
+        store32(20,p+1)
+    } else { z = fail(15) }
+    return z
+}
+fn w(x:i32) -> i32 {
+    let z = b(x>>8)
+    return b(x)
+}
+fn t(x:i32) -> i32 {
+    let z = b(x>>16)
+    return w(x)
+}
+fn d(x:i32) -> i32 {
+    let z = w(x>>16)
+    return w(x)
+}
+fn imm(x:i32) -> i32 {
+    let z = b(x)
+    z = b(x>>8)
+    z = b(x>>16)
+    return b(x>>24)
+}
+fn patch(site:i32,target:i32) -> i32 {
+    if !load32(16) { store32(site,target-site-4) }
+    return 0
+}
+fn branch(op:i32) -> i32 {
+    let z = w(op)
+    const site = pos()
+    z = imm(0)
+    return site
+}
+fn trapIf(op:i32) -> i32 {
+    let z = w(op)
+    return imm(load32(32)-pos()-4)
+}
+fn callTo(entry:i32) -> i32 {
+    let z = b(0xe8)
+    return imm(entry-pos()-4)
+}
+fn pages(u:i32) -> i32 {
+    let z = d(0x448b56fc) // mov r10d,[rsi-4]
+    z = t(0x4181c2)
+    return imm(load32(u+8))
+}
+fn selectUnit(u:i32) -> i32 {
+    let z = w(0x48be)
+    z = imm(load32(u+20))
+    z = imm(load32(u+24))
+    z = t(0x4c01ce) // add rsi,r9
+    return pages(u)
+}
+fn restore(u:i32) -> i32 {
+    let z = b(0x5e)
+    z = pages(u)
+    return b(0xc9)
+}
+
+fn direct(src:i32,dst:i32,entry:i32,n:i32) -> i32 {
+    let z = t(0x4983bb) // cmp qword [r11+slot],0
+    z = imm(load32(dst+36))
+    z = b(0)
+    z = trapIf(0x0f85)
+    z = d(0x554889e5)
+    z = b(0x56)
+    if n {
+        z = b(0xb9)
+        z = imm(n)
+        z = d(0xff740d08) // push [rbp+rcx+8]
+        z = d(0x4883e908)
+        z = w(0x75f6)
+    }
+    z = selectUnit(dst)
+    z = callTo(entry)
+    z = restore(src)
+    z = b(0x59)
+    z = t(0x4881c4)
+    z = imm(n)
+    return w(0xffe1)
+}
+
+fn area(src:i32,dst:i32,entry:i32,total:i32,output:i32) -> i32 {
+    const a = load32(src+36)
+    const f = load32(dst+36)
+    let z = d(0x554889e5)
+    z = b(0x56)
+    z = t(0x8b4518) // caller's output offset
+    z = w(0xa803)
+    z = trapIf(0x0f85)
+    z = b(0x3d)
+    z = imm(load32(src+16)-total)
+    z = trapIf(0x0f87)
+    z = t(0x413b83)
+    z = imm(a)
+    z = trapIf(0x0f82)
+    z = w(0x31c9)
+    if total!=output {
+        z = w(0x8d88)
+        z = imm(output)
+    }
+    z = t(0x3b4d10)
+    z = trapIf(0x0f85)
+    z = t(0x418b93) // destination frame cursor
+    z = imm(f)
+    z = w(0x81fa)
+    z = imm(load32(dst+16)-total)
+    z = trapIf(0x0f87)
+    // Save both cursors before a possible callback.
+    z = t(0x41ffb3)
+    z = imm(a)
+    z = b(0x52)
+    z = w(0x8d88)
+    z = imm(total)
+    z = t(0x41898b)
+    z = imm(a)
+    z = w(0x8d8a)
+    z = imm(total)
+    z = t(0x41898b)
+    z = imm(f)
+    z = d(0x4c8d0406) // r8 = caller memory + offset
+    z = selectUnit(dst)
+    z = d(0x488d3c16) // rdi = callee memory + offset
+    z = w(0x31c0)
+    z = b(0xb9)
+    z = imm(output)
+    z = t(0xfcf3aa) // clear output
+    z = b(0x52)
+    if total!=output {
+        z = t(0x488d82)
+        z = imm(output)
+        z = w(0x5056)
+        z = t(0x498db0)
+        z = imm(output)
+        z = b(0xb9)
+        z = imm(total-output)
+        z = t(0xf3a45e)
+    } else { z = w(0x6a00) }
+    z = callTo(entry)
+    z = b(0x5a)
+    z = t(0x498993)
+    z = imm(f)
+    z = t(0x418f83)
+    z = imm(a)
+    z = w(0x85c0)
+    const skipCopy = branch(0x0f85)
+    z = t(0x4801d6)
+    z = t(0x8b7d18)
+    z = d(0x48037df8)
+    z = b(0xb9)
+    z = imm(output)
+    z = w(0xf3a4)
+    z = patch(skipCopy,pos())
+    z = restore(src)
+    return t(0xc21000)
+}
+
+// Linux process entry. Accept zero or one decimal i32 argument.
+// Exit 64 on usage error, 70 on a guest trap and 74 on output error.
+fn quit(code:i32) -> i32 {
+    let z = b(0xbf)
+    z = imm(code)
+    z = b(0xb8)
+    z = imm(60)
+    return w(0x0f05)
+}
+fn startup(entry:i32) -> i32 {
+    let z = w(0x31ff)
+    z = d(0x48833c24)
+    z = b(1)
+    const empty = branch(0x0f84)
+    z = d(0x48833c24)
+    z = b(2)
+    const badCount = branch(0x0f85)
+    z = d(0x488b7424)
+    z = b(16)
+    z = w(0x31c9)
+    z = t(0x803e2d)
+    z = w(0x7505)
+    z = t(0x48ffc6)
+    z = w(0xffc1) // ecx is the sign
+    const digit = pos()
+    z = t(0x0fb606)
+    z = t(0x83e830)
+    z = t(0x83f809)
+    const badDigit = branch(0x0f87)
+    z = d(0x486bff0a) // imul rdi,rdi,10
+    z = t(0x4801c7)
+    z = t(0x4889fa)
+    z = d(0x48c1ea20)
+    const overflow = branch(0x0f85)
+    z = t(0x48ffc6)
+    z = t(0x803e00)
+    z = patch(branch(0x0f85),digit)
+    z = w(0x85c9)
+    const positive = branch(0x0f84)
+    z = w(0x81ff)
+    z = imm(0x80000000)
+    const underflow = branch(0x0f87)
+    z = w(0xf7df)
+    z = patch(empty,pos())
+    z = patch(positive,pos())
+    z = t(0x488d35) // lea rsi,[rip+memory]
+    const address = pos()
+    z = imm(0)
+    z = callTo(entry)
+    z = t(0x4889c2)
+    z = d(0x48c1ea20)
+    const trapped = branch(0x0f85)
+    // Format signed decimal backwards below the initial stack pointer.
+    z = t(0x4889e6)
+    z = t(0x48ffce)
+    z = t(0xc6060a)
+    z = w(0x89c7)
+    z = w(0x85c0)
+    z = w(0x7902)
+    z = w(0xf7d8)
+    z = b(0xb9)
+    z = imm(10)
+    const decimal = pos()
+    z = d(0x31d2f7f1)
+    z = t(0x80c230)
+    z = t(0x48ffce)
+    z = w(0x8816)
+    z = w(0x85c0)
+    z = patch(branch(0x0f85),decimal)
+    z = w(0x85ff)
+    z = w(0x7906)
+    z = t(0x48ffce)
+    z = t(0xc6062d)
+    z = t(0x4889e2)
+    z = t(0x4829f2)
+    const write = pos()
+    z = b(0xb8)
+    z = imm(1)
+    z = w(0x89c7)
+    z = w(0x0f05)
+    z = d(0x4883f8fc)
+    z = patch(branch(0x0f84),write)
+    z = t(0x4885c0)
+    const io = branch(0x0f8e)
+    z = t(0x4801c6)
+    z = t(0x4829c2)
+    z = patch(branch(0x0f85),write)
+    z = quit(0)
+    z = patch(io,pos())
+    z = quit(74)
+    z = patch(trapped,pos())
+    z = quit(70)
+    z = patch(badCount,pos())
+    z = patch(badDigit,pos())
+    z = patch(overflow,pos())
+    z = patch(underflow,pos())
+    z = quit(64)
+    return address
+}
+
+fn header(out:i32,entry:i32,lo:i32,hi:i32,site:i32) -> i32 {
+    const size = pos()-out
+    const data = (size+4095)&-4096
+    let i = 0
+    let z = 0
+    if (data<0) | (data>0x7fbff000) { z = fail(1) }
+    if !load32(16) {
+        z = patch(site,out+data)
+        while i<232 {
+            store32(out+i,0)
+            i = i+4
+        }
+        store32(out,0x464c457f)
+        store32(out+4,0x010102)
+        store32(out+16,0x003e0002)
+        store32(out+20,1)
+        store32(out+24,0x400000+entry-out)
+        store32(out+32,64)
+        store32(out+52,0x00380040)
+        store32(out+56,3)
+        store32(out+64,1)
+        store32(out+68,5)
+        store32(out+80,0x400000)
+        store32(out+88,0x400000)
+        store32(out+96,size)
+        store32(out+104,size)
+        store32(out+112,4096)
+        store32(out+120,1)
+        store32(out+124,6)
+        store32(out+136,0x400000+data)
+        store32(out+144,0x400000+data)
+        store32(out+160,lo)
+        store32(out+164,hi)
+        store32(out+168,4096)
+        store32(out+176,0x6474e551)
+        store32(out+180,6)
+        store32(out+224,16)
+    }
+    return z
+}
+
+fn edges(first:i32,count:i32,u:i32) -> i32 {
+    let e = load32(u+32)
+    let site = load32(u+28)
+    let j = 0
+    let z = 0
+    while (j<load32(u+4)) & !load32(16) {
+        const k = load32(e)
+        const dst = first+k*40
+        const off = load32(e+4)
+        const n = load32(e+8)
+        const output = load32(e+12)
+        if (k<0) | (k>=count) | (dst==u) | (off<0) | (n<0) | (load8(site)!=0xe9) {
+            z = fail(1)
+        } else {
+            const entry = load32(dst+28)+off
+            if off>=load32(dst) { z = fail(1) }
+            z = patch(site+1,pos())
+            if output==-1 {
+                if (n&7) { z = fail(1) }
+                z = direct(u,dst,entry,n)
+            } else {
+                if (output<=0) | (output>n) | (((n|output)&3)!=0) |
+                   (n>load32(u+16)) | (n>load32(dst+16)) { z = fail(1) }
+                z = area(u,dst,entry,n,output)
+            }
+        }
+        site = site+5
+        e = e+16
+        j = j+1
+    }
+    return z
+}
+
+fn link(src:i32,end:i32,out:i32) -> i32 {
+    const count = load32(src)
+    const runOffset = load32(src+4)
+    const elf = load32(src+8)
+    const first = src+12
+    const last = first+40*count
+    let z = 0
+    if (count<=0) | (count>((end-first)>>5)) | (40*count<0) |
+       (40*count>end-first) | (elf<0) | (elf>1) { z = fail(1) }
+    if elf {
+        if load32(24)-out<232 { z = fail(15) }
+        else { store32(20,out+232) }
+    }
+    const raw = pos()
+    z = w(0xeb0f)
+    store32(32,pos())
+    z = t(0x4c89dc) // trap unwinds all units
+    z = w(0x48b8)
+    z = imm(0)
+    z = imm(1)
+    z = w(0x5dc3)
+    z = d(0x554989e3)
+    z = t(0x4989f1)
+    let u = first
+    let lo = 0
+    let hi = 0
+    let slot = 0
+    while (u<last) & !load32(16) {
+        const min = load32(u+8)
+        const max = load32(u+12)
+        const frame = load32(u+16)
+        if (min<0) | (max<min) | (max>65536) | (frame<0) |
+           ((min<32768) & (frame>min*65536)) { z = fail(1) }
+        // Eight-byte growth header followed by the full virtual reservation.
+        lo = lo+8
+        if !lo { hi = hi+1 }
+        store32(u+20,lo)
+        store32(u+24,hi)
+        hi = hi+((((lo>>16)&65535)+max)>>16)
+        lo = lo+max*65536
+        slot = slot-8
+        store32(u+36,slot)
+        z = w(0x6a00)
+        z = selectUnit(u)
+        z = t(0x817efc)
+        z = imm(max-min)
+        z = trapIf(0x0f87)
+        u = u+40
+    }
+    z = w(0x57e8)
+    const rootSite = pos()
+    z = imm(0)
+    z = t(0x4c89dc)
+    z = w(0x5dc3)
+    let p = last
+    u = first
+    while (u<last) & !load32(16) {
+        const imports = load32(u+4)
+        const size = load32(u)
+        store32(u+32,p)
+        store32(u+28,pos())
+        if (imports<0) | (imports>((end-p)>>4)) | (size<=0) |
+           (size>end-p-16*imports) | (size<5*imports) { z = fail(1) }
+        p = p+16*imports
+        const stop = p+size
+        while (p<stop) & !load32(16) {
+            z = b(load8(p))
+            p = p+1
+        }
+        u = u+40
+    }
+    if !load32(16) {
+        if (p!=end) | (runOffset<0) | (runOffset>=load32(last-40)) { z = fail(1) }
+        z = patch(rootSite,load32(last-12)+runOffset)
+    }
+    u = first
+    while (u<last) & !load32(16) {
+        z = edges(first,count,u)
+        u = u+40
+    }
+    if elf & !load32(16) {
+        const start = pos()
+        const site = startup(raw)
+        z = header(out,start,lo,hi,site)
+    }
+    return z
+}
+
+export fn run(n:i32) -> i32 {
+    const src = load32(0)
+    const out = load32(4)
+    const cap = load32(8)
+    const room = memsize()*65536
+    let result = -1
+    if (src>=64) & (src<=room) & (n>=12) & (n<=room-src) &
+       (out>=64) & (out<=room) & (cap>=0) & (cap<=room-out) &
+       ((out+cap<=src) | (src+n<=out)) {
+        store32(16,0)
+        store32(20,out)
+        store32(24,out+cap)
+        result = link(src,src+n,out)
+        result = pos()-out
+        if load32(16) { result = -load32(16) }
+    }
+    if result<0 { store32(24,0) }
+    return result
+}

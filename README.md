@@ -7,8 +7,7 @@ into WebAssembly. Two backends turn a supported subset of that Wasm into
 ## Try it offline
 
 On Linux x86-64, a standalone `twc` compiles source to Wasm. To build
-the first executable, use Node.js 24 and GNU as and ld with ELF x86-64
-support. The resulting executable needs only Linux at runtime.
+the first executable, use Node.js 24. The resulting executable needs only Linux at runtime.
 Once installed, it can recompile and link itself with a POSIX shell.
 
 ~~~sh
@@ -20,9 +19,9 @@ sh tools/rebuild-linux.sh ./build/twc ./build/next-twc
 cmp build/twc build/next-twc
 ~~~
 
-The rebuild uses ten TurboWAT source files and retains the Linux
-system-call driver from the installed executable. Changing the driver
-requires a fresh bootstrap. The comparison is a separate check.
+The rebuild uses eleven TurboWAT source files, including the
+[Linux system-call driver emitter](compiler/backend/driver64.tw).
+The comparison is a separate check.
 
 Use `-o` when replacing an existing file. The compiler stages output
 before renaming it. Shell redirection truncates its destination first.
@@ -54,7 +53,8 @@ and returns a modified vertex.
 Run `node examples/abi/area.js` to repeat it across two separately
 compiled Wasm modules with [independent memories](docs/design/ABI.md#generated-cross-unit-area32).
 The [native graph example](docs/design/ABI.md#native-area32-linking)
-links separately compiled units for 8086 and System V x86-64. Two
+links separately compiled units for 8086 and System V x86-64. It can
+also produce a standalone Linux executable with `--elf64`. Two
 result words land on opposite sides of a 64 KiB page boundary.
 Run `node tw.js run examples/abi/mixed.tw 5` to pass the scene through
 an area call and the individual points through [direct helpers](docs/design/ABI.md#mixed-private-calls).

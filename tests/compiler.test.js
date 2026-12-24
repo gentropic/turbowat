@@ -28,8 +28,35 @@ for (const [id,file] of Object.entries(units)) {
         assert.deepEqual(compile(read('frontend/'+file+'.tw'),modules,1),modules[id]);
     });
 }
-for (const name of ['i8086','dos','x86_64','near','link64'])
+for (const name of ['i8086','dos','x86_64','near','link64','driver64','app64'])
     test('rebuild '+name,()=>checkpoint(name+'.wasm',backend(name,modules)));
+
+test('application linker checks record extents and carries 4 GiB reservations',()=>{
+    const tool = backend('app64',modules);
+    // Two tiny trusted objects, one maximum wasm32 memory and one page.
+    const plan = Buffer.alloc(12+2*40+2);
+    plan.writeUInt32LE(2);
+    plan.writeUInt32LE(1,8);
+    for (const u of [12,52]) {
+        plan.writeUInt32LE(1,u);
+        plan.writeUInt32LE(1,u+8);
+        plan.writeUInt32LE(u===12 ? 65536 : 1,u+12);
+    }
+    plan.fill(0xc3,92);
+    const image = filter(tool,plan,undefined,8); // force output retries
+    assert.equal(image.readBigUInt64LE(160),2n**32n+65536n+16n);
+    assert.equal(image.readUInt32LE(68),5);
+    assert.equal(image.readUInt32LE(124),6);
+    assert.equal(image.readUInt32LE(176),0x6474e551);
+    assert.equal(image.readUInt32LE(180),6);
+    for (const bad of [plan.subarray(0,11),plan.subarray(0,93),Buffer.concat([plan,Buffer.of(0)])])
+        assert.throws(()=>filter(tool,bad),{status:1});
+    for (const [p,v] of [[0,0x40000000],[4,1],[8,2],[12,0],[16,1],[24,65537]]) {
+        const bad = Buffer.from(plan);
+        bad.writeUInt32LE(v,p);
+        assert.throws(()=>filter(tool,bad),{status:1});
+    }
+});
 
 test('input chunk boundaries preserve code',()=>{
     for (const name of ['points','rectangle','sum','slice','views','point']) {

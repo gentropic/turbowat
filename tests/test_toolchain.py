@@ -24,6 +24,22 @@ def tools(tmp_path_factory):
     return folder,bounds,slot
 
 
+def test_linux_driver_reference(tmp_path):
+    obj, binary = tmp_path/'driver.o',tmp_path/'driver.bin'
+    subprocess.run([os.getenv('AS','as'),'--64','-o',obj,ROOT/'runtime/compiler64.s'],check=True)
+    subprocess.run([os.getenv('LD','ld'),'-m','elf_x86_64','--oformat','binary',
+                    '-Ttext','0x4000e8','-Tbss','0x300000','-o',binary,obj],check=True)
+    emitted = subprocess.check_output(['node','-e', '''
+        const c = require('./compiler');
+        const wasm = c.backend('driver64',c.build());
+        const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
+        const length = run(0);
+        if (length<=0 || run(4096)!==length) throw Error('Driver size mismatch');
+        process.stdout.write(Buffer.from(memory.buffer,4096,length));
+    '''], cwd=ROOT)
+    assert emitted == binary.read_bytes()
+
+
 def compile_all(tools,tmp_path,src,status=0):
     folder,bounds,slot = tools
     source = tmp_path/'INPUT.TW'
@@ -830,8 +846,11 @@ def area_image(tools,tmp_path,sources):
 def compare_area(tools,tmp_path,sources,cases):
     image = area_image(tools,tmp_path,sources)
     assert image.returncode==0,image.stderr
-    image64 = subprocess.check_output(['node',ROOT/'tools/link.js',tools[0]/'x86_64.wasm','--x86-64'],
-        cwd=tmp_path,input=''.join(name+'\n' for name in sources).encode())
+    def native(*options):
+        return subprocess.check_output(['node',ROOT/'tools/link.js',tools[0]/'x86_64.wasm',
+                                        '--x86-64',*options], cwd=tmp_path,
+                                       input=''.join(name+'\n' for name in sources).encode())
+    image64,gnu = native(),native('--gnu-reference')
     for n,expected in cases:
         # Independently instantiate the original Wasm graph. Compare both
         # page pairs in full, including live frame bytes after a trap.
@@ -860,6 +879,7 @@ def compare_area(tools,tmp_path,sources,cases):
         size = stride*len(sources)
         value,memory = run64(image64,n,bytes((size+4095)&~4095),limit=80000000)
         assert value==expected
+        assert run64(gnu,n,bytes((size+4095)&~4095),limit=80000000)==(value,memory)
         assert b''.join(memory[i+8:i+stride] for i in range(0,size,stride))==ref[8:]
 
 

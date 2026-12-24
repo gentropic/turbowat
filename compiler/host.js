@@ -64,6 +64,13 @@ function share(wasm) {
             n += (b&127)*2**(7*i);
         }
         const next = p+6+n;
+        if (id===3 && !added) {
+            // A leaf backend may declare no function imports.
+            const entry = Buffer.concat([Buffer.from('\x01\x08platform\x06memory\x02'),
+                wasm.subarray(start+7,end)]);
+            parts.push(Buffer.of(2),lengthSlot(entry.length),entry);
+            added = true;
+        }
         if (id===2) {
             const entry = Buffer.concat([Buffer.from('\x08platform\x06memory\x02'),
                 wasm.subarray(start+7,end)]);

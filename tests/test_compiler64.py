@@ -1,5 +1,6 @@
-"""Cross-build with Node and binutils, run the same fixtures offline on Linux."""
+"""Cross-build with Node, run the same fixtures offline on Linux."""
 import json
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -14,12 +15,27 @@ ROOT = Path(__file__).resolve().parents[1]
 def prepare(folder):
     folder.mkdir(parents=True, exist_ok=True)
     for source in [*ROOT.glob('compiler/frontend/*.tw'), ROOT/'compiler/backend/x86_64.tw',
-                   ROOT/'compiler/backend/link64.tw', ROOT/'tools/rebuild-linux.sh']:
+                   ROOT/'compiler/backend/driver64.tw', ROOT/'compiler/backend/link64.tw', ROOT/'tools/rebuild-linux.sh']:
         copy = folder/'kit'/source.relative_to(ROOT)
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, copy)
+    env = dict(os.environ, AS='missing-as', LD='missing-ld')
+    for name, source in [('PARTS','parts'),('MAIN','combine')]:
+        subprocess.run(['node','tw.js','compile',f'examples/abi/{source}.tw',
+                        '-o',folder/(name+'.WAS'),'--unit',name], cwd=ROOT,check=True,env=env)
+    subprocess.run(['node','tw.js','compile','compiler/backend/x86_64.tw',
+                    '-o',folder/'emit.wasm'],cwd=ROOT,check=True,env=env)
+    app = subprocess.check_output(['node',ROOT/'tools/link.js','emit.wasm','--elf64'],
+                                  cwd=folder,input=b'PARTS\nMAIN\n',env=env)
+    (folder/'app').write_bytes(app)
+    trap = folder/'trap.tw'
+    trap.write_text('export fn run(n:i32)->i32 { let a:[2]i32=[40,42] return a[n] }')
+    subprocess.run(['node','tw.js','compile',trap,'-o',folder/'TRAP.WAS','--unit','TRAP'],
+                   cwd=ROOT,check=True,env=env)
+    (folder/'trap').write_bytes(subprocess.check_output(
+        ['node',ROOT/'tools/link.js','emit.wasm','--elf64'],cwd=folder,input=b'TRAP\n',env=env))
     exe = folder/'twc'
-    subprocess.run(['node', 'tw.js', 'host', 'linux', '-o', exe], cwd=ROOT, check=True)
+    subprocess.run(['node', 'tw.js', 'host', 'linux', '-o', exe], cwd=ROOT, check=True, env=env)
     image = exe.read_bytes()
     assert image[:6] == b'\x7fELF\x02\x01' and struct.unpack_from('<H', image, 18)[0] == 62
     start, = struct.unpack_from('<Q', image, 32)
@@ -74,8 +90,8 @@ def check_generations(folder, cases, exe, wd):
     rebuild(second, third)
     # Relocate backward and forward. A different unit order must change
     # the code layout but still reproduce the canonical build.
-    names = ['STREAM','LEX','SHAPE','CALL','EXPR','VALUE','STMT','MODULE','x86_64','link64']
-    labels = {'x86_64': 'EMIT', 'link64': 'LINK'}
+    names = ['STREAM','LEX','SHAPE','CALL','EXPR','VALUE','STMT','MODULE','x86_64','driver64','link64']
+    labels = {'x86_64': 'EMIT', 'driver64': 'HOST', 'link64': 'LINK'}
     units = {labels.get(c['name'], c['name']): (folder/f'{i}.wasm').read_bytes()
              for i, c in enumerate(cases) if c['name'] in names}
 
@@ -93,12 +109,30 @@ def check_generations(folder, cases, exe, wd):
     assert reordered != expected
     rebuild(target, wd/'restored')
 
+    # Change just the emitter in a private source tree. The first child
+    # contains the new emitter, which generates the grandchild's startup.
+    modified = wd/'modified'
+    shutil.copytree(kit,modified)
+    driver = modified/'compiler/backend/driver64.tw'
+    driver.write_bytes(driver.read_bytes().replace(b'0x706d6f43',b'0x706d6f63'))
+    parent = third
+    for i in range(2):
+        child = wd/f'modified-{i}'
+        subprocess.run(['/bin/sh','tools/rebuild-linux.sh',parent,child],
+                       check=True,env=env,cwd=modified,timeout=30)
+        parent = child
+    bad_source = wd/'empty.tw'
+    bad_source.write_bytes(b'')
+    error = subprocess.run([parent,bad_source],capture_output=True,env=env,timeout=15)
+    assert error.returncode and error.stderr.startswith(b'compiler error ')
+
     valid = bundle(units.items())
     wrong = valid.replace(b'\x03LEX\x04peek', b'\x03LEX\x04fail', 1)
     assert wrong != valid
     for bad in [b'', b'END\n', valid[:-1], valid[:-32], valid+b'x', wrong,
                 b'STREAM\n'+units['STREAM']+valid,
                 bundle((k,v) for k,v in units.items() if k!='SHAPE'),
+                bundle((k,v) for k,v in units.items() if k!='HOST'),
                 bundle({**units, 'EMIT': units['MODULE']}.items())]:
         result = link(bad)
         assert result.returncode == 72 and not result.stdout, result
@@ -121,6 +155,23 @@ def verify(folder):
             return subprocess.run([exe, *args], cwd=wd, env={'PATH': '/nonexistent'},
                                   stderr=subprocess.PIPE, timeout=15, **kw)
 
+        app = wd/'app'
+        app.write_bytes((folder/'app').read_bytes())
+        app.chmod(0o700)
+        for args, value in [([],2),(['40'],42),(['-4'],-2),(['2147483646'],-2147483648),
+                            (['4294967295'],1),(['-2147483648'],-2147483646)]:
+            assert subprocess.check_output([app,*args],env={}) == f'{value}\n'.encode()
+        for args in [[''],['-'],['2x'],['1','2'],['4294967296'],['-2147483649']]:
+            p = subprocess.run([app,*args],capture_output=True)
+            assert p.returncode == 64 and not p.stdout
+        with open('/dev/full','wb') as full:
+            assert subprocess.run([app],stdout=full).returncode == 74
+        trap = wd/'trap'
+        trap.write_bytes((folder/'trap').read_bytes())
+        trap.chmod(0o700)
+        assert subprocess.check_output([trap,'1']) == b'42\n'
+        fault = subprocess.run([trap,'2'],capture_output=True)
+        assert fault.returncode == 70 and not fault.stdout
         check_generations(folder, cases, exe, wd)
         good = 0
         previous = b'previous build'
@@ -184,7 +235,7 @@ def relink(folder):
         }
         const modules = Object.fromEntries(Object.keys(units).map(id=>[id,artifact(id,id+'.WAS')]));
         const image = require('./tools/compiler64')(modules,artifact('x86_64','x86_64.wasm'),
-            artifact('link64','link64.wasm'));
+            artifact('link64','link64.wasm'),artifact('driver64','driver64.wasm'));
         if (!image.equals(read('twc'))) throw Error('Native compiler rebuild differs');
         console.log('Identical relink from native-produced Wasm:', image.length, 'bytes');
     """, folder], cwd=ROOT, check=True)
@@ -196,7 +247,6 @@ if __name__ == '__main__':
 else:
     import pytest
 
-    @pytest.mark.binutils
     @pytest.mark.backend
     def test_compiler64(tmp_path):
         prepare(tmp_path)

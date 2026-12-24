@@ -104,7 +104,7 @@ results justify changing it. Never cap program size to improve a benchmark.
 | --- | --- |
 | [tw.js](../../tw.js) rebuilds from the seed on every invocation. [host.js](../../compiler/host.js) binds hooks, shares memory, pages records, patches output and validates Wasm. | Install the verified frontend once. Supply native file and record services. Compare output, diagnostics, short reads, failed writes and workspace reuse against the Wasm implementation. |
 | [interface.js](../../compiler/interface.js) serializes source metadata and verifies typed graphs. [link.js](../../compiler/link.js) executes independent Wasm instances. | Implement graph checks and interface reading and writing in TurboWAT. Retain source names and defaults for rebuilds, and preserve digest checks, nominal type comparison, calling forms and ordered results. Keep the Wasm engine as a reference. |
-| [Native link driver](../../tools/link.js) plans relocations. [assemble.js](../../tools/assemble.js) invokes GNU as and ld for graph gates. | Emit the specific entry, transfer and return sequences and their fixups in TurboWAT. Compare instruction bytes where deterministic, then execute both versions on identical inputs. |
+| [Native link driver](../../tools/link.js) plans relocations. [assemble.js](../../tools/assemble.js) invokes GNU as and ld for 8086 gates and x86-64 reference tests. [APP64](../../compiler/backend/app64.tw) emits x86-64 gates and Linux application images. | Emit the specific entry, transfer and return sequences and their fixups in TurboWAT. Compare instruction bytes where deterministic, then execute both versions on identical inputs. |
 | [dos.py](../../tools/dos.py) partitions overlays, patches calls, assembles the loader and gates, reads symbols with nm and packages MZ files. | Generate the overlay map and gates from typed relocation records. Emit the loader and MZ header from maintained sources. Compare gate targets, segment sizes, disk behavior and recovery. |
 | Tests and benchmarks use Node, Python, Unicorn and other host tools. | Keep independent oracles. A release build and a recovery drill must succeed with those tools absent. |
 
@@ -116,7 +116,7 @@ blobs into a release would still leave their reconstruction unresolved.
 
 ## Linux x86-64 compiler
 
-The [Linux driver](../../runtime/compiler64.s) and
+The [Linux driver emitter](../../compiler/backend/driver64.tw) and
 [bootstrap driver](../../tools/compiler64.js) produce a static ELF
 named twc. There is no interpreter, dynamic loader or libc dependency.
 The executable accepts a local source path and writes Wasm to stdout
@@ -125,16 +125,18 @@ or to a named destination. See [build and verification](../DEVELOPMENT.md#standa
 ### Trusted inputs and shared memory
 
 The initial cross-build uses Node to run the Wasm seed and bridge.
-GNU as and ld turn the maintained system-call driver into flat code
-at its fixed address. Node instantiates the TurboWAT emitter and
-[LINK](../../compiler/backend/link64.tw) over one memory. LINK owns
+Node instantiates EMIT, HOST and [LINK](../../compiler/backend/link64.tw)
+over one memory. HOST measures the driver and records label offsets,
+then emits instructions and resolves branches into the reserved extent.
+The [assembly reference](../../runtime/compiler64.s) checks every byte
+before the two entry jumps are patched. LINK owns
 object generation, symbol resolution, relocation and ELF packaging.
 
 An installed compiler and [shell script](../../tools/rebuild-linux.sh)
-can then rebuild all eight frontend units, EMIT and LINK from source.
-The driver supplies its own resident code as the only native template.
-LINK rewrites both entry jumps. Changes to the driver itself still
-require the initial build. This is a self-rebuild from a trusted native
+can then rebuild all eight frontend units, EMIT, HOST and LINK from source.
+The parent generates the child's startup code and links the newly compiled
+HOST into the child. A driver source change therefore affects startup
+in the grandchild. The test changes a diagnostic to verify this. This is a self-rebuild from a trusted native
 compiler. Recovery with only the frozen seed remains separate.
 
 ### Compiler link contract
@@ -164,8 +166,9 @@ and write, followed by the data size. Linux enters at offset 256.
 The frontend uses fixed two-page memory. In link mode only, Linux
 reserves a separate 4 GiB virtual wasm32 range plus a guard word page
 for the growable emitter and linker. Anonymous pages are demand-backed.
-LINK uses bytes above the emitter's scratch area through 1199, receives
-the driver at 4096 and the bundle immediately after it. Signed byte
+LINK uses bytes above the emitter's scratch area through 1199.
+HOST uses scratch from 1200 for the cursor, status and labels.
+The bundle starts at 4096. Signed byte
 offsets limit the combined input, objects, tables and scratch to less
 than 2 GiB. The resident source snapshot consumes additional storage.
 A virtual address-space limit can prevent this reservation.
@@ -205,44 +208,43 @@ for a trap or workspace error, 71 for allocation, 72 for a rejected compiler bun
 
 ### Rebuild evidence
 
-On zero-gravitas the cross-build produced a 116,038-byte static ELF.
+On zero-gravitas the cross-build produced a 129,667-byte static ELF.
 Ubuntu under WSL ran the compiler with an unusable PATH. Two successive
-native rebuilds were byte-identical. Reversing all ten units changed the
+native rebuilds were byte-identical. Reversing all eleven units changed the
 layout. That executable rebuilt the original bytes in canonical order.
-Nine failed bundle tests preserved the previous output. A separate
+Ten failed bundle tests preserved the previous output. A separate
 cross-host relink checked the native-produced Wasm against the tracked
 checkpoints and produced the same ELF.
 
-All eight frontend units, nine backend tools, 37 examples and one
+All eight frontend units, eleven backend tools, 37 examples and one
 10,000-function case matched Node with both named output and stdout.
 Four errors matched by status and byte position. An output limit
 of 64 bytes failed during writing and preserved the previous file.
 
 The [Linux benchmark](../../tools/bench_compiler64.py) measured 31 launches after one warmup
 on the Linux temporary filesystem. Cached inputs and an unusable
-PATH gave medians of 0.59 ms
-for points, 0.64 ms for methods, 3.22 ms for lexer.tw and 107 ms for
+PATH gave medians of 0.60 ms
+for points, 0.61 ms for methods, 3.16 ms for lexer.tw and 114 ms for
 the 334,218-byte stress case. These used stdout to /dev/null. The full
-shell rebuild, including the named executable write, took 39.0 ms.
+shell rebuild, including the named executable write, took 45.6 ms.
 
-With the 39,728-byte bundle, the link process alone reported a
-336 KiB resident high-water mark including 220 KiB anonymous while
-blocked writing the final ELF. Its virtual size was 4,194,776 KiB.
+With the 46,840-byte bundle, the link process alone reported a
+372 KiB resident high-water mark including 244 KiB anonymous while
+blocked writing the final ELF. Its virtual size was 4,194,788 KiB.
 The shell and producing compiler processes are outside this sample.
 Windows Node measurements above used a different launch environment.
 
 ## Delivery order
 
-1. **Native compiler host.** Preserve Linux self-rebuild parity while
-   removing the remaining driver dependency. Plan a Windows x64 adapter
+1. **Native compiler host.** Preserve Linux self-rebuild parity
+   including the driver. Plan a Windows x64 adapter
    using PE, Windows file services and the Windows calling convention
    at OS boundaries. Keep the internal stack ABI private.
-2. **Own the native gates.** In parallel with the host, emit position-independent
-   x86-64 import jumps and 8086 gates from checked layouts. Eliminate as and
-   ld first for the split-result example, then for mixed graphs, callbacks,
-   traps and crossed pages. Preserve the existing frame and memory contracts.
+2. **Own the native gates.** Extend the x86-64 gate work to 8086.
+   Compare with GNU tools for the split-result example, mixed graphs,
+   callbacks, traps and crossed pages. Preserve the existing frame and memory contracts.
    Port the DOS overlay patcher and loader separately to remove nm and the
-   remaining assembler jobs. Running the graphs still requires a host adapter.
+   remaining assembler jobs. Raw images require a host adapter.
 3. **Make TWMAKE drive a local build.** Port plan parsing, dependency tracking,
    checked interfaces and relocation to TurboWAT. Package native graphs with
    the appropriate memory setup. Rebuild just the affected callers after a

@@ -284,8 +284,8 @@ bootstrap retains its DOS filename grammar and raw streaming path.
 The [provider](../../examples/abi/parts.tw) returns two integers. The
 [caller](../../examples/abi/combine.tw) keeps an array live so the result
 starts at byte 65,532. For input 40 the two words sum to 42. Build with
-Node and GNU binutils for x86 ELF. Set `AS` and `LD` if the tools are
-outside PATH. Use a shell with binary-safe redirection such as Bash.
+Node. Only the 8086 example below requires GNU ELF binutils.
+Set `AS` and `LD` for that command if the tools are outside PATH. Use a shell with binary-safe redirection such as Bash.
 
 ~~~sh
 node tw.js build build/native
@@ -294,12 +294,19 @@ node tw.js compile examples/abi/combine.tw -o build/native/MAIN.WAS --unit MAIN
 cd build/native
 printf 'PARTS\nMAIN\n' | node ../../tools/link.js near.wasm 17 --typed > parts86.bin
 printf 'PARTS\nMAIN\n' | node ../../tools/link.js x86_64.wasm --x86-64 > parts64.bin
+printf 'PARTS\nMAIN\n' | node ../../tools/link.js x86_64.wasm --elf64 > parts
+chmod +x parts
+./parts 40
 ~~~
 
-The outputs are raw native code for a trusted host adapter. The sample
-measures 1,312 bytes on 8086 and 1,426 bytes on x86-64. Neither image
-requires Wasm at execution time. DOS MZ and Linux ELF packaging for
-these graphs remains separate work. The 48 KiB bootstrap budget applies
+The raw images for a trusted host adapter measure 1,312 bytes on 8086
+and 1,486 bytes on x86-64. The standalone 1,999-byte Linux executable
+prints 42. It takes an optional decimal argument from -2147483648 through
+4294967295 (default zero), prints the signed i32 result and exits zero.
+Exit codes are 64 for usage, 70 for traps and 74 for write failures.
+Linux maps code RX and zero-filled unit storage RW with a non-executable
+stack. DOS MZ packaging for these graphs remains open.
+The 48 KiB bootstrap budget applies
 to the compiler process. It does not include the program's page mappings.
 
 The [driver](../../tools/link.js) reads each unit and its sidecar once.
@@ -337,9 +344,12 @@ near code segment. Hosts must provide sufficient stack space.
 ### System V x86-64 host contract
 
 The [emitter](../../compiler/backend/x86_64.tw) provides relocatable
-objects to the [graph linker](../../tools/area64.js). Internal calls
-remain relative. Each import starts with a five-byte jump to its gate.
-The [runtime](../../runtime/area64.s) uses R9 for the allocation base,
+objects to the [plan writer](../../tools/area64.js). After interface
+validation it supplies numeric unit records, edges and object bytes to
+[APP64](../../compiler/backend/app64.tw). This private format assumes
+trusted emitter output. APP64 computes memory bases, lays out the code,
+emits the gates and patches relocations. Internal calls remain relative. Each import starts with a five-byte jump to its gate.
+The generated code and [GNU reference](../../runtime/area64.s) use R9 for the allocation base,
 R11 for the trap unwind point and stack slots for frame cursors.
 
 Pass the input in EDI and a pointer to zeroed storage in RSI. The linker

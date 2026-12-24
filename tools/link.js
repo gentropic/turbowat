@@ -6,7 +6,8 @@ const records = recordStore();
 const plan = fs.readFileSync(0), width = Number(process.argv[3]);
 // Keep the bootstrap's raw streaming path. Typed builds validate the
 // whole graph before emission and feed the linker exactly those bytes.
-const x64 = process.argv.includes('--x86-64');
+const elf = process.argv.includes('--elf64');
+const x64 = elf || process.argv.includes('--x86-64');
 let bridge;
 function checkedInputs() {
     const names = plan.toString('latin1').split(/\r?\n/);
@@ -37,7 +38,11 @@ function checkedInputs() {
         specs[name] = {wasm:fs.readFileSync(file),interface:JSON.parse(fs.readFileSync(file+'.twi','utf8'))};
     }
     const checked = require('../compiler/interface').checkUnits(new Map(entries.map(([name])=>[name,specs[name]])));
-    if (x64) return require('./area64')(checked,specs,fs.readFileSync(process.argv[2]));
+    if (x64) {
+        if (elf && process.argv.includes('--gnu-reference')) throw Error('GNU reference supports raw code only');
+        const link = process.argv.includes('--gnu-reference') ? require('../tests/area64-gnu') : require('./area64');
+        return link(checked,specs,fs.readFileSync(process.argv[2]),elf);
+    }
     if (Array.from(checked.values()).some(unit=>unit.frameBytes)) {
         for (const name of paths) {
             const {min,max} = specs[name].interface.memory;

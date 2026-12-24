@@ -1,7 +1,9 @@
 // Trusted compiler graph only. The emitter and linker share a growable
-// memory. Bytes through 1058 belong to EMIT, 1100..1199 to LINK.
+// memory. Bytes through 1058 belong to EMIT, 1100..1199 to LINK,
+// and 1200..4095 to the HOST driver emitter.
 memory 2 65536
 import "EMIT" "run" fn emit(n:i32) -> i32
+import "HOST" "run" fn generate(base:i32) -> i32
 
 fn fail(code:i32) -> i32 {
     if !load32(1100) { store32(1100,code) }
@@ -162,12 +164,12 @@ fn relocate(r:i32) -> i32 {
                 const at = r+32+offset
                 if (offset!=5*i) | (load8(at)!=0xe9) { z = fail(3) }
                 const provider = find(name,len)
-                // EMIT and LINK share a different workspace from the
-                // frontend. Only LINK may call EMIT across this pair.
+                // Only LINK can call the two growable backend leaves.
                 const emitter = find(1124,4)
                 const linker = find(1120,4)
-                if (r==emitter) | (provider==linker) |
-                   ((r==linker)!=(provider==emitter)) { z = fail(3) }
+                const host = find(1160,4)
+                if (r==emitter) | (r==host) | (provider==linker) |
+                   ((r==linker)!=((provider==emitter) | (provider==host))) { z = fail(3) }
                 const target = resolve(provider,fnName,n,load32(s))
                 z = jump(at,load32(r+20)+offset,target)
             }
@@ -238,9 +240,11 @@ fn entries(out:i32) -> i32 {
     let z = 0
     const linker = find(1120,4)
     const emitter = find(1124,4)
-    if !stream | !linker | !emitter { z = fail(3) }
+    const host = find(1160,4)
+    if !stream | !linker | !emitter | !host { z = fail(3) }
     if ok() {
-        if !load32(linker+12) | load32(emitter+12) { z = fail(3) }
+        if !load32(linker+12) | (load32(emitter+12)!=0) | (load32(host+12)!=0) { z = fail(3) }
+        z = resolve(host,1148,3,1)
         z = resolve(emitter,1148,3,1)
     }
     if ok() {
@@ -295,11 +299,11 @@ fn header(out:i32,size:i32) -> i32 {
     return size
 }
 
-// Host provides the driver at 4096 and its size at 1116. Input is
+// Input at 4096 is
 // NAME LF followed by one compiler-produced Wasm, repeated until END LF.
 export fn run(n:i32) -> i32 {
-    const driver = load32(1116)
-    const start = 4096+driver
+    const driver = generate(0)
+    const start = 4096
     const out = start+n
     let next = out+232+driver
     let prev = 0
@@ -313,8 +317,12 @@ export fn run(n:i32) -> i32 {
     store32(1120,0x4b4e494c)
     store32(1124,0x54494d45)
     store32(1128,0x444e45)
+    store32(1160,0x54534f48)
     if (n<0) | (driver<24) | (driver>0x7fff0000-4096) | (out<start) | (next<out) { z = fail(2) }
     z = room(next)
+    if ok() {
+        if generate(out+232)!=driver { z = fail(2) }
+    }
     while !done & ok() {
         const p = cursor()
         let c = byte()
@@ -336,7 +344,7 @@ export fn run(n:i32) -> i32 {
                 store32(r+16,0)
                 store32(r+20,size)
                 let grow = 0
-                if len==4 { grow = same(p,1120,4) | same(p,1124,4) }
+                if len==4 { grow = same(p,1120,4) | same(p,1124,4) | same(p,1160,4) }
                 next = object(r,cursor(),grow)
                 if prev { store32(prev,r) }
                 else { store32(1112,r) }
@@ -347,7 +355,6 @@ export fn run(n:i32) -> i32 {
     }
     if cursor()!=out { z = fail(1) }
     if ok() {
-        z = copy(out+232,4096,driver)
         z = entries(out)
         let r = load32(1112)
         while (r!=0) & ok() {

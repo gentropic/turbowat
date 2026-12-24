@@ -3,7 +3,7 @@ const path = require('node:path');
 const {compile,units} = require('./host');
 const {compileUnit} = require('./interface');
 const read = file => fs.readFileSync(path.join(__dirname,file));
-const targets = ['i8086','x86_64','stream','dos','near','pack86','pack64','decode','link64'];
+const targets = ['i8086','x86_64','stream','dos','near','pack86','pack64','decode','link64','app64','driver64'];
 
 function filter(tool,input,option,capacity=65536) {
     const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(tool)).exports;

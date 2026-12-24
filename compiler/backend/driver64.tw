@@ -1,0 +1,745 @@
+// Linux x86-64 compiler process entry and syscall services.
+// First pass assigns label offsets and measures the image. LINK reserves
+// the exact extent before the second pass. Labels occupy private words
+// above the LINK scratch area. Offsets are relative to the driver start.
+// op emits instruction bytes in reading order, word emits LE operands.
+memory 2 65536
+
+fn here() -> i32 { return load32(1200) }
+fn mark(label:i32) -> i32 {
+    store32(label,here())
+    return 0
+}
+fn address(label:i32) -> i32 { return 0x4000e8+load32(label) }
+fn octet(x:i32) -> i32 {
+    const base = load32(1204)
+    if base { store8(base+here(),x) }
+    store32(1200,here()+1)
+    return 0
+}
+fn op(x:i32) -> i32 {
+    let z = 0
+    if x&0xff000000 { z = octet(x>>24) }
+    if x&0xffff0000 { z = octet(x>>16) }
+    if x&0xffffff00 { z = octet(x>>8) }
+    return octet(x)
+}
+fn word(x:i32) -> i32 {
+    let z = octet(x)
+    z = octet(x>>8)
+    z = octet(x>>16)
+    return octet(x>>24)
+}
+fn operand(code:i32,x:i32) -> i32 {
+    let z = op(code)
+    return word(x)
+}
+fn jump(code:i32,label:i32) -> i32 {
+    let z = op(code)
+    return word(load32(label)-here()-4)
+}
+fn short(code:i32,label:i32) -> i32 {
+    let z = op(code)
+    const delta = load32(label)-here()-1
+    if (load32(1204)!=0) & ((delta< -128) | (delta>127)) { store32(1208,1) }
+    return octet(delta)
+}
+
+fn LCompilerRun() -> i32 { return 1220 }
+fn LLinkRun() -> i32 { return 1224 }
+fn LStart() -> i32 { return 1228 }
+fn LOpenInput() -> i32 { return 1232 }
+fn LSourceFile() -> i32 { return 1236 }
+fn LInputFd() -> i32 { return 1240 }
+fn LReadInput() -> i32 { return 1244 }
+fn LCompile() -> i32 { return 1248 }
+fn LInvoke() -> i32 { return 1252 }
+fn LLink() -> i32 { return 1256 }
+fn LPagesReady() -> i32 { return 1260 }
+fn LInvokeLink() -> i32 { return 1264 }
+fn LReserve() -> i32 { return 1268 }
+fn LDouble() -> i32 { return 1272 }
+fn LCheckSize() -> i32 { return 1276 }
+fn LGrow() -> i32 { return 1280 }
+fn LMapped() -> i32 { return 1284 }
+fn LReserved() -> i32 { return 1288 }
+fn LHostRefill() -> i32 { return 1292 }
+fn LHostWrite() -> i32 { return 1296 }
+fn LSelectRow() -> i32 { return 1300 }
+fn LStoreCell() -> i32 { return 1304 }
+fn LReread() -> i32 { return 1308 }
+fn LFlush() -> i32 { return 1312 }
+fn LPatch() -> i32 { return 1316 }
+fn LPutByte() -> i32 { return 1320 }
+fn LZero() -> i32 { return 1324 }
+fn LPublish() -> i32 { return 1328 }
+fn LNewFile() -> i32 { return 1332 }
+fn LCreate() -> i32 { return 1336 }
+fn LStream() -> i32 { return 1340 }
+fn LSuccess() -> i32 { return 1344 }
+fn LSend() -> i32 { return 1348 }
+fn LSent() -> i32 { return 1352 }
+fn LDiagnostic() -> i32 { return 1356 }
+fn LNumber() -> i32 { return 1360 }
+fn LOutputError() -> i32 { return 1364 }
+fn LReportOutput() -> i32 { return 1368 }
+fn LInputError() -> i32 { return 1372 }
+fn LTooLarge() -> i32 { return 1376 }
+fn LMemoryError() -> i32 { return 1380 }
+fn LInternalError() -> i32 { return 1384 }
+fn LLinkError() -> i32 { return 1388 }
+fn LUsage() -> i32 { return 1392 }
+fn LReport() -> i32 { return 1396 }
+fn LExit() -> i32 { return 1400 }
+fn LIgnoreSignal() -> i32 { return 1404 }
+fn LCompilerMessage() -> i32 { return 1408 }
+fn LPositionMessage() -> i32 { return 1412 }
+fn LNewline() -> i32 { return 1416 }
+fn LDecimal() -> i32 { return 1420 }
+
+fn dataMemory() -> i32 { return 0x300000 }
+fn dataSource() -> i32 { return 0x320000 }
+fn dataRecords() -> i32 { return 0x320018 }
+fn dataPrefix() -> i32 { return 0x320218 }
+fn dataBody() -> i32 { return 0x320230 }
+fn dataCursor() -> i32 { return 0x320248 }
+fn dataSelected() -> i32 { return 0x320250 }
+fn dataTrapSp() -> i32 { return 0x320258 }
+fn dataDest() -> i32 { return 0x320260 }
+fn dataTemporary() -> i32 { return 0x320268 }
+fn dataInputStat() -> i32 { return 0x320270 }
+fn dataOutputStat() -> i32 { return 0x320300 }
+fn dataDigits() -> i32 { return 0x320390 }
+fn dataLinkMode() -> i32 { return 0x3203a0 }
+fn dataBssEnd() -> i32 { return 0x3203a4 }
+
+// Error record immediately precedes its diagnostic text.
+fn message(status:i32,n:i32,width:i32) -> i32 {
+    let z = operand(0x41bc,status)
+    z = operand(0x488d3425,0x4000e8+here()+width-6)
+    z = operand(0xba,n)
+    if width==21 { z = short(0xeb,LReport()) }
+    else { z = jump(0xe9,LReport()) }
+    return z
+}
+
+fn driver() -> i32 {
+    let z = mark(LCompilerRun())
+    z = operand(0xe9,0)
+    z = mark(LLinkRun())
+    z = operand(0xe9,0)
+    z = jump(0xe9,LHostRefill())
+    z = jump(0xe9,LHostWrite())
+    z = word(dataBssEnd()-dataMemory())
+
+    z = mark(LStart())
+    z = op(0x48833c24)
+    z = octet(2) // cmp qword ptr [rsp],2
+    z = short(0x74,LOpenInput()) // je open_input
+    z = op(0x48833c24)
+    z = octet(4) // cmp qword ptr [rsp],4
+    z = jump(0x0f85,LUsage()) // jne usage
+    z = op(0x488b4424)
+    z = octet(24) // mov rax,[rsp+24]
+    z = operand(0x66,0x6f2d3881) // cmp word ptr [rax],0x6f2d
+    z = jump(0x0f85,LUsage()) // jne usage
+    z = op(0x80780200) // cmp byte ptr [rax+2],0
+    z = jump(0x0f85,LUsage()) // jne usage
+    z = op(0x488b4424)
+    z = octet(32) // mov rax,[rsp+32]
+    z = operand(0x48890425,dataDest()) // mov [dest],rax
+
+    z = mark(LOpenInput())
+    z = op(0x488b7c24)
+    z = octet(16) // mov rdi,[rsp+16]
+    z = op(0x803f2d) // cmp byte ptr [rdi],45
+    z = short(0x75,LSourceFile()) // jne source_file
+    z = op(0x807f012d) // cmp byte ptr [rdi+1],45
+    z = short(0x75,LSourceFile()) // jne source_file
+    z = op(0x807f026c) // cmp byte ptr [rdi+2],108
+    z = short(0x75,LSourceFile()) // jne source_file
+    z = op(0x807f0369) // cmp byte ptr [rdi+3],105
+    z = short(0x75,LSourceFile()) // jne source_file
+    z = op(0x807f046e) // cmp byte ptr [rdi+4],110
+    z = short(0x75,LSourceFile()) // jne source_file
+    z = op(0x807f056b) // cmp byte ptr [rdi+5],107
+    z = short(0x75,LSourceFile()) // jne source_file
+    z = op(0x807f0600) // cmp byte ptr [rdi+6],0
+    z = short(0x75,LSourceFile()) // jne source_file
+    z = operand(0xc70425,dataLinkMode())
+    z = word(1) // mov dword ptr [link_mode],1
+    z = op(0x31c0) // xor eax,eax
+    z = short(0xeb,LInputFd()) // jmp input_fd
+
+    z = mark(LSourceFile())
+    z = op(0x31f6) // xor esi,esi
+    z = operand(0xb8,0x2) // mov eax,2
+    z = op(0x0f05) // syscall
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f88,LInputError()) // js input_error
+
+    z = mark(LInputFd())
+    z = op(0x4989c4) // mov r12,rax
+    z = op(0x4c89e7) // mov rdi,r12
+    z = operand(0x488d3425,dataInputStat()) // lea rsi,[input_stat]
+    z = operand(0xb8,0x5) // mov eax,5
+    z = op(0x0f05) // syscall
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f88,LInputError()) // js input_error
+    z = operand(0x48813c25,dataInputStat()+48)
+    z = word(2147480750) // cmp qword ptr [input_stat+48],max_input
+    z = jump(0x0f87,LTooLarge()) // ja too_large
+    z = operand(0x488d1c25,dataSource()) // lea rbx,[source]
+
+    z = mark(LReadInput())
+    z = op(0x488b5310) // mov rdx,[rbx+used]
+    z = op(0x48ffc2) // inc rdx
+    z = jump(0xe8,LReserve()) // call reserve
+    z = op(0x4c89e7) // mov rdi,r12
+    z = op(0x488b33) // mov rsi,[rbx]
+    z = op(0x48037310) // add rsi,[rbx+used]
+    z = op(0x488b5308) // mov rdx,[rbx+capacity]
+    z = op(0x482b5310) // sub rdx,[rbx+used]
+    z = op(0x31c0) // xor eax,eax
+    z = op(0x0f05) // syscall
+    z = op(0x4883f8fc) // cmp rax,-4
+    z = short(0x74,LReadInput()) // je read_input
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f88,LInputError()) // js input_error
+    z = short(0x74,LCompile()) // jz compile
+    z = op(0x48014310) // add [rbx+used],rax
+    z = operand(0x48817b10,0x7ffff4ae) // cmp qword ptr [rbx+used],max_input
+    z = jump(0x0f87,LTooLarge()) // ja too_large
+    z = short(0xeb,LReadInput()) // jmp read_input
+
+    z = mark(LCompile())
+    z = op(0x4c89e7) // mov rdi,r12
+    z = operand(0xb8,0x3) // mov eax,3
+    z = op(0x0f05) // syscall
+    z = operand(0x833c25,dataLinkMode())
+    z = octet(0) // cmp dword ptr [link_mode],0
+    z = jump(0x0f85,LLink()) // jne link
+    z = operand(0x488d3425,dataMemory()) // lea rsi,[memory]
+    z = operand(0xc706,0xb50) // mov dword ptr [rsi],base
+    z = operand(0xc74604,0x20) // mov dword ptr [rsi+4],32
+    z = operand(0xc74608,0x7fffffdf) // mov dword ptr [rsi+8],0x7fffffff-32
+    z = operand(0xc786,0x510)
+    z = word(0x1000) // mov dword ptr [rsi+1296],block
+    z = jump(0xe8,LInvoke()) // call invoke
+    z = op(0x4889c2) // mov rdx,rax
+    z = op(0x48c1ea20) // shr rdx,32
+    z = jump(0x0f85,LInternalError()) // jnz internal_error
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f88,LDiagnostic()) // js diagnostic
+    z = operand(0x488b1425,dataSource()+16) // mov rdx,[source+used]
+    z = operand(0x483b1425,dataCursor()) // cmp rdx,[cursor]
+    z = jump(0x0f85,LInternalError()) // jne internal_error
+    z = operand(0x482b0425,dataBody()+16) // sub rax,[body+used]
+    z = jump(0x0f82,LInternalError()) // jb internal_error
+    z = operand(0x482b0425,dataPrefix()+16) // sub rax,[prefix+used]
+    z = operand(0x483d,0x500) // cmp rax,1280
+    z = jump(0x0f87,LInternalError()) // ja internal_error
+    z = op(0x4989c6) // mov r14,rax
+    z = jump(0xe9,LPublish()) // jmp publish
+
+    z = mark(LInvoke())
+    z = op(0x55) // push rbp
+    z = op(0x4989e3) // mov r11,rsp
+    z = operand(0x4c891c25,dataTrapSp()) // mov [trap_sp],r11
+    z = operand(0xff3425,dataSource()+16) // push qword ptr [source+used]
+    z = jump(0xe8,LCompilerRun()) // call compiler_run
+    z = op(0x5d) // pop rbp
+    z = op(0xc3) // ret
+
+    z = mark(LLink())
+    z = operand(0x4c8b2425,dataSource()+16) // mov r12,[source+used]
+    z = operand(0x4981c4,0x1000) // add r12,4096
+    z = operand(0x4981fc,0x7fff0000) // cmp r12,0x7fff0000
+    z = jump(0x0f87,LTooLarge()) // ja too_large
+    z = op(0x31ff) // xor edi,edi
+    z = operand(0x48be,0x1000)
+    z = word(0x1) // mov rsi,0x100001000
+    z = operand(0xba,0x3) // mov edx,3
+    z = operand(0x41ba,0x4022) // mov r10d,0x4022
+    z = operand(0x49c7c0,0xffffffff) // mov r8,-1
+    z = op(0x4531c9) // xor r9d,r9d
+    z = operand(0xb8,0x9) // mov eax,9
+    z = op(0x0f05) // syscall
+    z = operand(0x483d,0xfffff001) // cmp rax,-4095
+    z = jump(0x0f83,LMemoryError()) // jae memory_error
+    z = operand(0x4c8db8,0x1000) // lea r15,[rax+4096]
+    z = operand(0x498dbf,0x1000) // lea rdi,[r15+4096]
+    z = operand(0x488b3425,dataSource()) // mov rsi,[source]
+    z = operand(0x488b0c25,dataSource()+16) // mov rcx,[source+used]
+    z = op(0xf3a4) // rep movsb
+    z = operand(0x4d8d9424,0xffff) // lea r10,[r12+65535]
+    z = op(0x49c1ea10) // shr r10,16
+    z = op(0x4183fa02) // cmp r10d,2
+    z = short(0x73,LPagesReady()) // jae pages_ready
+    z = operand(0x41ba,0x2) // mov r10d,2
+
+    z = mark(LPagesReady())
+    z = op(0x418d42fe) // lea eax,[r10-2]
+    z = op(0x418947fc) // mov [r15-4],eax
+    z = op(0x4c89fe) // mov rsi,r15
+    z = jump(0xe8,LInvokeLink()) // call invoke_link
+    z = op(0x4889c2) // mov rdx,rax
+    z = op(0x48c1ea20) // shr rdx,32
+    z = jump(0x0f85,LInternalError()) // jnz internal_error
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f8e,LLinkError()) // jle link_error
+    z = op(0x8b5604) // mov edx,[rsi+4]
+    z = op(0x4c39e2) // cmp rdx,r12
+    z = jump(0x0f85,LInternalError()) // jne internal_error
+    z = op(0x4801c2) // add rdx,rax
+    z = op(0x49c1e210) // shl r10,16
+    z = op(0x4c39d2) // cmp rdx,r10
+    z = jump(0x0f87,LInternalError()) // ja internal_error
+    z = op(0x4c01e6) // add rsi,r12
+    z = operand(0x48893425,dataBody()) // mov [body],rsi
+    z = operand(0x48890425,dataBody()+16) // mov [body+used],rax
+    z = op(0x4531f6) // xor r14d,r14d
+    z = jump(0xe9,LPublish()) // jmp publish
+
+    z = mark(LInvokeLink())
+    z = op(0x55) // push rbp
+    z = op(0x4989e3) // mov r11,rsp
+    z = operand(0xff3425,dataSource()+16) // push qword ptr [source+used]
+    z = jump(0xe8,LLinkRun()) // call link_run
+    z = op(0x5d) // pop rbp
+    z = op(0xc3) // ret
+
+    z = mark(LReserve())
+    z = op(0x483b5308) // cmp rdx,[rbx+capacity]
+    z = short(0x76,LReserved()) // jbe reserved
+    z = op(0x488b4308) // mov rax,[rbx+capacity]
+    z = op(0x4885c0) // test rax,rax
+    z = short(0x75,LDouble()) // jnz double
+    z = operand(0xb8,0x1000) // mov eax,4096
+    z = short(0xeb,LCheckSize()) // jmp check_size
+
+    z = mark(LDouble())
+    z = op(0x4801c0) // add rax,rax
+
+    z = mark(LCheckSize())
+    z = op(0x4839d0) // cmp rax,rdx
+    z = short(0x72,LDouble()) // jb double
+    z = op(0x488b7308) // mov rsi,[rbx+capacity]
+    z = op(0x48894308) // mov [rbx+capacity],rax
+    z = op(0x4885f6) // test rsi,rsi
+    z = short(0x75,LGrow()) // jnz grow
+    z = op(0x31ff) // xor edi,edi
+    z = op(0x4889c6) // mov rsi,rax
+    z = operand(0xba,0x3) // mov edx,3
+    z = operand(0x41ba,0x22) // mov r10d,0x22
+    z = operand(0x49c7c0,0xffffffff) // mov r8,-1
+    z = op(0x4531c9) // xor r9d,r9d
+    z = operand(0xb8,0x9) // mov eax,9
+    z = op(0x0f05) // syscall
+    z = short(0xeb,LMapped()) // jmp mapped
+
+    z = mark(LGrow())
+    z = op(0x488b3b) // mov rdi,[rbx]
+    z = op(0x4889c2) // mov rdx,rax
+    z = operand(0x41ba,0x1) // mov r10d,1
+    z = operand(0xb8,0x19) // mov eax,25
+    z = op(0x0f05) // syscall
+
+    z = mark(LMapped())
+    z = operand(0x483d,0xfffff001) // cmp rax,-4095
+    z = jump(0x0f83,LMemoryError()) // jae memory_error
+    z = op(0x488903) // mov [rbx],rax
+
+    z = mark(LReserved())
+    z = op(0xc3) // ret
+
+    z = mark(LHostRefill())
+    z = op(0x8b4c2408) // mov ecx,[rsp+8]
+    z = operand(0x81f9,0x1000) // cmp ecx,block
+    z = jump(0x0f87,LInternalError()) // ja internal_error
+    z = operand(0x488b0425,dataCursor()) // mov rax,[cursor]
+    z = op(0x488d1408) // lea rdx,[rax+rcx]
+    z = operand(0x483b1425,dataSource()+16) // cmp rdx,[source+used]
+    z = jump(0x0f87,LInternalError()) // ja internal_error
+    z = operand(0x48891425,dataCursor()) // mov [cursor],rdx
+    z = operand(0x488b3425,dataSource()) // mov rsi,[source]
+    z = op(0x4801c6) // add rsi,rax
+    z = operand(0x488d3c25,dataMemory()+2896) // lea rdi,[memory+base]
+    z = op(0x89c8) // mov eax,ecx
+    z = op(0xf3a4) // rep movsb
+    z = operand(0x488d3425,dataMemory()) // lea rsi,[memory]
+    z = op(0xc20800) // ret 8
+
+    z = mark(LHostWrite())
+    z = op(0x448b6424)
+    z = octet(16) // mov r12d,[rsp+16]
+    z = op(0x448b6c24)
+    z = octet(8) // mov r13d,[rsp+8]
+    z = op(0x4585e4) // test r12d,r12d
+    z = jump(0x0f8f,LPatch()) // jg patch
+    z = jump(0x0f84,LReread()) // jz reread
+    z = op(0x4183fcff) // cmp r12d,-1
+    z = jump(0x0f84,LFlush()) // je flush
+    z = op(0x4183fcfe) // cmp r12d,-2
+    z = short(0x74,LSelectRow()) // je select_row
+    z = op(0x41f7dc) // neg r12d
+    z = op(0x4183ec04) // sub r12d,4
+    z = op(0x4183fc7d) // cmp r12d,125
+    z = jump(0x0f87,LInternalError()) // ja internal_error
+    z = operand(0x41f7c4,0x2) // test r12d,2
+    z = jump(0x0f85,LInternalError()) // jnz internal_error
+    z = operand(0x41f7c4,0x1) // test r12d,1
+    z = short(0x75,LStoreCell()) // jnz store_cell
+    z = op(0x4585ed) // test r13d,r13d
+    z = jump(0x0f88,LInternalError()) // js internal_error
+    z = op(0x49c1e502) // shl r13,2
+    z = operand(0x4a8d1ca5,dataRecords()) // lea rbx,[records+r12*4]
+    z = op(0x4c3b6b08) // cmp r13,[rbx+capacity]
+    z = jump(0x0f83,LZero()) // jae zero
+    z = op(0x488b03) // mov rax,[rbx]
+    z = op(0x428b0428) // mov eax,[rax+r13]
+    z = op(0xc21000) // ret 16
+
+    z = mark(LSelectRow())
+    z = op(0x4585ed) // test r13d,r13d
+    z = jump(0x0f88,LInternalError()) // js internal_error
+    z = op(0x49c1e502) // shl r13,2
+    z = operand(0x4c892c25,dataSelected()) // mov [selected],r13
+    z = jump(0xe9,LZero()) // jmp zero
+
+    z = mark(LStoreCell())
+    z = op(0x49ffcc) // dec r12
+    z = operand(0x4a8d1ca5,dataRecords()) // lea rbx,[records+r12*4]
+    z = operand(0x4c8b2425,dataSelected()) // mov r12,[selected]
+    z = op(0x498d5424)
+    z = octet(4) // lea rdx,[r12+4]
+    z = jump(0xe8,LReserve()) // call reserve
+    z = op(0x488b03) // mov rax,[rbx]
+    z = op(0x46892c20) // mov [rax+r12],r13d
+    z = jump(0xe9,LZero()) // jmp zero
+
+    z = mark(LReread())
+    z = operand(0x4c3b2c25,dataSource()+16) // cmp r13,[source+used]
+    z = jump(0x0f83,LInternalError()) // jae internal_error
+    z = operand(0x488b0425,dataSource()) // mov rax,[source]
+    z = operand(0x42,0x2804b60f) // movzx eax,byte ptr [rax+r13]
+    z = op(0xc21000) // ret 16
+
+    z = mark(LFlush())
+    z = operand(0x4981fd,0x500) // cmp r13,1280
+    z = jump(0x0f87,LInternalError()) // ja internal_error
+    z = operand(0x488d1c25,dataPrefix()) // lea rbx,[prefix]
+    z = op(0x4c8b6310) // mov r12,[rbx+used]
+    z = op(0x4b8d142c) // lea rdx,[r12+r13]
+    z = operand(0x4881fa,0x7fffffff) // cmp rdx,0x7fffffff
+    z = jump(0x0f87,LInternalError()) // ja internal_error
+    z = op(0x48895310) // mov [rbx+used],rdx
+    z = jump(0xe8,LReserve()) // call reserve
+    z = op(0x488b3b) // mov rdi,[rbx]
+    z = op(0x4c01e7) // add rdi,r12
+    z = operand(0x488d3425,dataMemory()+32) // lea rsi,[memory+32]
+    z = op(0x4c89e9) // mov rcx,r13
+    z = op(0xf3a4) // rep movsb
+    z = short(0xeb,LZero()) // jmp zero
+
+    z = mark(LPatch())
+    z = op(0x4983ec20) // sub r12,32
+    z = operand(0x488d1c25,dataBody()) // lea rbx,[body]
+    z = op(0x4c3b6310) // cmp r12,[rbx+used]
+    z = jump(0x0f87,LInternalError()) // ja internal_error
+    z = short(0x72,LPutByte()) // jb put_byte
+    z = op(0x498d5424)
+    z = octet(1) // lea rdx,[r12+1]
+    z = op(0x48895310) // mov [rbx+used],rdx
+    z = jump(0xe8,LReserve()) // call reserve
+
+    z = mark(LPutByte())
+    z = op(0x488b03) // mov rax,[rbx]
+    z = op(0x46882c20) // mov [rax+r12],r13b
+
+    z = mark(LZero())
+    z = operand(0x488d3425,dataMemory()) // lea rsi,[memory]
+    z = operand(0x4c8b1c25,dataTrapSp()) // mov r11,[trap_sp]
+    z = op(0x31c0) // xor eax,eax
+    z = op(0xc21000) // ret 16
+
+    z = mark(LPublish())
+    z = operand(0x41bf,0x1) // mov r15d,1
+    z = operand(0x488b3c25,dataDest()) // mov rdi,[dest]
+    z = op(0x4885ff) // test rdi,rdi
+    z = jump(0x0f84,LStream()) // jz stream
+    z = operand(0x488d3425,dataOutputStat()) // lea rsi,[output_stat]
+    z = operand(0xb8,0x6) // mov eax,6
+    z = op(0x0f05) // syscall
+    z = op(0x4883f8fe) // cmp rax,-2
+    z = short(0x74,LNewFile()) // je new_file
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f88,LOutputError()) // js output_error
+    z = operand(0x8b0425,dataOutputStat()+24) // mov eax,[output_stat+24]
+    z = operand(0x25,0xf000) // and eax,0xf000
+    z = operand(0x3d,0x8000) // cmp eax,0x8000
+    z = jump(0x0f85,LOutputError()) // jne output_error
+    z = operand(0x488b0425,dataInputStat()) // mov rax,[input_stat]
+    z = operand(0x483b0425,dataOutputStat()) // cmp rax,[output_stat]
+    z = short(0x75,LNewFile()) // jne new_file
+    z = operand(0x488b0425,dataInputStat()+8) // mov rax,[input_stat+8]
+    z = operand(0x483b0425,dataOutputStat()+8) // cmp rax,[output_stat+8]
+    z = jump(0x0f84,LOutputError()) // je output_error
+
+    z = mark(LNewFile())
+    z = operand(0xb8,0xd) // mov eax,13
+    z = operand(0xbf,0x19) // mov edi,25
+    z = operand(0x488d3425,address(LIgnoreSignal())) // lea rsi,[ignore_signal]
+    z = op(0x31d2) // xor edx,edx
+    z = operand(0x41ba,0x8) // mov r10d,8
+    z = op(0x0f05) // syscall
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f88,LOutputError()) // js output_error
+    z = operand(0x488b3425,dataDest()) // mov rsi,[dest]
+    z = op(0x4889f7) // mov rdi,rsi
+    z = operand(0x48c7c1,0xffffffff) // mov rcx,-1
+    z = op(0x31c0) // xor eax,eax
+    z = op(0xf2ae) // repne scasb
+    z = op(0x4829f7) // sub rdi,rsi
+    z = op(0x488d4fff) // lea rcx,[rdi-1]
+    z = op(0x4829cc) // sub rsp,rcx
+    z = op(0x4883ec10) // sub rsp,16
+    z = op(0x4889e7) // mov rdi,rsp
+    z = op(0xf3a4) // rep movsb
+    z = operand(0x48b8,0x7477742e)
+    z = word(0x706d) // mov rax,0x706d7477742e
+    z = op(0x488907) // mov [rdi],rax
+    z = op(0x4889e7) // mov rdi,rsp
+    z = operand(0xbe,0xc1) // mov esi,193
+    z = operand(0xba,0x180) // mov edx,384
+    z = operand(0x833c25,dataLinkMode())
+    z = octet(0) // cmp dword ptr [link_mode],0
+    z = short(0x74,LCreate()) // je create
+    z = operand(0xba,0x1c0) // mov edx,448
+
+    z = mark(LCreate())
+    z = operand(0xb8,0x2) // mov eax,2
+    z = op(0x0f05) // syscall
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f88,LOutputError()) // js output_error
+    z = operand(0x48892425,dataTemporary()) // mov [temporary],rsp
+    z = op(0x4989c7) // mov r15,rax
+
+    z = mark(LStream())
+    z = operand(0x488b3425,dataPrefix()) // mov rsi,[prefix]
+    z = operand(0x488b1425,dataPrefix()+16) // mov rdx,[prefix+used]
+    z = jump(0xe8,LSend()) // call send
+    z = operand(0x488d3425,dataMemory()+32) // lea rsi,[memory+32]
+    z = op(0x4c89f2) // mov rdx,r14
+    z = jump(0xe8,LSend()) // call send
+    z = operand(0x488b3425,dataBody()) // mov rsi,[body]
+    z = operand(0x488b1425,dataBody()+16) // mov rdx,[body+used]
+    z = jump(0xe8,LSend()) // call send
+    z = op(0x4c89ff) // mov rdi,r15
+    z = operand(0xb8,0x3) // mov eax,3
+    z = op(0x0f05) // syscall
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f88,LOutputError()) // js output_error
+    z = operand(0x488b3c25,dataTemporary()) // mov rdi,[temporary]
+    z = op(0x4885ff) // test rdi,rdi
+    z = short(0x74,LSuccess()) // jz success
+    z = operand(0x488b3425,dataDest()) // mov rsi,[dest]
+    z = operand(0xb8,0x52) // mov eax,82
+    z = op(0x0f05) // syscall
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f88,LOutputError()) // js output_error
+
+    z = mark(LSuccess())
+    z = op(0x31ff) // xor edi,edi
+    z = jump(0xe9,LExit()) // jmp exit
+
+    z = mark(LSend())
+    z = op(0x4885d2) // test rdx,rdx
+    z = short(0x74,LSent()) // jz sent
+    z = op(0x4c89ff) // mov rdi,r15
+    z = operand(0xb8,0x1) // mov eax,1
+    z = op(0x0f05) // syscall
+    z = op(0x4883f8fc) // cmp rax,-4
+    z = short(0x74,LSend()) // je send
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f8e,LOutputError()) // jle output_error
+    z = op(0x4801c6) // add rsi,rax
+    z = op(0x4829c2) // sub rdx,rax
+    z = short(0xeb,LSend()) // jmp send
+
+    z = mark(LSent())
+    z = op(0xc3) // ret
+
+    z = mark(LDiagnostic())
+    z = op(0xf7d8) // neg eax
+    z = op(0x4189c4) // mov r12d,eax
+    z = operand(0x41bf,0x2) // mov r15d,2
+    z = operand(0x488d3425,address(LCompilerMessage())) // lea rsi,[compiler_message]
+    z = operand(0xba,0xf) // mov edx,15
+    z = jump(0xe8,LSend()) // call send
+    z = op(0x4489e0) // mov eax,r12d
+    z = jump(0xe8,LNumber()) // call number
+    z = operand(0x488d3425,address(LPositionMessage())) // lea rsi,[position_message]
+    z = operand(0xba,0x9) // mov edx,9
+    z = jump(0xe8,LSend()) // call send
+    z = operand(0x8b0425,dataMemory()+24) // mov eax,[memory+24]
+    z = jump(0xe8,LNumber()) // call number
+    z = operand(0x488d3425,address(LNewline())) // lea rsi,[newline]
+    z = operand(0xba,0x1) // mov edx,1
+    z = jump(0xe8,LSend()) // call send
+    z = op(0x4489e7) // mov edi,r12d
+    z = jump(0xe9,LExit()) // jmp exit
+
+    z = mark(LNumber())
+    z = operand(0x488d3425,dataDigits()+16) // lea rsi,[digits+16]
+    z = operand(0xbb,0xa) // mov ebx,10
+
+    z = mark(LDecimal())
+    z = op(0x31d2) // xor edx,edx
+    z = op(0xf7f3) // div ebx
+    z = op(0x80c230) // add dl,48
+    z = op(0x48ffce) // dec rsi
+    z = op(0x8816) // mov [rsi],dl
+    z = op(0x85c0) // test eax,eax
+    z = short(0x75,LDecimal()) // jnz 1b
+    z = operand(0x488d1425,dataDigits()+16) // lea rdx,[digits+16]
+    z = op(0x4829f2) // sub rdx,rsi
+    z = jump(0xe9,LSend()) // jmp send
+
+    z = mark(LOutputError())
+    z = operand(0x488b3c25,dataTemporary()) // mov rdi,[temporary]
+    z = op(0x4885ff) // test rdi,rdi
+    z = short(0x74,LReportOutput()) // jz report_output
+    z = operand(0xb8,0x57) // mov eax,87
+    z = op(0x0f05) // syscall
+
+    z = mark(LReportOutput())
+    z = message(74,20,24) // Cannot write output
+    z = word(0x6e6e6143)
+    z = word(0x7720746f)
+    z = word(0x65746972)
+    z = word(0x74756f20)
+    z = word(0xa747570)
+
+    z = mark(LInputError())
+    z = message(66,19,24) // Cannot read source
+    z = word(0x6e6e6143)
+    z = word(0x7220746f)
+    z = word(0x20646165)
+    z = word(0x72756f73)
+    z = octet(99)
+    z = octet(101)
+    z = octet(10)
+
+    z = mark(LTooLarge())
+    z = message(65,39,24) // Source exceeds signed compiler offsets
+    z = word(0x72756f53)
+    z = word(0x65206563)
+    z = word(0x65656378)
+    z = word(0x73207364)
+    z = word(0x656e6769)
+    z = word(0x6f632064)
+    z = word(0x6c69706d)
+    z = word(0x6f207265)
+    z = word(0x65736666)
+    z = octet(116)
+    z = octet(115)
+    z = octet(10)
+
+    z = mark(LMemoryError())
+    z = message(71,29,24) // Cannot grow compiler storage
+    z = word(0x6e6e6143)
+    z = word(0x6720746f)
+    z = word(0x20776f72)
+    z = word(0x706d6f63)
+    z = word(0x72656c69)
+    z = word(0x6f747320)
+    z = word(0x65676172)
+    z = octet(10)
+
+    z = mark(LInternalError())
+    z = message(70,35,24) // Invalid compiler workspace or trap
+    z = word(0x61766e49)
+    z = word(0x2064696c)
+    z = word(0x706d6f63)
+    z = word(0x72656c69)
+    z = word(0x726f7720)
+    z = word(0x6170736b)
+    z = word(0x6f206563)
+    z = word(0x72742072)
+    z = octet(97)
+    z = octet(112)
+    z = octet(10)
+
+    z = mark(LLinkError())
+    z = message(72,28,21) // Cannot link compiler bundle
+    z = word(0x6e6e6143)
+    z = word(0x6c20746f)
+    z = word(0x206b6e69)
+    z = word(0x706d6f63)
+    z = word(0x72656c69)
+    z = word(0x6e756220)
+    z = word(0xa656c64)
+
+    z = mark(LUsage())
+    z = message(64,69,21) // Usage: twc source.tw [-o output.wasm] | twc --link [-o twc] < bundle
+    z = word(0x67617355)
+    z = word(0x74203a65)
+    z = word(0x73206377)
+    z = word(0x6372756f)
+    z = word(0x77742e65)
+    z = word(0x6f2d5b20)
+    z = word(0x74756f20)
+    z = word(0x2e747570)
+    z = word(0x6d736177)
+    z = word(0x207c205d)
+    z = word(0x20637774)
+    z = word(0x696c2d2d)
+    z = word(0x5b206b6e)
+    z = word(0x74206f2d)
+    z = word(0x205d6377)
+    z = word(0x7562203c)
+    z = word(0x656c646e)
+    z = octet(10)
+
+    z = mark(LReport())
+    z = operand(0xbf,2)
+    z = operand(0xb8,1)
+    z = op(0x0f05) // write
+    z = op(0x4489e7)
+    z = mark(LExit())
+    z = operand(0xb8,60)
+    z = op(0x0f05) // exit
+    z = op(0x0f0b)
+    z = op(0x0f1f00)
+    z = mark(LIgnoreSignal())
+    z = word(1)
+    let i = 0
+    while i<7 {
+        z = word(0)
+        i = i+1
+    }
+    z = mark(LCompilerMessage()) // Compiler error
+    z = word(0x706d6f43)
+    z = word(0x72656c69)
+    z = word(0x72726520)
+    z = octet(111)
+    z = octet(114)
+    z = octet(32)
+    z = mark(LPositionMessage()) // at byte
+    z = word(0x20746120)
+    z = word(0x65747962)
+    z = octet(32)
+    z = mark(LNewline())
+    z = octet(10)
+    return here()
+}
+
+export fn run(base:i32) -> i32 {
+    store32(1200,0)
+    store32(1204,base)
+    store32(1208,0)
+    let size = driver()
+    if load32(1208) { size = -1 }
+    return size
+}

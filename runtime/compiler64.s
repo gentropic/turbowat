@@ -156,7 +156,7 @@ invoke:
 // maximum without committing pages. RSI-4 records growth since page two.
 link:
     mov r12,[source+used]
-    add r12,4096+driver_end-driver
+    add r12,4096
     cmp r12,0x7fff0000
     ja too_large
     xor edi,edi
@@ -170,11 +170,7 @@ link:
     cmp rax,-4095
     jae memory_error
     lea r15,[rax+4096]
-    mov dword ptr [r15+1116],driver_end-driver
     lea rdi,[r15+4096]
-    lea rsi,[driver]
-    mov ecx,driver_end-driver
-    rep movsb
     mov rsi,[source]
     mov rcx,[source+used]
     rep movsb

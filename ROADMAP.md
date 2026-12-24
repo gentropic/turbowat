@@ -59,9 +59,10 @@ while removing them and Python from required builds.
 - [x] Run the eight shared-workspace compiler units in a [native Linux host](docs/design/HOSTS.md#linux-x86-64-compiler).
 - [x] Emit the compiler host ELF and its import relocations in [TurboWAT](compiler/backend/link64.tw).
 - [x] [Rebuild the Linux compiler](tools/rebuild-linux.sh) twice with only an installed compiler and a POSIX shell.
-- [ ] Reconstruct the syscall driver from maintained source without the installed driver or GNU tools.
+- [x] Generate the [Linux syscall driver](compiler/backend/driver64.tw) from maintained source without copying installed code or invoking GNU tools.
 - [ ] Provide an equivalent Windows x64 compiler adapter and compare its outputs with Linux.
-- [ ] Emit graph gates, overlay calls and loader fixups without GNU binutils.
+- [x] Emit [x86-64 application gates and standalone Linux ELF images](compiler/backend/app64.tw) and compare with GNU gates and Wasm.
+- [ ] Emit 8086 graph gates, overlay calls and loader fixups without GNU binutils.
 - [ ] Build and link a local project with TWMAKE and no external build runtime.
 - [ ] Extend the two-generation check to the full native kit, then prove recovery from the declared seed.
 

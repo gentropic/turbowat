@@ -21,6 +21,7 @@ unit() {
     unit STMT frontend/statements
     unit MODULE frontend/module
     unit EMIT backend/x86_64
+    unit HOST backend/driver64
     unit LINK backend/link64
     printf 'END\n'
 } | "$compiler" --link -o "$2"
