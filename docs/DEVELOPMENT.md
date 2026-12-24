@@ -34,9 +34,9 @@ Linux x86-64 bootstrap with C99, see [recovering the kit](#recovering-the-kit).
    input and patchable output. LEX contains token, symbol, type and address
    operations. NUM handles numeric intrinsics, byte literals and constant
    expressions. SHAPE reads type declarations, interns dimensions and resolves
-   paths. CALL resolves receiver chains and plans calls.
-   EXPR parses expressions. VALUE initializes, copies and updates aggregates.
-   STMT handles bindings, assignment and control. PREFIX writes the Wasm header
+   paths. CALL resolves receiver chains, plans calls and emits them.
+   EXPR parses expressions. VALUE handles aggregates and byte views.
+   STMT handles symbol declarations, bindings, assignment and control. PREFIX writes the Wasm header
    and early sections. MODULE reads declarations and drives emission.
 3. [host.js](../compiler/host.js) binds refill and write hooks and imports a
    shared memory in the in-memory Wasm instances. The stored modules stay
@@ -189,7 +189,7 @@ node tools/dos-floppies.mjs build/dos-native build build/dos-media
 ```
 
 Keep each generated pair together. A contains DOS, four seed files,
-the unmodified sources and RECOVER.BAT. It uses 314 of 354 data
+the unmodified sources and RECOVER.BAT. It uses 322 of 354 data
 clusters with the local DOS 2 files. B starts with a 52-cluster copy
 of the matching compiler overlay named TWSEED.OVL. Boot a write-protected
 copy of A with a fresh writable copy of its B image. Run `A:RECOVER`
@@ -207,7 +207,7 @@ node tools/boot-dos.mjs build/dos-native build build/dos-proof
 ```
 
 The runner generates private images with `--probe`. This replaces
-RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (315 clusters on A).
+RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (323 clusters on A).
 DOSBox-X boots silently at maximum cycles. It holds the images open
 until exit. Allow 120 seconds per boot or append a different positive
 limit in seconds. If the guest runs out of time, retry in a new

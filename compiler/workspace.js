@@ -83,11 +83,12 @@ function metadata(bytes,get,input,base) {
     }
     function parameter(i) {
         const row = get(i,124), source = {name:name(row,56)};
-        if (get(row,72)) source.default = get(row,64) ? [] : get(row,68);
+        if (get(row,72)) source.default = get(row,64)>0 ? [] : get(row,68);
         return {source,type:get(row,64)};
     }
     function shape(id) {
         if (!id) return {kind:'i32'};
+        if (id<=-2 && id>=-6) return {kind:['u32','u8','u16','i8','i16'][-2-id]};
         const row = 0x7fffffff-id;
         if (row>=0 && row<arrays) return {kind:'array',element:get(2*row,96),count:get(2*row+1,96)};
         if (id<3 || id>=bytes.readUInt32LE(932)) throw Error('Unknown shape '+id);

@@ -6,7 +6,7 @@ explains the compiler build and how to reproduce earlier experiments.
 ## Compiler and language
 
 The [type model](docs/design/TYPES.md) now provides shared queries for
-i32, byte views, named records and fixed arrays. Array identity includes
+integer scalars, byte views, named records and fixed arrays. Array identity includes
 element type and count. Checked layout separates local slots from byte
 sizes, field offsets and strides. [Frame ownership](docs/design/TYPES.md#frame-ownership)
 supports mixed memory, recursive private calls and framed area32 imports.
@@ -29,15 +29,18 @@ sites and nested frame pressure before changing defaults. Preserve
 explicit overrides and published signatures.
 [Multiple results](docs/design/TYPES.md#multiple-results) now work in private
 calls and across Node, 8086 and x86-64 area32 links. [Named arguments and defaults](examples/named.tw)
-support ordered labels, folded i32 expressions and empty array defaults.
+support ordered labels, folded integer expressions and empty array defaults.
 [Module constants](examples/constants.tw) work in dimensions, static indices
 and function bodies. Extend evaluation to future scalar types and general
 aggregate defaults. Track source signatures when invalidating dependent builds.
 [i32 arithmetic](docs/language/TurboWAT-0.8.md#i32-operations) includes
 signed and unsigned division, remainder, comparisons, masked shifts and
-explicit bit truncation and extension. Next carry signedness through
-declarations, expressions, fields, calls and generated interfaces. Distinguish
-checked narrowing from wrapping. Test packed loads and stores, then wider
+explicit bit truncation and extension. [Typed integers](examples/integers.tw)
+carry signedness through constants, bindings and private calls. Checked
+narrowing and explicit truncation are separate. Next define packed layout,
+alignment and extension for record fields and array elements. Carry these
+types through result lists and versioned generated interfaces. Keep existing
+i32 layouts stable. Test packed loads and stores, then wider
 integers and floating point against independent Wasm execution. Preserve
 the bootstrap profile and measure the DOS slot before expanding it.
 [Loop jumps](examples/loops.tw) and nested returns work across Wasm and

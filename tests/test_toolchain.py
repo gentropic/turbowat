@@ -426,6 +426,32 @@ def test_numeric_zero_traps(tools,tmp_path,expr):
     assert xt(stream,1,ZERO,dos_trap=True)==(TRAP,ZERO)
 
 
+def test_typed_integers(tools,tmp_path):
+    execute(tools,tmp_path,(ROOT/'examples/integers.tw').read_bytes(),
+            [(0,0),(0x2aff0000,42),(0x80000000,128),(-1,255)])
+
+
+@pytest.mark.parametrize('mode',[b'',b'frames auto ',b'frames area32 '])
+def test_typed_narrowing(tools,tmp_path,mode):
+    src = mode+b"""fn scale(x:i8,d:u8=2)->i16{return x*d}
+        fn halve(n:u32)->u32{return n/2}
+        export fn run(n:i32)->i32 {
+            let x=scale(n)
+            let y:u16=wrap16(x)
+            let z=halve(y)
+            return i32(z)+i8(n)
+        }"""
+    wasm = compile_all(tools,tmp_path,src)
+    dos,linux = images(tools[0],wasm)
+    stream = stream_image(tools,tmp_path,wasm)
+    for n,result in [(0,0),(127,254),(-128,32512),(128,TRAP),(-129,TRAP)]:
+        expected = host(js(tmp_path/'OUT.WAS')+['--unreachable'],n,ZERO)
+        assert expected[0]==result
+        assert run64(linux,n,ZERO,limit=10000)==expected
+        assert xt(dos,n,ZERO)==expected
+        assert xt(stream,n,ZERO,dos_trap=True)==expected
+
+
 def test_numeric_defaults(tools,tmp_path):
     execute(tools,tmp_path,(ROOT/'examples/numbers.tw').read_bytes(),
             [(0,0),(0x002a0000,42),(-1,255)])

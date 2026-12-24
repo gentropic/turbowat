@@ -1,3 +1,6 @@
+import "NUM" "scalarType" fn scalarType(p:i32,q:i32) -> i32
+import "NUM" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
+import "NUM" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
 import "NUM" "evaluate" fn evaluate(p:i32,end:i32) -> i32
 import "NUM" "declareConstant" fn declareConstant(p:i32,end:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
@@ -33,7 +36,7 @@ import "SHAPE" "declareType" fn declareType(p:i32,end:i32) -> i32
 import "SHAPE" "bindArea" fn bindArea() -> i32
 import "SHAPE" "planCall" fn planCall(n:i32,result:i32) -> i32
 import "VALUE" "materialize" fn materialize(args:i32) -> i32
-import "LEX" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
+import "STMT" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
 import "STMT" "statements" fn statements(p:i32,end:i32,area:i32) -> i32
 
 // Keep parameter spans and checked constants in the shape table.
@@ -54,8 +57,9 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
             p = need(p+1,end,93)
             z = save(row,68,0)
         } else {
-            if t { z = fail(24) }
+            if t>0 { z = fail(24) }
             p = evaluate(p+1,end)
+            if t< -2 { z = checkDefault(t,load32(4)) }
             z = save(row,68,load32(4))
         }
         z = save(row,72,1)
@@ -75,6 +79,7 @@ fn signatureType(p:i32,end:i32,result:i32) -> i32 {
     else {
         q = word(p,end)
         store32(952,resolveType(p,q))
+        if load32(952)==-1 { store32(952,scalarType(p,q)) }
     } }
     return q
 }
@@ -148,6 +153,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     let area = load8(862) & (pub!=1)
     let automatic = load8(861) & !pub
     let aggregate = 0
+    let narrow = 0
     const f = load32(924)
     // Consecutive source signatures share a column. Their ends are
     // independent of the number of Wasm slots used by each value.
@@ -206,11 +212,13 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         slot = skip(need(p,end,58),end)
         p = signatureType(slot,end,0)
         t = pathType()
-        if t<0 { ignore = fail(9) }
+        if t==-1 { ignore = fail(9) }
+        if (t< -1) & (pub!=0) { ignore = fail(30) }
         if ok() {
             // Keep one binding per source parameter until the result
             // type is known. Wide inputs need no speculative flat slots.
-            if t { aggregate = 1 }
+            if t>0 { aggregate = 1 }
+            if t< -2 { narrow = 1 }
             width = 1
             if !automatic {
                 width = layoutBytes(t)>>2
@@ -240,7 +248,8 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         else {
             p = signatureType(skip(p+1,end),end,1)
             t = pathType()
-            if t<0 { ignore = fail(9) }
+            if t==-1 { ignore = fail(9) }
+            if (t< -1) & (pub!=0) { ignore = fail(30) }
             if (pub!=0) & !area & (t!=0) { ignore = fail(30) }
             if pub!=2 { ignore = save(f,36,t) }
             else { if area {
@@ -280,6 +289,17 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             ignore = beginBody(body)
             if area { ignore = bindArea() }
             else { if aggregate { ignore = materialize(args) } }
+            // Validate narrow inputs after direct or area materialization.
+            if narrow {
+                slot = 2*area
+                while (slot<load32(12)) & ok() {
+                    if get(slot,0) {
+                        t = get(slot,8)
+                        if t< -2 { ignore = checkSlot(t,slot) }
+                    }
+                    slot = slot+1
+                }
+            }
             // Parameter planning and materialization can relocate names.
             if automatic | aggregate {
                 store32(1224,0)

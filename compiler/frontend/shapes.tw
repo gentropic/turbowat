@@ -301,7 +301,7 @@ fn preferArea(words:i32,groups:i32,scalars:i32,result:i32) -> i32 {
             // Budget one live original per aggregate as well as the
             // snapshot. Deeper call chains still need runtime guards.
             if words<=capacity-words-scalars-out {
-                area = 22*words>23+49*groups+30*scalars+37*(result!=0)
+                area = 22*words>23+49*groups+30*scalars+37*(result>0)
             }
         }
     }
@@ -321,7 +321,7 @@ export fn planCall(n:i32,result:i32) -> i32 {
     let dst = 0
     while (i<n) & ok() {
         t = get(i,8)
-        if t {
+        if t>0 {
             width = layoutBytes(t)>>2
             if width>(load32(8)>>2)-words { z = fail(27) }
             words = words+width
@@ -407,7 +407,7 @@ export fn bindArea() -> i32 {
     while (i<load32(12)) & ok() {
         t = get(i,8)
         offset = reserveFrame(t)
-        if t { z = save(i,12,offset) }
+        if t>0 { z = save(i,12,offset) }
         else {
             z = frameAddress(offset)
             z = memory69(40)
@@ -462,10 +462,10 @@ export fn endArea(f:i32,row:i32) -> i32 {
     z = small68(1)
     z = guard54()
     store32(920,out)
-    if (t!=0) & (dst>=0) { dst = capture(dst,t,out) }
+    if (t>0) & (dst>=0) { dst = capture(dst,t,out) }
     else {
         z = frameAddress(out)
-        if !t { z = memory69(40) }
+        if t<=0 { z = memory69(40) }
     }
     return dst
 }
@@ -474,7 +474,7 @@ export fn endArea(f:i32,row:i32) -> i32 {
 // before the cursor can reuse any of the callee's locals.
 export fn finishArea(t:i32) -> i32 {
     let z = 0
-    if t {
+    if t>0 {
         store32(956,load32(12)+1)
         store32(948,0)
         z = set68(load32(956))

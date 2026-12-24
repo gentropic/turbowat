@@ -59,11 +59,12 @@ An independent validator is still needed for targets beyond V8.
 
 ## DOS overlay traffic
 
-The ten frontend units total 35,182 Wasm bytes. NUM handles numeric
+The ten frontend units total 36,913 Wasm bytes. NUM handles numeric
 intrinsics and constant expressions. PREFIX writes the early
 sections once. MODULE can now handle common parameter types directly.
-Keeping symbol lookup resident and call emission with the expression
-parser avoids repeated disk reads when parsing a function body.
+Symbol lookup remains resident. STMT owns declarations, CALL emits
+calls and VALUE handles byte views. Measure traffic again when
+changing these overlay boundaries.
 
 | Workload | Loads before | Loads after | Bytes before | Bytes after |
 | --- | ---: | ---: | ---: | ---: |
@@ -130,11 +131,11 @@ before deciding on workstation buffer sizes.
 | methods.tw | 610 | 4,096 | 432 | 177 | 1,116,394 | 588 |
 | abi/scene.tw | 584 | 2,560 | 300 | 119 | 754,553 | 477 |
 
-The current compiler process uses 23,456 of 23,504 bytes on the 48 KiB
-recovery profile. Its 17,552-byte code slot holds 10,712 resident bytes
-plus the largest overlay (STMT, 6,840 bytes), rounded to a paragraph.
-The rest is a 256-byte PSP, 2,992-byte loader, 1,632 data bytes and
-1,024 stack bytes. This leaves 48 bytes outside the reserved process.
+The current compiler process uses 23,376 of 23,504 bytes on the 48 KiB
+recovery profile. Its 17,216-byte code slot holds 10,522 resident bytes
+plus the largest overlay (SHAPE, 6,687 bytes), rounded to a paragraph.
+The rest is a 256-byte PSP, 3,248-byte loader, 1,632 data bytes and
+1,024 stack bytes. This leaves 128 bytes outside the reserved process.
 Keep stack margin. These samples do not establish worst-case stack use.
 Read counts include the initial resident load. They measure logical I/O,
 not physical floppy revolutions or elapsed time.
@@ -178,7 +179,7 @@ caller before returning to the instruction following that call.
 The first pass measures code and assigns labels. The second writes
 the loader, fixes displacements and installs the hook offsets. The
 DOS 2 process budget includes the PSP, loaded host, code reservation,
-data and stack. AWC consumes 23,456 bytes and TWE 22,512 bytes.
+data and stack. AWC consumes 23,376 bytes and TWE 22,512 bytes.
 The DOS 2 emulator also compiles NEAR, LOADER86 and DISK86 to the
 same Wasm modules as Node and native Linux. The [reference build](../../tests/dos_gnu.py)
 checks all four files against an independent assembly implementation.
@@ -202,7 +203,7 @@ use the same plan format as the resident build.
 
 | Command | Input | Output | Process bytes including PSP |
 | --- | --- | --- | ---: |
-| AWL | unit list and Wasm units | 94,762-byte plan | 22,176 |
+| AWL | unit list and Wasm units | 99,492-byte plan | 22,176 |
 | AWP | plan | AWC.EXE | 22,320 |
 | AWB | plan | AWC.BIN | 22,368 |
 | AWE | TWE.BIN | TWE.EXE | 22,272 |
@@ -215,8 +216,8 @@ as words from byte 65536 and expands each chunk backwards in place for
 the 32-bit plan. At most 21845 three-byte calls fit in a near segment.
 Rows start at 0x1b000, beyond the largest possible offset table. Each
 32-byte row holds seven linker columns and one unit start. The current
-link uses 147,220 bytes of scratch. The plan coexists with scratch until
-cleanup. Together they occupy 241,982 logical bytes,
+link uses 150,036 bytes of scratch. The plan coexists with scratch until
+cleanup. Together they occupy 249,528 logical bytes,
 before filesystem rounding, directory entries, inputs and other files.
 
 LOADER86 uses a cached prefix and separate 256-byte windows for map

@@ -685,6 +685,61 @@ test('reject invalid numeric arguments and preserve Wasm arithmetic traps',()=>{
     }
 });
 
+test('typed integer declarations promote small values and select unsigned operations',()=>{
+    for (const mode of ['','frames ','frames auto ','frames area32 ']) {
+        const decl = mode+'const Max:u32=0xffffffff const Half=Max/2 '+
+            'fn half(x:u32,d:u8=2)->u32{return x/d} ';
+        const run = body=>instantiate(decl+program(body)).run;
+        assert.equal(run('let y=half(n) return y/2')(-1),1073741823);
+        assert.equal(run('let y=half(n,d=1) return y >> 31')(-1),1);
+        assert.equal(run('let x:u32=n return x % 7')(-1),3);
+        assert.equal(run('let x:u32=n return i32(x) % 7')(-1),-1);
+        assert.equal(run('return Half')(-1),2147483647);
+        assert.equal(run('return Half * 2 > n')(0),1);
+        assert.equal(run('return n >> u32(1)')(-1),-1);
+        assert.equal(run('return (u32(n) < 1) - 1 < 0')(-1),1);
+        assert.equal(run('return -1 < u32(1)')(0),0);
+        assert.equal(run('let x:u8=255 return x + 1')(0),256);
+        assert.equal(run('let x:i16=-1 return x >> 1')(0),-1);
+        assert.equal(run('let x=u32(n) let y=x y=half(y) return y/2')(-1),1073741823);
+    }
+});
+
+test('checked narrowing protects bindings, assignments, casts, arguments and results',()=>{
+    for (const [type,min,max] of [['i8',-128,127],['u8',0,255],['i16',-32768,32767],['u16',0,65535]]) {
+        for (const mode of ['','frames area32 ']) {
+            const decl = mode+'fn input(x:'+type+')->i32{return x} fn output(x:i32)->'+type+'{return x} ';
+            for (const body of ['let x:'+type+'=n return x','let x:'+type+'=0 x=n return x',
+                'let x='+type+'(0) x=n return x','return '+type+'(n)','return input(n)','return output(n)']) {
+                const run=instantiate(decl+program(body)).run;
+                for (const n of [min,max]) assert.equal(run(n),n,body);
+                for (const n of [min-1,max+1,2147483647,-2147483648])
+                    assert.throws(()=>run(n),WebAssembly.RuntimeError,body);
+            }
+        }
+        for (const n of [min-1,max+1]) {
+            for (const prefix of ['const Bad:'+type+'='+n,'const Bad='+type+'('+n+')',
+                 'fn f(x:'+type+'='+n+')->i32{return x}'])
+                assert.throws(()=>wasm(prefix+program('return 0')),{status:24});
+        }
+    }
+    const code = 'fn next()->i32{store32(0,load32(0)+1) return load32(0)} ';
+    assert.equal(instantiate(code+program('let x=u8(next()) return x+load32(0)')).run(0),2);
+});
+
+test('integer casts and unsigned operators fold like runtime expressions',()=>{
+    for (const expr of ['u32(-1) / 7','u32(-1) % 7','u32(-1) >> 31','u32(-1) < 0',
+        '1 < u32(-1)','i32(u32(-1)) >> 1','u8(255)+1','i16(-32768)','u16(65535)',
+        'u32(0x80000000) >= u32(-1)','u32(1) + (u32(-1) >> 1) > 1']) {
+        const expected=instantiate(program('return '+expr)).run(0);
+        assert.equal(instantiate('const X='+expr+program('return X')).run(0),expected,expr);
+    }
+    for (const src of ['export fn run(n:u8)->i32{return n}', 'export fn run(n:i32)->u32{return n}',
+        'import "X" "f" fn f(n:u16)->i32'+program('return 0'),
+        'struct X { x:u8 }'+program('return 0'),program('let a:[2]u16=[] return 0')])
+        assert.throws(()=>wasm(src),/Compiler error/);
+});
+
 const weighted = 'fn weighted(x:i32,scale:i32=1,offset:i32=0)->i32 { return x*scale+offset } ';
 
 test('ordered labels and inserted defaults emit ordinary positional calls',()=>{
@@ -891,6 +946,20 @@ test('explicit 8086 optimization modes agree with the backend option parser',()=
     assert.deepEqual(filter(tool,code,'-O0'),filter(tool,code));
     assert.ok(filter(tool,code,'-Os').length);
     assert.throws(()=>filter(tool,code,'-O9'),/Unknown optimization/);
+});
+
+test('private integer signatures retain scalar defaults and declared types',()=>{
+    const text = 'fn f(x:u32,a:u8=42,b:u16=9,c:i8=-3,d:i16=-8)->u8{return a} '+program('return f(n)');
+    let seen = false;
+    compile(Buffer.from(text),modules,1,undefined,(_wasm,_get,_base,_frames,info)=>{
+        const sig = info.signature(0);
+        const args = Array.from({length:sig.end-sig.first},(_,i)=>info.parameter(sig.first+i));
+        assert.deepEqual(args.map(a=>info.shape(a.type).kind),['u32','u8','u16','i8','i16']);
+        assert.deepEqual(args.map(a=>a.source.default),[undefined,42,9,-3,-8]);
+        assert.equal(info.shape(sig.result).kind,'u8');
+        seen = true;
+    });
+    assert.ok(seen);
 });
 
 test('equal physical signatures retain their distinct source types and frame conventions',()=>{

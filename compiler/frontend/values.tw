@@ -1,3 +1,6 @@
+import "LEX" "rawOffset" fn rawOffset() -> i32
+import "LEX" "guard54" fn guard54() -> i32
+import "LEX" "localType" fn localType(i:i32) -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "CALL" "head" fn head(p:i32,end:i32) -> i32
 import "LEX" "memoryType" fn memoryType(t:i32) -> i32
@@ -424,6 +427,111 @@ export fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32 {
         if load8(863) { z = put(173) }
         p = parse(p,end,0)
         z = memory69(54)
+    }
+    return p
+}
+
+// Check base first, then count against the remaining raw bytes. At
+// exactly 4 GiB the byte limit wraps to zero only when nothing has
+// been subtracted. In that case every unsigned i32 fits.
+export fn checkView(i:i32) -> i32 {
+    let part = 0
+    let z = 0
+    if load8(863) {
+        // Compare the 64-bit end with memory.size in bytes.
+        z = put(63)
+        z = put(0)
+        z = put(66)
+        z = put(16)
+        z = put(134)
+        z = emitLocal(i+1)
+        z = put(173)
+        z = emitLocal(i)
+        z = put(173)
+        z = put(124)
+        z = small68(load32(8))
+        z = put(173)
+        z = put(124)
+        z = put(84)
+        z = small68(1)
+        z = guard54()
+        part = 2
+    }
+    while part<2 {
+        if (load32(28)==load32(1292)) & (load32(28)<32768) {
+            z = emitLocal(i+1-part)
+            z = small68(load32(28)*65536-load32(8)+1)
+            if part { z = emitLocal(i+1) z = put(107) }
+        } else {
+            z = put(63)
+            z = put(0)
+            z = small68(65536)
+            z = put(108)
+            z = small68(load32(8))
+            z = put(107)
+            if part { z = emitLocal(i+1) z = put(107) }
+            z = emitLocal(i+1-part)
+            z = put(73)
+            if (load32(1292)==65536) & !load32(8) {
+                z = put(63)
+                z = put(0)
+                z = small68(65536)
+                z = put(70)
+                if part { z = emitLocal(i+1) z = put(69) z = put(113) }
+                z = put(69)
+                z = put(113)
+            }
+            z = small68(1)
+        }
+        z = guard54()
+        part = part+1
+    }
+    return z
+}
+
+// scan i,s opens a loop. dst += s[i] reads one byte at statement depth.
+export fn sliceOp(p:i32,end:i32,dst:i32) -> i32 {
+    let q = 0
+    let i = 0
+    let s = 0
+    let z = 0
+    p = skip(p,end)
+    q = word(p,end)
+    i = lookup(p,q)
+    if dst<0 { p = need(q,end,44) } // comma
+    else { p = need(q,end,91) } // [
+    p = skip(p,end)
+    q = word(p,end)
+    s = lookup(p,q)
+    p = q
+    if dst>=0 {
+        z = i
+        i = s
+        s = z
+        p = need(p,end,93)
+    }
+    if (i<0) | (s<0) { z = fail(3) }
+    else { if (localType(i)>=2) | (localType(s)!=2) { z = fail(24) } }
+    if (dst<0) | (load32(940)!=i) | (load32(944)!=s) {
+        z = emitLocal(i)
+        z = emitLocal(s)
+        if dst<0 { z = put(73) }
+        else { z = guard54() }
+    }
+    if dst<0 {
+        store32(940,i)
+        store32(944,s)
+    } else {
+        z = emitLocal(dst)
+        z = emitLocal(s+1)
+        if load8(863) { z = put(173) }
+        z = emitLocal(i)
+        if load8(863) { z = put(173) z = put(124) }
+        else { z = put(106) }
+        z = put(45)
+        z = put(0)
+        z = rawOffset()
+        z = put(106)
     }
     return p
 }

@@ -1,6 +1,11 @@
+import "VALUE" "sliceOp" fn sliceOp(p:i32,end:i32,dst:i32) -> i32
+import "VALUE" "checkView" fn checkView(i:i32) -> i32
+import "NUM" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
+import "NUM" "checked" fn checked(t:i32) -> i32
+import "NUM" "scalarType" fn scalarType(p:i32,q:i32) -> i32
 import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
 import "LEX" "highWord" fn highWord() -> i32
-import "LEX" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
+import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "LEX" "syncNames" fn syncNames(stop:i32) -> i32
 import "CALL" "head" fn head(p:i32,end:i32) -> i32
@@ -28,7 +33,6 @@ import "LEX" "localSlots" fn localSlots(t:i32) -> i32
 import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
-import "LEX" "guard54" fn guard54() -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 import "LEX" "rawOffset" fn rawOffset() -> i32
 import "LEX" "useRawMemory" fn useRawMemory() -> i32
@@ -54,6 +58,29 @@ import "VALUE" "memoryValue" fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -
 import "VALUE" "updateArray" fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32
 import "VALUE" "returnValue" fn returnValue(p:i32,end:i32,t:i32) -> i32
 
+export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
+    const valid = letter(peek(p,end))
+    let q = word(p,end)
+    let ignore = 0
+    if (slot<0) & (peek(q,end)==46) {
+        if !isAggregate(resolveType(p,q)) | !letter(peek(q+1,end)) { ignore = fail(10) }
+        q = word(q+1,end)
+    }
+    if !valid | (keyword(p,q)!=0) |
+       (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (resolveType(p,q)>=0) | (constant(p,q)!=0) { ignore = fail(10) }
+    if ok() {
+        if slot<0 {
+            ignore = save(~slot,20,p)
+            ignore = save(~slot,24,q-p)
+        } else {
+            ignore = save(slot,0,p)
+            ignore = save(slot,4,q-p)
+            ignore = save(slot,16,0)
+        }
+    }
+    return q
+}
+
 fn writeMemory(p:i32,end:i32,k:i32) -> i32 {
     let ignore = 0
     p = need(p,end,40)
@@ -72,111 +99,6 @@ fn writeMemory(p:i32,end:i32,k:i32) -> i32 {
         else { ignore = put(54) }
         ignore = put(0)
         ignore = rawOffset()
-    }
-    return p
-}
-
-// Check base first, then count against the remaining raw bytes. At
-// exactly 4 GiB the byte limit wraps to zero only when nothing has
-// been subtracted. In that case every unsigned i32 fits.
-fn checkView(i:i32) -> i32 {
-    let part = 0
-    let z = 0
-    if load8(863) {
-        // Compare the 64-bit end with memory.size in bytes.
-        z = put(63)
-        z = put(0)
-        z = put(66)
-        z = put(16)
-        z = put(134)
-        z = emitLocal(i+1)
-        z = put(173)
-        z = emitLocal(i)
-        z = put(173)
-        z = put(124)
-        z = small68(load32(8))
-        z = put(173)
-        z = put(124)
-        z = put(84)
-        z = small68(1)
-        z = guard54()
-        part = 2
-    }
-    while part<2 {
-        if (load32(28)==load32(1292)) & (load32(28)<32768) {
-            z = emitLocal(i+1-part)
-            z = small68(load32(28)*65536-load32(8)+1)
-            if part { z = emitLocal(i+1) z = put(107) }
-        } else {
-            z = put(63)
-            z = put(0)
-            z = small68(65536)
-            z = put(108)
-            z = small68(load32(8))
-            z = put(107)
-            if part { z = emitLocal(i+1) z = put(107) }
-            z = emitLocal(i+1-part)
-            z = put(73)
-            if (load32(1292)==65536) & !load32(8) {
-                z = put(63)
-                z = put(0)
-                z = small68(65536)
-                z = put(70)
-                if part { z = emitLocal(i+1) z = put(69) z = put(113) }
-                z = put(69)
-                z = put(113)
-            }
-            z = small68(1)
-        }
-        z = guard54()
-        part = part+1
-    }
-    return z
-}
-
-// scan i,s opens a loop. dst += s[i] reads one byte at statement depth.
-fn sliceOp(p:i32,end:i32,dst:i32) -> i32 {
-    let q = 0
-    let i = 0
-    let s = 0
-    let z = 0
-    p = skip(p,end)
-    q = word(p,end)
-    i = lookup(p,q)
-    if dst<0 { p = need(q,end,44) } // comma
-    else { p = need(q,end,91) } // [
-    p = skip(p,end)
-    q = word(p,end)
-    s = lookup(p,q)
-    p = q
-    if dst>=0 {
-        z = i
-        i = s
-        s = z
-        p = need(p,end,93)
-    }
-    if (i<0) | (s<0) { z = fail(3) }
-    else { if (localType(i)>=2) | (localType(s)!=2) { z = fail(24) } }
-    if (dst<0) | (load32(940)!=i) | (load32(944)!=s) {
-        z = emitLocal(i)
-        z = emitLocal(s)
-        if dst<0 { z = put(73) }
-        else { z = guard54() }
-    }
-    if dst<0 {
-        store32(940,i)
-        store32(944,s)
-    } else {
-        z = emitLocal(dst)
-        z = emitLocal(s+1)
-        if load8(863) { z = put(173) }
-        z = emitLocal(i)
-        if load8(863) { z = put(173) z = put(124) }
-        else { z = put(106) }
-        z = put(45)
-        z = put(0)
-        z = rawOffset()
-        z = put(106)
     }
     return p
 }
@@ -232,6 +154,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
     let t = 0
     let src = -1
     let consumed = 0
+    let infer = !kind
     let width = localSlots(kind)
     p = skip(p,end)
     if kind==2 { z = useRawMemory() }
@@ -244,8 +167,10 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
             p = skip(p+1,end)
             t = typeName(p,end)
             if kind==2 { z = fail(24) }
+            infer = 0
             kind = pathType()
-            if kind<0 { z = fail(9) }
+            if (kind==-1) & (peek(p,end)!=91) { kind = scalarType(p,t) }
+            if kind==-1 { z = fail(9) }
             p = t
         }
         p = skip(need(p,end,61),end)
@@ -253,7 +178,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
         if !t & !kind & letter(peek(p,end)) {
             stop = word(p,end)
             t = head(p,end)
-            if t>=0 { kind = resultType(t) }
+            if t>=0 { kind = resultType(t) if kind<0 { kind = 0 } }
             else {
                 t = lookup(p,stop)
                 if t>=0 {
@@ -292,7 +217,14 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
             }
         }
         if ok() {
-            if !memoryType(kind) { z = set68(i) }
+            if infer & !kind {
+                kind = load32(4)
+                z = bindType(i,kind)
+            }
+            if !memoryType(kind) {
+                z = set68(i)
+                if (kind< -2) & !infer { z = checkSlot(kind,i) }
+            }
             if kind==2 {
                 z = save(i+1,0,0)
                 z = checkView(i)
@@ -334,6 +266,7 @@ fn assign(p:i32,stop:i32,end:i32) -> i32 {
                 }
                 if (load32(940)==i) | (load32(944)==i) { store32(940,-1) }
                 ignore = set68(i)
+                if kind< -2 { ignore = checkSlot(kind,i) }
                 if kind==2 { ignore = checkView(i) }
             }
         }
@@ -497,10 +430,11 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 }
             }
             if k==6 {
-                if load32(928) { p = returnValue(stop,end,load32(928)) }
+                if load32(928)>0 { p = returnValue(stop,end,load32(928)) }
                 else {
                     if area { ignore = emitLocal(0) }
                     p = expression(stop,end)
+                    if load32(928)< -2 { ignore = checked(load32(928)) }
                 }
                 if area { ignore = finishArea(load32(928)) }
                 if top {

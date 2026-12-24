@@ -1,14 +1,10 @@
-import "NUM" "emitNumeric" fn emitNumeric(op:i32) -> i32
+import "CALL" "emitCall" fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "CALL" "zeroArgument" fn zeroArgument(dst:i32,t:i32) -> i32
 import "CALL" "argument" fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32
+import "LEX" "unsignedOp" fn unsignedOp(op:i32) -> i32
 import "LEX" "binary" fn binary(c:i32,b:i32) -> i32
-import "LEX" "set68" fn set68(i:i32) -> i32
-import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
-import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
-import "SHAPE" "endArea" fn endArea(f:i32,row:i32) -> i32
-import "CALL" "unpack" fn unpack(t:i32) -> i32
 import "LEX" "highWord" fn highWord() -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "CALL" "receivers" fn receivers(top:i32,dst:i32,wanted:i32) -> i32
@@ -43,54 +39,9 @@ import "LEX" "resultType" fn resultType(f:i32) -> i32
 import "LEX" "areaCall" fn areaCall(f:i32) -> i32
 import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "LEX" "useRawMemory" fn useRawMemory() -> i32
-import "LEX" "rawOffset" fn rawOffset() -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "SHAPE" "beginArea" fn beginArea(f:i32,row:i32,dst:i32) -> i32
 import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
-
-// A direct result feeding an area argument is an ephemeral address.
-// Snapshot it now. In the opposite direction expand the completed area
-// into leaves while its storage is still live.
-fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
-    let ignore = 0
-    const t = resultType(id)
-    if id>=0 {
-        if area {
-            dst = endArea(id,top)
-            if (t!=0) & (top>0) & (dst<0) { ignore = unpack(t) }
-        } else {
-            store32(940,-1)
-            if load32(916) { ignore = frameAddress(load32(920)) }
-            ignore = put(16)
-            ignore = emitIndex(id)
-            if (t!=0) & (top>0) {
-                if dst<0 { ignore = unpack(t) }
-                else {
-                    store32(956,load32(12)+1)
-                    store32(948,0)
-                    ignore = set68(load32(956))
-                    dst = capture(dst,t,-2)
-                }
-            }
-        }
-    } else {
-        if id< -300 { ignore = emitNumeric(-id-300) }
-        else { if (id==-255) | (id==-256) {
-            if (id==-256) & load8(863) { ignore = put(173) }
-            ignore = put(-id-192)
-            ignore = put(0)
-            if load8(863) { ignore = put(167) }
-        } else {
-            if load8(863) { ignore = put(173) }
-            if id<=-257 { ignore = put(132) id = id+4 }
-            if id==-253 { ignore = put(45) }
-            else { ignore = put(40) }
-            ignore = put(0)
-            ignore = rawOffset()
-        } }
-    }
-    return dst
-}
 
 fn pushop(top:i32, op:i32) -> i32 {
     let ignore = 0
@@ -99,7 +50,7 @@ fn pushop(top:i32, op:i32) -> i32 {
     return top+1
 }
 
-fn reduce(top:i32, strength:i32) -> i32 {
+fn reduce(top:i32, strength:i32,t:i32) -> i32 {
     let op = 0
     let rank = 0
     let more = 1
@@ -115,9 +66,17 @@ fn reduce(top:i32, strength:i32) -> i32 {
                 ignore = put(65)
                 ignore = put(127)
             }
+            // Small operands promote to i32. Either u32 operand selects
+            // unsigned arithmetic, except shifts use the left type only.
+            if rank!=8 {
+                if (rank==5) | (get(top,80)==-2) { t = get(top,80) }
+            }
+            if t==-2 { op = unsignedOp(op) } else { t = 0 }
+            if op<80 { t = 0 }
             ignore = put(op)
         }
     }
+    store32(4,t)
     return top
 }
 
@@ -153,12 +112,14 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     let record = 0
     let field = 0
     let leaf = 0
-    let width = 0
+    let scalar = 0
     if delimiter<0 { delimiter = 0 }
     while !done & ok() {
         p = skip(p,end)
         c = peek(p,end)
         b = peek(p+1,end)
+        if operand { scalar = 0 }
+        if expected<0 { expected = 0 }
         wanted = expected
         if operand & letter(c) {
             q = word(p,end)
@@ -175,6 +136,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 wanted = pathType()
                 dst = load32(4)
                 expected = wanted
+                if expected<0 { expected = 0 }
             }
             if load32(776)>=0 { expected = 0 }
         }
@@ -189,13 +151,13 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 if id>=0 {
                     p = resolvePath(q,load32(780),id)
                     if pathType()!=expected { ignore = fail(24) }
-                    width = layoutBytes(expected)>>2
+                    arity = layoutBytes(expected)>>2
                     if dst>=0 {
                         dst = capture(dst,expected,-2)
-                        width = 0
+                        arity = 0
                     }
                     leaf = 0
-                    while (leaf<width) & ok() {
+                    while (leaf<arity) & ok() {
                         ignore = select68(pathSlot()+leaf)
                         leaf = leaf+1
                     }
@@ -242,6 +204,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     if id>=0 {
                         store32(956,0)
                         kind = localType(id)
+                        if kind<0 { scalar = kind }
                         if isAggregate(kind) {
                             q = resolvePath(q,load32(780),id)
                             if pathType() { ignore = fail(24) }
@@ -276,6 +239,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             id = constant(p,q)
                             if !id { ignore = fail(3) }
                             else {
+                                scalar = get(id,64)
                                 ignore = small68(get(id,68))
                                 operand = 0
                                 p = q
@@ -288,7 +252,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             if id==-255 { arity = 0 }
                             area = areaCall(id)
                             if id>=0 {
-                                if resultType(id)!=wanted { ignore = fail(24) }
+                                if (resultType(id)!=wanted) & ((resultType(id)>0) | (wanted>0)) { ignore = fail(24) }
                                 arity = get(id,120)-get(id-1,120)
                                 if area {
                                     dst = beginArea(id,top,dst)
@@ -305,7 +269,8 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                                 p = need(p,end,41)
                                 if area { top = top-1 }
                                 dst = emitCall(id,top,dst,area)
-                                record = wanted!=0
+                                record = wanted>0
+                                if resultType(id)<0 { scalar = resultType(id) }
                                 operand = 0
                             } else {
                                 top = pushop(top,0)
@@ -337,7 +302,8 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
             }
         } else {
             if (c==46) | (c==256) | (c==41) | (c==44) | (c==93) | letter(c) | (c==123) | (c==125) {
-                top = reduce(top,0)
+                top = reduce(top,0,scalar)
+                scalar = load32(4)
                 id = get(top-1,108)
                 if c==46 {
                     if (top==0) | (id<0) | (get(top-1,80)!=0) { ignore = fail(24) }
@@ -418,7 +384,9 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             if get(top,76)<0 { dst = ~get(top,76) }
                             if area { top = top-1 }
                             dst = emitCall(id,top,dst,area)
-                            record = resultType(id)!=0
+                            scalar = resultType(id)
+                            record = scalar>0
+                            if id<=-433 { scalar = id+431 }
                         }
                     }
                     if (id<0) | (c==41) { p = p+1 }
@@ -429,8 +397,11 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 if op==0x0575 { if peek(p+2,end)==62 { op = 0x0576 } }
                 if !op { ignore = fail(2) }
                 else {
-                    top = reduce(top,op>>8)
-                    if ok() { top = pushop(top,op) }
+                    top = reduce(top,op>>8,scalar)
+                    if ok() {
+                        ignore = save(top,80,load32(4))
+                        top = pushop(top,op)
+                    }
                     if ok() {
                         p = p+1+(((op>>8)==5) | ((op<=0x014e) & (b==61)))+(op==0x0576)
                         operand = 1
@@ -440,6 +411,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
         } }
         if (result!=0) & (top==0) & !operand { done = 1 }
     }
+    store32(4,scalar)
     return p
 }
 

@@ -1,3 +1,6 @@
+import "LEX" "guard54" fn guard54() -> i32
+import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
+import "LEX" "set68" fn set68(i:i32) -> i32
 import "LEX" "digit" fn digit(c: i32) -> i32
 import "LEX" "integer" fn integer(p:i32,end:i32,negative:i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
@@ -8,6 +11,7 @@ import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
+import "LEX" "unsignedOp" fn unsignedOp(op:i32) -> i32
 import "LEX" "binary" fn binary(c:i32,b:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
@@ -19,7 +23,7 @@ import "LEX" "small68" fn small68(n:i32) -> i32
 
 // Compile-time i32 expressions share the lexer and operator descriptors
 // with runtime expressions. Use the idle, paged expression columns:
-// 76 = operator, 80 = left operand. No recursion or depth table.
+// 76 = operator, 80 = left operand, 108 = left type. No recursion or depth table.
 fn nibble(c:i32) -> i32 {
     let n = c-48
     if !digit(c) {
@@ -94,6 +98,11 @@ export fn intrinsic(p:i32,q:i32) -> i32 {
             if lo==0x5f6d6572 { op = 112 } // rem_u
         }
         if !hi {
+            if q-p<=3 {
+                i = keyword(p,q)
+                if i==7 { op = 132 }
+                if (i>=35) & (i<=39) { op = i+98 }
+            }
             if lo==0x755f746c { op = 73 } // lt_u
             if lo==0x755f7467 { op = 75 } // gt_u
             if lo==0x755f656c { op = 77 } // le_u
@@ -107,10 +116,56 @@ export fn intrinsic(p:i32,q:i32) -> i32 {
     return op
 }
 
+// Scalar IDs -2..-6 never overlap shape rows or the -1 lookup miss.
+export fn scalarType(p:i32,q:i32) -> i32 {
+    let t = keyword(p,q)
+    if (t<35) | (t>39) { t = 34 }
+    return 33-t
+}
+
+fn bias(t:i32) -> i32 {
+    return (t<=-5)*(128+32640*(t==-6))
+}
+
+fn rangeSize(t:i32) -> i32 {
+    return 256+65280*!(t&1)
+}
+
+export fn checkDefault(t:i32,value:i32) -> i32 {
+    let z = 0
+    const x = value+bias(t)
+    if t< -2 {
+        if (x<0) | (x>=rangeSize(t)) { z = fail(24) }
+    }
+    return z
+}
+
+// Check a normalized i32 in a local. Signed ranges become a single
+// unsigned comparison after biasing. The input expression runs once.
+export fn checkSlot(t:i32,i:i32) -> i32 {
+    let z = emitLocal(i)
+    if t<=-5 { z = small68(bias(t)) z = put(106) }
+    z = small68(rangeSize(t))
+    return guard54()
+}
+
+export fn checked(t:i32) -> i32 {
+    const i = load32(12)+3
+    let z = 0
+    if t< -2 {
+        if load32(856)<=i { store32(856,i+1) }
+        z = set68(i)
+        z = checkSlot(t,i)
+        z = emitLocal(i)
+    }
+    return z
+}
+
 export fn emitNumeric(op:i32) -> i32 {
     let z = 0
     let shift = 24-8*(op&1)
-    if op<128 { z = put(op) }
+    if op>=132 { z = checked(131-op) }
+    else { if op<128 { z = put(op) }
     else {
         if op<130 {
             z = small68(0x7fffffff>>(shift-1))
@@ -121,7 +176,7 @@ export fn emitNumeric(op:i32) -> i32 {
             z = small68(shift)
             z = put(117)
         }
-    }
+    } }
     return z
 }
 
@@ -153,7 +208,7 @@ fn apply(op:i32,a:i32,b:i32) -> i32 {
     if op==0x076c { value = a*b }
     if op==0x066a { value = a+b }
     if op==0x066b { value = a-b }
-    if (op==0x076d) | (op==0x076f) { value = quotient(op&255,a,b) }
+    if (op>=0x076d) & (op<=0x0770) { value = quotient(op&255,a,b) }
     if op==0x0574 {
         value = a
         b = b&31
@@ -167,6 +222,7 @@ fn apply(op:i32,a:i32,b:i32) -> i32 {
     if op==0x0471 { value = a&b }
     if op==0x0373 { value = a^b }
     if op==0x0272 { value = a|b }
+    if (op>=0x0149) & (op<=0x014f) & (op&1) { value = numeric(op&255,a,b) }
     if op==0x0146 { value = a==b }
     if op==0x0147 { value = a!=b }
     if op==0x0148 { value = a<b }
@@ -186,11 +242,13 @@ export fn evaluate(p:i32,end:i32) -> i32 {
     let op = 0
     let q = 0
     let row = 0
+    let t = 0
     let z = 0
     while !done & ok() {
         p = skip(p,end)
         c = peek(p,end)
         if operand {
+            t = 0
             op = -1
             if c==40 { op = 0 }
             if c==33 { op = 0x0845 }
@@ -204,7 +262,7 @@ export fn evaluate(p:i32,end:i32) -> i32 {
                 if letter(c) {
                     q = word(p,end)
                     row = constant(p,q)
-                    if row { value = get(row,68) p = q }
+                    if row { value = get(row,68) t = get(row,64) p = q }
                     else {
                         op = intrinsic(p,q)
                         if !op { z = fail(4) }
@@ -234,6 +292,11 @@ export fn evaluate(p:i32,end:i32) -> i32 {
                 if ((q>>8)==1) & ((op>>8)==1) { z = fail(7) }
                 if (q>>8)>=(op>>8) {
                     top = top-1
+                    if (q>>8)!=8 {
+                        if ((q>>8)==5) | (get(top,108)==-2) { t = get(top,108) }
+                    }
+                    if t==-2 { q = unsignedOp(q) } else { t = 0 }
+                    if (q&255)<80 { t = 0 }
                     value = apply(q,get(top,80),value)
                     q = -1
                 }
@@ -242,6 +305,7 @@ export fn evaluate(p:i32,end:i32) -> i32 {
                 if op {
                     z = save(top,76,op)
                     z = save(top,80,value)
+                    z = save(top,108,t)
                     top = top+1
                     p = p+1+(((op>>8)==5) | ((op<=0x014e) & (b==61)))+(op==0x0576)
                     operand = 1
@@ -258,8 +322,12 @@ export fn evaluate(p:i32,end:i32) -> i32 {
                             if c!=41 { z = fail(4) }
                             top = top-1
                             if q {
-                                if q>131 { q = q-128 }
-                                value = numeric(q,get(top,80),value)
+                                if q>137 { q = q-128 }
+                                t = 0
+                                if q>=132 {
+                                    if q>132 { t = 131-q }
+                                    z = checkDefault(t,value)
+                                } else { value = numeric(q,get(top,80),value) }
                             }
                         }
                         p = p+1
@@ -268,6 +336,7 @@ export fn evaluate(p:i32,end:i32) -> i32 {
             }
         }
     }
+    store32(952,t)
     store32(4,value)
     return p
 }
@@ -278,15 +347,23 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     const q = word(start,end)
     const chain = 160+(bucket(start,q)&63)
     let z = 0
+    let t = -1
     if !letter(peek(start,end)) | keyword(start,q) { z = fail(9) }
     if constant(start,q) { z = fail(10) }
     p = skip(q,end)
     if peek(p,end)==58 {
         p = skip(p+1,end)
-        if keyword(p,word(p,end))!=7 { z = fail(24) }
+        if keyword(p,word(p,end))==7 { t = 0 }
+        else {
+            t = scalarType(p,word(p,end))
+            if t==-1 { z = fail(24) }
+        }
         p = word(p,end)
     }
     p = evaluate(need(p,end,61),end)
+    if t==-1 { t = load32(952) }
+    z = checkDefault(t,load32(4))
+    z = save(row,64,t)
     z = save(row,56,start)
     z = save(row,60,q-start)
     z = save(row,68,load32(4))

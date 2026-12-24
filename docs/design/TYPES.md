@@ -8,6 +8,11 @@ Storage and emission still share code with path resolution.
 
 Each unit starts with `resetTypes`. ID 0 means i32 and 2 means a byte
 view. A view is introduced by the view binding syntax. ID 1 is reserved.
+[Integer types](../language/TurboWAT-0.8.md#implemented-integer-types)
+use IDs −2 through −6 for u32, u8, u16, i8 and i16 respectively.
+The missing-name sentinel remains −1. The additional scalar types are
+available in private single-result signatures and bindings. Public ABI
+metadata, packed fields and array elements need separate layout work.
 Binding receives mutability separately from the initial type. Inference
 can change the type while preserving the declaration's mutability.
 LEX owns the `isAggregate` query used by binding, expressions, values,
@@ -40,6 +45,18 @@ The direct entry takes n and a frame base. The area entry takes two
 offsets. Their source argument and result types agree. Future scalar
 extensions still need typed Wasm signature interning, alignment and
 lowering rules. Today's emitter assumes i32 leaves.
+
+## Integer checks
+
+Numeric operators retain the left type on the paged operator stack.
+LEX selects the corresponding unsigned Wasm opcode for both evaluators.
+A narrow binding uses one ordinary local. NUM checks it with a single
+unsigned comparison after adding the signed bias where needed. For example,
+`i8` accepts `(x + 128) < 256` under wrapping addition and unsigned ordering.
+A checked cast or return uses a reusable scratch slot three positions
+above the live bindings. This keeps intermediate writes away from any
+aggregate being initialized. Validate parameters on entry after restoring
+the direct or area32 layout. Defaults are checked at declaration time.
 
 ## Record parameters
 

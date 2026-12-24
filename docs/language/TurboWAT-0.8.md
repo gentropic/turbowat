@@ -50,7 +50,7 @@ Use ASCII identifiers, braces, whitespace and `//` comments. Declare locals
 in the block that uses them. Parameters and `let` bindings are mutable. A `const`
 binding accepts a runtime initializer and forbids reassignment. Calls take
 positional arguments followed by optional ordered labels. Functions require a final return
-with one or more results and allow earlier returns in nested blocks. Private functions can return i32, records or fixed arrays.
+with one or more results and allow earlier returns in nested blocks. Private functions can return typed integers, records or fixed arrays.
 Direct imports and exports return i32. Experimental [area32 entries](../design/ABI.md#generated-cross-unit-area32)
 can also return records, fixed arrays and result lists. A unit can export several functions.
 Framed wasm32 units support [private calling convention overrides](../design/ABI.md#mixed-private-calls)
@@ -126,6 +126,44 @@ Diagnose unsupported requirements before publishing a native image.
 
 ## 4. Bindings and values
 
+### Implemented integer types
+
+Use `i32`, `u32`, `i8`, `u8`, `i16` and `u16` in module constants, local
+bindings, private parameters, defaults and single private results. Each
+uses one Wasm i32. The five new type names are reserved. Public signatures,
+aggregate leaves and multiple results still use the existing type set.
+See [channel extraction](../../examples/integers.tw).
+
+~~~text
+const High:u32 = 0xffffffff
+fn half(x:u32, divisor:u8 = 2) -> u32 {
+    return x / divisor
+}
+export fn run(n:i32) -> i32 {
+    let q = half(High)
+    return i32(q >> 24) + i8(n)
+}
+~~~
+
+* A binding without an annotation keeps its initializer's type. An
+  annotation chooses the destination type after evaluating the expression.
+  For example, `let q:u32 = n / 2` still divides a signed i32 parameter
+  as signed. Write `u32(n) / 2` to select unsigned division.
+* `i32(x)` and `u32(x)` preserve the bits and select their interpretation.
+  Use hexadecimal for full-width bit patterns above 2147483647.
+* Narrow destinations and casts check the i32 value against the target
+  range. The signed check interprets bit 31 as the sign, so `i8(0xffffffff)`
+  gives −1. The unsigned check accepts 0 through 255 or 65535. An invalid
+  module constant or default fails compilation. A failed runtime check
+  traps. For deliberate truncation use `wrap8`, `wrap16`, `sign8` or `sign16`.
+* Operators promote 8- and 16-bit inputs to i32. A u32 operand selects
+  unsigned division, remainder and ordering, and propagates u32 through
+  arithmetic and bitwise results. For shifts only the left input selects
+  the result type. `>>` zero-fills a u32 and sign-fills an i32. `>>>`
+  always zero-fills. Comparisons and logical negation yield i32.
+* Numeric intrinsics such as `div_u` operate on bits and return i32.
+  The same rules apply during constant evaluation.
+
 ### Proposed
 
 Preserve existing binding meanings for compatible source. Infer local
@@ -181,7 +219,7 @@ fn weighted(x: i32, scale: i32 = 1, offset: i32 = 0) -> i32 {
 | `weighted(x = 2, 4)` | Positional argument after a label. |
 | `weighted(2, offset = 3, scale = 4)` | Labels out of declaration order. |
 
-Required parameters precede defaulted parameters. An i32 default accepts
+Required parameters precede defaulted parameters. An integer default accepts
 a constant expression. A fixed array accepts `[]` to supply a fresh
 zero-filled value, including for arrays of records. See the
 [constants example](../../examples/constants.tw). Nonempty array and
@@ -211,7 +249,7 @@ the same bits as values from 0 through 4294967295.
 | --- | --- |
 | `a / b`, `a % b` | Signed quotient rounded toward zero, remainder with the dividend's sign or zero |
 | `div_u(a,b)`, `rem_u(a,b)` | Unsigned quotient and remainder |
-| `a << b`, `a >> b`, `a >>> b` | Left, sign-filling right and zero-filling right shift by `b & 31` |
+| `a << b`, `a >> b`, `a >>> b` | Left, type-directed right and zero-filling right shift by `b & 31` |
 | `lt_u`, `le_u`, `gt_u`, `ge_u` | Unsigned comparisons of two arguments, yielding 0 or 1 |
 | `wrap8(x)`, `wrap16(x)` | Keep the low 8 or 16 bits and zero-extend |
 | `sign8(x)`, `sign16(x)` | Keep the low 8 or 16 bits and sign-extend |
@@ -246,7 +284,7 @@ Use decimal and hexadecimal i32 literals, ASCII bytes such as `'0'`,
 escapes `\n`, `\r`, `\t`, `\0`, `\\`, `\'` and two-digit `\xFF`.
 Byte literals produce i32 values. Constant expressions use parentheses,
 unary `-`, `!`, `~` and the same binary operators and precedence as
-runtime i32 expressions. Literal range checks apply before evaluation.
+runtime integer expressions. Literal range checks apply before evaluation.
 The numeric intrinsics below also work in constant expressions. User
 function calls, local bindings and parameter references are excluded.
 

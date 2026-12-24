@@ -172,6 +172,11 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             if (lo==0x6669) { k = 3 } // if
             if (lo==0x65736c65) { k = 5 } // else
             if (lo==0x323369) { k = 7 } // i32
+            if lo==0x323375 { k = 35 } // u32
+            if lo==0x3875 { k = 36 } // u8
+            if lo==0x363175 { k = 37 } // u16
+            if lo==0x3869 { k = 38 } // i8
+            if lo==0x363169 { k = 39 } // i16
             if (lo==0x6e66) { k = 8 } // fn
         } else {
             if (lo==0x75727473) & (hi==0x7463) { k = 18 } // struct
@@ -542,29 +547,6 @@ export fn select68(i:i32) -> i32 {
 export fn pathSlot() -> i32 { return load32(948) }
 export fn pathType() -> i32 { return load32(952) }
 
-export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
-    const valid = letter(peek(p,end))
-    let q = word(p,end)
-    let ignore = 0
-    if (slot<0) & (peek(q,end)==46) {
-        if !isAggregate(resolveType(p,q)) | !letter(peek(q+1,end)) { ignore = fail(10) }
-        q = word(q+1,end)
-    }
-    if !valid | (keyword(p,q)!=0) |
-       (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (resolveType(p,q)>=0) | (constant(p,q)!=0) { ignore = fail(10) }
-    if ok() {
-        if slot<0 {
-            ignore = save(~slot,20,p)
-            ignore = save(~slot,24,q-p)
-        } else {
-            ignore = save(slot,0,p)
-            ignore = save(slot,4,q-p)
-            ignore = save(slot,16,0)
-        }
-    }
-    return q
-}
-
 // Stack input: unsigned high word, then unsigned low word.
 export fn highWord() -> i32 {
     let z = put(173)
@@ -575,6 +557,13 @@ export fn highWord() -> i32 {
 
 // Packed descriptor. High byte is binding strength, low byte is Wasm opcode.
 // Prefix complement uses xor with an extra -1. Parentheses have strength zero.
+// Unsigned variants immediately follow signed operations in Wasm.
+// The caller can pass a packed precedence/opcode or the opcode alone.
+export fn unsignedOp(op:i32) -> i32 {
+    const code = op&255
+    return op+((code==109) | (code==111) | (code==117) | ((code>=72) & (code<=78)))
+}
+
 export fn binary(c:i32,b:i32) -> i32 {
     let op = 0
     if c==42 { op = 0x076c }

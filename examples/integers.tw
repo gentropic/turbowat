@@ -1,0 +1,13 @@
+// Extract a color channel from an unsigned 32-bit pixel.
+const AlphaMask:u32 = 0xff000000
+const AlphaShift:u8 = 8 * 3
+
+fn alpha(pixel:u32, shift:u8 = AlphaShift) -> u8 {
+    return (pixel & AlphaMask) >> shift
+}
+
+export fn run(n:i32) -> i32 {
+    let pixel:u32 = n
+    let channel = alpha(pixel)
+    return channel
+}

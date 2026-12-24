@@ -140,6 +140,8 @@ Try `node tw.js run examples/abi/auto.tw 20` for [automatic private
 calls](docs/design/ABI.md#automatic-private-calls). It prints 68.
 [methods.tw](examples/methods.tw) calls `Point.new`, then chains
 `line.start.shift(dx = 2).total()`. Try `node tw.js run examples/methods.tw 20` for 42.
+[integers.tw](examples/integers.tw) extracts the alpha channel of a u32 pixel
+and returns a checked u8. Try `node tw.js run examples/integers.tw 704643072` for 42.
 [numbers.tw](examples/numbers.tw) uses [integer operations](docs/language/TurboWAT-0.8.md#i32-operations)
 to extract a byte. Try `node tw.js run examples/numbers.tw 2752512` for 42.
 [named.tw](examples/named.tw) mixes positional and named arguments and
