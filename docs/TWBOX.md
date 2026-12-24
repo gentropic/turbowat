@@ -14,6 +14,44 @@ node runtime/streams.js build/twbox/twbox.wasm echo "Hello from TurboWAT"
 node runtime/streams.js build/twbox/twbox.wasm wc -c README.md ROADMAP.md
 ```
 
+### Independently compiled libwat
+
+The linked build joins only the applets, application helpers and
+[import declarations](../src/libwat/stdio-imports.tw) into MAIN.
+[WATIO](LIBWAT.md) compiles separately and owns the stream buffer.
+Use a native kit on Windows or Linux. Add `--cache DIR` before the
+output filename to reuse compiled units in an existing private directory.
+
+~~~powershell
+.\tools\join-twbox.ps1 twbox.tw -Linked
+.\twmake.exe twbox.exe WATIO=src/libwat/stdio.tw MAIN=twbox.tw
+.\twbox.exe wc -c README.md
+~~~
+
+~~~sh
+/bin/sh tools/join-twbox.sh --linked > twbox.tw
+./twmake --make twbox WATIO=src/libwat/stdio.tw MAIN=twbox.tw
+./twbox wc -c README.md
+~~~
+
+The cross-builder can compile WATIO once for the dispatcher and all
+seven standalone programs. Omit `--all` for just the dispatcher.
+Each .WAS has a .twi sidecar. MAIN.WAS selects the dispatcher and
+the other clients use their command names, for example wc.WAS.
+
+~~~sh
+node tools/twbox.js build/linked --linked --all
+node runtime/streams.js --units build/linked/WATIO.WAS build/linked/MAIN.WAS -- echo Hello
+~~~
+
+Linked TWBox uses 4,977 bytes of library Wasm and 10,997 of client
+Wasm. Its DOS, Linux and Windows images are 33,936, 63,756 and 66,048
+bytes respectively. Two units reserve four pages (256 KiB) total,
+plus host overhead. The DOS cross-linker supports both units.
+The offline DOS kit still uses the single-unit build below.
+
+### Single-unit builds
+
 With a [current Windows kit](DEVELOPMENT.md#native-windows-driver),
 PowerShell can join the files in [source order](../src/twbox/sources.txt).
 Either native driver can then build the multicall executable with an
@@ -26,7 +64,7 @@ empty PATH. The resulting program needs only the Windows system DLLs.
 .\twbox.exe echo Hello
 ~~~
 
-TWBox currently builds as one unit. Libraries can also [import these
+Libraries can also [import these
 services independently](DEVELOPMENT.md#linking-platform-services). The native in-memory
 runner and import-free builds use the numeric interface. Use the multicall
 program for `true` and `false` exit statuses or the standalone cross-builds below.
@@ -87,18 +125,18 @@ combined .tw source for each application.
 
 Sizes are bytes from the default cross-build on zero-gravitas. Each row uses the same TurboWAT source for all
 four targets. Only selected command files are included in standalone
-builds. Shared library functions within a selected file may remain.
+builds. Every I/O client includes all of WATIO, including unused exports.
 
 | Command | Supported behaviour | Wasm | DOS MZ | Linux x86-64 ELF | Windows x64 PE |
 | --- | --- | ---: | ---: | ---: | ---: |
-| twbox | Select by exact, case-sensitive name | 9,382 | 21,280 | 33,932 | 36,352 |
+| twbox | Select by exact, case-sensitive name | 15,651 | 33,264 | 60,269 | 62,976 |
 | true | Exit 0 | 100 | 608 | 626 | 3,072 |
 | false | Exit 1 | 100 | 608 | 626 | 3,072 |
-| echo | Literal arguments separated by spaces, trailing LF | 1,478 | 3,840 | 5,501 | 8,192 |
-| yes | Repeat a line, default y | 1,551 | 4,016 | 5,673 | 8,192 |
-| cat | Concatenate inputs byte-for-byte | 2,822 | 6,384 | 10,231 | 12,800 |
-| head | First ten lines or `-n N` for 0 through 2147483647 | 3,780 | 8,384 | 13,703 | 16,384 |
-| wc | `-l`, `-w`, `-c`, combinations or all three by default | 6,118 | 14,912 | 22,356 | 24,576 |
+| echo | Literal arguments separated by spaces, trailing LF | 7,670 | 16,112 | 29,425 | 31,744 |
+| yes | Repeat a line, default y | 7,490 | 15,744 | 28,612 | 31,232 |
+| cat | Concatenate inputs byte-for-byte | 7,610 | 16,000 | 29,047 | 31,744 |
+| head | First ten lines or `-n N` for 0 through 2147483647 | 8,543 | 17,984 | 32,824 | 35,328 |
+| wc | `-l`, `-w`, `-c`, combinations or all three by default | 10,751 | 23,712 | 41,251 | 43,520 |
 
 ## Input operands
 
@@ -139,11 +177,10 @@ a consumer such as head can close a pipeline normally.
 
 ## Memory and interfaces
 
-The [builder](../tools/twbox.js) compiles a single `frames area32 auto`
-unit. Calls to `platform.arg`, `read`, `write` and `error` pass a raw
+The [builder](../tools/twbox.js) uses one or two framed units. Calls to `platform.arg`, `read`, `write` and `error` pass a raw
 offset and capacity or length. The lower page holds call frames, including
 the area32 input and output records. The upper page holds raw data.
-The [matcher](../src/libwat/match.tw) compares raw arguments with borrowed
+The [matcher](../src/twbox/support.tw) compares raw arguments with borrowed
 byte strings. No raw address is promoted to a typed borrow.
 
 [File services](../src/libwat/files.tw) use the same area32 convention.
@@ -152,7 +189,7 @@ byte strings. No raw address is promoted to a typed borrow.
 bytes. A nonnegative result is an owned handle, including zero.
 `readFile(p,n,handle)` returns bytes read or zero at EOF. `close(handle)`
 releases the handle. Negative results indicate errors. The
-[input helpers](../src/libwat/inputs.tw) close each owned input even
+[input helpers](../src/libwat/stdio.tw) close each owned input even
 on early completion and output failure. They never close borrowed stdin.
 
 The Node CLI allows read access to paths supplied as arguments. Embedded
@@ -165,7 +202,7 @@ Native executables use the process's normal file permissions.
 TWBox holds one path at the top of the raw page. It reserves one NUL
 byte and at least 60 bytes below the path for a row of counts. This
 leaves up to 65,475 path bytes, subject to host and filesystem limits.
-Input blocks use up to 4 KiB of the remaining space. [writeAll](../src/libwat/streams.tw) handles short
+Input blocks use up to 4 KiB of the remaining space. [writeAll](../src/libwat/stdio.tw) handles short
 writes and rejects zero progress. Yes batches repeated lines and needs its
 entire output line, including LF, to fit in 64 KiB. Individual arguments
 must fit in the raw page and the host's command line. DOS has a much

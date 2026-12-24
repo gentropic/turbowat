@@ -1,0 +1,202 @@
+frames area32 auto
+// area32 services. Only the application owns handles returned by openRead.
+// Paths carry their byte length plus a trailing NUL for native hosts.
+import "platform" "more" fn hasMore()->i32
+import "platform" "open" fn openRead(p:i32,n:i32)->i32
+import "platform" "readFile" fn readFile(p:i32,n:i32,handle:i32)->i32
+import "platform" "close" fn closeFile(handle:i32)->i32
+import "platform" "read" fn read(p:i32,n:i32)->i32
+import "platform" "write" fn write(p:i32,n:i32)->i32
+import "platform" "error" fn writeError(p:i32,n:i32)->i32
+import "platform" "arg" fn takeArg(p:i32,cap:i32)->i32
+
+// All offsets are relative to this unit's private raw page.
+fn fits(p:i32,n:i32)->i32 {
+    return (p>=0) & (p<=65536) & (n>=0) & (n<=65536-p)
+}
+
+export area32 fn nextArg(p:i32,cap:i32)->i32 {
+    let n = -3
+    if fits(p,cap) { n = takeArg(p,cap) }
+    return n
+}
+
+export area32 fn moreArgs()->i32 { return hasMore() }
+
+export area32 fn getByte(p:i32)->i32 {
+    let b = -1
+    if fits(p,1) { b = load8(p) }
+    return b
+}
+
+export area32 fn putByte(p:i32,b:i32)->i32 {
+    let failed = !fits(p,1)
+    if !failed { store8(p,b) }
+    return failed
+}
+
+// A short write is progress. Never retry a stalled stream.
+export area32 fn writeAll(p:i32,n:i32,err:i32=0)->i32 {
+    let failed = !fits(p,n)
+    while (n>0) & !failed {
+        let k = 0
+        if err { k = writeError(p,n) }
+        else { k = write(p,n) }
+        if (k<=0) | (k>n) { failed = 1 break }
+        p = p+k
+        n = n-k
+    }
+    return failed
+}
+
+fn checkedRead(n:i32)->i32 {
+    let got = read(0,n)
+    if got>n { got = -1 }
+    return got
+}
+
+// Reserve the top of the raw page for the current operand, leaving
+// space below it for reads and formatted output.
+export area32 fn pathOffset(n:i32)->i32 {
+    let p = 65535
+    if n>0 { p = p-n }
+    if (n< -1) | (n>65535) { p = -1 }
+    return p
+}
+
+// -1 borrows stdin, -2 means open failed. The host never receives
+// a path with embedded NULs. Move backwards in case the ranges overlap.
+export area32 fn beginInput(n:i32)->i32 {
+    let handle = -1
+    if pathOffset(n)<0 { handle = -2 }
+    if (handle==-1) & (n!=-1) {
+        let start = pathOffset(n)
+        let i = n
+        let invalid = !n
+        while i>0 {
+            i = i-1
+            let b = load8(i)
+            if !b { invalid = 1 }
+            store8(start+i,b)
+        }
+        store8(65535,0)
+        if invalid { handle = -2 }
+        else {
+            if (n!=1) | (load8(start)!='-') {
+                handle = openRead(start,n)
+                if handle<0 { handle = -2 }
+            }
+        }
+    }
+    return handle
+}
+
+export area32 fn readInput(handle:i32,n:i32,request:i32=4096)->i32 {
+    let room = pathOffset(n)
+    if request>room { request = room }
+    let got = -1
+    if (request>=0) & (handle>= -1) {
+        if handle==-1 { got = checkedRead(request) }
+        else {
+            got = readFile(0,request,handle)
+            if got>request { got = -1 }
+        }
+    }
+    return got
+}
+
+export area32 fn endInput(handle:i32)->i32 {
+    let failed = 0
+    if handle>=0 { failed = closeFile(handle)!=0 }
+    return failed
+}
+
+// Decimal from an argument in the raw buffer. Reject empty input and overflow.
+export area32 fn parseCount(n:i32)->i32 {
+    let value = 0
+    if (n<=0) | (n>65536) { value = -1 n = 0 }
+    for i in 0..n {
+        let d = load8(i)-'0'
+        if (d<0) | (d>9) | (value>214748364) | ((value==214748364) & (d>7)) {
+            value = -1
+            break
+        }
+        value = value*10+d
+    }
+    return value
+}
+
+// Append a nonnegative i64 at p. Caller reserves at least max(width,19) bytes.
+fn appendDigits(p:i32,value:i64,width:i32=0)->i32 {
+    let end = p
+    while 1 {
+        store8(end,'0'+wrap32(value%10))
+        end = end+1
+        value = value/10
+        if value==0 { break }
+    }
+    while end-p<width {
+        store8(end,' ')
+        end = end+1
+    }
+    let q = end-1
+    while p<q {
+        let digit = load8(p)
+        store8(p,load8(q))
+        store8(q,digit)
+        p = p+1
+        q = q-1
+    }
+    return end
+}
+
+// Repeat a nonempty prefix up to target bytes, retaining whole copies.
+export area32 fn repeatPrefix(n:i32,target:i32)->i32 {
+    let size = -1
+    if (n>0) & fits(0,n) & fits(0,target) {
+        size = n
+        while size+n<=target {
+            for i in 0..n { store8(size+i,load8(i)) }
+            size = size+n
+        }
+    }
+    return size
+}
+
+// Return the prefix ending at the requested LF and the remaining count.
+export area32 fn linePrefix(n:i32,left:i32)->(i32,i32) {
+    if !fits(0,n) | (left<0) { n = -1 }
+    else {
+        if !left { n = 0 }
+        view chunk = [0,n]
+        for i,b in chunk {
+            if b=='\n' {
+                left = left-1
+                if !left { n = i+1 break }
+            }
+        }
+    }
+    return n,left
+}
+
+// ASCII whitespace. Carry word state across arbitrarily short reads.
+export area32 fn scanWords(n:i32,inside:i32)->(i32,i32,i32) {
+    let lines = 0
+    let words = 0
+    if !fits(0,n) { lines = -1 }
+    else {
+        view chunk = [0,n]
+        for b in chunk {
+            if b=='\n' { lines = lines+1 }
+            if (b==' ') | ((b>=9) & (b<=13)) { inside = 0 }
+            else { if !inside { words = words+1 inside = 1 } }
+        }
+    }
+    return lines,words,inside
+}
+
+export area32 fn decimal(p:i32,value:i64,width:i32=0)->i32 {
+    let end = -1
+    if fits(p,19) & fits(p,width) & (value>=0) { end = appendDigits(p,value,width) }
+    return end
+}

@@ -1,0 +1,14 @@
+import "WATIO" "nextArg" fn nextArg(p:i32,cap:i32)->i32
+import "WATIO" "moreArgs" fn moreArgs()->i32
+import "WATIO" "getByte" fn getByte(p:i32)->i32
+import "WATIO" "putByte" fn putByte(p:i32,b:i32)->i32
+import "WATIO" "writeAll" fn writeAll(p:i32,n:i32,err:i32=0)->i32
+import "WATIO" "pathOffset" fn pathOffset(n:i32)->i32
+import "WATIO" "beginInput" fn beginInput(n:i32)->i32
+import "WATIO" "readInput" fn readInput(handle:i32,n:i32,request:i32=4096)->i32
+import "WATIO" "endInput" fn endInput(handle:i32)->i32
+import "WATIO" "parseCount" fn parseCount(n:i32)->i32
+import "WATIO" "repeatPrefix" fn repeatPrefix(n:i32,target:i32)->i32
+import "WATIO" "linePrefix" fn linePrefix(n:i32,left:i32)->(i32,i32)
+import "WATIO" "scanWords" fn scanWords(n:i32,inside:i32)->(i32,i32,i32)
+import "WATIO" "decimal" fn decimal(p:i32,value:i64,width:i32=0)->i32

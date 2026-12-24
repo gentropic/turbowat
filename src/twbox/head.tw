@@ -43,14 +43,9 @@ fn head()->i32 {
             let got = readInput(handle,n,request)
             if !got { break }
             if got<0 { failed = 1 break }
-            view chunk = [0,got]
-            for i,b in chunk {
-                if b=='\n' {
-                    left = left-1
-                    if !left { got = i+1 break }
-                }
-            }
-            broken = writeAll(0,got)
+            let size,remaining = linePrefix(got,left)
+            left = remaining
+            broken = writeAll(0,size)
         }
         if endInput(handle) { failed = 1 }
         if broken { status = ioError() break }

@@ -1,0 +1,18 @@
+frames area32 auto
+import "WATIO" "nextArg" fn nextArg(p:i32,cap:i32)->i32
+import "WATIO" "parseCount" fn parseCount(n:i32)->i32
+import "WATIO" "decimal" fn decimal(p:i32,value:i64,width:i32=0)->i32
+import "WATIO" "putByte" fn putByte(p:i32,b:i32)->i32
+import "WATIO" "writeAll" fn writeAll(p:i32,n:i32,err:i32=0)->i32
+
+// Double a nonnegative i32 without overflowing it.
+export fn run(seed:i32)->i32 {
+    let value = parseCount(nextArg(0,65536))
+    let status = 2
+    if value>=0 {
+        let end = decimal(0,i64(value)*2)
+        status = putByte(end,10)
+        if !status { status = writeAll(0,end+1) }
+    }
+    return status
+}

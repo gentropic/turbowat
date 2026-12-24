@@ -24,6 +24,8 @@ def prepare(folder):
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, copy)
     env = dict(os.environ, AS='missing-as', LD='missing-ld')
+    subprocess.run(['node','tools/twbox.js',folder/'linked','--linked'], cwd=ROOT, check=True, env=env)
+    shutil.copyfile(ROOT/'src/libwat/stdio.tw',folder/'linked/stdio.tw')
     subprocess.run(['node','tools/twbox.js',folder/'box'], cwd=ROOT, check=True, env=env)
     for name, source in [('PARTS','parts'),('MAIN','combine')]:
         subprocess.run(['node','tw.js','compile',f'examples/abi/{source}.tw',
@@ -422,6 +424,25 @@ def check_stream_graph(folder,tool,wd,env,fmt):
     (wd/name).write_bytes(data)
     build(*specs)
     assert run(name)==data+name.encode()
+
+    # A real library shared across an application-only rebuild.
+    linked = folder/'linked'
+    shutil.copyfile(linked/'stdio.tw',lib)
+    shutil.copyfile(linked/'twbox.tw',main)
+    units = (f'WATIO={lib}',f'MAIN={main}')
+    reference = linked/('windows/twbox.exe' if fmt=='pe' else 'twbox')
+    for cached in (False,True,True):
+        build(*units,cached=cached)
+        assert exe.read_bytes()==reference.read_bytes()
+        assert run('cat',name)==data
+        assert run('wc','-c',name)==b'2048 '+name.encode()+b'\n'
+    obj = cache/'u0.twn'
+    os.utime(obj,(1000000000,1000000000))
+    stamp = obj.stat().st_mtime_ns
+    main.write_bytes(main.read_bytes().replace(b'"echo"',b'"say"'))
+    build(*units)
+    assert run('say','hello')==b'hello\n'
+    assert obj.stat().st_mtime_ns==stamp
 
     # Explicit providers win even for a matching builtin service name.
     lib.write_text('frames area32 auto export area32 fn more()->i32{return 42}')

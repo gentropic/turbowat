@@ -6,11 +6,16 @@ const execute = require('../runtime/streams');
 const modules = c.build();
 const box = new WebAssembly.Module(c.compile(source(),modules,1));
 
+const WATIO = c.compileUnit('WATIO',c.read('../src/libwat/stdio.tw'),modules);
+const linked = {WATIO, MAIN:c.compileUnit('MAIN',source('twbox',true),modules)};
+
 function run(args,input='',options={}) {
-    const {app=box,read=4096,write=4096,limit=Infinity}=options;
+    // File callbacks keep mutable handle state and must run only once.
+    const {app=options.open ? linked : box,read=4096,write=4096,limit=Infinity}=options;
     const data=Buffer.from(input), out=[], err=[];
     let pos=0, written=0;
-    const status=execute(app,args,{
+    const invoke=app.MAIN ? execute.units : execute;
+    const status=invoke(app,args,{
         open: options.open,
         read(b) {
             if (read<0) return -1;
@@ -30,7 +35,9 @@ function run(args,input='',options={}) {
             return 1;
         }
     });
-    return [status,Buffer.concat(out),Buffer.from(err).toString()];
+    const result=[status,Buffer.concat(out),Buffer.from(err).toString()];
+    if (app===box) assert.deepEqual(run(args,input,{...options,app:linked}),result);
+    return result;
 }
 const ok = text=>[0,Buffer.from(text),''];
 
@@ -90,13 +97,27 @@ test('standalone modules omit dispatch and agree with the multicall build',()=>{
     }
 });
 
-test('decimal formatting handles counts above the i32 range',()=>{
-    const src='frames auto '+c.read('../src/libwat/format.tw')+
-        ' export fn run(n:i32)->i32{return decimal(0,(i64(1)<<63)-1)}';
-    const wasm=c.compile(Buffer.from(src),modules);
-    const {memory,run}=new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
-    assert.equal(run(0),19);
-    assert.equal(Buffer.from(memory.buffer,65536,19).toString(),'9223372036854775807');
+test('a standalone client uses only selected WATIO imports',()=>{
+    const app={WATIO, MAIN:c.compileUnit('MAIN',c.read('../examples/streams/double.tw'),modules)};
+    assert.deepEqual(run(['2147483647'],'',{app}),ok('4294967294\n'));
+    assert.deepEqual(run(['2147483648'],'',{app}),[2,Buffer.alloc(0),'']);
+});
+
+test('a second WATIO client checks page bounds and formats the maximum i64',()=>{
+    const src='frames area32 auto\n'+c.read('../src/libwat/stdio-imports.tw')+`
+        export fn run(seed:i32)->i32 {
+            store8(0,97)
+            if !putByte(65536,1) | (getByte(-1)!=-1) { return 1 }
+            if !writeAll(65535,2) | (nextArg(1,65536)!=-3) { return 2 }
+            if (beginInput(65536)!=-2) | (readInput(-1,-2)!=-1) { return 3 }
+            if (parseCount(65537)!=-1) | (repeatPrefix(0,4096)!=-1) { return 4 }
+            if (decimal(65518,1)!=-1) | (decimal(0,1,65537)!=-1) { return 5 }
+            let n = decimal(0,(i64(1)<<63)-1)
+            if (n!=19) | (load8(0)!=97) { return 6 }
+            return writeAll(0,n)
+        }`;
+    const app={WATIO, MAIN:c.compileUnit('MAIN',Buffer.from(src),modules)};
+    assert.deepEqual(run([], '', {app,write:2}),ok('9223372036854775807'));
 });
 
 function memoryFiles(entries,events=[]) {

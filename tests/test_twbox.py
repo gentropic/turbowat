@@ -16,15 +16,25 @@ pytestmark = pytest.mark.backend
 
 
 @pytest.fixture(scope='module')
-def box(tmp_path_factory):
+def compact(tmp_path_factory):
+    return build_box(tmp_path_factory)
+
+
+@pytest.fixture(scope='module', params=['single','linked'])
+def box(request, tmp_path_factory, compact):
+    return compact if request.param=='single' else build_box(tmp_path_factory, '--linked')
+
+
+def build_box(tmp_path_factory, *options):
     directory = tmp_path_factory.mktemp('twbox')
-    subprocess.run(['node', ROOT/'tools/twbox.js', directory, '--all'], check=True,
+    subprocess.run(['node', ROOT/'tools/twbox.js', directory, '--all', *options], check=True,
                    env=dict(os.environ, AS='missing-as', LD='missing-ld'))
     return directory
 
 
 @pytest.mark.binutils
-def test_assembled_adapters(box, tmp_path):
+def test_assembled_adapters(compact, tmp_path):
+    box = compact
     subprocess.run(['node', ROOT/'tools/twbox.js', tmp_path, '--all','--reference'], check=True)
     for src in box.glob('*.tw'):
         name = src.stem
@@ -246,7 +256,19 @@ def test_windows(box, tmp_path):
                     producer.kill()
 
 
-def test_windows_stream_link(box, tmp_path):
+def test_wasm_stream_cli(box, tmp_path):
+    cli = ['node', ROOT/'runtime/streams.js']
+    if (box/'WATIO.WAS').exists():
+        cli.extend(['--units',box/'WATIO.WAS',box/'MAIN.WAS','--'])
+    else:
+        cli.append(box/'twbox.wasm')
+    data = tmp_path/'bytes.bin'
+    data.write_bytes(bytes(range(256))*17)
+    assert subprocess.check_output([*cli,'cat',data]) == data.read_bytes()
+
+
+def test_windows_stream_link(compact, tmp_path):
+    box = compact
     output = tmp_path/'standalone.exe'
     cli = ['node', ROOT/'tw.js', 'build', 'windows']
     subprocess.run([*cli, box/'twbox.tw', '-o', output], check=True)
@@ -281,19 +303,25 @@ def test_native_windows_streams(box, tmp_path):
 
     for dest, flag in [(tw,'-Tw'), (make,'-TwMake')]:
         invoke(shell, '-NoProfile', '-File', ROOT/'tools/rebuild-windows.ps1', seed, dest, flag)
-    invoke(shell, '-NoProfile', '-File', ROOT/'tools/join-twbox.ps1', src)
+    linked = (box/'WATIO.WAS').exists()
+    libraries = ['WATIO=src/libwat/stdio.tw'] if linked else []
+    invoke(shell, '-NoProfile', '-File', ROOT/'tools/join-twbox.ps1', src,
+           *(['-Linked'] if linked else []))
     assert src.read_bytes() == (box/'twbox.tw').read_bytes()
     wasm = tmp_path/'box.wasm'
     invoke(tw, 'compile', src, '-o', wasm)
-    assert wasm.read_bytes() == (box/'twbox.wasm').read_bytes()
+    assert wasm.read_bytes() == (box/('MAIN.WAS' if linked else 'twbox.wasm')).read_bytes()
     invoke(tw, 'run', src, success=False)
     for name in ['echo','cat','head','wc','yes','twbox']:
         unit = src if name=='twbox' else box/(name+'.tw')
         expected = (box/'windows'/(name+'.exe')).read_bytes()
-        for command in [(tw,'build',unit,'-o',out), (make,out,f'MAIN={unit}')]:
+        commands = [(make,out,*libraries,f'MAIN={unit}')]
+        if not linked:
+            commands.append((tw,'build',unit,'-o',out))
+        for command in commands:
             invoke(*command)
             assert out.read_bytes() == expected
-    command = (make,'--cache',cache,out,f'MAIN={src}')
+    command = (make,'--cache',cache,out,*libraries,f'MAIN={src}')
     invoke(*command)
     timestamp = out.stat().st_mtime_ns
     invoke(*command)

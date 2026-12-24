@@ -3,52 +3,66 @@ const path = require('node:path');
 const c = require('../compiler');
 const commands = ['true','false','echo','yes','cat','head','wc'];
 
-function source(command='twbox') {
+function source(command='twbox',linked=false) {
     const all = command==='twbox';
     if (!all && !commands.includes(command)) throw Error('Unknown command '+command);
-    const parts = ['frames area32 auto'];
+    const parts = [];
     const include = name => parts.push(c.read('../src/'+name+'.tw').toString());
+    const io = !['true','false'].includes(command);
+    if (linked || !io) parts.push('frames area32 auto');
+    if (io) include(linked ? 'libwat/stdio-imports' : 'libwat/stdio');
     if (all) {
         c.read('../src/twbox/sources.txt').toString().trim().split(/\r?\n/).forEach(include);
         return Buffer.from(parts.join('\n')+'\n');
     }
-    if (!['true','false'].includes(command)) {
-        const files = ['cat','head','wc'].includes(command);
-        if (files) include('libwat/files');
-        include('libwat/io');
-        include('libwat/args');
-        if (command==='head') include('libwat/match');
-        include('libwat/streams');
-        if (files) include('libwat/inputs');
-        if (command==='head') include('libwat/parse');
-        if (command==='wc') include('libwat/format');
-    }
+    if (io) include('twbox/support');
     include('twbox/'+command);
     const entry = command==='true' ? 'succeed' : command==='false' ? 'fail' : command;
     parts.push('export fn run(seed:i32)->i32 { return '+entry+'() }');
     return Buffer.from(parts.join('\n')+'\n');
 }
 
+function images(specs,tools,modules) {
+    const graph = require('../compiler/interface').checkUnits(new Map(Object.entries(specs)),{streams:true});
+    const link = require('./area64');
+    const linux = link(graph,specs,tools.x64,'elf',modules);
+    const windows = link(graph,specs,tools.x64,'pe',modules);
+    const bridge = require('./area86')(graph,true);
+    const dos = require('./near')(tools.near,Buffer.from('WATIO\nMAIN\n'),{checked:specs,bridge,capacity:65536});
+    return {linux,windows,dos};
+}
+
 module.exports = {source,commands};
 
 if (require.main===module) {
     const [dir,...opts] = process.argv.slice(2);
-    if (!dir || opts.some(s=>!['--all','--wasm','--reference'].includes(s)))
-        throw Error('Usage: node tools/twbox.js DIR [--all] [--wasm] [--reference]');
+    if (!dir || opts.some(s=>!['--all','--wasm','--reference','--linked'].includes(s)))
+        throw Error('Usage: node tools/twbox.js DIR [--all] [--wasm] [--reference | --linked]');
     fs.mkdirSync(dir,{recursive:true});
     const modules = c.build();
     const tools = opts.includes('--wasm') ? null :
         {near:c.backend('near',modules),streams86:c.backend('streams86',modules),
          app64:c.backend('app64',modules),x64:c.backend('x86_64',modules),win64:c.backend('win64',modules)};
     if (tools) fs.mkdirSync(path.join(dir,'windows'),{recursive:true});
+    const linked = opts.includes('--linked');
+    if (linked && opts.includes('--reference')) throw Error('Reference linker requires a single unit');
+    function save(stem,unit) {
+        fs.writeFileSync(path.join(dir,stem+'.WAS'),unit.wasm);
+        fs.writeFileSync(path.join(dir,stem+'.WAS.twi'),JSON.stringify(unit.interface)+'\n');
+        return unit;
+    }
+    const WATIO = linked && save('WATIO',c.compileUnit('WATIO',c.read('../src/libwat/stdio.tw'),modules));
+    if (WATIO) console.log('WATIO Wasm',WATIO.wasm.length);
     for (const name of opts.includes('--all') ? ['twbox',...commands] : ['twbox']) {
-        const input = source(name);
-        const unit = c.compileUnit('BOX',input,modules);
+        const input = source(name,linked);
+        const unit = c.compileUnit(linked?'MAIN':'BOX',input,modules);
         const stem = path.join(dir,name);
         fs.writeFileSync(stem+'.tw',input);
-        fs.writeFileSync(stem+'.wasm',unit.wasm);
+        if (linked) save(name==='twbox'?'MAIN':name,unit);
+        else fs.writeFileSync(stem+'.wasm',unit.wasm);
         if (tools) {
-            const {dos,linux,windows} = require('./stream-images')(unit,tools,opts.includes('--reference'));
+            const {dos,linux,windows} = linked ? images({WATIO,MAIN:unit},tools,modules) :
+                require('./stream-images')(unit,tools,opts.includes('--reference'));
             fs.writeFileSync(stem+'.exe',dos);
             fs.writeFileSync(stem,linux,{mode:0o755});
             fs.writeFileSync(path.join(dir,'windows',name+'.exe'),windows);

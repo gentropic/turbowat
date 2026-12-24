@@ -250,7 +250,7 @@ Treat section names as proposals. Prefer existing conventions where they fit. Pl
 * **Memory safety.** Explore explicit arenas and compare them with ideas from Vale, including generational references. Start with a reference that outlives an arena reset. Test whether the compiler can reject it or the runtime can detect it after address reuse. Measure code size, memory and execution time on both targets before choosing language rules.
 
 * **Native scripts.** Build a [single-executable runner](#native-scripts-and-the-gslib-port) for modern hosts and use it to run a TurboWAT port of Atra's GSLIB.
-* **Libraries.** Continue [libwat](docs/design/WORKSTATION.md#small-libraries) after named exports with byte strings, memory operations, integer conversions, formatted I/O and application file access. Keep the existing argument iterator usable.
+* **Libraries.** [libwat](docs/LIBWAT.md) now has independent WATIO and FIXED units. TWBox links WATIO for arguments, files, scanning and decimal I/O. Add bulk byte transfers across private memories, reduce unused code and page costs, and extend formatting and file access. Keep the existing argument iterator usable.
 * **Workstation.** Build terminal controls, menus, an editor and graphics on the portable services. Track the [hardware and boot paths](#workstation-direction) separately from language releases.
 * **Portability.** Keep [WASI](#long-term-goal--compile-prebuilt-wasi-programs-to-native-code), ARM, RISC-V and disk-equipped 8-bit hosts as distinct investigations. Separate running programs from hosting the compiler.
 * **Distribution.** Preserve the [offline disks and printed manuals](#offline-distribution-and-manuals) alongside the recovery procedure.

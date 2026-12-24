@@ -11,14 +11,8 @@ fn countInput(handle:i32,path:i32,flags:i32)->(i32,i64,i64,i64) {
         bytes = bytes+i64(n)
         if bytes<0 { failed = 1 break }
         if flags&3 {
-            let l = 0
-            let w = 0
-            view chunk = [0,n]
-            for b in chunk {
-                if b=='\n' { l = l+1 }
-                if (b==' ') | ((b>=9) & (b<=13)) { inside = 0 }
-                else { if !inside { w = w+1 inside = 1 } }
-            }
+            let l,w,state = scanWords(n,inside)
+            inside = state
             words = words+i64(w)
             lines = lines+i64(l)
         }
@@ -27,19 +21,20 @@ fn countInput(handle:i32,path:i32,flags:i32)->(i32,i64,i64,i64) {
 }
 
 fn counts(flags:i32,width:i32,lines:i64,words:i64,bytes:i64,path:i32)->i32 {
+    let ignored = 0
     let p = 0
     if flags&1 { p = decimal(p,lines,width) }
     if flags&2 {
-        if p { store8(p,' ') p = p+1 }
+        if p { ignored = putByte(p,' ') p = p+1 }
         p = decimal(p,words,width)
     }
     if flags&4 {
-        if p { store8(p,' ') p = p+1 }
+        if p { ignored = putByte(p,' ') p = p+1 }
         p = decimal(p,bytes,width)
     }
     let failed = 0
     if path!=-1 {
-        store8(p,' ')
+        ignored = putByte(p,' ')
         failed = writeAll(0,p+1)
         if !failed {
             if path==-2 {
@@ -50,7 +45,7 @@ fn counts(flags:i32,width:i32,lines:i64,words:i64,bytes:i64,path:i32)->i32 {
         p = 0
     }
     if !failed {
-        store8(p,'\n')
+        ignored = putByte(p,'\n')
         failed = writeAll(0,p+1)
     }
     return failed
@@ -63,7 +58,7 @@ fn wc()->i32 {
     while option(n) {
         if endOptions(n) { n = nextArg(0,65536) break }
         for i in 1..n {
-            let b = load8(i)
+            let b = getByte(i)
             if b=='l' { flags = flags|1 }
             else { if b=='w' { flags = flags|2 }
             else { if b=='c' { flags = flags|4 }

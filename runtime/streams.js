@@ -88,8 +88,20 @@ execute.units = function(units,args,io=consoleIO) {
 
 module.exports = execute;
 if (require.main===module) {
-    const args = process.argv.slice(3);
-    process.exitCode = execute(fs.readFileSync(process.argv[2]),args,{
+    const linked = process.argv[2]==='--units';
+    const end = linked ? process.argv.indexOf('--',3) : 2;
+    if (linked && end<4) throw Error('Usage: node runtime/streams.js --units LIB.WAS MAIN.WAS -- [args...]');
+    const args = process.argv.slice(end+1);
+    const units = Object.create(null);
+    if (linked) {
+        for (const file of process.argv.slice(3,end)) {
+            const info = JSON.parse(fs.readFileSync(file+'.twi','utf8'));
+            if (units[info.unit]) throw Error('Duplicate unit '+info.unit);
+            units[info.unit] = {interface:info,wasm:fs.readFileSync(file)};
+        }
+    }
+    const invoke = linked ? execute.units : execute;
+    process.exitCode = invoke(linked ? units : fs.readFileSync(process.argv[2]),args,{
         ...consoleIO,
         open(path) {
             // Only paths supplied by the caller are available to the guest.

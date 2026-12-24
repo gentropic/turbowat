@@ -1,5 +1,6 @@
 // Cache a complete repeated line. Batch short lines to amortize host calls.
 fn yes()->i32 {
+    let ignored = 0
     let end = 0
     let first = 1
     let status = 0
@@ -8,18 +9,14 @@ fn yes()->i32 {
         if n==-1 { break }
         if (n<0) | (end+n>=65536) { status = usageError() break }
         end = end+n
-        store8(end,' ')
+        ignored = putByte(end,' ')
         end = end+1
         first = 0
     }
     if !status {
-        if first { store8(0,'y') end = 2 }
-        store8(end-1,'\n')
-        let size = end
-        while size+end<=4096 {
-            for i in 0..end { store8(size+i,load8(i)) }
-            size = size+end
-        }
+        if first { ignored = putByte(0,'y') end = 2 }
+        ignored = putByte(end-1,'\n')
+        let size = repeatPrefix(end,4096)
         while !status { if writeAll(0,size) { status = ioError() } }
     }
     return status

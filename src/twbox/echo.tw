@@ -1,19 +1,20 @@
 fn echo()->i32 {
+    let ignored = 0
     let first = 1
     let status = 0
     while !status {
         let n = nextArg(0,65536)
         if n< -1 { status = usageError() break }
         if n==-1 {
-            store8(0,'\n')
+            ignored = putByte(0,'\n')
             if writeAll(0,1) { status = ioError() }
             break
         }
         if !first {
-            let saved = load8(0)
-            store8(0,' ')
+            let saved = getByte(0)
+            ignored = putByte(0,' ')
             if writeAll(0,1) { status = ioError() break }
-            store8(0,saved)
+            ignored = putByte(0,saved)
         }
         if writeAll(0,n) { status = ioError() }
         first = 0
