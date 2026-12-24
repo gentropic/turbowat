@@ -7,30 +7,12 @@ if [ "$#" != 2 ] && ! { [ "$#" = 3 ] && [ "$3" = --twmake ]; }; then
     exit 64
 fi
 compiler=$1
-unit() {
-    printf '%s\n' "$1"
-    "$compiler" "compiler/$2.tw"
-}
+manifest=tools/twc.units
+if [ "$#" = 3 ]; then manifest=tools/twmake.units; fi
 {
-    unit STREAM frontend/stream
-    unit LEX frontend/lexer
-    unit SHAPE frontend/shapes
-    unit CALL frontend/calls
-    unit EXPR frontend/expressions
-    unit VALUE frontend/values
-    unit STMT frontend/statements
-    if [ "$#" = 3 ]; then
-        unit FRONT frontend/module
-        unit MODULE make/unit
-        unit EMIT backend/x86_64
-        unit HOST backend/app64
-        unit HASH make/hash
-        unit LINK make/link
-    else
-        unit MODULE frontend/module
-        unit EMIT backend/x86_64
-        unit HOST backend/driver64
-        unit LINK backend/link64
-    fi
+    while IFS='=' read -r name source; do
+        printf '%s\n' "$name"
+        "$compiler" "$source" || exit "$?"
+    done < "$manifest"
     printf 'END\n'
 } | "$compiler" --link -o "$2"

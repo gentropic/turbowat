@@ -67,8 +67,10 @@ while removing them and Python from required builds.
 - [x] Add [incremental Linux builds](docs/design/HOSTS.md#incremental-linux-builds), per-export source dependencies and digest-checked local manifests to TWMAKE.
 - [x] Batch verification in TWMAKE and reuse relocatable native objects across links.
 - [x] Schedule dependency rebuilds in native TWMAKE and profile digest costs against copy and startup controls.
-- [ ] Move job execution and publication into the native host and support independently validated external interfaces.
-- [ ] Extend the two-generation check to the full native kit, then prove recovery from the declared seed.
+- [x] Launch jobs and publish outputs in [native Linux TWMAKE](compiler/make/jobs.tw).
+- [x] Rebuild the full Linux kit twice from clean sources with the installed tools. Compare Wasm, interfaces and native images.
+- [ ] Validate external Wasm and interfaces independently before native linking.
+- [ ] Prove recovery from the declared seed without installed native tools.
 
 - Bring the archived incremental builder, library selection, segmented
   DOS and streaming ELF paths onto directly maintained sources. Compare
@@ -207,7 +209,7 @@ Plan a [four-disk 1.44 MB edition and three printed books](docs/design/WORKSTATI
 
 ## TWMAKE · Build from local and published Wasm
 
-The [native TWMAKE driver](tools/twmake.sh) builds local source graphs
+The [native TWMAKE driver](compiler/make/jobs.tw) builds local source graphs
 on Linux x86-64. It checks cached source contracts and resolves imports in
 TurboWAT. Keep local cache formats separate from external artifacts.
 Preserve

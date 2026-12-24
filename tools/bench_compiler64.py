@@ -40,7 +40,11 @@ def benchmark(folder, wd):
     tool = wd/'twmake'
     app = wd/'parts'
     report['build_twmake'] = measure(['/bin/sh','tools/rebuild-linux.sh',exe,tool,'--twmake'])
-    report['build_parts'] = measure(['/bin/sh','tools/twmake.sh',tool,app,
+    report['native_rebuild'] = measure([tool,'--make','--kit',exe,dest,'tools/twc.units'])
+    assert exe.read_bytes() == dest.read_bytes()
+    report['native_twmake'] = measure([tool,'--make','--kit',exe,dest,'tools/twmake.units'])
+    assert tool.read_bytes() == dest.read_bytes()
+    report['build_parts'] = measure([tool,'--make',app,
                                      'PARTS=examples/abi/parts.tw','MAIN=examples/abi/combine.tw'])
     assert app.read_bytes() == (folder/'app').read_bytes()
 
@@ -66,13 +70,13 @@ def benchmark(folder, wd):
 
     cache = wd/'cache'
     cache.mkdir()
-    shell = ['/bin/sh','tools/twmake.sh']
+    driver = [tool,'--make']
     for case, specs in [('parts',['PARTS=examples/abi/parts.tw','MAIN=examples/abi/combine.tw']),
                         ('wide',[f'MAIN={src}'])]:
         if case=='wide':
-            report['build_wide'] = measure(shell+[tool,app,*specs])
+            report['build_wide'] = measure(driver+[app,*specs])
         expected = app.read_bytes()
-        report['cached_'+case] = measure(shell+['--cache',cache,tool,app,*specs])
+        report['cached_'+case] = measure(driver+['--cache',cache,app,*specs])
         assert app.read_bytes()==expected
 
     # Pause the link process during the final write. A full pipe keeps

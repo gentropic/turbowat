@@ -1,7 +1,8 @@
-// Native TWMAKE linker for trusted, freshly compiled units. The shell
+// Native TWMAKE linker for trusted, freshly compiled units. JOBS
 // supplies NAME LF, Wasm, TWI1 for each source and a final empty line.
 // EMIT and APP64 own low scratch. 1100..1135 survive both calls.
 memory 2 65536
+import "JOBS" "run" fn jobs(n:i32) -> i32
 import "HASH" "read" fn read(path:i32,dst:i32,cap:i32) -> i32
 import "HASH" "run" fn hash(n:i32) -> i32
 import "EMIT" "run" fn emit(n:i32) -> i32
@@ -547,7 +548,7 @@ fn link(n:i32) -> i32 {
 
 // Native cache services. A digest covers a snapshot in the link workspace.
 // All printable records use a double quote separator, excluded by the
-// TurboWAT import grammar. The shell never interprets a name as code.
+// TurboWAT import grammar. Names remain data throughout the build.
 fn append(p:i32,n:i32) -> i32 {
     const dst = reserve(n)
     let z = 0
@@ -996,7 +997,7 @@ fn plan() -> i32 {
     if !stage & ok() { stage = decision(imageKey,executable & (imageSize>0)) }
     const start = free()
     if load32(1460) {
-        // Printable unresolved name for the shell. X always stops publication.
+        // Printable unresolved name for JOBS. X always stops publication.
         store32(1100,0)
         r = load32(1460)
         z = put(88)
@@ -1044,7 +1045,7 @@ fn plan() -> i32 {
     return start
 }
 
-export fn run(n:i32) -> i32 {
+fn command(n:i32) -> i32 {
     const mode = load32(1080)
     const out = 4096+n
     let size = 0
@@ -1079,4 +1080,11 @@ export fn run(n:i32) -> i32 {
         } else { size = -load32(1100) }
     }
     return size
+}
+
+export fn run(n:i32) -> i32 {
+    let result = 0
+    if load32(1080)==0x656b616d { result = jobs(n) }
+    else { result = command(n) }
+    return result
 }

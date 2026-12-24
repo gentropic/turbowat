@@ -164,13 +164,14 @@ fn relocate(r:i32) -> i32 {
                 const at = r+32+offset
                 if (offset!=5*i) | (load8(at)!=0xe9) { z = fail(3) }
                 const provider = find(name,len)
-                // Only LINK can call the two growable backend leaves.
+                // Only LINK can call growable service leaves.
                 const emitter = find(1124,4)
                 const linker = find(1120,4)
                 const host = find(1160,4)
                 const hash = find(1164,4)
-                if (r==emitter) | (r==host) | (r==hash) | (provider==linker) |
-                   ((r==linker)!=((provider==emitter) | (provider==host) | (provider==hash))) { z = fail(3) }
+                const jobs = find(1172,4)
+                if (r==jobs) | (r==emitter) | (r==host) | (r==hash) | (provider==linker) |
+                   ((r==linker)!=((provider==emitter) | (provider==host) | (provider==hash) | (provider==jobs))) { z = fail(3) }
                 const target = resolve(provider,fnName,n,load32(s))
                 z = jump(at,load32(r+20)+offset,target)
             }
@@ -272,6 +273,14 @@ fn entries(out:i32) -> i32 {
                 z = jump(hash+32+at,entry,258)
             }
         }
+        const jobs = find(1172,4)
+        if jobs {
+            store32(1176,0x74736f68) // host
+            const atJob = load32(slot(jobs,0)+4)
+            const addr = load32(jobs+20)+atJob
+            if (resolve(jobs,1176,4,4)!=addr) | (atJob+5>load32(slot(jobs,1)+4)) { z = fail(3) }
+            z = jump(jobs+32+atJob,addr,263)
+        }
         z = jump(out+232,232,resolve(find(1140,6),1148,3,1))
         z = jump(out+237,237,resolve(find(1120,4),1148,3,1))
     }
@@ -333,6 +342,7 @@ export fn run(n:i32) -> i32 {
     store32(1128,0x444e45)
     store32(1160,0x54534f48)
     store32(1164,0x48534148)
+    store32(1172,0x53424f4a)
     // Zero is the stage-zero host. Only TWMAKE handles cache commands.
     if (load32(1080)!=0) & (load32(1080)!=0x6b6e696c) { z = fail(1) }
     if (n<0) | (driver<24) | (driver>0x7fff0000-4096) | (out<start) | (next<out) { z = fail(2) }
@@ -361,7 +371,7 @@ export fn run(n:i32) -> i32 {
                 store32(r+16,0)
                 store32(r+20,size)
                 let grow = 0
-                if len==4 { grow = same(p,1120,4) | same(p,1124,4) | same(p,1160,4) | same(p,1164,4) }
+                if len==4 { grow = same(p,1120,4) | same(p,1124,4) | same(p,1160,4) | same(p,1164,4) | same(p,1172,4) }
                 next = object(r,cursor(),grow)
                 if prev { store32(prev,r) }
                 else { store32(1112,r) }

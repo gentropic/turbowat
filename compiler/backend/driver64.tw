@@ -188,6 +188,42 @@ fn reader() -> i32 {
     return op(0xc21800)
 }
 
+// Trusted JOBS service. Preserve both the page count and trap stack.
+// See runtime/compiler64.s for the independent assembly implementation.
+fn job() -> i32 {
+    let z = mark(1464)
+    z = op(0x8b442420) // syscall number
+    z = op(0x8b7c2418)
+    z = op(0x8b542408)
+    z = op(0x41534152)
+    z = op(0x564531d2)
+    z = op(0x85ff7905) // negative a or b denotes a linear memory pointer
+    z = op(0xf7df)
+    z = op(0x4801f7)
+    z = op(0x8b4c2428)
+    z = op(0x85c97905)
+    z = op(0xf7d9)
+    z = op(0x4801f1)
+    z = op(0x83f83b) // execve
+    z = short(0x75,1472)
+    z = op(0x4531c0)
+    z = mark(1468)
+    z = op(0x468b0cc1) // expand argv offsets in the child
+    z = op(0x4585c9)
+    z = short(0x74,1472)
+    z = op(0x4901f1)
+    z = op(0x4e890cc1)
+    z = op(0x41ffc0)
+    z = op(0x4183f804)
+    z = short(0x72,1468)
+    z = mark(1472)
+    z = op(0x4889ce)
+    z = op(0x0f05)
+    z = op(0x5e415a)
+    z = op(0x415b)
+    return op(0xc22000)
+}
+
 fn driver() -> i32 {
     let z = mark(LCompilerRun())
     z = operand(0xe9,0)
@@ -198,8 +234,35 @@ fn driver() -> i32 {
     z = word(dataBssEnd()-dataMemory())
 
     z = mark(LStart())
-    z = op(0xeb05)
+    z = op(0xeb0a)
     z = jump(0xe9,LReadFile()) // optional file service at ELF offset 258
+    z = jump(0xe9,1464) // JOBS at 263
+    z = op(0x48833c24)
+    z = octet(4)
+    z = short(0x72,1476)
+    z = op(0x488b7c24)
+    z = octet(16)
+    z = op(0x66813f)
+    z = op(0x2d2d)
+    z = short(0x75,1476)
+    z = operand(0x817f02,0x656b616d) // --make
+    z = short(0x75,1476)
+    z = op(0x807f0600)
+    z = short(0x75,1476)
+    z = operand(0xc70425,dataLinkMode())
+    z = word(0x656b616d)
+    z = op(0x488b7424) // argv[2] through last terminator
+    z = octet(24)
+    z = operand(0x48893425,dataSource())
+    z = op(0x488b0c24)
+    z = op(0x488b3ccc)
+    z = op(0x4883c9ff)
+    z = op(0x31c0)
+    z = op(0xf2ae)
+    z = op(0x4829f7)
+    z = operand(0x48893c25,dataSource()+16)
+    z = jump(0xe9,LLink())
+    z = mark(1476)
     z = op(0x48833c24)
     z = octet(2) // cmp qword ptr [rsp],2
     z = short(0x74,LOpenInput()) // je open_input
@@ -364,6 +427,12 @@ fn driver() -> i32 {
     z = operand(0x418987,1080) // mov [r15+1080],eax
     z = op(0x4c89fe) // mov rsi,r15
     z = jump(0xe8,LInvokeLink()) // call invoke_link
+    z = operand(0x813c25,dataLinkMode())
+    z = word(0x656b616d)
+    z = short(0x75,1480)
+    z = op(0x89c7)
+    z = jump(0xe9,LExit())
+    z = mark(1480)
     z = op(0x4889c2) // mov rdx,rax
     z = op(0x48c1ea20) // shr rdx,32
     z = jump(0x0f85,LInternalError()) // jnz internal_error
@@ -792,6 +861,8 @@ fn driver() -> i32 {
     z = operand(0xb8,60)
     z = op(0x0f05) // exit
     z = op(0x0f0b)
+    z = op(0x0f1f4400) // align signal action to eight bytes
+    z = octet(0)
     z = mark(LIgnoreSignal())
     z = word(1)
     let i = 0
@@ -813,6 +884,7 @@ fn driver() -> i32 {
     z = mark(LNewline())
     z = octet(10)
     z = reader()
+    z = job()
     return here()
 }
 

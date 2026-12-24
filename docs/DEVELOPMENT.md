@@ -160,8 +160,27 @@ compiler modules only. Use fresh output paths for rebuild tests.
 
 To build and test a local application with the installed compiler,
 follow the [native TWMAKE runbook](design/HOSTS.md#native-twmake-on-linux-x86-64).
-The verification step below builds TWMAKE twice, compares it byte for
-byte, then checks its application output against the Node reference.
+Once both tools are installed, the two [compiler](../tools/twc.units)
+and [TWMAKE](../tools/twmake.units) manifests are enough to select the
+kit graphs. Use a matching trusted compiler and source tree. The output
+names must be separate from the installed tools.
+
+~~~sh
+./twmake --make --kit ./twc ./second tools/twc.units
+./twmake --make --kit ./twc ./second-make tools/twmake.units
+./second-make --make --kit ./second ./third tools/twc.units
+./second-make --make --kit ./second ./third-make tools/twmake.units
+cmp second third
+cmp second-make third-make
+~~~
+
+The verification step below also runs these two generations in separate
+directories containing only sources and manifests. Python sets up the
+directories, starts each build and compares the results. Each build
+runs only the installed native tools. The test compares both executables
+to their parents, then compares all 16 source units as plain Wasm and
+as Wasm with TWI2 across generations. It runs application and cache
+tests with the last TWMAKE and checks application output against Node.
 
 ### Independent checks
 

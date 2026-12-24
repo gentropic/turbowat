@@ -50,7 +50,30 @@ link_run: .byte 0xe9
 _start:
     jmp start_args
     jmp host_read
+    jmp host_job
 start_args:
+    cmp qword ptr [rsp],4
+    jb ordinary
+    mov rdi,[rsp+16]
+    cmp word ptr [rdi],0x2d2d
+    jne ordinary
+    cmp dword ptr [rdi+2],0x656b616d
+    jne ordinary
+    cmp byte ptr [rdi+6],0
+    jne ordinary
+    mov dword ptr [link_mode],0x656b616d
+    // Linux initial stack has consecutive NUL-terminated argument strings.
+    mov rsi,[rsp+24]
+    mov [source],rsi
+    mov rcx,[rsp]
+    mov rdi,[rsp+rcx*8]
+    or rcx,-1
+    xor eax,eax
+    repne scasb
+    sub rdi,rsi
+    mov [source+used],rdi
+    jmp link
+ordinary:
     cmp qword ptr [rsp],2
     je open_input
     cmp qword ptr [rsp],4
@@ -203,6 +226,11 @@ pages_ready:
     mov [r15+1080],eax
     mov rsi,r15
     call invoke_link
+    cmp dword ptr [link_mode],0x656b616d
+    jne linked
+    mov edi,eax
+    jmp exit
+linked:
     mov rdx,rax
     shr rdx,32
     jnz internal_error
@@ -595,4 +623,44 @@ read_return:
     pop rsi
     pop r11
     ret 24
+// Private JOBS hook. Negative first/second arguments denote offsets.
+// wait4 needs a null fourth argument. execve expands four argv slots.
+host_job:
+    mov eax,[rsp+32]
+    mov edi,[rsp+24]
+    mov edx,[rsp+8]
+    push r11
+    push r10
+    push rsi
+    xor r10d,r10d
+    test edi,edi
+    jns first_ready
+    neg edi
+    add rdi,rsi
+first_ready:
+    mov ecx,[rsp+40]
+    test ecx,ecx
+    jns second_ready
+    neg ecx
+    add rcx,rsi
+second_ready:
+    cmp eax,59
+    jne invoke_job
+    xor r8d,r8d
+expand_arg:
+    mov r9d,[rcx+r8*8]
+    test r9d,r9d
+    jz invoke_job
+    add r9,rsi
+    mov [rcx+r8*8],r9
+    inc r8d
+    cmp r8d,4
+    jb expand_arg
+invoke_job:
+    mov rsi,rcx
+    syscall
+    pop rsi
+    pop r10
+    pop r11
+    ret 32
 driver_end:

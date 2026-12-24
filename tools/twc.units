@@ -1,0 +1,11 @@
+STREAM=compiler/frontend/stream.tw
+LEX=compiler/frontend/lexer.tw
+SHAPE=compiler/frontend/shapes.tw
+CALL=compiler/frontend/calls.tw
+EXPR=compiler/frontend/expressions.tw
+VALUE=compiler/frontend/values.tw
+STMT=compiler/frontend/statements.tw
+MODULE=compiler/frontend/module.tw
+EMIT=compiler/backend/x86_64.tw
+HOST=compiler/backend/driver64.tw
+LINK=compiler/backend/link64.tw

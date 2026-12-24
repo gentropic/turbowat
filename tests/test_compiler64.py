@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def prepare(folder):
     folder.mkdir(parents=True, exist_ok=True)
     for source in [*ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
-                   *ROOT.glob('examples/abi/*.tw'), ROOT/'tools/twmake.sh',
+                   *ROOT.glob('examples/abi/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
                    ROOT/'compiler/backend/driver64.tw', ROOT/'compiler/backend/link64.tw', ROOT/'tools/rebuild-linux.sh']:
         copy = folder/'kit'/source.relative_to(ROOT)
@@ -149,8 +149,7 @@ def check_incremental(kit,tool,wd,env):
     out = wd/'incremental'
     lib, helper, main = [wd/f'{name}.tw' for name in ('lib','helper','main')]
     plan = [f'lib={lib}',f'extra={helper}',f'main={main}']
-    shell = ['/bin/sh','tools/twmake.sh']
-    command = shell+['--cache',cache,tool,out]
+    command = [tool,'--make','--cache',cache,out]
 
     def invoke(*args,success=True):
         old = out.read_bytes() if out.exists() else None
@@ -166,7 +165,7 @@ def check_incremental(kit,tool,wd,env):
         if emitted is not None:
             assert [s[5:] for s in log if s.startswith('emit ')]==emitted,log
         clean = wd/'clean'
-        invoke(*shell,tool,clean,*plan)
+        invoke(tool,'--make',clean,*plan)
         assert out.read_bytes()==clean.read_bytes()
         assert subprocess.check_output([out,'40'],env=env)==f'{value}\n'.encode()
         return log
@@ -249,7 +248,61 @@ def check_incremental(kit,tool,wd,env):
     bad = subprocess.run([tool,'--plan'],input=b'00broken',capture_output=True,env=env,timeout=5)
     assert bad.returncode==72 and not bad.stdout
     invoke(*command,'first unit=missing.tw',cycle[1],success=False)
+    for dest in [cache/'u0.two',cache/'image.key',tool,lib]:
+        saved = dest.read_bytes()
+        invoke(*command[:-1],dest,*plan,success=False)
+        assert dest.read_bytes()==saved
+    invoke(*command,'first unit=--make',cycle[1],success=False)
+    invoke(*command,'first unit='+str(cache/'u0.two'),cycle[1],success=False)
+    invoke(*command,'',success=False)
+    compare([],42,[])
+    # Exercise the slot counter across 9 -> 10, with literal shell
+    # punctuation and an equals sign in a path.
+    odd = wd/'literal $x; space=1.tw'
+    odd.write_text('export fn value(n:i32)->i32 { return n }')
+    plan[:0] = [f'aux {i}={odd}' for i in range(10)]
+    compare([f'aux {i}' for i in range(10)]+['first unit','main'],42)
+    assert (cache/'u10.two').read_bytes()==subprocess.check_output([tool,lib],env=env)
+    compare([],42,[])
     print('Native scheduling, cycles, export invalidation, SHA-256 and cache recovery verified')
+
+
+def check_native_kit(kit,exe,tool,wd,env):
+    # Each generation gets only sources and manifests. The preceding
+    # generation supplies both executables by absolute path.
+    previous = None
+    for i in range(2):
+        root = wd/f'clean generation {i}'
+        shutil.copytree(kit/'compiler',root/'compiler')
+        (root/'tools').mkdir()
+        children = []
+        for name,parent in [('twc',exe),('twmake',tool)]:
+            manifest = Path('tools')/(name+'.units')
+            shutil.copyfile(kit/manifest,root/manifest)
+            child = root/name
+            subprocess.run([tool,'--make','--kit',exe,child,manifest],cwd=root,
+                           env=env,check=True,timeout=30)
+            assert child.read_bytes()==parent.read_bytes()
+            children.append(child)
+        exe,tool = children
+        artifacts = {}
+        for source in sorted((root/'compiler').rglob('*.tw')):
+            for compiler in children:
+                artifacts[compiler.name,source.relative_to(root)] = subprocess.check_output(
+                    [compiler,source],cwd=root,env=env,timeout=10)
+        if previous is not None:
+            assert previous == artifacts
+        previous = artifacts
+        # Broken kit plans may never replace a working tool.
+        failed = root/'failed'
+        failed.write_bytes(b'previous')
+        broken = root/'broken.units'
+        broken.write_bytes(b'STREAM=compiler/frontend/stream.tw\r\nLEX=absent.tw')
+        bad = subprocess.run([tool,'--make','--kit',exe,failed,broken],
+                             cwd=root,env=env,capture_output=True,timeout=10)
+        assert bad.returncode and failed.read_bytes()==b'previous'
+    print(f'Two clean native kits identical, including {len(previous)} Wasm and interface artifacts')
+    return tool
 
 
 def check_twmake(folder,cases,exe,wd):
@@ -261,11 +314,12 @@ def check_twmake(folder,cases,exe,wd):
                        check=True,cwd=kit,env=env,timeout=30)
         assert dest.read_bytes() == tool.read_bytes()
 
+    tool = check_native_kit(kit,exe,tool,wd,env)
     check_incremental(kit,tool,wd,env)
 
     def build(*specs,success=True):
         previous = out.read_bytes() if out.exists() else None
-        p = subprocess.run(['/bin/sh','tools/twmake.sh',tool,out,*specs],cwd=kit,
+        p = subprocess.run([tool,'--make',out,*specs],cwd=kit,
                            capture_output=True,env=env,timeout=30)
         assert (p.returncode==0)==success and not p.stdout, (specs,p)
         if not success:
@@ -277,6 +331,10 @@ def check_twmake(folder,cases,exe,wd):
     parts = 'PARTS=examples/abi/parts.tw'
     main = 'MAIN=examples/abi/combine.tw'
     build(parts,main)
+    compat = wd/'compat'
+    subprocess.run(['/bin/sh','tools/twmake.sh',tool,compat,parts,main],cwd=kit,
+                   env=env,check=True,timeout=10)
+    assert compat.read_bytes()==out.read_bytes()
     assert out.read_bytes()==(folder/'app').read_bytes()
     answer(40,42)
     build('geometry=examples/abi/geometry.tw','MAIN=examples/abi/client.tw')

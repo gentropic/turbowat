@@ -29,20 +29,28 @@ See [native compiler verification](docs/DEVELOPMENT.md#standalone-linux-compiler
 for cross-building and checking a rebuild.
 
 With an installed Linux compiler, build [TWMAKE](docs/design/HOSTS.md#native-twmake-on-linux-x86-64)
-and a standalone application from two local sources. Only the shell and
-native tools are needed for these builds.
+once with a shell. The resulting tool can build applications and drive
+both kit rebuilds directly.
 
 ~~~sh
 sh tools/rebuild-linux.sh ./build/twc ./build/twmake --twmake
-sh tools/twmake.sh ./build/twmake ./build/parts PARTS=examples/abi/parts.tw MAIN=examples/abi/combine.tw
+./build/twmake --make ./build/parts PARTS=examples/abi/parts.tw MAIN=examples/abi/combine.tw
 ./build/parts 40
 ~~~
 
 This prints 42. The last unit supplies the entry point. TWMAKE checks
 the interfaces before publishing the executable. Clean builds are the
 default. For larger projects, pass [`--cache DIR`](docs/design/HOSTS.md#incremental-linux-builds)
-before the tool path to reuse verified local units and machine code. Use an existing
+after `--make` to reuse verified local units and machine code. Use an existing
 private directory with a single writer.
+
+To rebuild [both installed tools](docs/DEVELOPMENT.md#rebuilding-from-an-installed-compiler)
+without a shell script, run these from the checkout root.
+
+~~~sh
+./build/twmake --make --kit ./build/twc ./build/next-twc tools/twc.units
+./build/twmake --make --kit ./build/twc ./build/next-twmake tools/twmake.units
+~~~
 
 For the full toolchain with Node.js (tested with 24), run from the repository root.
 

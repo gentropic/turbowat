@@ -143,7 +143,7 @@ compiler. Recovery with only the frozen seed remains separate.
 
 The private bundle is a sequence of uppercase unit names followed by
 LF and a TurboWAT Wasm module ending at section 10. A final END line
-commits the stream. The shell emits it only after all compilations
+commits the stream. The producer emits it only after all compilations
 succeed. This protocol is for trusted compiler builds. It assumes
 the compiler's i32-only signatures and section layout. It offers
 neither general Wasm validation nor application isolation.
@@ -162,8 +162,9 @@ Zeroed driver data starts at 0x300000, read-only executable code at
 0x400000, and the stack is non-executable. The driver at file offset
 232 begins with four five-byte jumps for MODULE.run, LINK.run, refill
 and write, followed by the data size. Linux enters at offset 256.
-The entry jumps over a fifth service slot at 258. The kit linker binds
-HASH.read there for local file snapshots in TWMAKE. Rebuild the native
+The entry jumps over service slots at 258 and 263. The trusted kit
+linker binds HASH.read for file snapshots and JOBS.host for process
+and file services in TWMAKE. Application modules have neither hook. Rebuild the native
 compiler before building TWMAKE when upgrading from an earlier driver.
 
 The frontend uses fixed two-page memory. In link mode only, Linux
@@ -211,7 +212,7 @@ for a trap or workspace error, 71 for allocation, 72 for a rejected compiler bun
 
 ### Rebuild evidence
 
-On zero-gravitas the cross-build produced a 133,917-byte static ELF.
+On zero-gravitas the cross-build produced a 135,848-byte static ELF.
 Ubuntu under WSL ran the compiler with an unusable PATH. Two successive
 native rebuilds were byte-identical. Reversing all eleven units changed the
 layout. That executable rebuilt the original bytes in canonical order.
@@ -226,14 +227,14 @@ of 64 bytes failed during writing and preserved the previous file.
 
 The [Linux benchmark](../../tools/bench_compiler64.py) measured 31 launches after one warmup
 on the Linux temporary filesystem. Cached inputs and an unusable
-PATH gave medians of 0.66 ms
-for points, 0.66 ms for methods, 3.31 ms for lexer.tw and 111 ms for
+PATH gave medians of 0.64 ms
+for points, 0.73 ms for methods, 3.10 ms for lexer.tw and 107 ms for
 the 334,218-byte stress case. These used stdout to /dev/null. The full
-shell rebuild, including the named executable write, took 46.5 ms.
+shell rebuild, including the named executable write, took 46.9 ms.
 
-With the 48,156-byte bundle, the link process alone reported a
-392 KiB resident high-water mark including 260 KiB anonymous while
-blocked writing the final ELF. Its virtual size was 4,194,792 KiB.
+With the 48,939-byte bundle, the link process alone reported a
+392 KiB resident high-water mark including 256 KiB anonymous while
+blocked writing the final ELF. Its virtual size was 4,194,796 KiB.
 The shell and producing compiler processes are outside this sample.
 Windows Node measurements above used a different launch environment.
 
@@ -245,14 +246,14 @@ from the repository root with an existing writable build directory.
 
 ~~~sh
 PATH=/nonexistent /bin/sh tools/rebuild-linux.sh ./build/twc ./build/twmake --twmake
-PATH=/nonexistent /bin/sh tools/twmake.sh ./build/twmake ./build/parts \
+PATH=/nonexistent ./build/twmake --make ./build/parts \
     PARTS=examples/abi/parts.tw MAIN=examples/abi/combine.tw
 ./build/parts 40
 ~~~
 
 The result prints 42. After installation, the application build needs
-only the shell, [twmake.sh](../../tools/twmake.sh), the TWMAKE executable
-and local sources. Supply one `NAME=path` per source. Quote the argument
+only the TWMAKE executable and local sources on a suitable Linux host.
+[twmake.sh](../../tools/twmake.sh) retains the old argument order. Supply one `NAME=path` per source. Quote the argument
 if it contains spaces. The first equals sign separates the logical name
 from the path. Names follow the printable import grammar except for this
 separator. Use unique names. Imports can refer to later units. The last
@@ -262,17 +263,37 @@ whose name collides with the internal link switch.
 
 ### What the native kit builds
 
-The [rebuild script](../../tools/rebuild-linux.sh) selects a different
-graph for the compiler's existing Linux driver. The ordinary frontend
-becomes FRONT. [MODULE](../../compiler/make/unit.tw) calls it and
+The [rebuild script](../../tools/rebuild-linux.sh) and native driver
+share the [twc](../../tools/twc.units) and [twmake](../../tools/twmake.units)
+manifests. Each line is an uppercase unit name, `=` and a source path
+relative to the working directory. From the checkout root, a trusted
+installed pair can rebuild both tools directly.
+
+~~~sh
+./build/twmake --make --kit ./build/twc ./build/new-twc tools/twc.units
+./build/twmake --make --kit ./build/twc ./build/new-twmake tools/twmake.units
+~~~
+
+The [job coordinator](../../compiler/make/jobs.tw) receives NUL-separated
+arguments in the growable workspace. It forks one child per job, redirects
+file descriptors and calls execve with explicit arguments and an empty
+environment. Application builds use /proc/self/exe. Kit builds execute
+the supplied compiler path. Use a Linux host with procfs, memfd_create
+and standard descriptors open. Anonymous files hold the complete clean
+bundle or planner exchanges until consumed. Their storage counts toward
+host memory pressure. They close on exec except for redirected descriptors.
+A failed child stops the build before a partial bundle can reach the linker.
+Publication uses the driver's existing temporary file and atomic rename.
+
+For TWMAKE, the ordinary frontend becomes FRONT. [MODULE](../../compiler/make/unit.tw) calls it and
 appends the binary interface to the body spool using the final body
 length at byte 844. Normal `twc` output is still plain Wasm. The link
-workspace holds HASH, [LINK](../../compiler/make/link.tw), EMIT and the
+workspace holds JOBS, HASH, [LINK](../../compiler/make/link.tw), EMIT and the
 [application packager](../../compiler/backend/app64.tw) in the HOST
 slot. LINK resolves the graph and constructs APP64's plan. Both build
 paths use the same code generator, calling adapters and ELF writer.
 
-For a clean build, the shell writes a name and LF, followed by fresh Wasm
+For a clean build, JOBS writes a name and LF, followed by fresh Wasm
 and private TWI2 trailer. A blank line commits the graph after every
 compile succeeds. LINK consumes through the code section of each Wasm
 and then its trailer. It rejects missing terminators, trailing data,
@@ -282,14 +303,13 @@ driver currently reports link errors with generic bundle status 72.
 
 ### Incremental Linux builds
 
-Pass an existing private directory to [twmake.sh](../../tools/twmake.sh).
-Run the second command twice to see the difference. The directory setup
-is separate from the build, which needs only the shell and TWMAKE.
+Pass an existing private directory to TWMAKE. Run the second command
+twice to see the difference.
 
 ~~~sh
 mkdir -p build/parts-cache
-PATH=/nonexistent /bin/sh tools/twmake.sh --cache build/parts-cache \
-    ./build/twmake ./build/parts PARTS=examples/abi/parts.tw MAIN=examples/abi/combine.tw
+PATH=/nonexistent ./build/twmake --make --cache build/parts-cache \
+    ./build/parts PARTS=examples/abi/parts.tw MAIN=examples/abi/combine.tw
 ~~~
 
 Use one writer per directory and keep sources stable during a build.
@@ -320,7 +340,7 @@ failed write or interrupted build, use a fresh directory or omit
    and relocate calls into a new executable. Publish only on success.
 
 The [native planner](../../compiler/make/link.tw) matches imports to
-exports, checks keys and decides which jobs to run. The shell supplies
+exports, checks keys and decides which jobs to run. JOBS supplies
 paths, executes the jobs and publishes keys and output. An unchanged
 build needs one `--plan` invocation. When work is needed, the planner
 first requests missing frontends, then affected callers and machine
@@ -334,8 +354,7 @@ and the three SHA-256 fingerprints for source, frontend and native code.
 They live for one build. The planner reuses unchanged rows and checks
 the source digest again for rebuilt slots. It retains manifests and key
 records while reusing space for larger snapshots. Each dependency key
-is the SHA-256 of the ordered imported export fingerprints. Rebuild
-TWMAKE and the shell wrapper together when upgrading.
+is the SHA-256 of the ordered imported export fingerprints. Keep these private formats local to one version of TWMAKE.
 
 Cached link input starts with byte 1. Each name and LF is followed by
 NUL-terminated paths to the .two and .twn files. TWN1 contains four
@@ -394,18 +413,22 @@ before using its cache commands.
   growable workspace with signed byte offsets. The plan is compacted
   before ELF generation. This is a modern-host build path.
 
-On zero-gravitas the 164,089-byte TWMAKE took a median 52.7 ms to
-build. A clean two-source application build including shell startup
-and named output took 2.95 ms. Its 1,999-byte executable matched the
+On zero-gravitas native TWMAKE rebuilt the 135,848-byte compiler in
+45.0 ms and the 184,032-byte TWMAKE in 52.7 ms (31 measured launches
+after one warmup). Two clean generations matched both installed ELFs
+and each other across 32 plain and interface-bearing Wasm artifacts.
+The two-unit example took 2.05 ms clean and 7.55 ms warm. The
+10,000-function example took 129.91 ms clean and 33.69 ms warm.
+The small example used named output. Its 1,999-byte executable matched the
 Node-built ELF byte for byte. The [cross-host tests](../../tests/test_compiler64.py)
 also cover a 10,000-function source, nested records and arrays, callbacks,
 growth, traps and failed builds preserving a prior executable.
 
 ### Scheduling and hash measurements
 
-Using the same benchmark harness on zero-gravitas, median milliseconds
+Before native job execution, median milliseconds on zero-gravitas
 over 31 launches after one warmup were as follows. The previous column
-uses the parent revision with the new timing probes.
+uses the parent of aa396e7 with the new timing probes.
 
 | Operation | Previous | Native scheduling and shift optimization |
 | --- | ---: | ---: |
@@ -439,12 +462,11 @@ expressions, including shifts of one and 31.
    Port the DOS overlay patcher and loader separately to remove nm and the
    remaining assembler jobs. Raw images require a host adapter.
 3. **Reduce incremental build overhead.** Profile digest and file costs.
-   Move process launching and publication into the native driver.
+   Evaluate reusing a process while preserving fresh compiler state.
    Keep checking cached output against clean builds.
-4. **Close the bootstrap.** Use the native kit to rebuild itself twice from
-   clean directories with no fallback to Node, Python, as, ld or nm. Compare
-   Wasm, interfaces and deterministic native images and investigate differences.
-   List the trusted inputs, including any native stage-zero executable.
+4. **Close the bootstrap.** Preserve the two-generation native kit check.
+   Its trusted inputs are Linux, installed twc and TWMAKE, matching
+   sources and manifests. Establish a separate path from the frozen seed.
    The frozen Wasm seed alone cannot execute itself. Separately prove a
    minimal seed execution path and the two-drive DOS recovery procedure,
    checking the system disk remains unchanged.
