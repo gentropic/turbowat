@@ -63,7 +63,8 @@ while removing them and Python from required builds.
 - [ ] Provide an equivalent Windows x64 compiler adapter and compare its outputs with Linux.
 - [x] Emit [x86-64 application gates and standalone Linux ELF images](compiler/backend/app64.tw) and compare with GNU gates and Wasm.
 - [ ] Emit 8086 graph gates, overlay calls and loader fixups without GNU binutils.
-- [ ] Build and link a local project with TWMAKE and no external build runtime.
+- [x] Build a [local Linux application](docs/design/HOSTS.md#native-twmake-on-linux-x86-64) with native TWMAKE and shell builtins.
+- [ ] Add incremental builds, source dependencies and verified detached interfaces to TWMAKE.
 - [ ] Extend the two-generation check to the full native kit, then prove recovery from the declared seed.
 
 - Bring the archived incremental builder, library selection, segmented
@@ -203,7 +204,10 @@ Plan a [four-disk 1.44 MB edition and three printed books](docs/design/WORKSTATI
 
 ## TWMAKE · Build from local and published Wasm
 
-Use **TWMAKE** as the public name for the planned build driver. Preserve
+The [native TWMAKE driver](tools/twmake.sh) builds local source graphs
+on Linux x86-64. It compiles fresh interfaces and resolves imports in
+TurboWAT. Keep the private pipe separate from verified cached artifacts.
+Preserve
 the archived MKWAT commands on existing media and test
 compatibility with generated batch files before migrating. Keep local
 projects and offline builds usable without a registry or network client.

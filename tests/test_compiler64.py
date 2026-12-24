@@ -14,7 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare(folder):
     folder.mkdir(parents=True, exist_ok=True)
-    for source in [*ROOT.glob('compiler/frontend/*.tw'), ROOT/'compiler/backend/x86_64.tw',
+    for source in [*ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
+                   *ROOT.glob('examples/abi/*.tw'), ROOT/'tools/twmake.sh',
+                   ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
                    ROOT/'compiler/backend/driver64.tw', ROOT/'compiler/backend/link64.tw', ROOT/'tools/rebuild-linux.sh']:
         copy = folder/'kit'/source.relative_to(ROOT)
         copy.parent.mkdir(parents=True, exist_ok=True)
@@ -140,6 +142,81 @@ def check_generations(folder, cases, exe, wd):
     print('Two identical native rebuilds, reordered graph and failed links verified')
 
 
+def check_twmake(folder,cases,exe,wd):
+    kit = folder/'kit'
+    env = {'PATH':'/nonexistent'}
+    tool, out = wd/'twmake', wd/'local app'
+    for dest in [tool,wd/'duplicate']:
+        subprocess.run(['/bin/sh','tools/rebuild-linux.sh',exe,dest,'--twmake'],
+                       check=True,cwd=kit,env=env,timeout=30)
+        assert dest.read_bytes() == tool.read_bytes()
+
+    def build(*specs,success=True):
+        previous = out.read_bytes() if out.exists() else None
+        p = subprocess.run(['/bin/sh','tools/twmake.sh',tool,out,*specs],cwd=kit,
+                           capture_output=True,env=env,timeout=30)
+        assert (p.returncode==0)==success and not p.stdout, (specs,p)
+        if not success:
+            assert out.read_bytes()==previous
+
+    def answer(n,value):
+        assert subprocess.check_output([out,str(n)],env=env,timeout=5)==f'{value}\n'.encode()
+
+    parts = 'PARTS=examples/abi/parts.tw'
+    main = 'MAIN=examples/abi/combine.tw'
+    build(parts,main)
+    assert out.read_bytes()==(folder/'app').read_bytes()
+    answer(40,42)
+    build('geometry=examples/abi/geometry.tw','MAIN=examples/abi/client.tw')
+    answer(5,2442)
+    wide = next(i for i,c in enumerate(cases) if c['name']=='wide')
+    build(f"ROOT={folder/f'{wide}.tw'}")
+    answer(1,10000)
+    build(f"ROOT={folder/'trap.tw'}")
+    assert out.read_bytes()==(folder/'trap').read_bytes()
+    assert subprocess.run([out,'2'],env=env).returncode==70
+
+    lib, client = wd/'lib.tw', wd/'caller file.tw'
+    def pair(a,b,success=True):
+        lib.write_text(a)
+        client.write_text(b)
+        build(f'LIB={lib}',f'MAIN={client}',success=success)
+
+    pair('frames 32 area32 import "MAIN" "again" fn again(n:i32)->i32 '
+         'export area32 fn bounce(n:i32)->i32 { return again(n)+1 }',
+         'frames 32 area32 import "LIB" "bounce" fn bounce(n:i32)->i32 '
+         'export area32 fn again(n:i32)->i32 { return n+1 } '
+         'export fn run(n:i32)->i32 { return bounce(n) }')
+    answer(40,42)
+    pair('memory 1 3 export fn f(a:i32,b:i32)->i32 { return a+b+memgrow(1) }',
+         'import "LIB" "f" fn f(x:i32,y:i32)->i32 '
+         'export fn run(n:i32)->i32 { return f(n,1) }')
+    answer(40,42)
+    # Same physical arity, incompatible nominal type, field or calling form.
+    provider = 'frames area32 struct Point { x:i32 } export area32 fn f(p:Point)->i32 { return p.x }'
+    caller = ('frames area32 struct Point { x:i32 } import "LIB" "f" fn f(p:Point)->i32 '
+              'export fn run(n:i32)->i32 { return f(Point { x:n }) }')
+    pair(provider,caller)
+    answer(42,42)
+    pair(provider.replace('Point','Other'),caller,False)
+    pair(provider.replace('x:i32','y:i32').replace('p.x','p.y'),caller,False)
+    pair('export fn f(a:i32,b:i32)->i32 { return a+b }',caller,False)
+    pair('frames area32 export area32 fn f()->(i32,i32) { return 1,2 }',
+         'frames area32 import "LIB" "f" fn f()->(i32,[1]i32) '
+         'export fn run(n:i32)->i32 { let a,b=f() return a+b[0] }',False)
+    build(parts,parts,main,success=False)
+    build(main,success=False)
+    build(parts,success=False)
+    build(main,parts,success=False)
+    build(parts,main,'X=missing.tw',success=False)
+    build(parts,main,'X='+str(out),success=False)
+    for data in [b'', b'\n', b'X\nbad', b'X\n'+subprocess.check_output([tool,lib])[:-1]]:
+        old = out.read_bytes()
+        p = subprocess.run([tool,'--link','-o',out],input=data,capture_output=True,env=env,timeout=5)
+        assert p.returncode==72 and out.read_bytes()==old
+    print('Native TWMAKE parity, typed calls, growth, traps and failed builds verified')
+
+
 def verify(folder):
     import resource
 
@@ -173,6 +250,7 @@ def verify(folder):
         fault = subprocess.run([trap,'2'],capture_output=True)
         assert fault.returncode == 70 and not fault.stdout
         check_generations(folder, cases, exe, wd)
+        check_twmake(folder,cases,exe,wd)
         good = 0
         previous = b'previous build'
         for i, case in enumerate(cases):

@@ -158,6 +158,11 @@ startup code. Compare the second and third generations. The GNU
 reference in runtime/compiler64.s is used only by tests. The internal `--link` mode is for trusted
 compiler modules only. Use fresh output paths for rebuild tests.
 
+To build and test a local application with the installed compiler,
+follow the [native TWMAKE runbook](design/HOSTS.md#native-twmake-on-linux-x86-64).
+The verification step below builds TWMAKE twice, compares it byte for
+byte, then checks its application output against the Node reference.
+
 ### Independent checks
 
 The [cross-host test](../tests/test_compiler64.py) has three phases.

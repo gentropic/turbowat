@@ -28,6 +28,19 @@ before renaming it. Shell redirection truncates its destination first.
 See [native compiler verification](docs/DEVELOPMENT.md#standalone-linux-compiler)
 for cross-building and checking a rebuild.
 
+With an installed Linux compiler, build [TWMAKE](docs/design/HOSTS.md#native-twmake-on-linux-x86-64)
+and a standalone application from two local sources. Only the shell and
+native tools are needed for these builds.
+
+~~~sh
+sh tools/rebuild-linux.sh ./build/twc ./build/twmake --twmake
+sh tools/twmake.sh ./build/twmake ./build/parts PARTS=examples/abi/parts.tw MAIN=examples/abi/combine.tw
+./build/parts 40
+~~~
+
+This prints 42. The last unit supplies the entry point. TWMAKE recompiles
+every source and checks the interfaces before publishing the executable.
+
 For the full toolchain with Node.js (tested with 24), run from the repository root.
 
 ~~~sh

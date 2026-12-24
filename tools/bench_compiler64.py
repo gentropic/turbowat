@@ -37,6 +37,13 @@ def benchmark(folder, wd):
     report['rebuild'] = measure(['/bin/sh', 'tools/rebuild-linux.sh', exe, dest])
     assert exe.read_bytes() == dest.read_bytes()
 
+    tool = wd/'twmake'
+    app = wd/'parts'
+    report['build_twmake'] = measure(['/bin/sh','tools/rebuild-linux.sh',exe,tool,'--twmake'])
+    report['build_parts'] = measure(['/bin/sh','tools/twmake.sh',tool,app,
+                                     'PARTS=examples/abi/parts.tw','MAIN=examples/abi/combine.tw'])
+    assert app.read_bytes() == (folder/'app').read_bytes()
+
     # Pause the link process during the final write. A full pipe keeps
     # the mappings alive for /proc without sampling the shell or parent.
     bundle = wd/'bundle'
@@ -56,7 +63,7 @@ def benchmark(folder, wd):
         memory = {line.split(':')[0]:int(line.split()[1]) for line in status
                   if line.startswith(('VmSize:', 'VmRSS:', 'VmHWM:', 'RssAnon:'))}
         assert child.stdout.read() == exe.read_bytes() and child.wait() == 0
-    return dict(median_ms=report, link_kib=memory, bundle_bytes=bundle.stat().st_size)
+    return dict(median_ms=report, twmake_bytes=tool.stat().st_size, link_kib=memory, bundle_bytes=bundle.stat().st_size)
 
 
 if __name__ == '__main__':

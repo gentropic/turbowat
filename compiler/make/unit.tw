@@ -1,0 +1,169 @@
+// TWMAKE compilation entry. Append a private interface to the in-flight
+// Wasm body. The normal compiler keeps returning plain Wasm.
+import "FRONT" "run" fn compile(n:i32) -> i32
+import "STREAM" "write" fn write(p:i32,b:i32) -> i32
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
+import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
+import "LEX" "layoutBytes" fn width(t:i32) -> i32
+import "LEX" "isArray" fn array(t:i32) -> i32
+import "LEX" "arrayCount" fn count(t:i32) -> i32
+import "LEX" "arrayElement" fn element(t:i32) -> i32
+import "LEX" "resultType" fn resultType(f:i32) -> i32
+
+fn put(x:i32) -> i32 {
+    const p = load32(800)
+    let z = 0
+    if load32(804)>0 {
+        if load32(804)==2147483615 { store32(804,-6) }
+        else {
+            z = write(p,x&255)
+            store32(800,p+1)
+            store32(804,load32(804)+1)
+        }
+    }
+    return z
+}
+fn word(x:i32) -> i32 {
+    let z = put(x)
+    z = put(x>>8)
+    z = put(x>>16)
+    return put(x>>24)
+}
+fn name(i:i32) -> i32 {
+    let p = get(i,56)
+    let n = get(i,60)
+    let z = word(n)
+    while n>0 {
+        z = put(sourceByte(p))
+        p = p+1
+        n = n-1
+    }
+    return z
+}
+
+// Local binding columns are dead after compilation. Use 0 and 4 for
+// record and array IDs, 8 and 12 for an iterative postorder walk.
+fn id(t:i32) -> i32 {
+    let v = 0
+    if array(t) { v = get(2147483647-t,4) }
+    else { if t { v = get(t,0) } }
+    return v
+}
+fn intern(t:i32) -> i32 {
+    let depth = 0
+    let z = 0
+    if (t!=0) & !id(t) {
+        z = save(0,8,t)
+        z = save(0,12,0)
+        depth = 1
+    }
+    while depth>0 {
+        const d = depth-1
+        const a = get(d,8)
+        const j = get(d,12)
+        let n = 1
+        let child = 0
+        if !array(a) { n = get(a,64) }
+        if j<n {
+            if array(a) { child = element(a) }
+            else { child = get(a+1+j,64) }
+            z = save(d,12,j+1)
+            if (child!=0) & !id(child) {
+                z = save(depth,8,child)
+                z = save(depth,12,0)
+                depth = depth+1
+            }
+        } else {
+            const next = load32(808)+1
+            store32(808,next)
+            if array(a) {
+                z = save(2147483647-a,4,next)
+                z = word(1)
+                z = word(count(a))
+                z = word(id(element(a)))
+            } else {
+                z = save(a,0,next)
+                const record = get(a,56)!=-1
+                z = word(2+record)
+                z = word(n)
+                if record { z = name(a) }
+                let i = 1
+                while i<=n {
+                    if record { z = name(a+i) }
+                    z = word(id(get(a+i,64)))
+                    i = i+1
+                }
+            }
+            depth = d
+        }
+    }
+    return z
+}
+fn param(i:i32) -> i32 { return get(get(i,124),64) }
+fn visible(i:i32) -> i32 { return (i<load32(1280)) | (get(i,32)!=0) }
+
+export fn run(n:i32) -> i32 {
+    const size = compile(n)
+    let z = 0
+    store32(804,size)
+    if size>0 {
+        store32(800,32+load32(844))
+        store32(808,0)
+        let i = 0
+        while i<load32(932) {
+            z = save(i,0,0)
+            i = i+1
+        }
+        i = 0
+        while i<load32(936) {
+            z = save(i,4,0)
+            i = i+1
+        }
+        z = word(0x31495754) // TWI1
+        z = word(load32(28))
+        z = word(load32(1280))
+        const nf = load32(924)
+        z = word(nf)
+        i = 0
+        while i<nf {
+            if visible(i) {
+                let p = get(i-1,120)
+                while p<get(i,120) {
+                    z = intern(param(p))
+                    p = p+1
+                }
+                z = intern(resultType(i))
+            }
+            i = i+1
+        }
+        z = word(0) // end of type definitions
+        i = 0
+        while i<nf {
+            if visible(i) {
+                const mode = get(i,32)
+                const result = resultType(i)
+                const first = get(i-1,120)
+                const end = get(i,120)
+                let p = first
+                let inputs = 0
+                while p<end {
+                    inputs = inputs+width(param(p))
+                    p = p+1
+                }
+                z = word((mode<0) | (mode==2))
+                z = word(inputs)
+                z = word(width(result))
+                z = word(end-first)
+                z = word(id(result))
+                p = first
+                while p<end {
+                    z = word(id(param(p)))
+                    p = p+1
+                }
+            } else { z = word(-1) }
+            i = i+1
+        }
+    }
+    return load32(804)
+}

@@ -405,7 +405,11 @@ fn finish(out:i32) -> i32 {
         }
         p = section(p,10,bodies,nf-ni)
         if bodies>load32(24)-p-load32(844) { z = fail(6) }
-        else { store32(20,load32(844)+p+bodies) }
+        else {
+            store32(20,load32(844)+p+bodies)
+            // After prefix accounting, expose the body extent to unit writers.
+            store32(844,bodies)
+        }
     }
     return z
 }

@@ -1,0 +1,426 @@
+// Native TWMAKE linker for trusted, freshly compiled units. The shell
+// supplies NAME LF, Wasm, TWI1 for each source and a final empty line.
+// EMIT and APP64 own low scratch. 1100..1135 survive both calls.
+memory 2 65536
+import "EMIT" "run" fn emit(n:i32) -> i32
+import "HOST" "run" fn pack(n:i32) -> i32
+
+fn fail(n:i32) -> i32 {
+    if !load32(1100) { store32(1100,n) }
+    return 0
+}
+fn ok() -> i32 { return !load32(1100) }
+fn pos() -> i32 { return load32(1104) }
+fn free() -> i32 { return load32(1112) }
+fn reserve(n:i32) -> i32 {
+    const p = free()
+    let z = 0
+    if (n<0) | (n>0x7fff0000-p) { z = fail(2) }
+    if ok() {
+        const pages = (p+n+65535)>>16
+        if pages>memsize() {
+            if memgrow(pages-memsize())==-1 { z = fail(2) }
+        }
+        if ok() { store32(1112,p+n) }
+    }
+    return p
+}
+fn take(n:i32) -> i32 {
+    const p = pos()
+    let result = 0
+    if (n<0) | (n>load32(1108)-p) { result = fail(1) }
+    if ok() {
+        store32(1104,p+n)
+        result = p
+    }
+    return result
+}
+fn byte() -> i32 {
+    const p = take(1)
+    let x = 0
+    if p { x = load8(p) }
+    return x
+}
+fn word() -> i32 {
+    const p = take(4)
+    let x = 0
+    if p { x = load32(p) }
+    return x
+}
+fn leb() -> i32 {
+    let scale = 1
+    let b = 128
+    let x = 0
+    while (b>=128) & ok() {
+        b = byte()
+        if (scale==0x10000000) & (b>7) { x = fail(1) }
+        x = x+(b&127)*scale
+        scale = scale*128
+    }
+    return x
+}
+fn same(a:i32,b:i32,n:i32) -> i32 {
+    let i = 0
+    while i<n {
+        if load8(a+i)!=load8(b+i) { i = n }
+        i = i+1
+    }
+    return i==n
+}
+fn copy(to:i32,from:i32,n:i32) -> i32 {
+    let i = 0
+    while i<n {
+        store8(to+i,load8(from+i))
+        i = i+1
+    }
+    return to+n
+}
+
+// Rewrite each local type ID to the address of its canonical descriptor.
+// Children precede parents. Never expand an array or recurse on a shape.
+fn ref(base:i32,count:i32) -> i32 {
+    const p = pos()
+    const i = word()
+    let z = 0
+    if (i<0) | (i>count) { z = fail(3) }
+    if (i>0) & ok() { store32(p,load32(base+12*(i-1))) }
+    return z
+}
+fn name() -> i32 {
+    const n = word()
+    let z = 0
+    if n<=0 { z = fail(1) }
+    return take(n)
+}
+fn types(base:i32) -> i32 {
+    let count = 0
+    let kind = word()
+    let z = 0
+    while (kind!=0) & ok() {
+        const start = pos()-4
+        let n = word()
+        if (kind<1) | (kind>3) | (n<1) { z = fail(3) }
+        if kind==1 { n = 1 }
+        if kind==3 { z = name() }
+        while (n>0) & ok() {
+            if kind==3 { z = name() }
+            z = ref(base,count)
+            n = n-1
+        }
+        const size = pos()-start
+        const dst = reserve(12)
+        let prev = load32(1120)
+        let hit = 0
+        while (prev!=0) & !hit & ok() {
+            if size==load32(prev+4) {
+                if same(load32(prev),start,size) { hit = load32(prev) }
+            }
+            prev = load32(prev+8)
+        }
+        if ok() {
+            if !hit {
+                hit = start
+                store32(dst+4,size)
+                store32(dst+8,load32(1120))
+                store32(1120,dst)
+            }
+            store32(dst,hit)
+            count = count+1
+        }
+        kind = word()
+    }
+    return count
+}
+
+// Record words: next, name, length, ordinal, min, max, frame, imports,
+// code, size, function table, count, import section, export section,
+// signatures. Function table entries are (arity, native offset).
+fn object(r:i32) -> i32 {
+    const start = pos()
+    let z = take(8)
+    let section = 0
+    while (section!=10) & ok() {
+        section = byte()
+        const n = leb()
+        if section==2 { store32(r+48,pos()) }
+        if section==7 { store32(r+52,pos()) }
+        z = take(n)
+    }
+    if !load32(r+52) { z = fail(1) }
+    const out = free()
+    let cap = 4096
+    let size = -15
+    while (size==-15) & ok() {
+        const left = 0x7fff0000-out
+        if cap>left { cap = left }
+        z = reserve(cap)
+        if ok() {
+            store32(0,start)
+            store32(4,out)
+            store32(8,cap)
+            store32(12,0x4f424a)
+            size = emit(pos()-start)
+            if size==-15 {
+                if cap==left { z = fail(2) }
+                store32(1112,out)
+                if cap>left-cap { cap = left }
+                else { cap = cap*2 }
+            } else { if size<=0 { z = fail(4) } }
+        }
+    }
+    if ok() {
+        store32(r+16,load32(1051))
+        store32(r+20,load32(1055))
+        store32(r+32,out)
+        store32(r+36,size)
+        const bytes = load32(172)-load32(168)
+        store32(r+40,out+size)
+        store32(r+44,bytes>>3)
+        store32(1112,copy(out+size,load32(168),bytes))
+    }
+    return z
+}
+
+fn signatures(r:i32) -> i32 {
+    let z = 0
+    if word()!=0x31495754 { z = fail(1) }
+    const frame = word()
+    const imports = word()
+    const nf = word()
+    if (imports<0) | (imports>=nf) | (nf!=load32(r+44)) | (frame<0) { z = fail(3) }
+    store32(r+24,frame)
+    store32(r+28,imports)
+    const base = free()
+    const count = types(base)
+    const list = reserve(4*nf)
+    store32(r+56,list)
+    let i = 0
+    while (i<nf) & ok() {
+        const p = pos()
+        const mode = word()
+        store32(list+4*i,0)
+        if mode==-1 {
+            if i<imports { z = fail(3) }
+        } else {
+            const arity = load32(load32(r+40)+8*i)
+            const inputs = word()
+            const output = word()
+            let n = word()
+            if (n<0) | (inputs<0) | (output<4) | (((inputs|output)&3)!=0) { z = fail(3) }
+            if mode==1 {
+                if (arity!=2) | (output>frame) | (inputs>frame-output) { z = fail(3) }
+            } else {
+                if (mode!=0) | (arity!=(inputs>>2)) | (output!=4) { z = fail(3) }
+            }
+            z = ref(base,count)
+            while (n>0) & ok() {
+                z = ref(base,count)
+                n = n-1
+            }
+            store32(list+4*i,p)
+        }
+        i = i+1
+    }
+    return z
+}
+
+fn find(p:i32,n:i32) -> i32 {
+    let r = load32(1116)
+    let hit = 0
+    while (r!=0) & !hit {
+        if load32(r+8)==n {
+            if same(load32(r+4),p,n) { hit = r }
+        }
+        r = load32(r)
+    }
+    return hit
+}
+fn readUnit(index:i32,p:i32,n:i32) -> i32 {
+    const r = reserve(60)
+    let z = 0
+    if find(p,n) { z = fail(3) }
+    if ok() {
+        store32(r,0)
+        store32(r+4,p)
+        store32(r+8,n)
+        store32(r+12,index)
+        store32(r+48,0)
+        store32(r+52,0)
+        z = object(r)
+        if ok() { z = signatures(r) }
+    }
+    return r
+}
+
+// Resolve against the actual Wasm export section, including forward
+// references. The zero signature requests the final direct run(i32).
+fn resolve(r:i32,p:i32,n:i32,sig:i32) -> i32 {
+    const saved = pos()
+    store32(1104,load32(r+52))
+    let left = leb()
+    let hit = -1
+    let z = 0
+    while (left>0) & ok() {
+        const len = leb()
+        const text = take(len)
+        const kind = byte()
+        const i = leb()
+        if (kind==0) & (n==len) & ok() {
+            if same(p,text,n) {
+                if (hit>=0) | (i<load32(r+28)) | (i>=load32(r+44)) { z = fail(3) }
+                if ok() {
+                    const got = load32(load32(r+56)+4*i)
+                    if !got { z = fail(3) }
+                    else {
+                        if sig {
+                            if load32(got+12)!=load32(sig+12) { z = fail(3) }
+                            else {
+                                if !same(got,sig,20+4*load32(sig+12)) { z = fail(3) }
+                            }
+                        } else {
+                            if (load32(got)!=0) | (load32(got+4)!=4) { z = fail(3) }
+                        }
+                    }
+                    hit = load32(load32(r+40)+8*i+4)
+                }
+            }
+        }
+        left = left-1
+    }
+    store32(1104,saved)
+    if hit<0 { z = fail(3) }
+    return hit
+}
+
+fn edges(r:i32) -> i32 {
+    let z = 0
+    let i = 0
+    let count = 0
+    if load32(r+48) {
+        store32(1104,load32(r+48))
+        count = leb()
+    }
+    if count!=load32(r+28) { z = fail(3) }
+    while (i<count) & ok() {
+        const len = leb()
+        const unit = take(len)
+        const n = leb()
+        const fnName = take(n)
+        if byte()!=0 { z = fail(3) }
+        z = leb()
+        if ok() {
+            const dst = find(unit,len)
+            if !dst | (dst==r) { z = fail(3) }
+            const sig = load32(load32(r+56)+4*i)
+            const e = reserve(16)
+            if ok() {
+                store32(e,load32(dst+12))
+                store32(e+4,resolve(dst,fnName,n,sig))
+                if load32(sig) {
+                    store32(e+8,load32(sig+4)+load32(sig+8))
+                    store32(e+12,load32(sig+8))
+                } else {
+                    if load32(sig+4)>0x3fffffff { z = fail(2) }
+                    store32(e+8,2*load32(sig+4))
+                    store32(e+12,-1)
+                }
+            }
+        }
+        i = i+1
+    }
+    return z
+}
+
+fn image(count:i32,last:i32,out:i32) -> i32 {
+    const plan = reserve(12+40*count)
+    let z = 0
+    let size = -15
+    let r = load32(1116)
+    if ok() {
+        store32(1124,0x6e7572)
+        store32(plan,count)
+        store32(plan+4,resolve(last,1124,3,0))
+        store32(plan+8,1)
+    }
+    while (r!=0) & ok() {
+        const u = plan+12+40*load32(r+12)
+        const n = load32(r+36)
+        store32(u,n)
+        store32(u+4,load32(r+28))
+        store32(u+8,load32(r+16))
+        store32(u+12,load32(r+20))
+        store32(u+16,load32(r+24))
+        z = edges(r)
+        const dst = reserve(n)
+        if ok() { z = copy(dst,load32(r+32),n) }
+        r = load32(r)
+    }
+    // Compact once the last edge is resolved. Preserve the plan on retry.
+    const bytes = free()-plan
+    let cap = 4096
+    if ok() {
+        z = copy(out,plan,bytes)
+        store32(1112,out+bytes)
+    }
+    const start = free()
+    while (size==-15) & ok() {
+        const left = 0x7fff0000-start
+        if cap>left { cap = left }
+        z = reserve(cap)
+        if ok() {
+            store32(0,out)
+            store32(4,start)
+            store32(8,cap)
+            size = pack(bytes)
+            if size==-15 {
+                if cap==left { z = fail(2) }
+                store32(1112,start)
+                if cap>left-cap { cap = left }
+                else { cap = cap*2 }
+            } else { if size<=0 { z = fail(4) } }
+        }
+    }
+    if ok() {
+        z = copy(out,start,size)
+        store32(4,out)
+    }
+    return size
+}
+
+export fn run(n:i32) -> i32 {
+    const out = 4096+n
+    store32(1100,0)
+    store32(1104,4096)
+    store32(1108,out)
+    store32(1112,out)
+    store32(1116,0)
+    store32(1120,0)
+    let count = 0
+    let prev = 0
+    let done = 0
+    let size = 0
+    if (n<1) | (n>0x7fff0000-4096) { size = fail(1) }
+    while !done & ok() {
+        const p = pos()
+        let c = byte()
+        while (c!=10) & ok() {
+            if (c<32) | (c>126) | (c==34) | (c==92) { size = fail(1) }
+            c = byte()
+        }
+        const len = pos()-p-1
+        if !len { done = 1 }
+        else {
+            if ok() {
+                const r = readUnit(count,p,len)
+                if prev { store32(prev,r) }
+                else { store32(1116,r) }
+                prev = r
+                count = count+1
+            }
+        }
+    }
+    if !count | (pos()!=out) { size = fail(1) }
+    if ok() { size = image(count,prev,out) }
+    if !ok() { size = -load32(1100) }
+    return size
+}

@@ -29,7 +29,7 @@ An independent validator is still needed for targets beyond V8.
 
 ## Foundation measurements
 
-The eight frontend modules now total 30,994 Wasm bytes. The DOS 2
+The eight frontend modules now total 31,002 Wasm bytes. The DOS 2
 process uses 23,168 bytes including PSP and stack, leaving 336 bytes
 under the recovery budget. Its 17,568-byte code slot holds 10,062
 resident bytes and a 7,494-byte maximum overlay, rounded to a paragraph.
@@ -208,7 +208,7 @@ for a trap or workspace error, 71 for allocation, 72 for a rejected compiler bun
 
 ### Rebuild evidence
 
-On zero-gravitas the cross-build produced a 129,667-byte static ELF.
+On zero-gravitas the cross-build produced a 129,705-byte static ELF.
 Ubuntu under WSL ran the compiler with an unusable PATH. Two successive
 native rebuilds were byte-identical. Reversing all eleven units changed the
 layout. That executable rebuilt the original bytes in canonical order.
@@ -223,16 +223,97 @@ of 64 bytes failed during writing and preserved the previous file.
 
 The [Linux benchmark](../../tools/bench_compiler64.py) measured 31 launches after one warmup
 on the Linux temporary filesystem. Cached inputs and an unusable
-PATH gave medians of 0.60 ms
-for points, 0.61 ms for methods, 3.16 ms for lexer.tw and 114 ms for
+PATH gave medians of 0.62 ms
+for points, 0.64 ms for methods, 3.28 ms for lexer.tw and 108 ms for
 the 334,218-byte stress case. These used stdout to /dev/null. The full
-shell rebuild, including the named executable write, took 45.6 ms.
+shell rebuild, including the named executable write, took 44.0 ms.
 
-With the 46,840-byte bundle, the link process alone reported a
+With the 46,848-byte bundle, the link process alone reported a
 372 KiB resident high-water mark including 244 KiB anonymous while
 blocked writing the final ELF. Its virtual size was 4,194,788 KiB.
 The shell and producing compiler processes are outside this sample.
 Windows Node measurements above used a different launch environment.
+
+## Native TWMAKE on Linux x86-64
+
+Given an installed `twc`, a shell and this checkout, build TWMAKE and
+compile two sources into a standalone executable. These commands run
+from the repository root with an existing writable build directory.
+
+~~~sh
+PATH=/nonexistent /bin/sh tools/rebuild-linux.sh ./build/twc ./build/twmake --twmake
+PATH=/nonexistent /bin/sh tools/twmake.sh ./build/twmake ./build/parts \
+    PARTS=examples/abi/parts.tw MAIN=examples/abi/combine.tw
+./build/parts 40
+~~~
+
+The result prints 42. After installation, the application build needs
+only the shell, [twmake.sh](../../tools/twmake.sh), the TWMAKE executable
+and local sources. Supply one `NAME=path` per source. Quote the argument
+if it contains spaces. The first equals sign separates the logical name
+from the path. Names follow the printable import grammar except for this
+separator. Use unique names. Imports can refer to later units. The last
+unit supplies the direct `run(i32) -> i32` entry. Keep the output separate
+from the tool and sources. Use a path such as `./--link` for a file
+whose name collides with the internal link switch.
+
+### What the native kit builds
+
+The [rebuild script](../../tools/rebuild-linux.sh) selects a different
+graph for the compiler's existing Linux driver. The ordinary frontend
+becomes FRONT. [MODULE](../../compiler/make/unit.tw) calls it and
+appends the binary interface to the body spool using the final body
+length at byte 844. Normal `twc` output is still plain Wasm. The link
+workspace holds [LINK](../../compiler/make/link.tw), EMIT and the
+[application packager](../../compiler/backend/app64.tw) in the HOST
+slot. LINK resolves the graph and constructs APP64's plan. Both build
+paths use the same code generator, calling adapters and ELF writer.
+
+The shell writes a name and LF, followed by that source's fresh Wasm
+and private TWI1 trailer. A blank line commits the graph after every
+compile succeeds. LINK consumes through the code section of each Wasm
+and then its trailer. It rejects missing terminators, trailing data,
+duplicate units, unresolved imports and mismatched calls. Named output
+uses the same temporary file and rename as the compiler. The shared
+driver currently reports link errors with generic bundle status 72.
+
+### Private interface and limits
+
+TWI1 is an internal pipe format for trusted builds. Never feed downloaded
+or cached objects directly to this linker. It assumes the compiler's
+Wasm layout and matching descriptors. There is no independent validator
+or digest on the pipe. Node's JSON `.twi` path remains the reference for
+detached artifacts. Incremental builds still need source dependency
+metadata, including argument names and defaults, and stale-file checks.
+
+* Integers are little-endian 32-bit words. The four magic bytes TWI1
+  precede frame bytes, import count and total function count.
+* Type zero is i32. Definitions appear child first with implicit IDs
+  starting at one. Kind 1 carries array length and element ID. Kind 2
+  carries a result count and ordered IDs. Kind 3 carries field count,
+  nominal name and ordered name/ID pairs. Names are length-prefixed.
+  Kind zero ends the table.
+* In Wasm function order, -1 marks a private function. Otherwise a
+  signature holds form (0 direct, 1 area), input bytes, result bytes,
+  parameter count, result ID and ordered parameter IDs. Names and
+  export indices come from Wasm. EMIT supplies arities and offsets.
+* MODULE walks reachable shapes iteratively using retired local rows.
+  LINK substitutes canonical child references before comparing the
+  descriptors byte for byte. Record and field names, array bounds,
+  result order and calling form all participate. Array lengths never
+  cause element expansion. Searches for matching descriptors and
+  symbols are linear and can cost quadratic time over a large graph.
+* Each invocation rebuilds every source. The Linux driver snapshots
+  the input. Objects, interface tables and a packed plan share a
+  growable workspace with signed byte offsets. The plan is compacted
+  before ELF generation. This is a modern-host build path.
+
+On zero-gravitas the 134,956-byte TWMAKE took a median 43.6 ms to
+build. A clean two-source application build including shell startup
+and named output took 2.38 ms. Its 1,999-byte executable matched the
+Node-built ELF byte for byte. The [cross-host tests](../../tests/test_compiler64.py)
+also cover a 10,000-function source, nested records and arrays, callbacks,
+growth, traps and failed builds preserving a prior executable.
 
 ## Delivery order
 
@@ -245,9 +326,8 @@ Windows Node measurements above used a different launch environment.
    callbacks, traps and crossed pages. Preserve the existing frame and memory contracts.
    Port the DOS overlay patcher and loader separately to remove nm and the
    remaining assembler jobs. Raw images require a host adapter.
-3. **Make TWMAKE drive a local build.** Port plan parsing, dependency tracking,
-   checked interfaces and relocation to TurboWAT. Package native graphs with
-   the appropriate memory setup. Rebuild just the affected callers after a
+3. **Extend TWMAKE to incremental builds.** Track source dependencies
+   and authenticate detached interfaces against their Wasm. Rebuild just the affected callers after a
    default changes, even when the provider Wasm stays identical. Test clean
    and incremental outputs, stale manifests and missing tools offline.
 4. **Close the bootstrap.** Use the native kit to rebuild itself twice from
