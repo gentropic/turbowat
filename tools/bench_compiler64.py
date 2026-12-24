@@ -83,7 +83,7 @@ def benchmark(folder, wd):
     # the mappings alive for /proc without sampling the shell or parent.
     bundle = wd/'bundle'
     with bundle.open('wb') as stream:
-        for name in ['STREAM','LEX','WIDE','TYPES','FOLD','NUM','PCKD','SHAPE','INIT','CALL','EXPR','VALUE','STMT','PREFIX','MODULE','x86_64','driver64','link64']:
+        for name in ['STREAM','LEX','WIDE','TYPES','FOLD','NUM','PCKD','SHAPE','INIT','CALL','EXPR','VALUE','SLICE','STMT','PREFIX','MODULE','x86_64','driver64','link64']:
             label = {'x86_64':'EMIT', 'driver64':'HOST', 'link64':'LINK'}.get(name,name)
             stream.write(label.encode()+b'\n')
             stream.write((folder/f'{inputs[name]}.wasm').read_bytes())

@@ -98,10 +98,10 @@ fn nibble(c:i32) -> i32 {
     return n
 }
 
-export fn byteLiteral(p:i32,end:i32) -> i32 {
-    let c = peek(p+1,end)
+export fn decodeByte(p:i32,end:i32,quote:i32) -> i32 {
+    let c = peek(p,end)
     let z = 0
-    p = p+2
+    p = p+1
     if c==92 {
         c = peek(p,end)
         p = p+1
@@ -109,15 +109,21 @@ export fn byteLiteral(p:i32,end:i32) -> i32 {
             c = 16*nibble(peek(p,end))+nibble(peek(p+1,end))
             p = p+2
         } else {
-            if (c!=92) & (c!=39) & (c!=110) & (c!=114) & (c!=116) & (c!=48) { z = fail(4) }
+            if (c!=92) & (c!=quote) & (c!=110) & (c!=114) & (c!=116) & (c!=48) { z = fail(4) }
             if c==110 { c = 10 }
             if c==114 { c = 13 }
             if c==116 { c = 9 }
             if c==48 { c = 0 }
         }
-    } else { if (c<32) | (c>126) | (c==39) { z = fail(4) } }
-    if peek(p,end)!=39 { z = fail(4) }
+    } else { if (c<32) | (c>126) | (c==quote) { z = fail(4) } }
     store32(4,c)
+    return p
+}
+
+export fn byteLiteral(p:i32,end:i32) -> i32 {
+    let z = 0
+    p = decodeByte(p+1,end,39)
+    if peek(p,end)!=39 { z = fail(4) }
     return p+1
 }
 

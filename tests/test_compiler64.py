@@ -98,7 +98,7 @@ def check_generations(folder, cases, exe, wd):
     rebuild(second, third)
     # Relocate backward and forward. A different unit order must change
     # the code layout but still reproduce the canonical build.
-    names = ['STREAM','LEX','WIDE','TYPES','FOLD','NUM','PCKD','SHAPE','INIT','CALL','EXPR','VALUE','STMT','PREFIX','MODULE','x86_64','driver64','link64']
+    names = ['STREAM','LEX','WIDE','TYPES','FOLD','NUM','PCKD','SHAPE','INIT','CALL','EXPR','VALUE','SLICE','STMT','PREFIX','MODULE','x86_64','driver64','link64']
     labels = {'x86_64': 'EMIT', 'driver64': 'HOST', 'link64': 'LINK'}
     units = {labels.get(c['name'], c['name']): (folder/f'{i}.wasm').read_bytes()
              for i, c in enumerate(cases) if c['name'] in names}
@@ -583,6 +583,8 @@ def check_tw(folder, parent, shell, env, cases):
             assert data == (folder/f'{i}.wasm').read_bytes(), case
         if case['name'] == 'wide':
             assert run('run', src, '1') == b'10000\n'
+    src.write_bytes((ROOT/'examples/fields.tw').read_bytes())
+    assert run('run', src, '1') == b'42\n'
     src.write_bytes((ROOT/'examples/methods.tw').read_bytes())
     wasm = wd/'methods.wasm'
     run('compile', src, '-o', wasm)

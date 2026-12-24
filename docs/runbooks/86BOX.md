@@ -22,13 +22,12 @@ completion and keeps both images, configuration and logs for inspection.
 Do not manipulate desktop focus or send keys. Use progress.log to see
 host elapsed seconds and the guest's position in the batch.
 
-The timed image stores the input emitter on B as TWEMIT.OVL to keep
-the whole run on one boot. STREAM.TW and LEX.TW also start on B.
-Record this layout when comparing
-drive timings with earlier builds.
+The timed image keeps the emitter on A. STREAM.TW, LEX.TW, WIDE.TW
+and TYPES.TW start on B and are released after compilation. Record
+this layout when comparing drive timings with earlier builds.
 
 START follows the rename of TWSEED.OVL on B and the memory probe.
-FIRST includes compiling STREAM. FRONT finishes the other fourteen
+FIRST includes compiling STREAM. FRONT finishes the other fifteen
 frontend units. COMPILED finishes the four backend sources.
 LINKER builds AWL. LINKED includes the link and deleting unit files.
 PACKED finishes AWC. END finishes TWE and AWX. These are cumulative

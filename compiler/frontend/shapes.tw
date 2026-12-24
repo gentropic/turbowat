@@ -338,8 +338,27 @@ export fn finishArea(t:i32) -> i32 {
 
 // Keep the accumulated dynamic address separate from the static leaf
 // offset and from the destination of a pending assignment.
+// Only a local slice has a zero dimension. Its base and count are
+// runtime locals, with the ordinary path cursor between them.
+export fn sliceBase(i:i32) -> i32 {
+    const t = localType(i)
+    let z = 0
+    if isArray(t) {
+        if !arrayCount(t) { z = emitLocal(i) }
+        else { z = frameAddress(arrayBase(i)) }
+    } else { z = frameAddress(arrayBase(i)) }
+    return z
+}
+
+export fn lengthOf(i:i32) -> i32 {
+    const n = arrayCount(localType(i))
+    let z = 0
+    if n { z = small68(n) } else { z = emitLocal(i+2) }
+    return z
+}
+
 export fn startPath(i:i32) -> i32 {
-    let z = frameAddress(arrayBase(i))
+    let z = sliceBase(i)
     store32(956,i+1)
     return set68(i+1)
 }
@@ -361,6 +380,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
     let z = 0
     let n = 0
     let off = 0
+    const root = i
     store32(956,0)
     if memoryType(t) { z = startPath(i) i = 0 }
     while ((peek(p,end)==46) | (peek(p,end)==91)) & ok() {
@@ -375,12 +395,18 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                         k = constant(p,q)
                         if !k | (get(k,64)>0) | (get(k,64)< -7) { z = fail(24) }
                         k = get(k,68)
-                        if (k<0) | (k>=n) { z = issue(25,p,7,n,k) }
+                        if n {
+                            if (k<0) | (k>=n) { z = issue(25,p,7,n,k) }
+                        } else {
+                            z = small68(k)
+                            z = emitLocal(root+2)
+                            z = guard54()
+                        }
                         off = off+k*storage(arrayElement(t))
                     } else {
-                        if localType(k)>1 { z = fail(24) }
+                        if (localType(k)>1) | (localType(k)< -7) { z = fail(24) }
                         z = emitLocal(k)
-                        z = small68(n)
+                        if n { z = small68(n) } else { z = emitLocal(root+2) }
                         z = guard54()
                         z = addIndex(k,t)
                     }
@@ -388,7 +414,13 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                 } else {
                     q = p
                     p = number68(p,end)
-                    if position69()>=n { z = issue(25,q,7,n,position69()) }
+                    if n {
+                        if position69()>=n { z = issue(25,q,7,n,position69()) }
+                    } else {
+                        z = small68(position69())
+                        z = emitLocal(root+2)
+                        z = guard54()
+                    }
                     off = off+position69()*storage(arrayElement(t))
                 }
                 t = arrayElement(t)
@@ -399,7 +431,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                     z = fail(24)
                 }
                 p = q
-                i = ~n
+                if n { i = ~n } else { i = root+2 store32(956,0) }
                 t = 0
             }
         } else {
@@ -416,6 +448,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
             p = q
         }
     }
+    if isArray(t) { if !arrayCount(t) { z = fail(24) } }
     if i>=0 {
         if off&3 {
             z = emitLocal(load32(956))

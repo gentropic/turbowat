@@ -456,11 +456,58 @@ syntax covers the same examples.
 
 ### Implemented
 
-Use `break` or `continue` inside `while`, `scan` and fixed-array `for`
+Use `break` or `continue` inside `while`, `scan` and `for`
 loops. Both target the innermost loop. Continuing a `for` advances its
 index once. A jump or early `return` must finish the current block.
 A function still needs its final top-level return even when every
 branch returns. See [loops](../../examples/loops.tw).
+
+### Byte strings and local slices
+
+~~~tw
+export fn run(n:i32) -> i32 {
+    const label = "id:42"
+    let digits:[]u8 = label[3:]
+    let result = 0
+    for b in digits {
+        result = result*10 + b - '0'
+    }
+    return result
+}
+~~~
+
+A double-quoted local initializer creates a read-only `[]u8`. Each
+printable ASCII character contributes one byte. Use `\n`, `\r`, `\t`,
+`\0`, `\xFF`, `\\` and `\"` for escapes. The length counts decoded bytes.
+Zero is data. There is no implicit terminator or text encoding. The
+empty string needs no backing storage. Other strings occupy frame bytes
+rounded up to a word. Declare `frames` to use them alongside raw memory.
+
+Declare a local slice with `let part:[]T = a[lo:hi]`. The source is an
+earlier array or slice binding with exactly the same element type.
+Either endpoint may be absent. The defaults are zero and `a.len`.
+Use `a[:]` or just `a` for the entire sequence. Endpoints are evaluated
+once from left to right. The check `0 <= lo <= hi <= a.len` traps on
+failure. The upper endpoint is excluded from the slice. Indexing uses
+the ordinary array syntax and checks against the slice length.
+An empty slice can start at the end.
+
+The descriptor and its elements are read-only through the slice, even
+with `let`. Changes through the owner remain visible. Slices stay local.
+They cannot be returned, stored in a record or passed to a function.
+See [fields.tw](../../examples/fields.tw) for a parser using a subrange.
+
+### Iteration
+
+Use `for x in items` or `for i, x in items` with an array, slice or
+raw byte view binding. Each iteration binds a fresh element value and
+optionally a zero-based index. Both are read-only. Rebinding a raw view
+leaves the loop's initial base and length in force. The
+[word counter](../../examples/words.tw) carries state between reads.
+
+Use `for i in lo..hi` for a signed i32 range. Evaluate both bounds once
+in source order. Visit increasing values below `hi`, skipping the body
+when `lo >= hi`. A range binds one read-only variable.
 
 ### Proposed
 
@@ -474,10 +521,8 @@ fn sum(samples: []i32) -> i32 {
 }
 ~~~
 
-Support `while`, half-open ranges such as `for i in 0..samples.len`,
-direct element iteration and paired `for i, value in samples`. Evaluate
-the iterable once. Visit elements in increasing index order. An empty
-range executes no body. Start with read-only iteration.
+Extend read-only slices to parameters after defining the lifetime
+contract for borrowed inputs and the calling convention.
 
 For an allocation of N bytes, offset B, positive element width W and
 count C, check B ≤ N and C ≤ floor((N − B) / W) using unsigned sizes.

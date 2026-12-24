@@ -1,0 +1,24 @@
+// Read a numbered field from a colon-separated byte string.
+export fn run(n:i32) -> i32 {
+    const line = "12:42:105"
+    let start = 0
+    let stop = line.len
+    let field = 0
+    let value = 0
+    for i, ch in line {
+        if ch == ':' {
+            if field == n {
+                stop = i
+                break
+            }
+            start = i+1
+            field = field+1
+        }
+    }
+    let digits:[]u8 = line[start:stop]
+    for j in 0..digits.len {
+        value = 10*value + digits[j] - '0'
+    }
+    if field != n { value = -1 }
+    return value
+}

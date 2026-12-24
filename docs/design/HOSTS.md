@@ -26,7 +26,7 @@ The [runbook](../runbooks/SEED.md) documents the trusted inputs.
 One route begins with the 6,132-byte frozen module. The other uses
 [front.c](../../seed/front.c) and its original limits solely to rebuild
 that module from source. Both reproduce the seed, compile a 7,158-byte
-bridge, reproduce all fifteen frontend units and run the maintained
+bridge, reproduce all sixteen frontend units and run the maintained
 backend and linker to emit twc. The old C backend is unused. Only
 the bootstrap needs the system C toolchain and runtime. The script
 uses shell utilities to prepare directories, set permissions and compare
@@ -83,12 +83,13 @@ suffix from guest memory and compare it with Node's stderr.
 
 ## DOS overlay traffic
 
-The fifteen frontend units total 52,818 Wasm bytes. FOLD evaluates
+The sixteen frontend units total 55,586 Wasm bytes. FOLD evaluates
 constant arithmetic and selections. INIT reads and emits aggregate
-constants and defaults. Diagnostics add 3,857 Wasm bytes over 0bf3db1.
-AWC.BIN grows from 71,849 to 77,928 bytes and AWC.EXE from 3,568 to
-3,616 bytes. MODULE starts at offset 71,489 in the standard kit.
-The code slot grows from 14,992 to 16,144 bytes. NUM handles numeric
+constants and defaults. SLICE handles byte strings, typed slices and `for`
+loops. The change adds 2,768 Wasm bytes over d71a2e4. AWC.BIN grows
+from 77,928 to 81,430 bytes and AWC.EXE from 3,616 to 3,856 bytes.
+MODULE starts at offset 74,991 in the standard kit.
+The code slot grows from 16,144 to 16,192 bytes. NUM handles numeric
 intrinsics and constant expressions. PREFIX writes the early
 sections once. MODULE can now handle common parameter types directly.
 TYPES handles layout, symbol declarations and operator reduction. WIDE
@@ -206,11 +207,11 @@ zero for constants 1 through 4 into small negative constant helpers.
 Expression loops preserve suspended operands so a division can appear
 inside another expression or loop condition.
 
-The current compiler process uses 22,640 of 23,504 bytes on the 48 KiB
-recovery profile. Its 16,144-byte code slot holds 8,778 resident bytes
-plus the largest overlay (PREFIX, 7,364 bytes), rounded to a paragraph.
-The rest is a 256-byte PSP, 3,584-byte loader, 1,632 data bytes and
-1,024 stack bytes. This leaves 864 bytes outside the reserved process.
+The current compiler process uses 22,928 of 23,504 bytes on the 48 KiB
+recovery profile. Its 16,192-byte code slot holds 8,778 resident bytes
+plus the largest overlay (PREFIX, 7,410 bytes), rounded to a paragraph.
+The rest is a 256-byte PSP, 3,824-byte loader, 1,632 data bytes and
+1,024 stack bytes. This leaves 576 bytes outside the reserved process.
 Keep stack margin. These samples do not establish worst-case stack use.
 Read counts include the initial resident load. They measure logical I/O,
 not physical floppy revolutions or elapsed time.
@@ -288,8 +289,8 @@ before MODULE. AWP and AWB reproduce the cross-built files from that
 plan, then the 8086 loads MODULE above 64 KiB and recompiles STREAM.
 AWL regenerates the same extended plan under DOS 2. The separate
 [floppy rehearsal](../DEVELOPMENT.md#dos-recovery-rehearsal) uses five
-extra source units. Its 91,348-byte compiler starts MODULE at 84,909
-and fits the same 16,144-byte code slot as the regular build.
+extra source units. Its 94,850-byte compiler starts MODULE at 88,411
+and fits the same 16,192-byte code slot as the regular build.
 
 TWE opens a trusted image from its working directory or from the path
 in the DOS command tail. It uses the PSP in place before switching DS
@@ -301,8 +302,8 @@ When the complete source disk fits by placing AWC.EXE on B as well,
 the builder checks both seed files fit together and stages the launcher
 as TWSEED.LDR. This adds four clusters on B during compilation. The
 batch frees both inputs before running AWL. Multi-volume builds keep
-the launcher with the sources. Timed builds put the emitter image
-on B as TWEMIT.OVL and stage early source files there as needed. Compare
+the launcher with the sources. Timed builds keep the emitter image on
+A and stage early source files on B, releasing them before linking. Compare
 timings only after accounting for the different drive accesses.
 
 The [volume planner](../../tools/dos-volumes.mjs) counts the generated
@@ -336,6 +337,12 @@ from earlier commands. While AWL runs it records both the peak of
 scratch plus output and the peak of scratch alone. This avoids adding
 two peaks that occurred at different times. Later commands simply
 exclude the resident C.PLN from B for the split measurement.
+
+With SLICE, AWL needs 223 KiB for the simultaneous plan and scratch
+peak. The 16 compiled frontend units use 62 KiB, AWL.EXE uses 20 KiB
+and the remaining three backend modules occupy 26 KiB. That totals
+331 KiB before probes. Adding five stress units raises this to 385 KiB
+(267 + 72 + 20 + 26). Use the separate plan disk for both stress kits.
 
 Peak B usage at e04d7be in KiB, excluding the optional memory and timing probes.
 The last row gives the combined demand from the trace, beyond the 354
@@ -403,7 +410,7 @@ prefix. AWX copies the remaining bytes in 1 KiB chunks and pads the
 last paragraph. Only the resident path keeps the whole image in memory.
 
 The [two-generation check](../../tests/dos_rebuild.py) starts with
-AWC, TWE, their BIN files and AWX. Each generation compiles fifteen
+AWC, TWE, their BIN files and AWX. Each generation compiles sixteen
 frontend units and four backends, builds the other adapters, links the
 compiler and recreates TWE and AWX. The file shim counts allocations
 in 1 KiB clusters and charges a cluster for the scratch directory.
@@ -432,7 +439,7 @@ before the two entry jumps are patched. LINK owns
 object generation, symbol resolution, relocation and ELF packaging.
 
 An installed compiler and [shell script](../../tools/rebuild-linux.sh)
-can then rebuild all fifteen frontend units, EMIT, HOST and LINK from source.
+can then rebuild all sixteen frontend units, EMIT, HOST and LINK from source.
 The parent generates the child's startup code and links the newly compiled
 HOST into the child. A driver source change therefore affects startup
 in the grandchild. The test changes a diagnostic to verify this. This is a self-rebuild from a trusted native

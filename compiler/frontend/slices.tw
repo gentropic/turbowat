@@ -1,0 +1,309 @@
+import "LEX" "rawOffset" fn rawOffset() -> i32
+import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+import "PCKD" "arrayType" fn arrayType(element:i32,n:i32) -> i32
+import "NUM" "decodeByte" fn decodeByte(p:i32,end:i32,quote:i32) -> i32
+import "SHAPE" "lengthOf" fn lengthOf(i:i32) -> i32
+import "SHAPE" "sliceBase" fn sliceBase(i:i32) -> i32
+import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
+import "LEX" "guard54" fn guard54() -> i32
+import "TYPES" "storage" fn storage(t:i32) -> i32
+import "SHAPE" "reserveFrame" fn reserveFrame(t:i32) -> i32
+import "TYPES" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
+import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
+import "STREAM" "ok" fn ok() -> i32
+import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
+import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
+import "LEX" "fail" fn fail(code:i32) -> i32
+import "LEX" "put" fn put(b:i32) -> i32
+import "LEX" "word" fn word(p:i32,end:i32) -> i32
+import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
+import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
+import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
+import "LEX" "isArray" fn isArray(t:i32) -> i32
+import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
+import "LEX" "memoryType" fn memoryType(t:i32) -> i32
+import "LEX" "localType" fn localType(i:i32) -> i32
+import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
+import "TYPES" "localSlots" fn localSlots(t:i32) -> i32
+import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
+import "LEX" "small68" fn small68(n:i32) -> i32
+import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
+import "SHAPE" "allocateArray" fn allocateArray(i:i32,t:i32) -> i32
+import "LEX" "set68" fn set68(i:i32) -> i32
+import "SHAPE" "startPath" fn startPath(i:i32) -> i32
+import "SHAPE" "addIndex" fn addIndex(i:i32,t:i32) -> i32
+import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
+import "LEX" "select68" fn select68(i:i32) -> i32
+import "LEX" "pathType" fn pathType() -> i32
+import "PCKD" "typeName" fn typeName(p:i32,end:i32) -> i32
+import "EXPR" "parse" fn parse(p:i32,end:i32,delimiter:i32) -> i32
+import "SHAPE" "transfer" fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32
+
+// Local slices are immutable descriptors over live frame storage.
+// The two endpoints are evaluated once, before the new name is visible.
+fn borrow(p:i32,end:i32,i:i32,t:i32) -> i32 {
+    const q = word(p,end)
+    const a = lookup(p,q)
+    const source = localType(a)
+    let z = 0
+    if !isArray(source) { z = fail(24) }
+    else {
+        if arrayElement(source)!=t { z = issue(24,p,2,arrayType(t,0),source) }
+    }
+    p = skip(q,end)
+    if ok() {
+        if peek(p,end)==91 {
+            p = skip(p+1,end)
+            if peek(p,end)==58 { z = small68(0) }
+            else { p = parse(p,end,58) }
+            z = set68(i)
+            p = skip(p+1,end)
+            if peek(p,end)==93 { z = lengthOf(a) }
+            else { p = parse(p,end,93) }
+            z = set68(i+2)
+            p = p+1
+            // Unsigned lo <= hi <= count, including the empty suffix.
+            z = emitLocal(i+2)
+            z = lengthOf(a)
+            z = small68(1)
+            z = put(106)
+            z = guard54()
+            z = emitLocal(i)
+            z = emitLocal(i+2)
+            z = small68(1)
+            z = put(106)
+            z = guard54()
+            z = emitLocal(i+2)
+            z = emitLocal(i)
+            z = put(107)
+            z = set68(i+2)
+            z = sliceBase(a)
+            z = emitLocal(i)
+            z = small68(storage(t))
+            z = put(108)
+            z = put(106)
+        } else {
+            z = lengthOf(a)
+            z = set68(i+2)
+            z = sliceBase(a)
+        }
+        z = set68(i)
+    }
+    return p
+}
+
+// Count before reserving the frame. Replay from source, packing up to
+// four decoded bytes per word. Final padding belongs to this allocation.
+fn literalBytes(p:i32,end:i32,i:i32) -> i32 {
+    const start = p+1
+    let n = 0
+    let z = 0
+    let base = 0
+    let x = 0
+    let weight = 0
+    let j = 0
+    p = start
+    while (peek(p,end)!=34) & ok() {
+        p = decodeByte(p,end,34)
+        n = n+1
+    }
+    if (n>0) & ok() {
+        base = reserveFrame(arrayType(-3,n))
+        p = start
+        while (j<n) & ok() {
+            z = frameAddress(base+j)
+            if load8(863) { z = put(173) }
+            weight = 1
+            x = 0
+            while (j<n) & (weight!=0) & ok() {
+                p = decodeByte(p,end,34)
+                x = x+weight*load32(4)
+                weight = weight*256
+                j = j+1
+            }
+            z = small68(x)
+            z = put(54)
+            z = put(2)
+            z = put(0)
+        }
+    }
+    z = frameAddress(base)
+    z = set68(i)
+    z = small68(n)
+    z = set68(i+2)
+    return p+1
+}
+
+export fn bindSlice(p:i32,end:i32,i:i32) -> i32 {
+    let t = -3
+    let z = 0
+    if peek(p,end)==91 {
+        p = typeName(skip(need(p+1,end,93),end),end)
+        t = pathType()
+        if t==-1 { z = fail(24) }
+        p = skip(need(p,end,61),end)
+    }
+    z = save(i,12,load32(920))
+    if peek(p,end)==34 {
+        if t!=-3 { z = issue(24,p,2,t,-3) }
+        p = literalBytes(p,end,i)
+    } else { if ok() { p = borrow(p,end,i,t) } }
+    if ok() {
+        z = save(i+1,0,0)
+        z = save(i+2,0,0)
+        z = save(i,16,1)
+        z = bindType(i,arrayType(t,0))
+        store32(12,i+3)
+    }
+    return p
+}
+
+// Reuse the same two Wasm labels for ranges, arrays and views.
+fn openLoop(i:i32,top:i32) -> i32 {
+    let z = save(2*top,84,6)
+    z = save(2*top+1,84,i)
+    store32(940,-1)
+    z = put(2)
+    z = put(64)
+    z = put(3)
+    z = put(64)
+    return emitLocal(i)
+}
+
+fn testLoop(op:i32) -> i32 {
+    let z = put(op)
+    z = put(69)
+    z = put(13)
+    return put(1)
+}
+
+// End the first expression just before the two dots. A comment or
+// quoted byte may itself contain a dot. Store each bound exactly once.
+fn rangeLoop(p:i32,end:i32,i:i32,top:i32) -> i32 {
+    let q = p
+    let c = peek(p,end)
+    let z = 0
+    while (q<end) & (c!=123) & ((c!=46) | (peek(q+1,end)!=46)) & ok() {
+        if c==39 { q = byteLiteral(q,end) }
+        else { q = skip(q+1,end) }
+        c = peek(q,end)
+    }
+    if c!=46 { z = fail(9) }
+    if ok() {
+        p = parse(p,q,0)
+        if p!=q { z = fail(2) }
+        z = set68(i)
+        p = parse(q+2,end,123)
+        z = set68(i+1)
+        z = save(i,0,get(i+1,0))
+        z = save(i,4,get(i+1,4))
+        z = save(i,16,1)
+        z = bindType(i,0)
+        z = save(i+1,0,0)
+        store32(12,i+2)
+        z = openLoop(i,top)
+        z = emitLocal(i+1)
+        z = testLoop(72)
+        p = p+1
+    }
+    return p
+}
+
+// Snapshot a legacy view even if the body later rebinds it.
+fn viewLoop(a:i32,i:i32,top:i32) -> i32 {
+    let z = save(i+2,0,0)
+    z = save(i+3,0,0)
+    store32(12,i+4)
+    z = emitLocal(a)
+    z = set68(i+2)
+    z = emitLocal(a+1)
+    z = set68(i+3)
+    z = openLoop(i,top)
+    z = emitLocal(i+2)
+    z = testLoop(73)
+    z = emitLocal(i+3)
+    if load8(863) { z = put(173) }
+    z = emitLocal(i)
+    if load8(863) { z = put(173) z = put(124) }
+    else { z = put(106) }
+    z = put(45)
+    z = put(0)
+    z = rawOffset()
+    return set68(i+1)
+}
+
+// The counter lives immediately before the read-only loop binding.
+// The statement stack keeps the counter slot in its loop marker.
+export fn beginFor(p:i32,end:i32,top:i32) -> i32 {
+    const i = load32(12)
+    let j = 0
+    let a = 0
+    let t = 0
+    let w = 0
+    let q = 0
+    let z = 0
+    let paired = 0
+    let range = 0
+    p = skip(p,end)
+    if ok() {
+        paired = peek(skip(word(p,end),end),end)==44
+        if paired {
+            p = skip(need(symbol(p,end,i),end,44),end)
+            z = bindType(i,0)
+            z = save(i,16,1)
+            store32(12,i+1)
+        } else { z = save(i,0,0) }
+        p = symbol(p,end,i+1)
+        store32(12,i)
+        p = skip(p,end)
+        q = word(p,end)
+        if keyword(p,q)!=20 { z = fail(9) }
+        p = skip(q,end)
+        q = word(p,end)
+        range = peek(skip(q,end),end)!=123
+        if range {
+            if paired { z = fail(9) }
+            p = rangeLoop(p,end,i,top)
+        } else {
+            a = lookup(p,q)
+            if !isArray(localType(a)) & (localType(a)!=2) { z = fail(24) }
+            p = need(q,end,123)
+        }
+    }
+    if !range & ok() {
+        if localType(a)==2 { t = -3 } else { t = arrayElement(localType(a)) }
+        w = localSlots(t)
+        if w>2147483646-i { z = fail(11) }
+    }
+    if !range & ok() {
+        z = save(i+1,16,1)
+        z = bindType(i+1,t)
+        store32(12,i+1+w)
+        z = small68(0)
+        z = set68(i)
+        if localType(a)==2 { z = viewLoop(a,i,top) }
+        else {
+            z = openLoop(i,top)
+            z = lengthOf(a)
+            z = testLoop(73)
+            z = startPath(a)
+            z = addIndex(i,localType(a))
+            if memoryType(t) {
+                z = allocateArray(i+1,t)
+                store32(948,0)
+                z = transfer(i+1,arrayBase(i+1),-2,layoutBytes(t))
+            } else {
+                while j<w {
+                    if j { z = save(i+1+j,0,0) }
+                    if t< -2 { z = readSmall(j,t) } else { z = select68(j) }
+                    z = set68(i+1+j)
+                    j = j+1
+                }
+            }
+        }
+    }
+    return p
+}

@@ -283,7 +283,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 }
             }
         } else {
-            if (c==46) | (c==256) | (c==41) | (c==44) | (c==93) | letter(c) | (c==123) | (c==125) {
+            if (c==46) | (c==256) | (c==41) | (c==44) | (c==93) | (c==58) | letter(c) | (c==123) | (c==125) {
                 // A value already at a call or literal boundary has no
                 // pending operator. Avoid switching overlays just to return it.
                 if top>0 {

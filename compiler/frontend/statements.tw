@@ -1,3 +1,5 @@
+import "SLICE" "bindSlice" fn bindSlice(p:i32,end:i32,i:i32) -> i32
+import "SLICE" "beginFor" fn beginFor(p:i32,end:i32,top:i32) -> i32
 import "TYPES" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
 import "PCKD" "sliceOp" fn sliceOp(p:i32,end:i32,dst:i32) -> i32
 import "PCKD" "checkView" fn checkView(i:i32) -> i32
@@ -23,14 +25,10 @@ import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
 import "LEX" "resultType" fn resultType(f:i32) -> i32
-import "LEX" "isArray" fn isArray(t:i32) -> i32
-import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
-import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
 import "LEX" "memoryType" fn memoryType(t:i32) -> i32
 import "LEX" "localType" fn localType(i:i32) -> i32
 import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
 import "TYPES" "localSlots" fn localSlots(t:i32) -> i32
-import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "INIT" "initialType" fn initialType(p:i32,q:i32,end:i32) -> i32
 import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
@@ -39,8 +37,6 @@ import "LEX" "useRawMemory" fn useRawMemory() -> i32
 import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
 import "SHAPE" "allocateArray" fn allocateArray(i:i32,t:i32) -> i32
 import "LEX" "set68" fn set68(i:i32) -> i32
-import "SHAPE" "startPath" fn startPath(i:i32) -> i32
-import "SHAPE" "addIndex" fn addIndex(i:i32,t:i32) -> i32
 import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
 import "LEX" "pathSlot" fn pathSlot() -> i32
@@ -53,7 +49,6 @@ import "SHAPE" "finishArea" fn finishArea(t:i32) -> i32
 import "EXPR" "parse" fn parse(p:i32,end:i32,delimiter:i32) -> i32
 import "EXPR" "expression" fn expression(p:i32,end:i32) -> i32
 import "VALUE" "recordValue" fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32
-import "SHAPE" "transfer" fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32
 import "VALUE" "memoryValue" fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32
 import "VALUE" "updateArray" fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32
 import "VALUE" "returnValue" fn returnValue(p:i32,end:i32,t:i32) -> i32
@@ -158,7 +153,20 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
     if kind==2 { z = useRawMemory() }
     if ok() { stop = symbol(p,end,i) }
     if ok() { p = skip(stop,end) }
-    if ok() & (peek(p,end)==44) & !kind {
+    if ok() & !kind {
+        if peek(p,end)==58 {
+            stop = skip(p+1,end)
+            if peek(stop,end)==91 {
+                if peek(skip(stop+1,end),end)==93 { t = stop }
+            }
+        }
+        if peek(p,end)==61 {
+            stop = skip(p+1,end)
+            if peek(stop,end)==34 { t = stop }
+        }
+    }
+    if t { p = bindSlice(t,end,i) }
+    else { if ok() & (peek(p,end)==44) & !kind {
         p = names(p,end,immutable)
     } else { if ok() {
         if peek(p,end)==58 {
@@ -237,7 +245,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
             if immutable { z = save(i,16,1) }
             store32(12,i+width)
         }
-    } }
+    } } }
     return p
 }
 
@@ -274,71 +282,6 @@ fn assign(p:i32,stop:i32,end:i32) -> i32 {
                 ignore = set68(i)
                 if (kind< -2) & (kind>=-7) { ignore = checkSlot(kind,i) }
                 if kind==2 { ignore = checkView(i) }
-            }
-        }
-    }
-    return p
-}
-
-// The counter lives immediately before the read-only loop binding.
-// The statement stack keeps the counter slot in its loop marker.
-fn beginFor(p:i32,end:i32,top:i32) -> i32 {
-    const i = load32(12)
-    let j = 0
-    let a = 0
-    let t = 0
-    let w = 0
-    let q = 0
-    let z = 0
-    p = skip(p,end)
-    if ok() {
-        p = symbol(p,end,i+1)
-        p = skip(p,end)
-        q = word(p,end)
-        if keyword(p,q)!=20 { z = fail(9) }
-        p = skip(q,end)
-        q = word(p,end)
-        a = lookup(p,q)
-        if !isArray(localType(a)) { z = fail(24) }
-        p = need(q,end,123)
-    }
-    if ok() {
-        t = arrayElement(localType(a))
-        w = localSlots(t)
-        if w>2147483646-i { z = fail(11) }
-    }
-    if ok() {
-        store32(940,-1)
-        z = save(2*top,84,6)
-        z = save(2*top+1,84,i)
-        z = save(i,0,0)
-        z = save(i+1,16,1)
-        z = bindType(i+1,t)
-        store32(12,i+1+w)
-        z = small68(0)
-        z = set68(i)
-        z = put(2)
-        z = put(64)
-        z = put(3)
-        z = put(64)
-        z = emitLocal(i)
-        z = small68(arrayCount(localType(a)))
-        z = put(73)
-        z = put(69)
-        z = put(13)
-        z = put(1)
-        z = startPath(a)
-        z = addIndex(i,localType(a))
-        if memoryType(t) {
-            z = allocateArray(i+1,t)
-            store32(948,0)
-            z = transfer(i+1,arrayBase(i+1),-2,layoutBytes(t))
-        } else {
-            while j<w {
-                if j { z = save(i+1+j,0,0) }
-                if t< -2 { z = readSmall(j,t) } else { z = select68(j) }
-                z = set68(i+1+j)
-                j = j+1
             }
         }
     }

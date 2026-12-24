@@ -1,0 +1,39 @@
+// Count ASCII whitespace-delimited words across arbitrary read boundaries.
+// A zero byte is data. Report input, output or counter overflow with status 1.
+import "platform" "read" fn read(p:i32,n:i32) -> i32
+import "platform" "write" fn write(p:i32,n:i32) -> i32
+
+export fn run(seed:i32) -> i32 {
+    let words = 0
+    let inside = 0
+    let status = 0
+    let n = read(0,512)
+    while (n>0) & !status {
+        view chunk = [0,n]
+        for b in chunk {
+            if (b==' ') | ((b>=9) & (b<=13)) {
+                inside = 0
+            } else {
+                if !inside {
+                    if words==2147483647 { status = 1 break }
+                    words = words+1
+                    inside = 1
+                }
+            }
+        }
+        if !status { n = read(0,512) }
+    }
+    if n<0 { status = 1 }
+    if !status {
+        let p = 10
+        store8(p,'\n')
+        while 1 {
+            p = p-1
+            store8(p,'0'+words%10)
+            words = words/10
+            if !words { break }
+        }
+        status = write(p,11-p)!=11-p
+    }
+    return status
+}

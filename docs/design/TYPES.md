@@ -222,6 +222,30 @@ this model. Empty array literals clear the selected range in a loop.
 At a flat call boundary each i32 leaf is still passed separately.
 Typed aggregates take the private area32 path.
 
+## Local slices
+
+[SLICE](../../compiler/frontend/slices.tw) interns a zero outer count in
+the array table to identify a local `[]T`. Fixed arrays require a positive
+count. Only the local binding parser creates this shape. Its three Wasm
+locals hold the base, a temporary path address and the element count.
+The descriptor is immutable. Requiring a visible owner and forbidding
+escape gives every borrow a lifetime within the owner's scope.
+
+Subranges check both unsigned endpoints before scaling the lower bound.
+The owner's checked frame extent bounds the multiplication. SHAPE uses
+the runtime count for the outer index and ordinary fixed layout for
+nested fields and dimensions. A slice saves the current frame cursor
+for scope exit without reclaiming any owner storage. Byte strings use
+the same descriptor. A counting pass validates escapes before reservation,
+then a second pass packs up to four bytes per emitted store. The source
+may span any number of refills. String length affects generated code
+and frame size, with no compiler-side buffer proportional to length.
+
+Array and slice loops reuse the existing path load and copy operations.
+A paired loop exposes its existing counter as an immutable binding.
+A range saves its upper bound and a raw view loop snapshots both words.
+All forms share the increment, continue and break paths.
+
 ## Checked bootstrap layout
 
 | Value | Local slots | Stored payload in bytes |

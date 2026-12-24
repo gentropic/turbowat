@@ -11,6 +11,7 @@ INIT=compiler/frontend/initializers.tw
 CALL=compiler/frontend/calls.tw
 EXPR=compiler/frontend/expressions.tw
 VALUE=compiler/frontend/values.tw
+SLICE=compiler/frontend/slices.tw
 STMT=compiler/frontend/statements.tw
 FRONT=compiler/frontend/module.tw
 MODULE=compiler/make/unit.tw

@@ -121,7 +121,7 @@ def rebuild(root, extended=False, separate=False):
     original = [f.read_bytes() for f in inputs]
     for i in (1,2):
         work = root/str(i)
-        peaks = generation(seed, work, bounds, slot, sources, reference, separate)
+        peaks = generation(seed, work, bounds, slot, sources, reference, separate or extended)
         if separate:
             assert peaks['combined'][0] > 354*1024, 'Stress kit must outgrow one work disk'
         if i==1:
@@ -135,7 +135,7 @@ def rebuild(root, extended=False, separate=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     kits = parser.add_mutually_exclusive_group()
-    kits.add_argument('--extended', action='store_true', help='five extra compiler units')
+    kits.add_argument('--extended', action='store_true', help='five extra compiler units and a separate plan disk')
     kits.add_argument('--work', action='store_true', help='ten extra units and a separate plan disk')
     args = parser.parse_args()
     with TemporaryDirectory() as folder:

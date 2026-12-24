@@ -118,6 +118,43 @@ def execute(tools,tmp_path,src,cases,*,bounds_trap=False):
     return dos
 
 
+def test_byte_string_fields(tools,tmp_path):
+    execute(tools,tmp_path,(ROOT/'examples/fields.tw').read_bytes(),
+            [(0,12),(1,42),(2,105),(3,MASK)])
+
+
+def test_slice_iteration(tools,tmp_path):
+    src = b'''frames auto
+        struct Pair { code:u8, value:i32 }
+        export fn run(n:i32)->i32 {
+            let a:[3]Pair=[]
+            let s:[]Pair=a[1:n]
+            a[1]=Pair{code:2,value:39}
+            let x=0
+            for i,p in s { x=x+i+p.code+p.value }
+            return x
+        }'''
+    execute(tools,tmp_path,src,[(0,TRAP),(1,0),(2,41),(3,42),(4,TRAP)])
+
+
+def test_slice_bounds(tools,tmp_path):
+    src = b'''export fn run(n:i32)->i32 {
+        let a="AZ!" let s:[]u8=a[:2] return s[n]
+    }'''
+    execute(tools,tmp_path,src,[(0,65),(1,90),(2,TRAP),(MASK,TRAP)])
+
+
+def test_view_iteration(tools,tmp_path):
+    src = b'''export fn run(n:i32)->i32 {
+        store8(65535,41)
+        view v=[65535,2]
+        let x=0
+        for i,b in v { v=[0,0] x=x+i+b }
+        return x
+    }'''
+    execute(tools,tmp_path,src,[(0,42)])
+
+
 def test_index_rollback_and_collisions(tools,tmp_path):
     # Ab and BA collide under hash*33. Reuse their slots in reverse order.
     src = b"""frames auto

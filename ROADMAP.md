@@ -73,8 +73,10 @@ claims through reproducible tests.
    Extend precise token spans to remaining parser failures and show
    parameter names for argument errors. Track resource demand and capacity.
    Explore array literal inference and richer index expressions.
-2. **Everyday programs.** Start with byte strings, typed slices and
-   iteration in libwat and TWBox. Follow with text, namespaces and
+2. **Everyday programs.** [Local byte strings and typed slices](examples/fields.tw),
+   range and indexed iteration and a [streaming word counter](examples/words.tw)
+   work today. Next define borrowed slice parameters and integrate these
+   operations into libwat and TWBox. Follow with text, namespaces and
    visibility, enums, tagged unions, matching, optional and error
    results, propagation and scoped cleanup. Exercise a real file utility.
 3. **Memory safety.** Design reference lifetimes with slices before
