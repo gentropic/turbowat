@@ -36,6 +36,12 @@ function main([command,file,...args]) {
         } else write('TWE.BIN',stream);
         return;
     }
+    if (command==='build' && file==='windows' && args.length===3 && args[1]==='-o') {
+        const spec = compileUnit('MAIN',fs.readFileSync(args[0]),modules);
+        const graph = require('./compiler/interface').checkUnits({MAIN:spec});
+        const image = require('./tools/area64')(graph,{MAIN:spec},backend('x86_64',modules),'pe',modules);
+        return fs.writeFileSync(args[2],image,{mode:0o755});
+    }
     if (command==='filter' && ['dos','linux'].includes(file) && args.length===3 && args[1]==='-o') {
         const layout = {};
         const wasm = compile(fs.readFileSync(args[0]),modules,64,layout);
@@ -73,7 +79,7 @@ function main([command,file,...args]) {
         console.log(new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run(n));
         return;
     }
-    throw Error('Usage: node tw.js build [dir] | dos [dir] | host (linux|windows) -o twc | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-O0|-Os|-Oz|-O2]');
+    throw Error('Usage: node tw.js build [dir] | build windows source -o program.exe | dos [dir] | host (linux|windows) -o twc | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-O0|-Os|-Oz|-O2]');
 }
 
 try { main(process.argv.slice(2)); }

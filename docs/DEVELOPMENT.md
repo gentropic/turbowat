@@ -272,6 +272,41 @@ system disks and machine settings are separate. See the [86Box notes](runbooks/8
 The active host and guarded tests establish compiler and binary parity.
 A full small-machine recovery claim still requires the boot and disk tests.
 
+## Windows x64 applications
+
+With Node.js 24 and the checkout, build a single unit that exports
+a direct `run(n:i32) -> i32`. The command can cross-build on other
+hosts. It uses neither LLVM nor a Windows SDK.
+
+~~~powershell
+node tw.js build windows examples/methods.tw -o methods.exe
+.\methods.exe 20
+~~~
+
+The console program accepts an optional decimal argument (default 0),
+interprets values from −2147483648 through 4294967295 as i32 bits and
+writes the signed result followed by LF. The example prints 42.
+Exit codes are 0 for success, 64 for invalid arguments, 70 for a guest
+trap, 71 for allocation failure and 74 for output failure.
+
+For multiple typed units, pass the same checked unit plan and emitter
+to `tools/link.js` as for `--elf64`, selecting `--pe64` instead. The
+[PE writer](../compiler/backend/pe64.tw) consumes the combined memory
+size as an eight-byte little-endian integer followed by the trusted
+position-independent [APP64 graph](../compiler/backend/app64.tw).
+It emits read-only import data and executable, read-only text. The
+entry code obtains the Unicode argument vector, allocates zeroed
+read/write memory and calls the root gate. VirtualAlloc commits the
+sum of all declared memory maxima plus eight bytes per unit. A large
+declared maximum can exhaust the Windows commit budget even when
+the program touches very little memory.
+
+The [native tests](../tests/test_compiler64.py) run the two-unit
+area32 example, signed and unsigned argument boundaries, invalid
+arguments, a trap and the methods example. The current writer handles
+this application entry convention. Packaging the compiler itself
+still uses the adapter below.
+
 ## Standalone Windows compiler
 
 Run from the checkout root on Windows x64. Install Node.js 24 and
@@ -293,7 +328,7 @@ A pre-existing temporary file blocks publication and is left alone.
 
 Run `python -m pytest tests/test_compiler64.py` to compare the
 [Windows adapter](design/HOSTS.md#windows-x64-compiler) with the
-reference corpus. Windows currently supports compilation only.
+reference corpus. The standalone `twc.exe` currently supports compilation to Wasm only.
 The Linux commands for linking bundles and running TWMAKE below
 remain Linux-specific.
 

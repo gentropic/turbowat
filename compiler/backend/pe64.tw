@@ -1,0 +1,327 @@
+// PE32+ console image for a trusted position-independent APP64 graph.
+// Input is (memory bytes low, high) and raw code with the root gate first.
+// File offsets 0, 512, 1024 map to headers, .rdata and .text respectively.
+memory 2 65536
+
+fn headers(out:i32,entry:i32,n:i32) -> i32 {
+    const size = (n+511)& -512
+    const coff = out+132
+    const opt = coff+20
+    const data = opt+240
+    const text = data+40
+    store32(out,0x5a4d)
+    store32(out+60,128)
+    store32(out+128,0x4550)
+    store32(coff,0x28664) // AMD64, two sections
+    store32(coff+16,0x2200f0) // executable, large addresses
+    store32(opt,0x20b)
+    store32(opt+4,size)
+    store32(opt+8,512)
+    store32(opt+16,8192+entry)
+    store32(opt+20,8192)
+    store32(opt+24,0x40000000)
+    store32(opt+28,1)
+    store32(opt+32,4096)
+    store32(opt+36,512)
+    store32(opt+40,6)
+    store32(opt+48,6)
+    store32(opt+56,8192+((n+4095)& -4096))
+    store32(opt+60,512)
+    store32(opt+68,0x01600003) // console, high entropy, ASLR, NX
+    store32(opt+72,8388608)
+    store32(opt+80,4096)
+    store32(opt+88,1048576)
+    store32(opt+96,4096)
+    store32(opt+108,16)
+    store32(opt+120,4096) // imports
+    store32(opt+124,60)
+    store32(opt+152,4096+448) // empty relocation block, all code is relative
+    store32(opt+156,12)
+    store32(opt+208,4096+64) // IAT
+    store32(opt+212,64)
+    store32(data,0x6164722e)
+    store32(data+4,0x6174)
+    store32(data+8,512)
+    store32(data+12,4096)
+    store32(data+16,512)
+    store32(data+20,512)
+    store32(data+36,0x40000040)
+    store32(text,0x7865742e)
+    store32(text+4,0x74)
+    store32(text+8,n)
+    store32(text+12,8192)
+    store32(text+16,size)
+    store32(text+20,1024)
+    store32(text+36,0x60000020)
+    return 1024+size
+}
+
+fn imports(p:i32) -> i32 {
+    store32(p,4096+128)
+    store32(p+12,4096+192)
+    store32(p+16,4096+64)
+    store32(p+20,4096+176)
+    store32(p+32,4096+208)
+    store32(p+36,4096+112)
+    let i = 0
+    while i<7 {
+        if i!=5 {
+            const name = 4096+224+32*i
+            store32(p+64+8*i,name)
+            store32(p+128+8*i,name)
+        }
+        i = i+1
+    }
+    // KERNEL32.dll
+    store32(p+192,0x4e52454b)
+    store32(p+196,0x32334c45)
+    store32(p+200,0x6c6c642e)
+    // SHELL32.dll
+    store32(p+208,0x4c454853)
+    store32(p+212,0x2e32334c)
+    store32(p+216,0x6c6c64)
+    // GetCommandLineW
+    store32(p+226,0x43746547)
+    store32(p+230,0x616d6d6f)
+    store32(p+234,0x694c646e)
+    store32(p+238,0x57656e)
+    // VirtualAlloc
+    store32(p+258,0x74726956)
+    store32(p+262,0x416c6175)
+    store32(p+266,0x636f6c6c)
+    // GetStdHandle
+    store32(p+290,0x53746547)
+    store32(p+294,0x61486474)
+    store32(p+298,0x656c646e)
+    // WriteFile
+    store32(p+322,0x74697257)
+    store32(p+326,0x6c694665)
+    store32(p+330,0x65)
+    // ExitProcess
+    store32(p+354,0x74697845)
+    store32(p+358,0x636f7250)
+    store32(p+362,0x737365)
+    // CommandLineToArgvW
+    store32(p+418,0x6d6d6f43)
+    store32(p+422,0x4c646e61)
+    store32(p+426,0x54656e69)
+    store32(p+430,0x6772416f)
+    store32(p+434,0x5776)
+    store32(p+448,8192)
+    store32(p+452,12)
+    return 0
+}
+
+// Emit instruction bytes in reading order. Displacements are little endian.
+fn here() -> i32 { return load32(16) }
+fn byte(x:i32) -> i32 {
+    const p = here()
+    if p<load32(20) { store8(p,x) }
+    store32(16,p+1)
+    return 0
+}
+fn op(x:i32) -> i32 {
+    let z = 0
+    if x&0xff000000 { z = byte(x>>24) }
+    if x&0xffff0000 { z = byte(x>>16) }
+    if x&0xffffff00 { z = byte(x>>8) }
+    return byte(x)
+}
+fn imm(x:i32) -> i32 {
+    let z = byte(x)
+    z = byte(x>>8)
+    z = byte(x>>16)
+    return byte(x>>24)
+}
+fn branch(x:i32) -> i32 {
+    let z = op(x)
+    const at = here()
+    z = imm(0)
+    return at
+}
+fn patch(at:i32,dst:i32) -> i32 {
+    if at+4<=load32(20) { store32(at,dst-at-4) }
+    return 0
+}
+fn api(slot:i32) -> i32 {
+    let z = op(0xff15)
+    return imm(load32(4)+1024-4096+64+8*slot-here()-4)
+}
+fn quit(status:i32) -> i32 {
+    let z = byte(0xb9)
+    z = imm(status)
+    return api(4)
+}
+
+fn entry(src:i32,raw:i32) -> i32 {
+    // At entry RSP is 8 mod 16. Reserve home space, fifth argument,
+    // bytes written, argument count and a decimal conversion buffer.
+    let z = op(0x4883ec58)
+    z = api(0) // GetCommandLineW
+    z = op(0x4889c1)
+    z = op(0x488d5424)
+    z = byte(48)
+    z = api(6) // CommandLineToArgvW
+    z = op(0x4885c0)
+    const noArgs = branch(0x0f84)
+    z = op(0x31ff) // default input zero
+    z = op(0x8b4c2430)
+    z = op(0xffc9)
+    const empty = branch(0x0f84)
+    z = op(0xffc9)
+    const count = branch(0x0f85)
+    z = op(0x488b7008)
+    z = op(0x66833e2d)
+    z = op(0x7506)
+    z = op(0x4883c602)
+    z = op(0xffc1) // negative
+    const digit = here()
+    z = op(0x0fb706)
+    z = op(0x83e830)
+    z = op(0x83f809)
+    const bad = branch(0x0f87)
+    z = op(0x486bff0a)
+    z = op(0x4801c7)
+    z = op(0x4889fa)
+    z = op(0x48c1ea20)
+    const overflow = branch(0x0f85)
+    z = op(0x4883c602)
+    z = op(0x66833e)
+    z = byte(0)
+    z = patch(branch(0x0f85),digit)
+    z = op(0x85c9)
+    const positive = branch(0x0f84)
+    z = op(0x81ff)
+    z = imm(0x80000000)
+    const underflow = branch(0x0f87)
+    z = op(0xf7df)
+    z = patch(positive,here())
+    z = patch(empty,here())
+
+    // VirtualAlloc supplies zeroed, non-executable unit workspaces.
+    z = op(0x31c9)
+    z = op(0x48ba)
+    z = imm(load32(src))
+    z = imm(load32(src+4))
+    z = op(0x41b8)
+    z = imm(0x3000)
+    z = op(0x41b9)
+    z = imm(4)
+    z = api(1)
+    z = op(0x4885c0)
+    const memoryError = branch(0x0f84)
+    z = op(0x4889c6) // RSI workspace, EDI argument
+    z = patch(branch(0xe8),raw)
+    z = op(0x4889c2)
+    z = op(0x48c1ea20)
+    const trapped = branch(0x0f85)
+
+    // Write a signed decimal and LF, including INT_MIN.
+    z = op(0x488d7424)
+    z = byte(72)
+    z = op(0xc6060a)
+    z = op(0x89c7)
+    z = op(0x85c0)
+    z = op(0x7902)
+    z = op(0xf7d8)
+    z = byte(0xb9)
+    z = imm(10)
+    const decimal = here()
+    z = op(0x31d2f7f1)
+    z = op(0x80c230)
+    z = op(0x48ffce)
+    z = op(0x8816)
+    z = op(0x85c0)
+    z = patch(branch(0x0f85),decimal)
+    z = op(0x85ff)
+    z = op(0x7906)
+    z = op(0x48ffce)
+    z = op(0xc6062d)
+    z = byte(0xb9)
+    z = imm(-11)
+    z = api(2) // GetStdHandle
+    z = op(0x4889c3)
+    z = op(0x488d7c24)
+    z = byte(73)
+    z = op(0x4829f7)
+    const send = here()
+    z = op(0x4889d9)
+    z = op(0x4889f2)
+    z = op(0x4189f8)
+    z = op(0x4c8d4c24)
+    z = byte(40)
+    z = op(0x31c0)
+    z = op(0x48894424)
+    z = byte(32)
+    z = api(3) // WriteFile
+    z = op(0x85c0)
+    const io = branch(0x0f84)
+    z = op(0x8b442428)
+    z = op(0x85c0)
+    const closed = branch(0x0f84)
+    z = op(0x4801c6)
+    z = op(0x4829c7)
+    z = patch(branch(0x0f85),send)
+    z = quit(0)
+    z = patch(io,here())
+    z = patch(closed,here())
+    z = quit(74)
+    z = patch(memoryError,here())
+    z = patch(noArgs,here())
+    z = quit(71)
+    z = patch(trapped,here())
+    z = quit(70)
+    z = patch(count,here())
+    z = patch(bad,here())
+    z = patch(overflow,here())
+    z = patch(underflow,here())
+    return quit(64)
+}
+
+fn package(src:i32,out:i32,code:i32,cap:i32) -> i32 {
+    const raw = out+1024
+    let result = -15
+    store32(16,raw+code)
+    store32(20,out+cap)
+    let z = entry(src,raw)
+    const size = here()-raw
+    if ((size+511)& -512)<=cap-1024 {
+        let i = 0
+        while i<1024 {
+            store32(out+i,0)
+            i = i+4
+        }
+        i = 0
+        while i<code {
+            store8(raw+i,load8(src+8+i))
+            i = i+1
+        }
+        z = imports(out+512)
+        result = headers(out,code,size)
+        i = size
+        while i<result-1024 {
+            store8(raw+i,0)
+            i = i+1
+        }
+    }
+    return result
+}
+
+export fn run(n:i32) -> i32 {
+    const src = load32(0)
+    const out = load32(4)
+    const cap = load32(8)
+    const room = memsize()*65536
+    let result = -1
+    if (src>=64) & (src<=room) & (n>8) & (n<=room-src) &
+       (out>=64) & (out<=room) & (cap>=0) & (cap<=room-out) &
+       ((out+cap<=src) | (src+n<=out)) {
+        if load32(src) | load32(src+4) {
+            result = -15
+            if (cap>=1024) & (n-8<=cap-1024) {
+                result = package(src,out,n-8,cap)
+            }
+        }
+    }
+    return result
+}

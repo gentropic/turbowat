@@ -387,6 +387,15 @@ def check_twmake(folder,cases,exe,wd):
     print('Native TWMAKE parity, typed calls, growth, traps and failed builds verified')
 
 
+def check_app(app):
+    for args, value in [([],2),(['40'],42),(['-4'],-2),(['2147483646'],-2147483648),
+                        (['4294967295'],1),(['-2147483648'],-2147483646)]:
+        assert subprocess.check_output([app,*args],env={}) == f'{value}\n'.encode()
+    for args in [[''],['-'],['2x'],['1','2'],['4294967296'],['-2147483649']]:
+        p = subprocess.run([app,*args],capture_output=True)
+        assert p.returncode == 64 and not p.stdout
+
+
 def verify(folder):
     import resource
 
@@ -405,12 +414,7 @@ def verify(folder):
         app = wd/'app'
         app.write_bytes((folder/'app').read_bytes())
         app.chmod(0o700)
-        for args, value in [([],2),(['40'],42),(['-4'],-2),(['2147483646'],-2147483648),
-                            (['4294967295'],1),(['-2147483648'],-2147483646)]:
-            assert subprocess.check_output([app,*args],env={}) == f'{value}\n'.encode()
-        for args in [[''],['-'],['2x'],['1','2'],['4294967296'],['-2147483649']]:
-            p = subprocess.run([app,*args],capture_output=True)
-            assert p.returncode == 64 and not p.stdout
+        check_app(app)
         with open('/dev/full','wb') as full:
             assert subprocess.run([app],stdout=full).returncode == 74
         trap = wd/'trap'
@@ -491,6 +495,32 @@ def relink(folder, windows=False):
     """, folder, 'windows' if windows else 'linux'], cwd=ROOT, check=True)
 
 
+def check_pe(folder):
+    # No installed assembler, linker, compiler frontend or runtime required.
+    node = shutil.which('node')
+    env = dict(os.environ, PATH='')
+    app = folder/'soma ação.exe'
+    trap = folder/'trap.exe'
+    for exe, plan in [(app, b'PARTS\nMAIN\n'), (trap, b'TRAP\n')]:
+        image = subprocess.check_output([node, ROOT/'tools/link.js', 'emit.wasm', '--pe64'],
+                                        cwd=folder, input=plan, env=env)
+        pe, = struct.unpack_from('<I', image, 60)
+        sections = pe + 24 + struct.unpack_from('<H', image, pe+20)[0]
+        assert struct.unpack_from('<H', image, pe+6)[0] == 2
+        flags = [struct.unpack_from('<I', image, sections+40*i+36)[0] for i in range(2)]
+        assert flags == [0x40000040, 0x60000020]
+        exe.write_bytes(image)
+    if sys.platform == 'win32' and platform.machine().lower() in ('amd64', 'x86_64'):
+        check_app(app)
+        assert subprocess.check_output([trap, '1'], env=env) == b'42\n'
+        fault = subprocess.run([trap, '2'], capture_output=True, env=env)
+        assert fault.returncode == 70 and not fault.stdout
+        methods = folder/'methods.exe'
+        subprocess.run([node, 'tw.js', 'build', 'windows', 'examples/methods.tw', '-o', methods],
+                       cwd=ROOT, env=env, check=True)
+        assert subprocess.check_output([methods, '20'], env=env) == b'42\n'
+
+
 def verify_windows(folder):
     """Use the Linux corpus, including its expected failures, with an empty PATH."""
     exe = folder/'twc.exe'
@@ -505,7 +535,7 @@ def verify_windows(folder):
     def run(*args):
         return subprocess.run([exe, *args], cwd=folder, env=env, capture_output=True, timeout=20)
 
-    src, out = folder/'fonte ação.tw', folder/'saída final.wasm'
+    src, out = folder/'fonte aÃ§Ã£o.tw', folder/'saÃ­da final.wasm'
     previous = b'previous'
     for i, case in enumerate(cases):
         src.write_bytes((folder/f'{i}.tw').read_bytes())
@@ -558,6 +588,7 @@ else:
     @pytest.mark.backend
     def test_compiler64(tmp_path):
         prepare(tmp_path)
+        check_pe(tmp_path)
         if sys.platform == 'linux' and platform.machine() == 'x86_64':
             verify(tmp_path)
             relink(tmp_path)

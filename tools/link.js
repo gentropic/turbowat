@@ -7,7 +7,9 @@ const plan = fs.readFileSync(0), width = Number(process.argv[3]);
 // Keep the bootstrap's raw streaming path. Typed builds validate the
 // whole graph before emission and feed the linker exactly those bytes.
 const elf = process.argv.includes('--elf64');
-const x64 = elf || process.argv.includes('--x86-64');
+const pe = process.argv.includes('--pe64');
+if (pe && elf) throw Error('Choose one executable format');
+const x64 = elf || pe || process.argv.includes('--x86-64');
 // The DOS kit always links freshly built raw units. Collect the near
 // emitter's numeric events directly instead of reparsing diagnostics.
 const kit = process.argv.includes('--dos-kit');
@@ -43,9 +45,9 @@ function checkedInputs() {
     }
     const checked = require('../compiler/interface').checkUnits(new Map(entries.map(([name])=>[name,specs[name]])));
     if (x64) {
-        if (elf && process.argv.includes('--gnu-reference')) throw Error('GNU reference supports raw code only');
+        if ((elf || pe) && process.argv.includes('--gnu-reference')) throw Error('GNU reference supports raw code only');
         const link = process.argv.includes('--gnu-reference') ? require('../tests/area64-gnu') : require('./area64');
-        return link(checked,specs,fs.readFileSync(process.argv[2]),elf);
+        return link(checked,specs,fs.readFileSync(process.argv[2]),pe ? 'pe' : elf ? 'elf' : 'raw');
     }
     if (Array.from(checked.values()).some(unit=>unit.frameBytes)) {
         for (const name of paths) {

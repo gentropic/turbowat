@@ -15,6 +15,18 @@ without Node or installed TurboWAT tools. See the [recovery runbook](docs/runboo
 
 ## Try it offline
 
+To build a Windows x64 console application with Node.js 24, run the
+following from the checkout root. TurboWAT writes the PE32+ image.
+The example prints `42` and runs independently of the checkout.
+
+~~~powershell
+node tw.js build windows examples/methods.tw -o methods.exe
+.\methods.exe 20
+~~~
+
+See [Windows applications](docs/DEVELOPMENT.md#windows-x64-applications)
+for the entry signature and memory requirements.
+
 On Windows x64, build a [standalone compiler](docs/DEVELOPMENT.md#standalone-windows-compiler)
 with Node.js 24, LLVM, the MSVC build tools and Windows SDK. Only the first
 command below needs the build tools.

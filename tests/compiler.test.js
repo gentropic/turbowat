@@ -28,7 +28,7 @@ for (const [id,file] of Object.entries(units)) {
         assert.deepEqual(compile(read('frontend/'+file+'.tw'),modules,1),modules[id]);
     });
 }
-for (const name of ['i8086','dos','x86_64','near','link64','driver64','app86','loader86','disk86','app64'])
+for (const name of ['i8086','dos','x86_64','near','link64','driver64','app86','loader86','disk86','app64','pe64'])
     test('rebuild '+name,()=>checkpoint(name+'.wasm',backend(name,modules)));
 
 test('DOS kit reproduces checkpoints with only the Node host',()=>{
@@ -155,6 +155,25 @@ test('application linker checks record extents and carries 4 GiB reservations',(
         bad.writeUInt32LE(v,p);
         assert.throws(()=>filter(tool,bad),{status:1});
     }
+});
+
+test('PE32+ writer rejects empty graphs and retries short buffers deterministically',()=>{
+    const tool = backend('pe64',modules);
+    for (const size of [0,8,9]) assert.throws(()=>filter(tool,Buffer.alloc(size)),{status:1});
+    const graph = Buffer.alloc(9);
+    graph.writeBigUInt64LE(0x100000008n);
+    graph[8] = 0xc3;
+    const image = filter(tool,graph,undefined,1024);
+    assert.deepEqual(image,filter(tool,graph));
+    assert.equal(image.readUInt16LE(0),0x5a4d);
+    const pe = image.readUInt32LE(60);
+    assert.equal(image.readUInt32LE(pe),0x4550);
+    assert.equal(image.readUInt16LE(pe+4),0x8664);
+    assert.equal(image.readUInt16LE(pe+24),0x20b);
+    assert.equal(image.readUInt32LE(pe+40),8193);
+    assert.equal(image.length%512,0);
+    assert.equal(image[1024],0xc3);
+    assert.ok(image.includes(graph.subarray(0,8)));
 });
 
 test('input chunk boundaries preserve code',()=>{

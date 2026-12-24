@@ -61,7 +61,9 @@ while removing them and Python from required builds.
 - [x] [Rebuild the Linux compiler](tools/rebuild-linux.sh) twice with only an installed compiler and a POSIX shell.
 - [x] Generate the [Linux syscall driver](compiler/backend/driver64.tw) from maintained source without copying installed code or invoking GNU tools.
 - [x] Run the [Windows x64 compiler adapter](docs/design/HOSTS.md#windows-x64-compiler) and compare its Wasm and diagnostics with Linux.
-- [ ] Emit PE32+ and the Windows driver in TurboWAT, link the trusted bundle natively and reproduce twc.exe twice without Node or LLVM.
+- [x] Emit [Windows x64 PE32+ applications](docs/DEVELOPMENT.md#windows-x64-applications) in TurboWAT and exercise the checked multi-unit graph.
+- [ ] Extend PE packaging to the compiler driver and replace the external Windows adapter. Link the trusted bundle natively and reproduce twc.exe twice without Node or LLVM.
+- [ ] Ship a native `tw.exe` driver for `tw compile` (Wasm), `tw build` (standalone program) and `tw run` (compile and execute). Start with single-source programs as soon as the native Windows build path works without Node. Keep `twc.exe` usable independently for recovery.
 - [ ] Port TWMAKE job and file services to Windows and compare clean and incremental builds.
 - [x] Emit [x86-64 application gates and standalone Linux ELF images](compiler/backend/app64.tw) and compare with GNU gates and Wasm.
 - [x] Emit [8086 graph gates](compiler/backend/app86.tw) and relocate near calls in TurboWAT. Compare the full images to GNU output and the results and memory to Wasm.

@@ -2,7 +2,7 @@
 // application names or source text enter the native linker.
 const {filter,backend,build} = require('../compiler');
 
-module.exports = function area64(graph,specs,emitter,elf=false) {
+module.exports = function area64(graph,specs,emitter,format='raw',modules=build()) {
     const units = [...graph.values()], root = units.at(-1);
     const run = root.exports.get('run');
     if (run?.form!=='direct32' || run.arity!==1)
@@ -18,7 +18,7 @@ module.exports = function area64(graph,specs,emitter,elf=false) {
     const plan = Buffer.alloc(12+40*units.length);
     plan.writeUInt32LE(units.length);
     plan.writeUInt32LE(objects.at(-1).offsets[run.index],4);
-    plan.writeUInt32LE(Number(elf),8);
+    plan.writeUInt32LE(Number(format==='elf'),8);
     const chunks = [plan];
     for (const [name,u] of graph) {
         const i = indices.get(name), obj = objects[i];
@@ -39,7 +39,12 @@ module.exports = function area64(graph,specs,emitter,elf=false) {
         }
         chunks.push(edges,obj.code);
     }
-    const image = filter(backend('app64',build()),Buffer.concat(chunks));
+    const image = filter(backend('app64',modules),Buffer.concat(chunks));
+    if (format==='pe') {
+        const memory = Buffer.alloc(8);
+        memory.writeBigUInt64LE(BigInt(bytes));
+        return filter(backend('pe64',modules),Buffer.concat([memory,image]));
+    }
     console.error('memory bytes',bytes);
     return image;
 };
