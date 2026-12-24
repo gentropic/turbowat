@@ -15,6 +15,7 @@ import "STREAM" "ok" fn ok() -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
 import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
+import "LEX" "borrowed" fn borrowed(t:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
@@ -167,8 +168,18 @@ export fn materialize(args:i32) -> i32 {
                 z = save(dst,16,0)
                 z = save(src,0,0)
                 z = bindType(dst,t)
-                z = allocateArray(dst,t)
-                z = storeLeaves(dst,arrayBase(dst),src,layoutBytes(t))
+                if borrowed(t) {
+                    z = save(dst,16,1)
+                    z = save(dst+1,0,0)
+                    z = save(dst+2,0,0)
+                    z = emitLocal(src)
+                    z = set68(dst)
+                    z = emitLocal(src+1)
+                    z = set68(dst+2)
+                } else {
+                    z = allocateArray(dst,t)
+                    z = storeLeaves(dst,arrayBase(dst),src,layoutBytes(t))
+                }
                 dst = dst+localSlots(t)
             }
         }

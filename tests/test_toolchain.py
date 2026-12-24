@@ -118,6 +118,36 @@ def execute(tools,tmp_path,src,cases,*,bounds_trap=False):
     return dos
 
 
+@pytest.mark.parametrize('mode',[b'frames', b'frames auto', b'frames area32'])
+def test_borrowed_suffix(tools,tmp_path,mode):
+    src = (ROOT/'examples/borrow.tw').read_bytes().replace(b'frames auto',mode)
+    execute(tools,tmp_path,src,[(0,142),(1,42),(2,32),(4,0),(6,0)])
+
+
+@pytest.mark.parametrize('mode',[b'frames', b'frames area32'])
+def test_borrowed_bytes(tools,tmp_path,mode):
+    functions = (ROOT/'src/libwat/bytes.tw').read_bytes()
+    src = mode+b'\n'+functions+b'''
+        export fn run(n:i32)->i32 {
+            let text="name:abc"
+            let prefix:[]u8=text[:text.indexByte(':')]
+            let other="name"
+            return 40+prefix.equalBytes(other)+text.startsWith(prefix)
+        }'''
+    execute(tools,tmp_path,src,[(0,42)])
+
+
+def test_borrowed_boundary(tools,tmp_path):
+    src = b'''frames 16 area32
+        fn first(data:[]u8)->i32{return data[0]}
+        export fn run(n:i32)->i32{
+            let bytes="*xyz"
+            let part:[]u8=bytes[n:]
+            return first(part)
+        }'''
+    execute(tools,tmp_path,src,[(0,42),(4,TRAP),(5,TRAP)])
+
+
 def test_byte_string_fields(tools,tmp_path):
     execute(tools,tmp_path,(ROOT/'examples/fields.tw').read_bytes(),
             [(0,12),(1,42),(2,105),(3,MASK)])

@@ -493,8 +493,7 @@ the ordinary array syntax and checks against the slice length.
 An empty slice can start at the end.
 
 The descriptor and its elements are read-only through the slice, even
-with `let`. Changes through the owner remain visible. Slices stay local.
-They cannot be returned, stored in a record or passed to a function.
+with `let`. Changes through the owner remain visible.
 See [fields.tw](../../examples/fields.tw) for a parser using a subrange.
 
 ### Iteration
@@ -509,9 +508,11 @@ Use `for i in lo..hi` for a signed i32 range. Evaluate both bounds once
 in source order. Visit increasing values below `hi`, skipping the body
 when `lo >= hi`. A range binds one read-only variable.
 
-### Proposed
+### Borrowed parameters
 
 ~~~text
+frames auto
+
 fn sum(samples: []i32) -> i32 {
     let total = 0
     for value in samples {
@@ -521,8 +522,20 @@ fn sum(samples: []i32) -> i32 {
 }
 ~~~
 
-Extend read-only slices to parameters after defining the lifetime
-contract for borrowed inputs and the calling convention.
+With `frames`, `frames auto` or `frames area32`, a private function
+can take a named array or slice as a read-only `[]T` parameter.
+The element type must match exactly. Both `sum(samples)` and
+`samples.sum()` borrow the same storage. Bind a string or subrange
+to a local name first.
+
+The caller keeps the storage alive until the call returns. The callee
+can read the elements, copy values, take subslices and pass them to
+another private call, including a recursive one. Multiple read-only
+arguments may overlap. A slice cannot be rebound, returned, embedded
+in another type, given a parameter default or carried across an import
+or export. See [borrow.tw](../../examples/borrow.tw) for recursion.
+
+### Proposed
 
 For an allocation of N bytes, offset B, positive element width W and
 count C, check B ≤ N and C ≤ floor((N − B) / W) using unsigned sizes.

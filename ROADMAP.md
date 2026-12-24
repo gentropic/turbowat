@@ -75,12 +75,14 @@ claims through reproducible tests.
    Explore array literal inference and richer index expressions.
 2. **Everyday programs.** [Local byte strings and typed slices](examples/fields.tw),
    range and indexed iteration and a [streaming word counter](examples/words.tw)
-   work today. Next define borrowed slice parameters and integrate these
-   operations into libwat and TWBox. Follow with text, namespaces and
+   work today. [Borrowed inputs](examples/borrow.tw) support private
+   framed calls and [libwat byte comparisons](src/libwat/bytes.tw).
+   Next use them in TWBox. Follow with text, namespaces and
    visibility, enums, tagged unions, matching, optional and error
    results, propagation and scoped cleanup. Exercise a real file utility.
-3. **Memory safety.** Design reference lifetimes with slices before
-   allowing views to escape. Test arena resets, ownership transfer,
+3. **Memory safety.** Keep read-only slices scoped to their owner.
+   Specify cross-unit contracts and exclusive access before adding
+   imported, returned or mutable borrows. Test arena resets, ownership transfer,
    scoped borrowing and stale generational handles. Isolate unsafe
    operations explicitly. Remove runtime checks only with evidence
    that the checked cases are impossible.

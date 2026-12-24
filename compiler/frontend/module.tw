@@ -18,6 +18,7 @@ import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
 import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
+import "LEX" "borrowed" fn borrowed(t:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
@@ -30,7 +31,7 @@ import "TYPES" "localSlots" fn localSlots(t:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "LEX" "pathType" fn pathType() -> i32
 import "TYPES" "packed" fn packed(t:i32) -> i32
-import "PCKD" "typeName" fn typeName(p:i32,end:i32) -> i32
+import "PCKD" "inputType" fn inputType(p:i32,end:i32,pub:i32) -> i32
 import "PCKD" "resultName" fn resultName(p:i32,end:i32) -> i32
 import "LEX" "useRawMemory" fn useRawMemory() -> i32
 import "PCKD" "declareType" fn declareType(p:i32,end:i32) -> i32
@@ -54,6 +55,7 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
     p = skip(p,end)
     if peek(p,end)==61 {
         valueStart = skip(p+1,end)
+        if borrowed(t) { z = issue(31,p,0,0,0) }
         if t>0 {
             p = initialize(p+1,end,row,t)
         } else {
@@ -74,13 +76,6 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
         z = save(row,72,0)
     }
     return p
-}
-
-fn signatureType(p:i32,end:i32,result:i32) -> i32 {
-    let q = 0
-    if result & (peek(p,end)==40) { q = resultName(p,end) }
-    else { q = typeName(p,end) }
-    return q
 }
 
 fn take(p:i32,end:i32,k:i32) -> i32 {
@@ -209,7 +204,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     while more & ok() {
         p = symbol(p,end,args)
         slot = skip(need(p,end,58),end)
-        p = signatureType(slot,end,0)
+        p = inputType(slot,end,pub)
         t = pathType()
         if t==-1 { ignore = issue(9,slot,6,0,0) }
         if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = fail(30) }
@@ -249,7 +244,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         if peek(p,end)!=62 { ignore = fail(9) }
         else {
             slot = skip(p+1,end)
-            p = signatureType(slot,end,1)
+            p = resultName(slot,end)
             t = pathType()
             if t==-1 { ignore = issue(9,slot,6,0,0) }
             if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = fail(30) }

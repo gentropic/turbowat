@@ -36,7 +36,8 @@ Linux x86-64 bootstrap with C99, see [recovering the kit](#recovering-the-kit).
    declarations, operator reduction and conversions. FOLD evaluates constant arithmetic. NUM handles numeric
    intrinsics, byte literals and constant expressions. PCKD interns
    dimensions, reads declarations and emits narrow accesses. SHAPE
-   resolves paths. INIT checks and emits aggregate constants and defaults.
+   resolves paths and passes borrowed base and count pairs. INIT checks
+   and emits aggregate constants and defaults.
    CALL resolves receiver chains, plans calls and emits them.
    EXPR parses expressions. VALUE handles aggregates and byte views.
    SLICE builds local slices, decodes strings and opens iteration loops.
@@ -198,9 +199,9 @@ node tools/dos-floppies.mjs build/dos-native build build/dos-media
 ```
 
 Keep each generated set together. With the local DOS 2 files the
-standard kit uses two bootable source volumes (231 and 197 of 354
-data clusters, or 232 and 198 with the memory probe). B starts with
-the matching compiler overlay (80 clusters). Its filename tracks
+standard kit uses two bootable source volumes (237 and 197 of 354
+data clusters, or 238 and 198 with the memory probe). B starts with
+the matching compiler overlay (81 clusters). Its filename tracks
 volume order. The launcher stays on A unless moving it to B as
 TWSEED.LDR saves a disk. Boot a write-protected copy of A.img with
 a fresh writable copy of B.img. Run `A:RECOVER` from the root.
@@ -209,10 +210,10 @@ removes these seed files from B before linking. Use a fresh set
 for each generation. The batch passes `A:\TWE.BIN` explicitly
 so TWE can run from A while writing its replacement on B.
 
-The `--timed` layout keeps one uninterrupted boot (354 clusters on A).
+The `--timed` layout keeps one uninterrupted boot (347 clusters on A).
 TWE.BIN stays on A to leave room for the linker on B. The builder stages
-the first sources on B, currently STREAM.TW, LEX.TW, WIDE.TW and TYPES.TW. The
-batch deletes each staged copy after successfully compiling it.
+the first sources on B, currently STREAM.TW, LEX.TW, WIDE.TW, TYPES.TW and FOLD.TW.
+The batch deletes each staged copy after successfully compiling it.
 
 When the kit outgrows A.img, the builder writes A2.img, A3.img and so
 on. Each is bootable and carries its own batch file. Keep B mounted
@@ -240,8 +241,9 @@ node tools/boot-dos.mjs build/dos-native build build/dos-proof
 
 To exercise both volume changes and 32-bit file positions, generate a
 [stress kit](../tests/extended-dos.js). Five small source units move
-MODULE to offset 88,411. With the memory probe and a separate link plan,
-A uses 353 clusters and PLAN starts with 82. Run from the repository root with fresh output paths.
+MODULE to offset 89,730. With the memory probe and a separate link plan,
+A uses 335 clusters, A2 uses 68 and PLAN starts with 82.
+Run from the repository root with fresh output paths.
 
 ```sh
 node tests/extended-dos.js build/extended-kit

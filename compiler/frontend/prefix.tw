@@ -1,3 +1,7 @@
+import "LEX" "chunk" fn chunk(x:i32) -> i32
+import "TYPES" "decimal" fn decimal(n:i32) -> i32
+import "TYPES" "spelling" fn spelling(row:i32) -> i32
+import "TYPES" "typeText" fn typeText(t:i32) -> i32
 // The Wasm prefix itself is emitted once all bodies are complete.
 import "STREAM" "write" fn write(p:i32,b:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
@@ -169,103 +173,35 @@ export fn finish(out:i32) -> i32 {
     return z
 }
 
-// Failure retires the prefix and name tables. Render into that space.
-// The frozen bridge has no strings or division. Pack ASCII little endian.
-fn add(x:i32) -> i32 {
-    let p = load32(1252)
-    while (x!=0) & (p<768) {
-        store8(p,x)
-        x = x>>8
-        p = p+1
-    }
-    store32(1252,p)
-    return 0
-}
-
-fn decimal(n:i32) -> i32 {
-    let z = 0
-    let place = -1
-    let digit = 0
-    if n<0 { z = add(45) } else { n = -n }
-    while (place>=-100000000) & (n<=place*10) { place = place*10 }
-    while place<0 {
-        digit = 48
-        while n<=place { digit = digit+1 n = n-place }
-        z = add(digit)
-        digit = -1
-        while digit*10>place { digit = digit*10 }
-        if place==-1 { digit = 0 }
-        place = digit
-    }
-    return z
-}
-
-fn spelling(row:i32) -> i32 {
-    let p = get(row,56)-load32(0)
-    let n = get(row,60)
-    let z = 0
-    while (n>0) & (load32(1252)<768) {
-        z = add(write(0,p))
-        p = p+1
-        n = n-1
-    }
-    return z
-}
-
-fn typeText(t:i32) -> i32 {
-    let z = 0
-    while (t>2147483647-load32(936)) & (load32(1252)<768) {
-        z = add(91)
-        if get(2*(2147483647-t)+1,96) { z = decimal(get(2*(2147483647-t)+1,96)) }
-        z = add(93)
-        t = get(2*(2147483647-t),96)
-    }
-    if load32(1252)<768 {
-        if t>=3 { z = spelling(t) }
-        if t>=1 { if t<=2 { z = add(0x77656976) } } // view
-        if t==0 { z = add(0x323369) } // i32
-        if t==-1 { z = add(0x72707865) z = add(0x69737365) z = add(0x6e6f) } // expression
-        if t==-2 { z = add(0x323375) } // u32
-        if t==-3 { z = add(0x3875) } // u8
-        if t==-4 { z = add(0x363175) } // u16
-        if t==-5 { z = add(0x3869) } // i8
-        if t==-6 { z = add(0x363169) } // i16
-        if t==-7 { z = add(0x6c6f6f62) } // bool
-        if t==-8 { z = add(0x343669) } // i64
-        if t==-9 { z = add(0x343675) } // u64
-
-    }
-    return z
-}
-
 fn reason(code:i32) -> i32 {
     let z = 0
-    if code==1 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x7265706f) z = add(0x726f7461) } // invalid operator
-    if code==2 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x72707865) z = add(0x69737365) z = add(0x6e6f) } // invalid expression
-    if code==3 { z = add(0x6e6b6e75) z = add(0x206e776f) z = add(0x656d616e) } // unknown name
-    if code==4 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x626d756e) z = add(0x6f207265) z = add(0x6f632072) z = add(0x6174736e) z = add(0x746e) } // invalid number or constant
-    if code==6 { z = add(0x7074756f) z = add(0x66207475) z = add(0x6c6c75) } // output full
-    if code==7 { z = add(0x756f7267) z = add(0x6f632070) z = add(0x7261706d) z = add(0x6e6f7369) z = add(0x73) } // group comparisons
-    if code==8 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x6b726f77) z = add(0x63617073) z = add(0x65) } // invalid workspace
-    if code==9 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x746e7973) z = add(0x7861) } // invalid syntax
-    if code==10 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x6420726f) z = add(0x696c7075) z = add(0x65746163) z = add(0x6d616e20) z = add(0x65) } // invalid or duplicate name
-    if code==11 { z = add(0x6f79616c) z = add(0x6f207475) z = add(0x66726576) z = add(0x776f6c) } // layout overflow
-    if code==12 { z = add(0x756d6d69) z = add(0x6c626174) z = add(0x69622065) z = add(0x6e69646e) z = add(0x67) } // immutable binding
-    if code==13 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x746e6f63) z = add(0x206c6f72) z = add(0x776f6c66) } // invalid control flow
-    if code==15 { z = add(0x78656e75) z = add(0x74636570) z = add(0x69206465) z = add(0x7475706e) } // unexpected input
-    if code==17 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x75677261) z = add(0x746e656d) z = add(0x726f2073) z = add(0x66656420) z = add(0x746c7561) z = add(0x73) } // invalid arguments or defaults
-    if code==18 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x6f707865) z = add(0x737472) } // invalid exports
-    if code==19 { z = add(0x726f6873) z = add(0x65722074) z = add(0x6461) } // short read
-    if code==20 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x69666572) z = add(0x6c6c) } // invalid refill
-    if code==22 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x6f706d69) z = add(0x7472) } // invalid import
-    if code==23 { z = add(0x6c707564) z = add(0x74616369) z = add(0x6d692065) z = add(0x74726f70) } // duplicate import
-    if code==24 { z = add(0x65707974) z = add(0x73696d20) z = add(0x6374616d) z = add(0x68) } // type mismatch
-    if code==25 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x61727261) z = add(0x6f622079) z = add(0x646e75) } // invalid array bound
-    if code==26 { z = add(0x6d617266) z = add(0x72207365) z = add(0x69757165) z = add(0x646572) } // frames required
-    if code==27 { z = add(0x6d617266) z = add(0x766f2065) z = add(0x6c667265) z = add(0x776f) } // frame overflow
-    if code==28 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x6c6c6163) z = add(0x20676e69) z = add(0x766e6f63) z = add(0x69746e65) z = add(0x6e6f) } // invalid calling convention
-    if code==29 { z = add(0x61766e69) z = add(0x2064696c) z = add(0x6f6d656d) z = add(0x6f207972) z = add(0x72662072) z = add(0x656d61) } // invalid memory or frame
-    if code==30 { z = add(0x75736e75) z = add(0x726f7070) z = add(0x20646574) z = add(0x20494241) z = add(0x65707974) } // unsupported ABI type
+    if code==1 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x7265706f) z = chunk(0x726f7461) } // invalid operator
+    if code==2 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x72707865) z = chunk(0x69737365) z = chunk(0x6e6f) } // invalid expression
+    if code==3 { z = chunk(0x6e6b6e75) z = chunk(0x206e776f) z = chunk(0x656d616e) } // unknown name
+    if code==4 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x626d756e) z = chunk(0x6f207265) z = chunk(0x6f632072) z = chunk(0x6174736e) z = chunk(0x746e) } // invalid number or constant
+    if code==6 { z = chunk(0x7074756f) z = chunk(0x66207475) z = chunk(0x6c6c75) } // output full
+    if code==7 { z = chunk(0x756f7267) z = chunk(0x6f632070) z = chunk(0x7261706d) z = chunk(0x6e6f7369) z = chunk(0x73) } // group comparisons
+    if code==8 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x6b726f77) z = chunk(0x63617073) z = chunk(0x65) } // invalid workspace
+    if code==9 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x746e7973) z = chunk(0x7861) } // invalid syntax
+    if code==10 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x6420726f) z = chunk(0x696c7075) z = chunk(0x65746163) z = chunk(0x6d616e20) z = chunk(0x65) } // invalid or duplicate name
+    if code==11 { z = chunk(0x6f79616c) z = chunk(0x6f207475) z = chunk(0x66726576) z = chunk(0x776f6c) } // layout overflow
+    if code==12 { z = chunk(0x756d6d69) z = chunk(0x6c626174) z = chunk(0x69622065) z = chunk(0x6e69646e) z = chunk(0x67) } // immutable binding
+    if code==13 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x746e6f63) z = chunk(0x206c6f72) z = chunk(0x776f6c66) } // invalid control flow
+    if code==15 { z = chunk(0x78656e75) z = chunk(0x74636570) z = chunk(0x69206465) z = chunk(0x7475706e) } // unexpected input
+    if code==17 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x75677261) z = chunk(0x746e656d) z = chunk(0x726f2073) z = chunk(0x66656420) z = chunk(0x746c7561) z = chunk(0x73) } // invalid arguments or defaults
+    if code==18 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x6f707865) z = chunk(0x737472) } // invalid exports
+    if code==19 { z = chunk(0x726f6873) z = chunk(0x65722074) z = chunk(0x6461) } // short read
+    if code==20 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x69666572) z = chunk(0x6c6c) } // invalid refill
+    if code==22 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x6f706d69) z = chunk(0x7472) } // invalid import
+    if code==23 { z = chunk(0x6c707564) z = chunk(0x74616369) z = chunk(0x6d692065) z = chunk(0x74726f70) } // duplicate import
+    if code==24 { z = chunk(0x65707974) z = chunk(0x73696d20) z = chunk(0x6374616d) z = chunk(0x68) } // type mismatch
+    if code==25 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x61727261) z = chunk(0x6f622079) z = chunk(0x646e75) } // invalid array bound
+    if code==26 { z = chunk(0x6d617266) z = chunk(0x72207365) z = chunk(0x69757165) z = chunk(0x646572) } // frames required
+    if code==27 { z = chunk(0x6d617266) z = chunk(0x766f2065) z = chunk(0x6c667265) z = chunk(0x776f) } // frame overflow
+    if code==28 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x6c6c6163) z = chunk(0x20676e69) z = chunk(0x766e6f63) z = chunk(0x69746e65) z = chunk(0x6e6f) } // invalid calling convention
+    if code==29 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x6f6d656d) z = chunk(0x6f207972) z = chunk(0x72662072) z = chunk(0x656d61) } // invalid memory or frame
+    if code==30 { z = chunk(0x75736e75) z = chunk(0x726f7070) z = chunk(0x20646574) z = chunk(0x20494241) z = chunk(0x65707974) } // unsupported ABI type
+    if code==31 { z = chunk(0x63696c73) z = chunk(0x61632065) z = chunk(0x746f6e6e) z = chunk(0x63736520) z = chunk(0x20657061) z = chunk(0x6820726f) z = chunk(0x20657661) z = chunk(0x65642061) z = chunk(0x6c756166) z = chunk(0x74) } // slice cannot escape or have a default
 
     return z
 }
@@ -292,48 +228,48 @@ export fn diagnose(code:i32,offset:i32) -> i32 {
             prev = c
             i = i+1
         }
-        z = add(0x2820) // (
+        z = chunk(0x2820) // (
         z = decimal(line)
-        z = add(58)
+        z = chunk(58)
         z = decimal(col)
-        z = add(41)
+        z = chunk(41)
     }
-    z = add(0x202d20) // -
+    z = chunk(0x202d20) // -
     if kind==0 { z = reason(code) }
     if kind==1 {
-        z = add(0x65707865) z = add(0x64657463) z = add(0x2720) // expected '
-        z = add(want)
-        z = add(39)
+        z = chunk(0x65707865) z = chunk(0x64657463) z = chunk(0x2720) // expected '
+        z = chunk(want)
+        z = chunk(39)
     }
     if kind==2 {
-        z = add(0x65707865) z = add(0x64657463) z = add(0x20) // expected
+        z = chunk(0x65707865) z = chunk(0x64657463) z = chunk(0x20) // expected
         z = typeText(want)
         if got!=-1 {
-            z = add(0x6f67202c) z = add(0x2074) // , got
+            z = chunk(0x6f67202c) z = chunk(0x2074) // , got
             z = typeText(got)
         }
     }
     if kind==3 {
-        z = add(0x65707865) z = add(0x64657463) z = add(0x65696620) z = add(0x20646c) // expected field
+        z = chunk(0x65707865) z = chunk(0x64657463) z = chunk(0x65696620) z = chunk(0x20646c) // expected field
         z = spelling(want)
     }
     if kind==4 {
         z = decimal(got)
-        z = add(0x74756f20) z = add(0x65646973) z = add(0x20) // outside
+        z = chunk(0x74756f20) z = chunk(0x65646973) z = chunk(0x20) // outside
         z = typeText(want)
-        z = add(0x6e617220) z = add(0x6567) // range
+        z = chunk(0x6e617220) z = chunk(0x6567) // range
     }
     if kind==5 { z = reason(code) }
-    if kind==6 { z = add(0x6e6b6e75) z = add(0x206e776f) z = add(0x65707974) } // unknown type
+    if kind==6 { z = chunk(0x6e6b6e75) z = chunk(0x206e776f) z = chunk(0x65707974) } // unknown type
     if kind==7 {
-        z = add(0x65646e69) z = add(0x2078) // index
+        z = chunk(0x65646e69) z = chunk(0x2078) // index
         z = decimal(got)
-        z = add(0x74756f20) z = add(0x65646973) z = add(0x6e656c20) z = add(0x20687467) // outside length
+        z = chunk(0x74756f20) z = chunk(0x65646973) z = chunk(0x6e656c20) z = chunk(0x20687467) // outside length
         z = decimal(want)
     }
     if kind==8 {
         z = typeText(want)
-        z = add(0x73616820) z = add(0x206f6e20) z = add(0x6c656966) z = add(0x64) // has no field
+        z = chunk(0x73616820) z = chunk(0x206f6e20) z = chunk(0x6c656966) z = chunk(0x64) // has no field
     }
     if (kind==5) | (kind==6) | (kind==8) | (kind==3) | ((kind==2) & (got==-1)) {
         i = offset
@@ -341,10 +277,10 @@ export fn diagnose(code:i32,offset:i32) -> i32 {
             c = write(0,i)
             if ((c>=48) & (c<=57)) | (((c|32)>=97) & ((c|32)<=122)) | (c==95) {
                 if i==offset {
-                    if (kind==3) | (kind==2) { z = add(0x6f67202c) z = add(0x74) } // , got
-                    z = add(32)
+                    if (kind==3) | (kind==2) { z = chunk(0x6f67202c) z = chunk(0x74) } // , got
+                    z = chunk(32)
                 }
-                z = add(c)
+                z = chunk(c)
                 i = i+1
             } else { i = load32(1304) }
         }

@@ -61,6 +61,7 @@ export fn typeName(p:i32,end:i32) -> i32 {
     let t = 0
     let z = 0
     while (peek(p,end)==91) & ok() {
+        if peek(skip(p+1,end),end)==93 { z = issue(31,p,0,0,0) }
         p = evaluate(p+1,end)
         if position69()<=0 { z = fail(25) }
         z = save(depth,92,position69())
@@ -78,6 +79,28 @@ export fn typeName(p:i32,end:i32) -> i32 {
         t = arrayType(t,get(depth,92))
     }
     store32(952,t)
+    return q
+}
+
+// Only a private, framed input may introduce a borrowed descriptor.
+// The element uses ordinary type syntax, excluding nested borrows.
+export fn inputType(p:i32,end:i32,pub:i32) -> i32 {
+    let q = p
+    let z = 0
+    let t = 0
+    if peek(p,end)==91 {
+        q = skip(p+1,end)
+        if peek(q,end)==93 {
+            if pub { z = issue(31,p,0,0,0) }
+            if !load32(916) { z = issue(26,p,0,0,0) }
+            p = skip(q+1,end)
+            t = 1
+        }
+    }
+    q = typeName(p,end)
+    if t & ok() & (load32(952)!=-1) {
+        store32(952,arrayType(load32(952),0))
+    }
     return q
 }
 

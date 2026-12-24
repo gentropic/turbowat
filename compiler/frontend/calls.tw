@@ -31,6 +31,7 @@ import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
+import "LEX" "borrowed" fn borrowed(t:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
@@ -86,7 +87,15 @@ fn method(t:i32,p:i32,q:i32) -> i32 {
     if id<0 { z = issue(3,p,5,0,0) }
     else {
         first = get(id-1,120)
-        if (get(id,120)==first) | (fieldType(get(first,124))!=t) { z = fail(24) }
+        if get(id,120)==first { z = fail(24) }
+        else {
+            owner = fieldType(get(first,124))
+            if owner!=t {
+                if borrowed(owner) & isArray(t) {
+                    if arrayElement(owner)!=arrayElement(t) { z = fail(24) }
+                } else { z = fail(24) }
+            }
+        }
     }
     return id
 }

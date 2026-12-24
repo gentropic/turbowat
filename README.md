@@ -147,7 +147,11 @@ unpacks three typed results. Try `node tw.js run examples/packed.tw 1`.
 
 [fields.tw](examples/fields.tw) finds a colon-delimited field in a byte
 string and parses the selected slice. Try `node tw.js run examples/fields.tw 1`
-for 42. [words.tw](examples/words.tw) counts words across input chunks.
+for 42. [borrow.tw](examples/borrow.tw) passes progressively shorter
+slices down a recursive call without copying the array. Try
+`node tw.js run examples/borrow.tw 1` for 42.
+
+[words.tw](examples/words.tw) counts words across input chunks.
 Pipe text to `node examples/words.js` to try it with the stdin/stdout adapter.
 
 [wide.tw](examples/wide.tw) returns the high 32 bits of an unsigned square.

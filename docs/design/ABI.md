@@ -440,8 +440,17 @@ a trap and a subsequent successful call on the same instances.
 
 ## Borrowing and optimization
 
-The portable baseline accepts owned values. Scoped borrows are a future
-source feature. A shared borrow permits reads for its lifetime. An
+Private framed functions accept [read-only slices](TYPES.md#local-slices).
+Direct calls pass two i32 words in order, the byte offset and element
+count. The trailing frame argument is unchanged. In area32 the pair
+occupies eight bytes aligned to four in the input area. Both forms
+preserve the original element layout and copy no payload. Automatic
+selection counts both words in the signature. Direct calls need no
+additional frame storage for them. These internal offsets remain
+32-bit even with memory64.
+
+The portable public boundary still accepts owned values. For future
+extensions, a shared borrow permits reads for its lifetime. An
 exclusive borrow needs disjoint access. Neither may escape the owner,
 survive an arena reset or cross an unverified callback. Prove those
 conditions, use checked handles where specified, or reject the operation.

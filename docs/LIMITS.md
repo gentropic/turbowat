@@ -8,10 +8,10 @@ with `git show 19c4baa:docs/LIMITS.md`.
 
 | Resource | Current boundary | What consumes it |
 | --- | --- | --- |
-| Parameters and live values | Growable descriptors and Wasm indices | [Record and array arguments](design/TYPES.md#record-parameters) default to one i32 per leaf. Generated area32 calls use two offsets and a status word. Result lists use checked aggregate storage with no fixed arity. Argument labels follow declaration order. Defaults accept integer expressions, records and fixed arrays made from constants. Indexing a module constant directly requires a static index. View parameters remain open. The engine can reject oversized signatures or bodies. Automatic private calls use the [target hint](design/HOSTS.md#signature-policy). [Node signature probes](design/REVIEW.md#limits-and-error-quality) include hidden frame parameters. |
+| Parameters and live values | Growable descriptors and Wasm indices | [Record and array arguments](design/TYPES.md#record-parameters) default to one i32 per leaf. Generated area32 calls use two offsets and a status word. Result lists use checked aggregate storage with no fixed arity. Argument labels follow declaration order. Defaults accept integer expressions, records and fixed arrays made from constants. Indexing a module constant directly requires a static index. Raw `view` parameters remain open. The engine can reject oversized signatures or bodies. Automatic private calls use the [target hint](design/HOSTS.md#signature-policy). [Node signature probes](design/REVIEW.md#limits-and-error-quality) include hidden frame parameters. |
 | [Method calls](design/TYPES.md#associated-functions-and-receivers) | Paged call and path descriptors | Receivers start with a binding, a field or indexed path, or a named call. Bind arbitrary expressions and returned fields to locals first. |
-| [Slices and byte strings](design/TYPES.md#local-slices) | Read-only locals | Borrow a local array or slice. String data occupies rounded frame storage and emits one store per four bytes. Slice parameters, results and stored descriptors remain open. |
-| Integer types | [i32 physical slots](design/TYPES.md#integer-checks) | Private calls support typed leaves and result lists. Packed parameters require area32. Public direct32 requires i32 leaves. [Typed area32](design/ABI.md#integer-interfaces-version-3) supports packed and wide values. Module constants infer integer widths. Wide defaults and constants support checked 32-bit conversion and explicit wrap32. Narrow in two steps for smaller types. |
+| [Slices and byte strings](design/TYPES.md#local-slices) | Read-only locals and private framed inputs | Borrow a named array or slice with matching elements. String data occupies rounded frame storage and emits one store per four bytes. No public borrows, results, defaults or stored descriptors. |
+| Integer types | [i32 physical slots](design/TYPES.md#integer-checks) | Private calls support typed leaves and result lists. Packed by-value parameters require area32. Public direct32 requires i32 leaves. [Typed area32](design/ABI.md#integer-interfaces-version-3) supports packed and wide values. Module constants infer integer widths. Wide defaults and constants support checked 32-bit conversion and explicit wrap32. Narrow in two steps for smaller types. |
 | Types, fields and literal depth | [Paged records](design/STORAGE.md) | Record widths and array byte sizes use checked signed i32 arithmetic. |
 | Names | Source file offsets and Wasm section sizes | Imported module and field strings retain the printable ASCII grammar. Only the near linker needs one to eight uppercase letters, digits or underscores. [System V plans](design/ABI.md#native-area32-linking) can map logical names to separate file stems. |
 | Expression and statement depth | One record per active level plus one per active area call | Generated Wasm is also subject to engine validation. |
@@ -21,7 +21,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 | Generated Wasm per unit | Signed i32 offsets including 32 header bytes | The Node and [Linux](design/HOSTS.md#linux-x86-64-compiler) body buffers expand on demand. DOS patches the body on disk with 32-bit seeks. |
 | Application linear memory | [Target dependent](design/MEMORY.md) | wasm32 supports 0–65,536 pages. Memory64 declarations use signed i32 page counts. Growth depends on the host. |
 | [Diagnostics](design/HOSTS.md#compiler-diagnostics) | First failure, exact numeric status and byte offset | The 736-byte message suffix reuses compiler workspace. Long messages end with an ellipsis. Some errors still point to the parser cursor. |
-| DOS compiler | 22,928-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
+| DOS compiler | 22,272-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
 
 See the [binding parser](../compiler/frontend/statements.tw),
 [driver](../compiler/host.js) and [native emitters](../compiler/backend).
@@ -63,7 +63,7 @@ The Node and DOS compiler drivers default to 64-byte refills.
 The JS host holds the input and result in memory. Its process footprint
 does not measure the DOS working set.
 
-The DOS overlay image is 81,430 bytes on disk. Its 16,192-byte code slot
+The DOS overlay image is 82,698 bytes on disk. Its 15,424-byte code slot
 holds the resident pair plus the largest overlay. The [cross-builder and
 DOS packagers](design/HOSTS.md#dos-overlay-cross-build) support larger
 images with 32-bit file offsets. The DOS-hosted AWL linker uses two

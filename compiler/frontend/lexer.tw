@@ -306,6 +306,14 @@ export fn isArray(t:i32) -> i32 { return t>2147483647-load32(936) }
 export fn arrayElement(t:i32) -> i32 { return get(2*(2147483647-t),96) }
 export fn arrayCount(t:i32) -> i32 { return get(2*(2147483647-t)+1,96) }
 
+// Only slices have an empty outer dimension. Their runtime count
+// lives beside the base, never in the shape table.
+export fn borrowed(t:i32) -> i32 {
+    let yes = 0
+    if isArray(t) { yes = !arrayCount(t) }
+    return yes
+}
+
 // Header column 72 records transitive containment of an array.
 export fn memoryType(t:i32) -> i32 {
     let yes = isArray(t)
@@ -444,4 +452,17 @@ export fn highWord() -> i32 {
 export fn unsignedOp(op:i32) -> i32 {
     const code = op&255
     return op+((code==109) | (code==111) | (code==117) | ((code>=72) & (code<=78)))
+}
+
+// Failure retires the prefix and name tables. Render into that space.
+// The frozen bridge has no strings or division. Pack ASCII little endian.
+export fn chunk(x:i32) -> i32 {
+    let p = load32(1252)
+    while (x!=0) & (p<768) {
+        store8(p,x)
+        x = x>>8
+        p = p+1
+    }
+    store32(1252,p)
+    return 0
 }

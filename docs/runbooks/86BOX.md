@@ -22,8 +22,8 @@ completion and keeps both images, configuration and logs for inspection.
 Do not manipulate desktop focus or send keys. Use progress.log to see
 host elapsed seconds and the guest's position in the batch.
 
-The timed image keeps the emitter on A. STREAM.TW, LEX.TW, WIDE.TW
-and TYPES.TW start on B and are released after compilation. Record
+The timed image keeps the emitter on A. STREAM.TW, LEX.TW, WIDE.TW,
+TYPES.TW and FOLD.TW start on B and are released after compilation. Record
 this layout when comparing drive timings with earlier builds.
 
 START follows the rename of TWSEED.OVL on B and the memory probe.

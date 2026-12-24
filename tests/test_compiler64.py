@@ -583,6 +583,8 @@ def check_tw(folder, parent, shell, env, cases):
             assert data == (folder/f'{i}.wasm').read_bytes(), case
         if case['name'] == 'wide':
             assert run('run', src, '1') == b'10000\n'
+    src.write_bytes((ROOT/'examples/borrow.tw').read_bytes())
+    assert run('run', src, '1') == b'42\n'
     src.write_bytes((ROOT/'examples/fields.tw').read_bytes())
     assert run('run', src, '1') == b'42\n'
     src.write_bytes((ROOT/'examples/methods.tw').read_bytes())

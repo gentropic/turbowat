@@ -1,3 +1,5 @@
+import "STREAM" "write" fn write(p:i32,b:i32) -> i32
+import "LEX" "chunk" fn chunk(x:i32) -> i32
 import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
 import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
 import "LEX" "tree" fn tree(p:i32,q:i32,t:i32,change:i32) -> i32
@@ -21,6 +23,7 @@ import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
 import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
+import "LEX" "borrowed" fn borrowed(t:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
@@ -70,6 +73,8 @@ export fn layoutBytes(t:i32) -> i32 {
     }
     stride = flatBytes(t)
     if array & (t< -2) & (t>=-7) { stride = 1+!(t&1) }
+    // A slice crosses a private call as a pair of i32 words.
+    if array & !count { stride = 8 count = 1 }
     return product(stride,count)
 }
 
@@ -149,6 +154,7 @@ export fn storage(t:i32) -> i32 {
 
 export fn packed(t:i32) -> i32 {
     let flag = 0
+    if borrowed(t) { t = 0 }
     while isArray(t) & ok() { t = arrayElement(t) }
     if t< -1 { flag = 1 }
     if isAggregate(t) { flag = get(t,72)>1 }
@@ -186,6 +192,7 @@ export fn query(k:i32,p:i32,end:i32) -> i32 {
         } else {
             if k==43 { n = storage(t) }
             else {
+                if borrowed(t) { t = 0 }
                 while isArray(t) & ok() { t = arrayElement(t) }
                 n = 4
                 if t< -2 { n = storage(t) }
@@ -306,4 +313,61 @@ export fn infix(p:i32,end:i32,top:i32,t:i32,c:i32,b:i32) -> i32 {
     }
     store32(4,top)
     return p
+}
+
+// Render diagnostic numbers and names from the same layout table.
+export fn decimal(n:i32) -> i32 {
+    let z = 0
+    let place = -1
+    let digit = 0
+    if n<0 { z = chunk(45) } else { n = -n }
+    while (place>=-100000000) & (n<=place*10) { place = place*10 }
+    while place<0 {
+        digit = 48
+        while n<=place { digit = digit+1 n = n-place }
+        z = chunk(digit)
+        digit = -1
+        while digit*10>place { digit = digit*10 }
+        if place==-1 { digit = 0 }
+        place = digit
+    }
+    return z
+}
+
+export fn spelling(row:i32) -> i32 {
+    let p = get(row,56)-load32(0)
+    let n = get(row,60)
+    let z = 0
+    while (n>0) & (load32(1252)<768) {
+        z = chunk(write(0,p))
+        p = p+1
+        n = n-1
+    }
+    return z
+}
+
+export fn typeText(t:i32) -> i32 {
+    let z = 0
+    while (t>2147483647-load32(936)) & (load32(1252)<768) {
+        z = chunk(91)
+        if get(2*(2147483647-t)+1,96) { z = decimal(get(2*(2147483647-t)+1,96)) }
+        z = chunk(93)
+        t = get(2*(2147483647-t),96)
+    }
+    if load32(1252)<768 {
+        if t>=3 { z = spelling(t) }
+        if t>=1 { if t<=2 { z = chunk(0x77656976) } } // view
+        if t==0 { z = chunk(0x323369) } // i32
+        if t==-1 { z = chunk(0x72707865) z = chunk(0x69737365) z = chunk(0x6e6f) } // expression
+        if t==-2 { z = chunk(0x323375) } // u32
+        if t==-3 { z = chunk(0x3875) } // u8
+        if t==-4 { z = chunk(0x363175) } // u16
+        if t==-5 { z = chunk(0x3869) } // i8
+        if t==-6 { z = chunk(0x363169) } // i16
+        if t==-7 { z = chunk(0x6c6f6f62) } // bool
+        if t==-8 { z = chunk(0x343669) } // i64
+        if t==-9 { z = chunk(0x343675) } // u64
+
+    }
+    return z
 }

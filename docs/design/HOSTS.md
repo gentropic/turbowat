@@ -68,7 +68,8 @@ before each run and returns the negative status. Word 24 is the
 zero-based byte offset, including at EOF. Sites using plain `fail`
 still use the parser cursor. Read failures use the last refill boundary.
 
-On failure only, PREFIX reuses bytes 32 through 767 for the message
+PREFIX selects the diagnostic, TYPES formats names and numbers and
+resident LEX appends byte chunks. On failure only, the formatter reuses bytes 32 through 767 for the message
 suffix. Word 1252 gives its byte length. The formatter walks earlier
 source bytes through the existing random-read hook to count lines and
 byte columns. It recovers names from source spans and walks array shapes
@@ -83,13 +84,14 @@ suffix from guest memory and compare it with Node's stderr.
 
 ## DOS overlay traffic
 
-The sixteen frontend units total 55,586 Wasm bytes. FOLD evaluates
+The sixteen frontend units total 56,559 Wasm bytes. FOLD evaluates
 constant arithmetic and selections. INIT reads and emits aggregate
 constants and defaults. SLICE handles byte strings, typed slices and `for`
-loops. The change adds 2,768 Wasm bytes over d71a2e4. AWC.BIN grows
-from 77,928 to 81,430 bytes and AWC.EXE from 3,616 to 3,856 bytes.
-MODULE starts at offset 74,991 in the standard kit.
-The code slot grows from 16,144 to 16,192 bytes. NUM handles numeric
+loops. Borrowed inputs and diagnostic changes add 973 Wasm bytes
+over 4201d7c. AWC.BIN grows from 81,430 to 82,698 bytes and AWC.EXE
+from 3,856 to 3,968 bytes. MODULE starts at offset 76,310.
+Redistributing diagnostic code reduces the slot from 16,192 to
+15,424 bytes. NUM handles numeric
 intrinsics and constant expressions. PREFIX writes the early
 sections once. MODULE can now handle common parameter types directly.
 TYPES handles layout, symbol declarations and operator reduction. WIDE
@@ -207,11 +209,11 @@ zero for constants 1 through 4 into small negative constant helpers.
 Expression loops preserve suspended operands so a division can appear
 inside another expression or loop condition.
 
-The current compiler process uses 22,928 of 23,504 bytes on the 48 KiB
-recovery profile. Its 16,192-byte code slot holds 8,778 resident bytes
-plus the largest overlay (PREFIX, 7,410 bytes), rounded to a paragraph.
-The rest is a 256-byte PSP, 3,824-byte loader, 1,632 data bytes and
-1,024 stack bytes. This leaves 576 bytes outside the reserved process.
+The current compiler process uses 22,272 of 23,504 bytes on the 48 KiB
+recovery profile. Its 15,424-byte code slot holds 8,940 resident bytes
+plus the largest overlay (EXPR, 6,483 bytes), rounded to a paragraph.
+The rest is a 256-byte PSP, 3,936-byte loader, 1,632 data bytes and
+1,024 stack bytes. This leaves 1,232 bytes outside the reserved process.
 Keep stack margin. These samples do not establish worst-case stack use.
 Read counts include the initial resident load. They measure logical I/O,
 not physical floppy revolutions or elapsed time.
@@ -289,8 +291,8 @@ before MODULE. AWP and AWB reproduce the cross-built files from that
 plan, then the 8086 loads MODULE above 64 KiB and recompiles STREAM.
 AWL regenerates the same extended plan under DOS 2. The separate
 [floppy rehearsal](../DEVELOPMENT.md#dos-recovery-rehearsal) uses five
-extra source units. Its 94,850-byte compiler starts MODULE at 88,411
-and fits the same 16,192-byte code slot as the regular build.
+extra source units. Its 96,118-byte compiler starts MODULE at 89,730
+and fits the same 15,424-byte code slot as the regular build.
 
 TWE opens a trusted image from its working directory or from the path
 in the DOS command tail. It uses the PSP in place before switching DS
@@ -338,11 +340,11 @@ scratch plus output and the peak of scratch alone. This avoids adding
 two peaks that occurred at different times. Later commands simply
 exclude the resident C.PLN from B for the split measurement.
 
-With SLICE, AWL needs 223 KiB for the simultaneous plan and scratch
+With borrowed parameters, AWL needs 227 KiB for the simultaneous plan and scratch
 peak. The 16 compiled frontend units use 62 KiB, AWL.EXE uses 20 KiB
 and the remaining three backend modules occupy 26 KiB. That totals
-331 KiB before probes. Adding five stress units raises this to 385 KiB
-(267 + 72 + 20 + 26). Use the separate plan disk for both stress kits.
+335 KiB before probes. Adding five stress units raises this to 388 KiB
+(270 + 72 + 20 + 26). Use the separate plan disk for both stress kits.
 
 Peak B usage at e04d7be in KiB, excluding the optional memory and timing probes.
 The last row gives the combined demand from the trace, beyond the 354

@@ -1,0 +1,26 @@
+// The caller owns every element. Each recursive call borrows a shorter range.
+frames auto
+
+fn sum(values:[]i32) -> i32 {
+    let total = 0
+    for value in values { total = total+value }
+    return total
+}
+
+fn suffix(values:[]i32, skip:i32=0) -> i32 {
+    let result = 0
+    if skip>0 {
+        if values.len {
+            let tail:[]i32 = values[1:]
+            result = suffix(tail,skip-1)
+        }
+    } else {
+        result = values.sum()
+    }
+    return result
+}
+
+export fn run(n:i32) -> i32 {
+    let samples:[4]i32 = [100,10,12,20]
+    return suffix(samples,skip=n)
+}

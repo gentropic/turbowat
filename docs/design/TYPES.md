@@ -225,11 +225,18 @@ Typed aggregates take the private area32 path.
 ## Local slices
 
 [SLICE](../../compiler/frontend/slices.tw) interns a zero outer count in
-the array table to identify a local `[]T`. Fixed arrays require a positive
-count. Only the local binding parser creates this shape. Its three Wasm
+the array table to identify a slice `[]T`. Fixed arrays require a positive
+count. Local bindings and private parameters share this shape. Three Wasm
 locals hold the base, a temporary path address and the element count.
 The descriptor is immutable. Requiring a visible owner and forbidding
 escape gives every borrow a lifetime within the owner's scope.
+
+A new slice refers to storage already in scope. A private framed call
+places its own storage above the caller's live data. Each forwarded
+borrow therefore ends before its source frame can be released, even
+under recursion. An unframed call lacks that separation. No lifetime
+table or reference count is needed. This rule covers typed accesses
+only. Raw memory operations can still alias the same bytes.
 
 Subranges check both unsigned endpoints before scaling the lower bound.
 The owner's checked frame extent bounds the multiplication. SHAPE uses

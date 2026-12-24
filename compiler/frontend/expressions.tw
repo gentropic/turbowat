@@ -19,6 +19,7 @@ import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
+import "LEX" "borrowed" fn borrowed(t:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
@@ -39,6 +40,7 @@ import "LEX" "fieldType" fn fieldType(id:i32) -> i32
 import "LEX" "lastField" fn lastField(id:i32) -> i32
 import "LEX" "pathType" fn pathType() -> i32
 import "LEX" "pathSlot" fn pathSlot() -> i32
+import "SHAPE" "lend" fn lend(p:i32,i:i32,t:i32,dst:i32) -> i32
 import "SHAPE" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
 import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
@@ -116,7 +118,13 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
             } else {
                 q = word(p,end)
                 id = lookup(p,q)
-                if id>=0 {
+                if borrowed(expected) {
+                    dst = lend(p,id,expected,dst)
+                    p = q
+                    operand = 0
+                    record = 1
+                    expected = 0
+                } else { if id>=0 {
                     q = resolvePath(q,load32(780),id)
                     if pathType()!=expected { ignore = issue(24,p,2,expected,pathType()) }
                     p = q
@@ -163,7 +171,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     ignore = save(top-1,80,field)
                     p = fieldStart(need(q,end,123),end,field)
                     expected = fieldType(field)
-                } } }
+                } } } }
             }
         } else { if operand {
             if digit(c) | (c==39) {
