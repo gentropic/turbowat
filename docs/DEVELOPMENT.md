@@ -79,6 +79,13 @@ writable. The storage notes include the full DOS stress test command.
 The tests emulate the loaders with guarded memory and DOS file services.
 Compare status, result, traps and memory with Node and both native targets.
 
+[Native area32 linking](design/ABI.md#native-area32-linking) uses the
+same GNU assembler and linker settings. Run
+`uv run --locked python -m pytest -q -k "typed_near or native_area"`
+to compare the original Wasm graph with both native images in Unicorn.
+The test harness supplies separate page mappings and checks memory as
+well as results. The 8086 bootstrap continues to use the raw link path.
+
 [Checkpoint hashes](../tests/checkpoint.json) are SHA-256 of reference
 outputs. The original baseline is 19c4baa. The nested copy fixture comes
 from 378013b. The frontend, native emitters, near linker and DOS tools

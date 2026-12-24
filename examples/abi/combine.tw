@@ -1,0 +1,9 @@
+frames 131072 area32
+import "PARTS" "split" fn split(n:i32) -> (i32, i32)
+
+export fn run(n:i32) -> i32 {
+    // The two result words land on opposite sides of the 64 KiB boundary.
+    let live:[16383]i32 = []
+    let x, y = split(n)
+    return live[0] + x + y
+}

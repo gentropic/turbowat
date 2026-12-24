@@ -28,12 +28,14 @@ is opt-in for framed wasm32. Measure real programs with repeated call
 sites and nested frame pressure before changing defaults. Preserve
 explicit overrides and published signatures.
 [Multiple results](docs/design/TYPES.md#multiple-results) now work in private
-calls and across Node area32 links. [Named arguments and defaults](examples/named.tw)
+calls and across Node, 8086 and x86-64 area32 links. [Named arguments and defaults](examples/named.tw)
 support ordered labels and i32 literals. Extend defaults alongside typed
 constant evaluation. Use source signatures to invalidate dependent builds.
 [Associated functions and uniform calls](examples/methods.tw) now work on
-nested receivers and call results. Next extend area32 linking to native
-units before reviewing compiler organization, peak memory and speed.
+nested receivers and call results. [Native area32 linking](docs/design/ABI.md#native-area32-linking)
+now produces raw 8086 and System V x86-64 images with a host assembler.
+Next review compiler organization, peak memory, overlay traffic and
+compilation speed. Track executable packaging and small-host linking separately.
 Keep checking the DOS process budget at each step.
 Follow the [interface decisions](docs/design/ABI.md#interface-decisions-for-area32)
 and keep the [running component example](docs/design/ABI.md#one-function-two-boundaries)

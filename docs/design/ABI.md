@@ -266,9 +266,82 @@ two type IDs, in place of `result`. Single results keep their old encoding.
 The bridge copies one output block with components laid out consecutively.
 Check the count and each type before linking, even for equal byte totals.
 Calling forms must agree even when both core signatures are identical.
-Direct-only units retain version 1. The typed 8086 near linker rejects
-version 2 until it can transfer values across memories. Running a raw
-near link without sidecars cannot supply this bridge.
+Direct-only units retain version 1. Typed native links use these same
+checks before emission. A raw near link without sidecars cannot supply
+a cross-memory bridge.
+
+## Native area32 linking
+
+The [provider](../../examples/abi/parts.tw) returns two integers. The
+[caller](../../examples/abi/combine.tw) keeps an array live so the result
+starts at byte 65,532. For input 40 the two words sum to 42. Build with
+Node and GNU binutils for x86 ELF. Set `AS` and `LD` if the tools are
+outside PATH. Use a shell with binary-safe redirection such as Bash.
+
+~~~sh
+node tw.js build build/native
+node tw.js compile examples/abi/parts.tw -o build/native/PARTS.WAS --unit PARTS
+node tw.js compile examples/abi/combine.tw -o build/native/MAIN.WAS --unit MAIN
+cd build/native
+printf 'PARTS\nMAIN\n' | node ../../tools/link.js near.wasm 17 --typed > parts86.bin
+printf 'PARTS\nMAIN\n' | node ../../tools/link.js x86_64.wasm --x86-64 > parts64.bin
+~~~
+
+The outputs are raw native code for a trusted host adapter. The sample
+measures 1,312 bytes on 8086 and 1,426 bytes on x86-64. Neither image
+requires Wasm at execution time. DOS MZ and Linux ELF packaging for
+these graphs remains separate work. The 48 KiB bootstrap budget applies
+to the compiler process. It does not include the program's page mappings.
+
+The [driver](../../tools/link.js) reads each unit and its sidecar once.
+It checks the entire graph before resolving calls by provider and export
+index. Put the unit exposing direct `run(i32) -> i32` last. Area calls
+can refer to a later provider, including a callback to an active unit.
+The bridges reserve a complete tuple above live frames in each memory,
+clear provider output, copy inputs and publish only on status zero.
+They restore cursors on return. A trap unwinds the whole invocation.
+A new invocation resets the cursors. Direct calls in mixed graphs
+switch memories and reject entry into a suspended area frame.
+
+### 8086 host contract
+
+The [near emitter](../../compiler/backend/near.tw) uses mode -32 only
+for verified graphs with area interfaces. In this mode the write hook
+returns import arity at -32, records a function definition at -33 and
+identifies the imported target of the latest call site at -34. The
+[relocator](../../tools/area86.js) patches near calls to
+[8086 gates](../../runtime/dos/area86.s). The bootstrap and direct-only
+near links retain the original shared-memory path and provider-first order.
+
+Supply a near return address, input in DX:AX and two distinct 64 KiB
+pages per unit. DS and ES select the final unit. Reserve six bytes per
+unit at the bottom of SS in plan order, separate from the downward stack.
+For each other unit write the low and high page segment words followed
+by a cursor word. Entry installs the final page pair and clears all
+cursors. Pages must be disjoint from each other, code and stack.
+The runtime checks aligned byte offsets and counts frames in dwords,
+so a full 128 KiB extent fits a word. Each transfer selects the owning
+page even when DS and ES are nonadjacent. Success returns DX:AX with
+DS and ES restored. INT 3 signals a trap. Code and gates must fit one
+near code segment. Hosts must provide sufficient stack space.
+
+### System V x86-64 host contract
+
+The [emitter](../../compiler/backend/x86_64.tw) provides relocatable
+objects to the [graph linker](../../tools/area64.js). Internal calls
+remain relative. Each import starts with a five-byte jump to its gate.
+The [runtime](../../runtime/area64.s) uses R9 for the allocation base,
+R11 for the trap unwind point and stack slots for frame cursors.
+
+Pass the input in EDI and a pointer to zeroed storage in RSI. The linker
+reports the required byte count on stderr. In plan order, each unit gets
+an eight-byte header followed by its declared maximum pages. The final
+four header bytes hold the number of pages grown since initialization.
+Keep that storage between calls to preserve state. Entry validates each
+growth count. After callbacks the caller reloads its live page count.
+The sample needs 262,160 bytes. RAX returns the zero-extended i32 result
+or 2^32 on a trap. The host supplies native stack space. Relative calls
+must fit signed 32-bit displacements.
 
 ## Frames, recursion and reentry
 
@@ -551,8 +624,8 @@ changing any register assignment.
    while retaining the existing bootstrap path.
 2. Private area calls now cover records and arrays. Retain the scene
    layout and failure cases as checks when adding separate-unit adapters.
-3. Extend the Node bridge's single and multiple result checks and
-   transfer semantics to native area32 links.
+3. Preserve single and multiple result checks, callback lifetimes and
+   failure semantics when packaging linked native graphs.
 4. [Measured direct and area calls](ABI-BENCH.md) cover a point through
    a 100-polygon scene. The [selection sweep](ABI-BENCH.md#automatic-selection)
    covers one and three call sites. Check real workloads before changing defaults.
@@ -565,5 +638,6 @@ including a one-word-short reservation and a mismatched nominal type.
 The [toolchain test](../../tests/test_toolchain.py) compiles a handwritten
 same-memory call with both compiler hosts and runs it on Wasm, 8086 and
 x86-64. Its vertex straddles the 64 KiB boundary. It exercises the physical
-layout only. Source tuple returns, automatic rollback and standalone
-native interface verification are still milestones.
+layout only. Separate graph tests compare each unit's memory against
+Node after success and traps. Standalone native interface verification
+remains a milestone.

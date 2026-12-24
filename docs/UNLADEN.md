@@ -44,10 +44,10 @@ the feature being built. A milestone can advance several rows.
 
 | Area | Next evidence |
 | --- | --- |
-| Frame ownership and reuse | Generated area calls support cross-unit exhaustion and reentry on Node. Guard native stack depth separately. |
+| Frame ownership and reuse | Generated area calls support cross-unit exhaustion and reentry on Node and both native targets. Guard native stack depth separately. |
 | Live values and layout | Independent nested copies and staged replacements are covered. Reduce scratch space when a replacement cannot read its destination. |
 | Indexing and iteration | Evaluate a computed index once, including effects and traps. Exercise ranges, pairs, loop exits, zero lengths and array-to-view conversion. |
-| Calls and structure ABI | [Generated interfaces](design/ABI.md#generated-direct32-interfaces) check direct calls on Node and before 8086 linking. [Generated area32 calls](design/ABI.md#generated-cross-unit-area32) handle 3,301 input words across independent Wasm memories. Extend them to native links. Track argument bytes, stack and engine signature costs separately. |
+| Calls and structure ABI | [Generated interfaces](design/ABI.md#generated-direct32-interfaces) check direct calls on Node and before 8086 linking. [Generated area32 calls](design/ABI.md#generated-cross-unit-area32) handle 3,301 input words across independent memories on Wasm, 8086 and x86-64. Move more verification and relocation work onto the small host. Track argument bytes, stack and engine signature costs separately. |
 | Function order and scope | Resolve forward and recursive calls with bounded compiler memory. Test early returns, stack exhaustion and intentional shadowing rules. |
 | Methods and ergonomics | Preserve static resolution, ordinary function fallback, single evaluation and ordered arguments. Extend receiver syntax to more expressions while retaining composition. |
 | Scalar language | Test division, remainder, shifts, signedness, overflow, short-circuit effects, conversions and literal boundaries on each backend. Specify the traps before optimizing. |

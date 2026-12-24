@@ -30,6 +30,9 @@ with [two offsets](docs/design/ABI.md#generated-private-area32-calls)
 and returns a modified vertex.
 Run `node examples/abi/area.js` to repeat it across two separately
 compiled Wasm modules with [independent memories](docs/design/ABI.md#generated-cross-unit-area32).
+The [native graph example](docs/design/ABI.md#native-area32-linking)
+links separately compiled units for 8086 and System V x86-64. Two
+result words land on opposite sides of a 64 KiB page boundary.
 Run `node tw.js run examples/abi/mixed.tw 5` to pass the scene through
 an area call and the individual points through [direct helpers](docs/design/ABI.md#mixed-private-calls).
 Both examples print 2442.

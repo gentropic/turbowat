@@ -17,7 +17,7 @@ def call(args,data=b'',ok=True):
         raise RuntimeError((args,p.stderr[:500],p.returncode))
     return p.stdout,p.stderr.decode().strip()
 
-def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE,stack_trace=None,dos_trap=False):
+def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE,stack_trace=None,dos_trap=False,unit_memories=()):
     # Nonadjacent page mappings. The gap has no valid physical memory.
     m=uc.Uc(uc.UC_ARCH_X86,uc.UC_MODE_16)
     code,stack,a,b=0x10000,0x20000,0x40000,0x70000
@@ -39,6 +39,14 @@ def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE,stack_trace=None
                 (reg.UC_X86_REG_ES,b>>4),(reg.UC_X86_REG_AX,n&65535),
                 (reg.UC_X86_REG_DX,n>>16)]:
         m.reg_write(r,v)
+    # Typed area images use plan-order descriptors at the foot of SS.
+    # The last (entry) unit takes its pages directly from DS and ES.
+    for i,(lo,hi,data) in enumerate(unit_memories):
+        assert len(data)==2*PAGE and not ((lo|hi)&15)
+        for page,start in [(lo,0),(hi,PAGE)]:
+            m.mem_map(page,PAGE)
+            m.mem_write(page,bytes(data[start:start+PAGE]))
+        m.mem_write(stack+i*6,struct.pack('<HHH',lo>>4,hi>>4,0))
     low=[stack+0xfffc]
     if trace is not None:
         # Only guest linear memory. Keep instruction fetches and SS separate.
@@ -77,6 +85,12 @@ def xt(blob,n,mem,measure=None,*,trace=None,linear_limit=2*PAGE,stack_trace=None
         r=m.reg_read(reg.UC_X86_REG_AX)+(m.reg_read(reg.UC_X86_REG_DX)<<16)
     if measure:
         print(' ',measure,'stack bytes below entry SP',stack+0xfffc-low[0])
+    for i,(lo,hi,store) in enumerate(unit_memories):
+        store[:PAGE]=m.mem_read(lo,PAGE)
+        store[PAGE:]=m.mem_read(hi,PAGE)
+    if unit_memories and not interrupts:
+        for i in range(len(unit_memories)+1):
+            assert m.mem_read(stack+i*6+4,2)==bytes(2)
     data=m.mem_read(a,low_size)
     if linear_limit>PAGE: data+=m.mem_read(b,linear_limit-PAGE)
     return r,bytes(data)

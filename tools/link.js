@@ -1,4 +1,4 @@
-// Run the near linker. Map records go to stderr and binary code to stdout.
+// Native graph linker. Map records go to stderr and binary code to stdout.
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const {bind,recordStore} = require('../compiler/host');
@@ -6,11 +6,13 @@ const records = recordStore();
 const plan = fs.readFileSync(0), width = Number(process.argv[3]);
 // Keep the bootstrap's raw streaming path. Typed builds validate the
 // whole graph before emission and feed the linker exactly those bytes.
+const x64 = process.argv.includes('--x86-64');
+let bridge;
 function checkedInputs() {
     const names = plan.toString('latin1').split(/\r?\n/);
     if (names.at(-1)==='') names.pop();
     const paths = names.map(line=>line.replace(/^=/,''));
-    const typed = process.argv.includes('--typed');
+    const typed = x64 || process.argv.includes('--typed');
     if (!paths.every(name=>/^[A-Z0-9_]{1,8}$/.test(name))) {
         if (typed) throw Error('Invalid typed unit plan');
         return;
@@ -23,11 +25,18 @@ function checkedInputs() {
         specs[name] = {wasm:fs.readFileSync(file),interface:JSON.parse(fs.readFileSync(file+'.twi','utf8'))};
     }
     const checked = require('../compiler/interface').checkUnits(specs);
-    for (const unit of checked.values())
-        if (unit.frameBytes) throw Error('area32 requires a separate-memory linker');
+    if (x64) return require('./area64')(checked,specs,fs.readFileSync(process.argv[2]));
+    if (Array.from(checked.values()).some(unit=>unit.frameBytes)) {
+        for (const name of paths) {
+            const {min,max} = specs[name].interface.memory;
+            if (min!==2 || max!==2) throw Error(name+': 8086 near linking requires two fixed pages');
+        }
+        bridge = require('./area86')(checked);
+    }
     return specs;
 }
 const checked = checkedInputs();
+if (x64) return fs.writeFileSync(1,checked);
 const wasm = bind(fs.readFileSync(process.argv[2]),['refill','write']);
 const out = Buffer.alloc(Number(process.argv[4]==='--typed' ? 65535 : process.argv[4] || 65535));
 let i=0, fd, pos;
@@ -65,6 +74,13 @@ function refill(n) {
     return got;
 }
 function write(p,b) {
+    if (bridge) {
+        if (p===-2) bridge.begin();
+        if (p===-1) bridge.site(b-2912);
+        if (p===-32) return bridge.arity(b);
+        if (p===-33) return bridge.define(b,records(-4,b));
+        if (p===-34) return bridge.relocate(b);
+    }
     if (p<=-3) return records(p,b);
     if ((p===-1 || p===-2)) {
         console.error(p,b-2912);
@@ -77,11 +93,12 @@ function write(p,b) {
 const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(wasm),{platform:{refill,write}}).exports;
 const mem = Buffer.from(memory.buffer);
 [2656,2912,out.length].forEach((v,j)=>mem.writeUInt32LE(v,4*j));
-const size = run(0);
+const size = run(bridge ? -32 : 0);
 if (size<0) {
     if (!checked && fd!==undefined) fs.closeSync(fd);
     process.exitCode = -size;
 } else {
     assert.equal(fd,undefined);
-    fs.writeFileSync(1,out.subarray(0,size));
+    const body = out.subarray(0,size);
+    fs.writeFileSync(1,bridge ? bridge.finish(body,out.length) : body);
 }

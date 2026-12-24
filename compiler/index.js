@@ -17,7 +17,8 @@ function filter(tool,input,option,capacity=65536) {
     }
     let bytes = Buffer.from(memory.buffer);
     [4096,out,capacity].forEach((v,i)=>bytes.writeUInt32LE(v,4*i));
-    if (option && typeof option==='object') {
+    if (option==='-c') bytes.writeUInt32LE(0x4f424a,12);
+    else if (option && typeof option==='object') {
         const {min,max} = option;
         if (!Number.isInteger(min) || !Number.isInteger(max) || min<2 || max<min || max>65536)
             throw Error('Resident filters require at least two initial pages');
@@ -38,7 +39,13 @@ function filter(tool,input,option,capacity=65536) {
         if (next>capacity) return filter(tool,input,option,next);
     }
     if (n<0) throw Object.assign(Error('Filter error '+(-n)+' at byte '+bytes.readUInt32LE(24)),{status:-n});
-    return bytes.subarray(out,out+n);
+    const code = bytes.subarray(out,out+n);
+    if (option==='-c') {
+        const offsets = [], end = bytes.readUInt32LE(172);
+        for (let p=bytes.readUInt32LE(168);p<end;p+=8) offsets.push(bytes.readUInt32LE(p+4));
+        return {code,offsets};
+    }
+    return code;
 }
 
 function build() {

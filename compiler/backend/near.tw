@@ -334,7 +334,13 @@ fn header(end:i32,base:i32) -> i32 {
         j = bounded(load32(24)-load32(12))
         while (i<j) & ok() {
             a = name(bounded(8))
-            if (a==8) & (load32(1233)==0x74616c70) & (load32(1237)==0x6d726f66) {
+            if load32(1248) {
+                // A verified graph may contain callbacks to later units.
+                // The host resolves the exact checked import at relocation.
+                z = name(bounded(load32(24)-load32(12)))
+                argc = write(-32,i)
+                a = 0
+            } else { if (a==8) & (load32(1233)==0x74616c70) & (load32(1237)==0x6d726f66) {
                 a = bounded(5)
                 if a==3 {
                     z = expect(97)
@@ -363,7 +369,7 @@ fn header(end:i32,base:i32) -> i32 {
             } else {
                 a = resolve(load32(1228))
                 argc = a>>16
-            }
+            } }
             z = expect(0)
             z = check(write(-28,bounded(types-1))!=argc,24)
             z = save(i,4,argc)
@@ -519,6 +525,7 @@ fn math(op:i32) -> i32 {
             if (op==74) | (op==76) { z = four(0x29c319d1) }
             else { z = four(0x29d819ca) }
             cc = 12+(op>=76)
+            if op==73 { cc = 2 } // unsigned below
         }
     }
     return cc
@@ -748,6 +755,7 @@ fn invoke(f:i32,sp:i32,fast:i32) -> i32 {
     let z = checkStack(sp<args)
     if ok() {
         z = write(-1,load32(20))
+        if load32(1248) & (callee<load32(36)) { z = write(-34,callee) }
         z = put(0xe8)
         z = word(load32(4)+entry-load32(20)-2)
     }
@@ -798,6 +806,7 @@ fn body(f:i32,mode:i32) -> i32 {
         groups = groups-1
     }
     z = save(f,0,entry)
+    if load32(1248) { z = write(-33,f) }
     z = frame(args,slots,mode>=2)
     while (level>=0) & ok() {
         op = pending
@@ -813,6 +822,7 @@ fn body(f:i32,mode:i32) -> i32 {
             d = -4*(d+(d>=0))
         }
         if op==65 { value = leb(1) }
+        if op==63 { z = expect(0) value = 2 op = 65 }
         if state {
             if !(((state==1) & (op==65) & (value==1)) |
                  ((state==2) & (op==106)) |
@@ -822,7 +832,24 @@ fn body(f:i32,mode:i32) -> i32 {
             }
         }
         if op==69 { pending = read() }
-        if (op<=16) | (pending==13) {
+        if op==64 {
+            // Fixed two-page memories only. Growth by zero succeeds.
+            z = expect(0)
+            z = checkStack(!sp)
+            z = four(0x585a09d0)
+            z = put(0xb8)
+            z = word(2)
+            z = four(0xba000074)
+            z = put(4)
+            z = four(0xb8ffff99)
+            z = pair(0x5250)
+        } else { if (op<=16) | (pending==13) {
+            if !op {
+                if !level | sp { z = fail(10) }
+                z = expect(11)
+                z = put(0xcc)
+                op = 11
+            }
             if op==16 {
                 sp = invoke(f,sp,fast)
                 hot = 1
@@ -832,10 +859,22 @@ fn body(f:i32,mode:i32) -> i32 {
                 else {
                     // Blocks, if, else, end, back edge, or eqz/br_if.
                     if ((0x1834>>op)&1) | (pending==13) {
-                        level = control(op,level,sp,hot)
+                        // A frame guard can sit above pending call arguments.
+                        if (op==4) & (sp>1) {
+                            level = control(4,level,1,hot)
+                            z = expect(5)
+                            level = control(5,level,0,0)
+                            z = expect(0)
+                            z = expect(11)
+                            z = put(0xcc)
+                            level = control(11,level,0,0)
+                            sp = sp-1
+                        } else {
+                            level = control(op,level,sp,hot)
+                            sp = 0
+                        }
                         hot = 0
                         pending = -1
-                        sp = 0
                     } else { z = fail(8) }
                 }
             }
@@ -882,8 +921,8 @@ fn body(f:i32,mode:i32) -> i32 {
                             z = operation(70,dense)
                         } else {
                             // Wasm shifts mask the count to five bits. Match the group too.
-                            // Comparisons 70,71,72,74,76,78 and math 106..108,113..115,117.
-                            if (((op&-32)==64) & (0x55c0>>op)) |
+                            // Comparisons 70,71,72,73,74,76,78 and math 106..108,113..115,117.
+                            if (((op&-32)==64) & (0x57c0>>op)) |
                                (((op&-32)==96) & (0x2e1c00>>op)) {
                                 z = checkStack(sp<2)
                                 sp = sp-1
@@ -896,7 +935,7 @@ fn body(f:i32,mode:i32) -> i32 {
                     }
                 }
             }
-        }
+        } }
         z = checkStack(sp>16382-slots)
         if sp>load32(32) { store32(32,sp) }
     }
@@ -920,6 +959,7 @@ export fn run(n:i32) -> i32 {
     let f = 0
     let entry = 0
     let z = 0
+    store32(1248,n==-32)
     store32(12,src)
     store32(16,0)
     store32(20,out)

@@ -791,8 +791,215 @@ def test_typed_near_link(tools,tmp_path):
     build_unit('LIB','frames area32 '+decl+'export area32 fn sum(a:Pair)->i32 { return a.x+a.y }')
     build_unit('MAIN','frames area32 '+caller)
     area = link_units()
-    assert area.returncode and not area.stdout
-    assert b'area32 requires a separate-memory linker' in area.stderr
+    assert area.returncode==0,area.stderr
+    lib = bytearray(ZERO)
+    value,main = xt(area.stdout,40,ZERO,unit_memories=[(0x50000,0x90000,lib)])
+    assert value==42
+    assert main[:12]==lib[:12]==struct.pack('<III',42,40,2)
+
+
+def area_image(tools,tmp_path,sources):
+    for name,text in sources.items():
+        path = tmp_path/(name+'.tw')
+        path.write_text(text,encoding='ascii')
+        subprocess.run(['node',ROOT/'tw.js','compile',path,'-o',tmp_path/(name+'.WAS'),
+                        '--unit',name],check=True)
+    return subprocess.run(['node',ROOT/'tools/link.js',tools[0]/'near.wasm','1','--typed'],
+                          cwd=tmp_path,input=''.join(name+'\n' for name in sources).encode(),
+                          capture_output=True)
+
+
+def compare_area(tools,tmp_path,sources,cases):
+    image = area_image(tools,tmp_path,sources)
+    assert image.returncode==0,image.stderr
+    image64 = subprocess.check_output(['node',ROOT/'tools/link.js',tools[0]/'x86_64.wasm','--x86-64'],
+        cwd=tmp_path,input=''.join(name+'\n' for name in sources).encode())
+    for n,expected in cases:
+        # Independently instantiate the original Wasm graph. Compare both
+        # page pairs in full, including live frame bytes after a trap.
+        ref = subprocess.check_output(['node','-e',"""
+            const fs = require('fs'), units = {};
+            const [linker,n,...names] = process.argv.slice(1);
+            for (const name of names) {
+                const file = name+'.WAS';
+                units[name] = {wasm:fs.readFileSync(file),
+                    interface:JSON.parse(fs.readFileSync(file+'.twi'))};
+            }
+            const g = require(linker).link(units);
+            let v;
+            try { v=g.MAIN.run(+n)>>>0; }
+            catch(e) { if (!(e instanceof WebAssembly.RuntimeError)) throw e; v=2**32; }
+            const header = Buffer.alloc(8);
+            header.writeBigUInt64LE(BigInt(v));
+            fs.writeFileSync(1,Buffer.concat([header,...names.map(k=>Buffer.from(g[k].memory.buffer))]));
+        """,ROOT/'compiler/link.js',str(n),*sources],cwd=tmp_path)
+        pages = [(0x50000,0x90000),(0x80000,0x30000)]
+        stores = [(lo,hi,bytearray(ZERO)) for lo,hi in pages[:len(sources)-1]]
+        result,main = xt(image.stdout,n,ZERO,unit_memories=stores)
+        assert result==expected==int.from_bytes(ref[:8],'little')
+        assert b''.join(bytes(store) for _,_,store in stores)+main==ref[8:]
+        stride = len(ZERO)+8
+        size = stride*len(sources)
+        value,memory = run64(image64,n,bytes((size+4095)&~4095),limit=80000000)
+        assert value==expected
+        assert b''.join(memory[i+8:i+stride] for i in range(0,size,stride))==ref[8:]
+
+
+def test_native_area_fixed_memory(tools,tmp_path):
+    compare_area(tools,tmp_path,{'LIB':"""
+        frames area32
+        export area32 fn pages(n:i32)->i32 { return memgrow(n)+memsize()*20 }
+    """,'MAIN':"""
+        frames area32
+        import "LIB" "pages" fn pages(n:i32)->i32
+        export fn run(n:i32)->i32 { return pages(n) }
+    """},[(0,42),(1,39)])
+
+
+def test_native_area_growth(tools,tmp_path):
+    sources = {'LIB':"""
+        memory 1 3 frames 32 area32
+        export area32 fn grow(n:i32)->i32 {
+            let old=memgrow(n)
+            return old*10+memsize()
+        }
+    """,'MAIN':"""
+        memory 1 2 frames 32 area32
+        import "LIB" "grow" fn grow(n:i32)->i32
+        export fn run(n:i32)->i32 {
+            let old=memgrow(1)
+            return grow(n)*10+memsize()
+        }
+    """}
+    near = area_image(tools,tmp_path,sources)
+    assert near.returncode and not near.stdout and b'two fixed pages' in near.stderr
+    code = subprocess.check_output(['node',ROOT/'tools/link.js',tools[0]/'x86_64.wasm','--x86-64'],
+                                   cwd=tmp_path,input=b'LIB\nMAIN\n')
+    memory = bytes(5*65536+4096)
+    for expected in (122,232,TRAP):
+        value,memory = run64(code,1,memory,limit=10000)
+        assert value==expected
+        if expected==232:
+            # A forged persisted growth count must trap before entry.
+            memory = memory[:4]+struct.pack('<I',3)+memory[8:]
+
+
+def test_native_area_mismatch(tools,tmp_path):
+    sources = {'LIB':'frames area32 export area32 fn f()->(i32,i32) { return 1,2 }',
+               'MAIN':'frames area32 import "LIB" "f" fn f()->(i32,[1]i32) '+
+                      'export fn run(n:i32)->i32 { let x,y=f() return x+y[0] }'}
+    near = area_image(tools,tmp_path,sources)
+    systemv = subprocess.run(['node',ROOT/'tools/link.js',tools[0]/'x86_64.wasm','--x86-64'],
+                             cwd=tmp_path,input=b'LIB\nMAIN\n',capture_output=True)
+    for proc in [near,systemv]:
+        assert proc.returncode and not proc.stdout and b'MAIN -> LIB.f result 2' in proc.stderr
+
+
+def test_native_area_split_output(tools,tmp_path):
+    path = ROOT/'examples/abi'
+    compare_area(tools,tmp_path,{'PARTS':(path/'parts.tw').read_text(),
+        'MAIN':(path/'combine.tw').read_text()},[(40,42)])
+
+
+def test_native_area_failure_status(tools,tmp_path):
+    sources = {'LIB':'frames area32 export area32 fn value()->i32 { return 42 }',
+               'MAIN':'frames area32 import "LIB" "value" fn value()->i32 '+
+                      'export fn run(n:i32)->i32 { return value() }'}
+    assert area_image(tools,tmp_path,sources).returncode==0
+    # An independent provider may return a nonzero status after writing
+    # its staging area. Keep the verified core signature unchanged.
+    file = tmp_path/'LIB.WAS'
+    wasm = file.read_bytes()
+    assert wasm.endswith(bytes([65,0,11]))
+    wasm = wasm[:-2]+bytes([1,11])
+    file.write_bytes(wasm)
+    sidecar = tmp_path/'LIB.WAS.twi'
+    meta = json.loads(sidecar.read_text())
+    meta['wasmSHA256'] = sha256(wasm).hexdigest()
+    sidecar.write_text(json.dumps(meta))
+    def link(tool,option):
+        return subprocess.check_output(['node',ROOT/'tools/link.js',tools[0]/tool,option],
+                                       cwd=tmp_path,input=b'LIB\nMAIN\n')
+    lib = bytearray(ZERO)
+    status,main = xt(link('near.wasm','17'),0,ZERO,unit_memories=[(0x50000,0x90000,lib)])
+    assert status==TRAP and main==ZERO and lib[0]==42
+    status,mem = run64(link('x86_64.wasm','--x86-64'),0,bytes(2*len(ZERO)+4096),limit=10000)
+    assert status==TRAP and mem[8]==42 and mem[len(ZERO)+16:]==bytes(len(mem)-len(ZERO)-16)
+
+
+def test_native_area_scene(tools,tmp_path):
+    path = ROOT/'examples/abi'
+    compare_area(tools,tmp_path,{'GEOMETRY':(path/'geometry.tw').read_text(),
+        'MAIN':(path/'client.tw').read_text().replace('"geometry"','"GEOMETRY"')},[(5,2442)])
+
+
+def test_native_area_callbacks(tools,tmp_path):
+    compare_area(tools,tmp_path,{'LIB':"""
+        frames 32 area32
+        import "MAIN" "again" fn again(n:i32)->i32
+        export area32 fn bounce(n:i32)->i32 { return again(n)+1 }
+    """,'MAIN':"""
+        frames 32 area32
+        import "LIB" "bounce" fn bounce(n:i32)->i32
+        export area32 fn again(n:i32)->i32 {
+            let x=n
+            if n { x=bounce(n-1) }
+            return x+1
+        }
+        export fn run(n:i32)->i32 {
+            let live:[2]i32=[40,n]
+            let v=bounce(n)
+            return live[0]+v
+        }
+    """},[(0,42),(1,TRAP)])
+
+
+def test_native_area_empty_multiple_and_trap(tools,tmp_path):
+    compare_area(tools,tmp_path,{'LIB':"""
+        frames 32 area32
+        export area32 fn start()->(i32,[2]i32) { return 40,[1,2] }
+        export area32 fn pick(n:i32)->i32 {
+            let a:[2]i32=[1,2]
+            return a[n]
+        }
+    """,'MAIN':"""
+        frames area32
+        import "LIB" "start" fn start()->(i32,[2]i32)
+        import "LIB" "pick" fn pick(n:i32)->i32
+        export fn run(n:i32)->i32 {
+            let x,a=start()
+            return x+pick(n)
+        }
+    """},[(1,42),(2,TRAP)])
+
+
+def test_native_area_page_boundary(tools,tmp_path):
+    compare_area(tools,tmp_path,{'LIB':"""
+        frames 131072 area32
+        export area32 fn last(a:[16383]i32,k:i32)->i32 { return a[16382]+k }
+    """,'MAIN':"""
+        frames 131072 area32
+        import "LIB" "last" fn last(a:[16383]i32,k:i32)->i32
+        export fn run(n:i32)->i32 {
+            let a:[16383]i32=[]
+            a[16382]=n
+            return last(a,2)
+        }
+    """},[(40,42)])
+
+
+def test_native_area_direct_entry(tools,tmp_path):
+    compare_area(tools,tmp_path,{'LIB':"""
+        frames 32 area32
+        export area32 fn add(n:i32)->i32 { store32(0,7) return n+load32(0) }
+    """,'MID':"""
+        frames 32 area32
+        import "LIB" "add" fn add(n:i32)->i32
+        export fn calc(a:i32,b:i32)->i32 { store32(0,3) return add(a-b)+load32(0) }
+    """,'MAIN':"""
+        import "MID" "calc" fn calc(a:i32,b:i32)->i32
+        export fn run(n:i32)->i32 { store32(0,2) return calc(n,10)+load32(0) }
+    """},[(40,42)])
 
 
 @pytest.mark.parametrize('records',[False,True])
