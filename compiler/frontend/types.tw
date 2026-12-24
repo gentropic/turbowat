@@ -27,8 +27,7 @@ import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
 import "LEX" "set68" fn set68(i:i32) -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
-// Scalar locals have one word even when their memory representation is smaller. The layout
-// table stores byte sizes for records and byte offsets for fields.
+// Use byte sizes and offsets for layout, word counts for locals.
 fn flatBytes(t:i32) -> i32 {
     let n = 4
     if (t==2) | (t< -7) { n = 8 }

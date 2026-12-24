@@ -30,10 +30,10 @@ Linux x86-64 bootstrap with C99, see [recovering the kit](#recovering-the-kit).
    [bridge.tw](../bootstrap/bridge.tw). Keep both bootstrap sources stable.
    The seed source is [module.tw](../bootstrap/module.tw). The original
    C sources in seed/ remain available for independent investigation.
-2. The bridge compiles thirteen files individually. STREAM handles buffered
+2. The bridge compiles fourteen files individually. STREAM handles buffered
    input and patchable output. LEX contains token, symbol, type and address
    operations. WIDE emits wide arithmetic. TYPES handles layout, symbol
-   declarations, operator reduction and conversions. NUM handles numeric
+   declarations, operator reduction and conversions. FOLD evaluates constant arithmetic. NUM handles numeric
    intrinsics, byte literals and constant expressions. PCKD interns
    dimensions, reads declarations and emits narrow accesses. SHAPE
    resolves paths. CALL resolves receiver chains, plans calls and emits them.
@@ -42,7 +42,7 @@ Linux x86-64 bootstrap with C99, see [recovering the kit](#recovering-the-kit).
    and early sections. MODULE reads declarations and drives emission.
 3. [host.js](../compiler/host.js) binds refill and write hooks and imports a
    shared memory in the in-memory Wasm instances. The stored modules stay
-   unchanged. The current compiler rebuilds all thirteen and checks byte equality.
+   unchanged. The current compiler rebuilds all fourteen and checks byte equality.
    Keep the compiler sources within the bridge language until a deliberate
    bootstrap upgrade. Some imported symbol names still carry numeric suffixes
    for binary compatibility.
@@ -127,7 +127,7 @@ keeps benchmarks and the emulator harness on the same production path.
 
 `node tw.js dos` also builds five standalone 8086 commands. To relink
 from trusted compiler units, work in a fresh writable directory with
-`UNITS.LST` and its thirteen `.WAS` files. Keep the original tools and
+`UNITS.LST` and its fourteen `.WAS` files. Keep the original tools and
 outputs separate. Run each line only if the previous command succeeded.
 Use ordinary seekable files for redirection. Discard partial outputs on
 error. The compiler link needs room for both the plan and scratch.
@@ -195,8 +195,8 @@ node tools/dos-floppies.mjs build/dos-native build build/dos-media
 ```
 
 Keep each generated set together. In the standard kit A contains DOS, four seed files,
-the unmodified sources and RECOVER.BAT. It uses 350 of 354 data
-clusters with the local DOS 2 files. B starts with a 64-cluster copy
+the unmodified sources and RECOVER.BAT. It uses 352 of 354 data
+clusters with the local DOS 2 files. B starts with a 66-cluster copy
 of the matching compiler overlay named TWSEED.OVL. Boot a write-protected
 copy of A with a fresh writable copy of its B image. Run `A:RECOVER`
 from the root. The batch renames the overlay to AWC.BIN on B, switches
@@ -230,7 +230,7 @@ node tools/boot-dos.mjs build/dos-native build build/dos-proof
 
 To exercise both volume changes and 32-bit file positions, generate a
 [stress kit](../tests/extended-dos.js). Five small source units move
-MODULE to offset 72,399. With the memory probe, A uses 203 clusters
+MODULE to offset 74,708. With the memory probe, A uses 205 clusters
 and A2 uses 198. Run from the repository root with fresh output paths.
 
 ```sh
@@ -249,7 +249,7 @@ node tools/boot-dos.mjs build/large-kit build build/large-proof 165 --work
 ```
 
 The runner generates private images with `--probe`. For the regular kit this replaces
-RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (351 clusters on A). The timed image takes 352 clusters.
+RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (353 clusters on A). The timed image takes 354 clusters.
 Timing requires one uninterrupted boot per generation. The builder
 rejects multi-volume kits in `--timed` mode.
 DOSBox-X boots silently at maximum cycles. It holds the images open

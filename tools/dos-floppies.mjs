@@ -54,8 +54,8 @@ function batch(ids,index,last) {
         for (const ext of ['BIN','EXE','WAS','PLN','TIM','DAT','TXT'])
             lines.push('IF EXIST B:*.'+ext+' GOTO BUSY');
     } else lines.push('IF EXIST B:AWC.BIN GOTO BUSY');
-    lines.push('REN B:'+input+' AWC.BIN','IF NOT EXIST B:AWC.BIN GOTO FAIL');
-    if (option) lines.push('A:MEM >B:RAM.DAT','IF ERRORLEVEL 1 GOTO FAIL');
+    lines.push('REN B:'+input+' AWC.BIN','IF NOT EXIST B:AWC.BIN GOTO F');
+    if (option) lines.push('A:MEM >B:RAM.DAT','IF ERRORLEVEL 1 GOTO F');
     // INT 1Ah returns BIOS ticks since midnight in CX:DX. Record DX
     // then CX on redirected stdout. Share one cluster for intermediate stamps.
     function stamp(name) {
@@ -65,8 +65,8 @@ function batch(ids,index,last) {
     lines.push('B:');
     function step(tool,input,output) {
         if (tool==='A:TWE') tool+=' A:\\TWE.BIN';
-        lines.push(tool+' <'+input+' >'+output,'IF ERRORLEVEL 1 GOTO FAIL',
-                   'IF NOT EXIST '+output+' GOTO FAIL');
+        lines.push(tool+' <'+input+' >'+output,'IF ERRORLEVEL 1 GOTO F',
+                   'IF NOT EXIST '+output+' GOTO F');
     }
     function emit(id) {
         step('A:TWE',id+'.WAS',id+'.BIN');
@@ -109,12 +109,12 @@ function batch(ids,index,last) {
     } else {
         const next = ticket(index+1);
         const volume = separate && ids.at(-1)===backendIds.at(-1) ? 'PLAN' : 'A'+(index+2);
-        lines.push('REN AWC.BIN '+next,'IF NOT EXIST '+next+' GOTO FAIL',
+        lines.push('REN AWC.BIN '+next,'IF NOT EXIST '+next+' GOTO F',
                    option ? 'ECHO Boot '+volume+' with the same work disk.' :
                             'ECHO At the prompt insert '+volume+' in drive A and run A:RECOVER.');
     }
     lines.push('GOTO END',':BUSY','ECHO Check volume order and matching work disk.','GOTO END',
-               ':FAIL');
+               ':F');
     if (option) lines.push('ECHO FAIL>B:FAIL.TXT');
     lines.push('ECHO Build failed. Discard the work disk.',':END','');
     return {name:option?'AUTOEXEC.BAT':'RECOVER.BAT',data:Buffer.from(lines.join('\r\n'),'ascii')};

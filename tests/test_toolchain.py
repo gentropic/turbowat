@@ -518,6 +518,11 @@ def test_typed_narrowing(tools,tmp_path,mode):
         assert xt(stream,n,ZERO,dos_trap=True)==expected
 
 
+def test_wide_defaults(tools,tmp_path):
+    execute(tools,tmp_path,(ROOT/'examples/wide-defaults.tw').read_bytes(),
+            [(0,6),(2,8),(-1,5)])
+
+
 def test_numeric_defaults(tools,tmp_path):
     execute(tools,tmp_path,(ROOT/'examples/numbers.tw').read_bytes(),
             [(0,0),(0x002a0000,42),(-1,255)])

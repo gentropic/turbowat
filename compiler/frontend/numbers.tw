@@ -1,3 +1,6 @@
+import "FOLD" "numeric" fn numeric(op:i32,a:i32,b:i32) -> i32
+import "FOLD" "apply" fn apply(op:i32,a:i32,b:i32) -> i32
+import "FOLD" "apply64" fn apply64(op:i32,a:i32,h:i32,b:i32,k:i32) -> i32
 import "TYPES" "query" fn query(k:i32,p:i32,end:i32) -> i32
 import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
 import "LEX" "digit" fn digit(c: i32) -> i32
@@ -19,7 +22,7 @@ import "LEX" "small68" fn small68(n:i32) -> i32
 
 // Mode 1 emits a runtime literal. Mode 0 is the i32 evaluator.
 // A negative mode supplies the type of a wide module constant.
-export fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
+fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
     const start = p
     const hex = (sourceByte(p)==48) & (peek(p+1,end)==120)
     const base = 10+6*hex
@@ -70,7 +73,6 @@ export fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
         if !hex & (t==-8) & (y<0) & (!negative | (y!=0x80000000) | (x!=0)) { ignore = fail(4) }
     }
     if runtime<0 {
-        if negative { x = 0-x y = 0-y-(x!=0) }
         store32(952,y)
     }
     if runtime==1 {
@@ -118,30 +120,6 @@ export fn byteLiteral(p:i32,end:i32) -> i32 {
     return p+1
 }
 
-// The frozen bridge has no division or left shift. Evaluate with the
-// same unsigned magnitudes and sign rules as the small native emitter.
-fn quotient(op:i32,a:i32,b:i32) -> i32 {
-    const signed = op&1
-    const negative = signed & (a<0)
-    const negate = negative ^ ((op==109) & (b<0))
-    let q = 0
-    let r = 0
-    let i = 32
-    let z = 0
-    if !b | ((op==109) & (a==0x80000000) & (b==-1)) { z = fail(4) }
-    if negative { a = 0-a }
-    if signed & (b<0) { b = 0-b }
-    while i>0 {
-        i = i-1
-        r = r+r+((a>>i)&1)
-        q = q+q
-        if (r^0x80000000)>=(b^0x80000000) { r = r-b q = q+1 }
-    }
-    if op>=111 { q = r }
-    if negate { q = 0-q }
-    return q
-}
-
 // Numeric intrinsics use their Wasm opcode, or 128..131 for explicit
 // truncation and sign extension. Leave user-defined names in scope.
 export fn intrinsic(p:i32,q:i32) -> i32 {
@@ -177,62 +155,11 @@ export fn intrinsic(p:i32,q:i32) -> i32 {
     return op
 }
 
-fn numeric(op:i32,a:i32,b:i32) -> i32 {
-    let value = 0
-    let mask = 255+65280*(op&1)
-    if op>=128 {
-        value = b&mask
-        if (op>=130) & (value>(mask>>1)) { value = value-mask-1 }
-    } else {
-        if op>=110 { value = quotient(op,a,b) }
-        else {
-            a = a^0x80000000
-            b = b^0x80000000
-            if op==73 { value = a<b }
-            if op==75 { value = a>b }
-            if op==77 { value = a<=b }
-            if op==79 { value = a>=b }
-        }
-    }
-    return value
-}
-
-fn apply(op:i32,a:i32,b:i32) -> i32 {
-    let value = 0
-    if op==0x0845 { value = !b }
-    if op==0x0873 { value = ~b }
-    if op==0x086b { value = 0-b }
-    if op==0x076c { value = a*b }
-    if op==0x066a { value = a+b }
-    if op==0x066b { value = a-b }
-    if (op>=0x076d) & (op<=0x0770) { value = quotient(op&255,a,b) }
-    if op==0x0574 {
-        value = a
-        b = b&31
-        while b { value = value+value b = b-1 }
-    }
-    if op==0x0575 { value = a>>b }
-    if op==0x0576 {
-        value = a>>b
-        if b&31 { value = value & (0x7fffffff>>((b-1)&31)) }
-    }
-    if op==0x0471 { value = a&b }
-    if op==0x0373 { value = a^b }
-    if op==0x0272 { value = a|b }
-    if (op>=0x0149) & (op<=0x014f) & (op&1) { value = numeric(op&255,a,b) }
-    if op==0x0146 { value = a==b }
-    if op==0x0147 { value = a!=b }
-    if op==0x0148 { value = a<b }
-    if op==0x014a { value = a>b }
-    if op==0x014c { value = a<=b }
-    if op==0x014e { value = a>=b }
-    return value
-}
-
-// Compile-time i32 expressions share the lexer and operator descriptors
+// Compile-time integer expressions share the lexer and operator descriptors
 // with runtime expressions. Use the idle, paged expression columns:
-// 76 = operator, 80 = left operand, 108 = left type. No recursion or depth table.
-export fn evaluate(p:i32,end:i32) -> i32 {
+// 76 = operator, 80 = left operand, 108 = left type or high word in a wide context.
+export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
+    let high = 0
     let top = 0
     let value = 0
     let operand = 1
@@ -248,6 +175,7 @@ export fn evaluate(p:i32,end:i32) -> i32 {
         p = skip(p,end)
         c = peek(p,end)
         if operand {
+            high = 0
             t = 0
             op = -1
             if c==40 { op = 0 }
@@ -268,22 +196,30 @@ export fn evaluate(p:i32,end:i32) -> i32 {
                         if op<=42 { t = -7 }
                         row = 1
                     } else {
-                    row = constant(p,q)
-                    if row { value = get(row,68) t = get(row,64) p = q if t< -7 { z = fail(24) } }
-                    else {
-                        op = intrinsic(p,q)
-                        if !op | (op==141) { z = fail(4) }
-                        p = need(q,end,40)
-                        z = save(top,76,op)
-                        top = top+1
-                    } }
+                        row = constant(p,q)
+                        if row {
+                            value = get(row,68)
+                            t = get(row,64)
+                            p = q
+                            if t< -7 {
+                                if t!=wide { z = fail(24) }
+                                high = get(row,72)
+                            } else { if (wide!=0) & (t!=-2) { high = value>>31 } }
+                        } else {
+                            op = intrinsic(p,q)
+                            if wide | !op | (op==141) { z = fail(4) }
+                            p = need(q,end,40)
+                            z = save(top,76,op)
+                            top = top+1
+                        }
+                    }
                 } else {
                     if c==39 { p = byteLiteral(p,end) }
                     else {
                         if !digit(c) { z = fail(4) }
                         b = 0
                         if top { b = get(top-1,76)==0x086b }
-                        if ok() { p = integer(p,end,b,0) }
+                        if ok() { p = integer(p,end,b,wide) if wide { high = load32(952) } }
                     }
                     value = load32(4)
                 }
@@ -299,12 +235,18 @@ export fn evaluate(p:i32,end:i32) -> i32 {
                 if ((q>>8)==1) & ((op>>8)==1) { z = fail(7) }
                 if (q>>8)>=(op>>8) {
                     top = top-1
-                    if (q>>8)!=8 {
-                        if ((q>>8)==5) | (get(top,108)==-2) { t = get(top,108) }
+                    if wide {
+                        if wide==-9 { q = unsignedOp(q) }
+                        value = apply64(q,get(top,80),get(top,108),value,high)
+                        high = load32(952)
+                    } else {
+                        if (q>>8)!=8 {
+                            if ((q>>8)==5) | (get(top,108)==-2) { t = get(top,108) }
+                        }
+                        if t==-2 { q = unsignedOp(q) } else { t = 0 }
+                        if (q&255)<80 { t = 0 }
+                        value = apply(q,get(top,80),value)
                     }
-                    if t==-2 { q = unsignedOp(q) } else { t = 0 }
-                    if (q&255)<80 { t = 0 }
-                    value = apply(q,get(top,80),value)
                     q = -1
                 }
             }
@@ -312,6 +254,7 @@ export fn evaluate(p:i32,end:i32) -> i32 {
                 if op {
                     z = save(top,76,op)
                     z = save(top,80,value)
+                    if wide { t = high }
                     z = save(top,108,t)
                     top = top+1
                     p = p+1+(((op>>8)==5) | ((op<=0x014e) & (b==61)))+(op==0x0576)
@@ -343,7 +286,12 @@ export fn evaluate(p:i32,end:i32) -> i32 {
             }
         }
     }
+    if wide { t = high }
     store32(952,t)
     store32(4,value)
     return p
+}
+
+export fn evaluate(p:i32,end:i32) -> i32 {
+    return evaluateAs(p,end,0)
 }

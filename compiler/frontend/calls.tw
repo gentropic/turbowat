@@ -277,7 +277,10 @@ export fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
                 if fieldType(param)>0 { dst = zeroArgument(dst,fieldType(param)) }
                 else {
                     z = small68(get(param,68))
-                    if dst>=0 { dst = capture(dst,0,0) }
+                    if fieldType(param)< -7 {
+                        z = small68(get(param,112))
+                        if dst>=0 { dst = capture(dst,fieldType(param),0) }
+                    } else { if dst>=0 { dst = capture(dst,0,0) } }
                 }
             }
             n = n-1

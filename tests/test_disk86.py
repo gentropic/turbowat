@@ -28,7 +28,7 @@ def run(kit, name, source, output, *, work=None, **options):
 def test_disk_link_and_package(kit, tmp_path):
     units = kit/'units.lst'
     expected = subprocess.check_output(
-        ['node', ROOT/'tools/link.js', 'near.wasm', '256', '65535', '--dos-kit'],
+        ['node', ROOT/'tools/link.js', 'near.wasm', '256', 'grow', '--dos-kit'],
         cwd=kit, input=units.read_bytes())
     plan = tmp_path/'C.PLN'
     io = Counter()

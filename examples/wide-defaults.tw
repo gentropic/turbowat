@@ -1,0 +1,10 @@
+frames area32
+const Scale:i64 = 1 << 32
+const Offset:i64 = (Scale * 21 + 5) / 3
+fn adjust(x:i64 = Offset, y:i64 = -Scale * 2, bias:i32 = 1) -> i64 {
+    return x + y + bias
+}
+export fn run(n:i32) -> i32 {
+    let a = adjust(bias=n)
+    return wrap32(a >> 32) + wrap32(a)
+}

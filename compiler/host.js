@@ -2,7 +2,7 @@ const {recordStore,outputStore,metadata} = require('./workspace');
 const {limits,validateOutput} = require('./memory');
 // Dependencies must be instantiated before their callers even if a
 // host supplies the compiled modules in a different property order.
-const units = {STREAM:'stream', LEX:'lexer', WIDE:'wide', TYPES:'types', NUM:'numbers', PREFIX:'prefix', PCKD:'packed', SHAPE:'shapes', CALL:'calls', EXPR:'expressions',
+const units = {STREAM:'stream', LEX:'lexer', WIDE:'wide', TYPES:'types', FOLD:'fold', NUM:'numbers', PREFIX:'prefix', PCKD:'packed', SHAPE:'shapes', CALL:'calls', EXPR:'expressions',
     VALUE:'values', STMT:'statements', MODULE:'module'};
 
 function lengthSlot(n) {

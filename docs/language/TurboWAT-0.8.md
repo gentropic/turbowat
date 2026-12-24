@@ -201,10 +201,16 @@ let hi = wrap32(b>>32)
 * Division truncates toward zero. Remainder follows the dividend's sign.
   Both trap on zero divisors. Signed minimum divided by −1 traps, while
   the corresponding remainder is zero.
-* A wide module constant takes a decimal or hexadecimal literal with an
-  optional minus sign. Declare its type explicitly, as in
-  `const Scale:i64 = 4294967296`. A suffix must agree with that type.
-  Wide constant expressions at module scope and wide defaults remain pending.
+* A module constant with an explicit `i64` or `u64` type and a parameter
+  default of either type evaluate integer operators at the declared
+  width. For example, `const Scale:i64 = 1 << 32` is 4294967296.
+  This context also applies inside parentheses. A wide suffix or a
+  referenced wide constant must match the declared signedness.
+  Earlier narrow constants widen by value. Comparisons and logical
+  negation produce zero or one. Division errors are compile-time errors.
+  Use operators directly. Numeric conversion calls are outside this
+  constant grammar. [Wide defaults](../../examples/wide-defaults.tw)
+  shows a named argument skipping two parameters.
 * [Measure](../../examples/measure.tw) combines packed records, arrays,
   private calls and multiple results. Use `frames auto` or `frames area32`
   for wide calls. Memory64 selects address width independently.

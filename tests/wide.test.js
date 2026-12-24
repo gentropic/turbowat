@@ -177,3 +177,61 @@ for (const mode of ['frames auto ','frames area32 ']) test(mode+'wide calls and 
         'return i32(sum([1i64,41]))')(0),42);
     assert.throws(()=>compileFn('export fn f(n:u64)->i64{return n}','return 0'),/Compiler error/);
 });
+
+function folded(type,defs,expr) {
+    const text = defs+' const Result:'+type+'='+expr+
+        ' export fn run(n:i32)->i32{return wrap32(Result>>>n)}';
+    const wasm = compile(Buffer.from(text),modules);
+    const f = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run;
+    return BigInt(f(0)>>>0) | (BigInt(f(32)>>>0)<<32n);
+}
+
+for (const type of ['i64','u64']) test(type+' module folds agree with BigInt',()=>{
+    const bits = n=>BigInt.asUintN(64,n);
+    const signed = n=>type==='i64'?BigInt.asIntN(64,n):bits(n);
+    for (const [left,right] of [[-1n,3n],[0x81234567fedcba98n,-0x100000003n],
+        [0x123456789abcdefn,0x123456789abcdeen],[0x7fffffffffffffffn,65n],
+        [0x8000000000000000n,63n],[0n,-1n]]) {
+        const a=signed(left), b=signed(right), shift=b&63n;
+        const defs='const A:'+type+'=0x'+bits(a).toString(16)+
+            ' const B:'+type+'=0x'+bits(b).toString(16);
+        for (const [expr,want] of Object.entries({
+            'A+B':a+b,'A-B':a-b,'A*B':a*b,'A/B':a/b,'A%B':a%b,
+            'A>>B':a>>shift,'A>>>B':bits(a)>>shift,'A<<B':a<<shift,
+            'A&B':a&b,'A|B':a|b,'A^B':a^b,'~A':~a,'-A':-a,'!A':!a,
+            'A<B':a<b,'A>B':a>b,'A<=B':a<=b,'A>=B':a>=b,'A==B':a===b,'A!=B':a!==b,
+            '(A+B)*B-A':(a+b)*b-a
+        })) assert.equal(folded(type,defs,expr),bits(BigInt(want)),defs+' '+expr);
+    }
+});
+
+test('wide folds extend narrow names and reject invalid initializers',()=>{
+    assert.equal(folded('i64','const X=-2 const Y:u32=0xffffffff','Y-X'),4294967297n);
+    assert.equal(folded('i64','','-9223372036854775808 % -1'),0n);
+    for (const expr of ['1/0','3%(2-2)','-9223372036854775808 / -1','2u64','unknown','1<2<3'])
+        assert.throws(()=>folded('i64','',expr),/Compiler error/);
+    for (const init of ['1/0','2i64','18446744073709551616','n'])
+        assert.throws(()=>compile(Buffer.from('fn f(n:i32,x:u64='+init+
+            ')->i32{return n} export fn run(n:i32)->i32{return 0}'),modules),/Compiler error/);
+});
+
+for (const mode of ['frames auto ','frames area32 ']) test(mode+'wide default words and overrides',()=>{
+    const src=mode+`
+        const K:u64=(1<<63)+7
+        fn scale(x:u64=K,y:u64=K/2,z:i32=9)->u64{return x+y+z}
+        export fn run(n:i32)->i32{
+            let a=scale(z=n)
+            let b=scale(1u64)
+            return wrap32((a>>32)+(b>>32)+a+b)
+        }`;
+    const f=new WebAssembly.Instance(new WebAssembly.Module(compile(Buffer.from(src),modules))).exports.run;
+    assert.equal(f(2),25);
+});
+
+test('deep wide defaults fold to the same Wasm as literal defaults',()=>{
+    const make=expr=>compile(Buffer.from(`frames area32
+        fn pick(x:u64=${expr})->u64{return x}
+        export fn run(n:i32)->i32{return wrap32(pick()>>>n)}`),modules);
+    const expr='(1<<32)+'+'('.repeat(400)+'(15*3)/5'+')'.repeat(400);
+    assert.deepEqual(make(expr),make('4294967305'));
+});

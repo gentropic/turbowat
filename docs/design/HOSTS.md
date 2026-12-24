@@ -26,7 +26,7 @@ The [runbook](../runbooks/SEED.md) documents the trusted inputs.
 One route begins with the 6,132-byte frozen module. The other uses
 [front.c](../../seed/front.c) and its original limits solely to rebuild
 that module from source. Both reproduce the seed, compile a 7,158-byte
-bridge, reproduce all thirteen frontend units and run the maintained
+bridge, reproduce all fourteen frontend units and run the maintained
 backend and linker to emit twc. The old C backend is unused. Only
 the bootstrap needs the system C toolchain and runtime. The script
 uses shell utilities to prepare directories, set permissions and compare
@@ -59,7 +59,11 @@ An independent validator is still needed for targets beyond V8.
 
 ## DOS overlay traffic
 
-The thirteen frontend units total 44,343 Wasm bytes. NUM handles numeric
+The fourteen frontend units total 45,814 Wasm bytes. FOLD evaluates
+constant arithmetic in its own overlay. Compared with e04d7be the
+frontend grows by 1,471 Wasm bytes, AWC.BIN grows from 65,171 to
+67,540 bytes and AWC.EXE grows from 3,296 to 3,392 bytes. The code
+slot remains 14,992 bytes. NUM handles numeric
 intrinsics and constant expressions. PREFIX writes the early
 sections once. MODULE can now handle common parameter types directly.
 TYPES handles layout, symbol declarations and operator reduction. WIDE
@@ -259,7 +263,7 @@ before MODULE. AWP and AWB reproduce the cross-built files from that
 plan, then the 8086 loads MODULE above 64 KiB and recompiles STREAM.
 AWL regenerates the same extended plan under DOS 2. The separate
 [floppy rehearsal](../DEVELOPMENT.md#dos-recovery-rehearsal) uses five
-extra source units. Its 78,591-byte compiler starts MODULE at 72,399
+extra source units. Its 80,960-byte compiler starts MODULE at 74,708
 and fits the same 14,992-byte code slot as the regular build.
 
 TWE opens a trusted image from its working directory or from the path
@@ -302,7 +306,7 @@ scratch plus output and the peak of scratch alone. This avoids adding
 two peaks that occurred at different times. Later commands simply
 exclude the resident C.PLN from B for the split measurement.
 
-Peak B usage in KiB, excluding the optional memory and timing probes.
+Peak B usage at e04d7be in KiB, excluding the optional memory and timing probes.
 The last row gives the combined demand from the trace, beyond the 354
 available clusters. Both generations reached the same peaks.
 
@@ -312,7 +316,7 @@ available clusters. Both generations reached the same peaks.
 | 5 | 145 | 327 | 230 | Link C.PLN |
 | 10 | 175 | 380 | 256 | Link C.PLN |
 
-The ten-unit stress kit produces a 92,011-byte compiler. Its 178,743-byte
+At that revision the ten-unit stress kit produced a 92,011-byte compiler. Its 178,743-byte
 plan occupies 175 clusters. In the probed rehearsal the source disk uses
 324 clusters and PLAN starts at 83, leaving 96 free after linking.
 Each file must still fit on one volume. A larger plan or an oversized
@@ -368,7 +372,7 @@ prefix. AWX copies the remaining bytes in 1 KiB chunks and pads the
 last paragraph. Only the resident path keeps the whole image in memory.
 
 The [two-generation check](../../tests/dos_rebuild.py) starts with
-AWC, TWE, their BIN files and AWX. Each generation compiles thirteen
+AWC, TWE, their BIN files and AWX. Each generation compiles fourteen
 frontend units and four backends, builds the other adapters, links the
 compiler and recreates TWE and AWX. The file shim counts allocations
 in 1 KiB clusters and charges a cluster for the scratch directory.
@@ -397,7 +401,7 @@ before the two entry jumps are patched. LINK owns
 object generation, symbol resolution, relocation and ELF packaging.
 
 An installed compiler and [shell script](../../tools/rebuild-linux.sh)
-can then rebuild all thirteen frontend units, EMIT, HOST and LINK from source.
+can then rebuild all fourteen frontend units, EMIT, HOST and LINK from source.
 The parent generates the child's startup code and links the newly compiled
 HOST into the child. A driver source change therefore affects startup
 in the grandchild. The test changes a diagnostic to verify this. This is a self-rebuild from a trusted native

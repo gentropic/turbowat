@@ -54,9 +54,9 @@ on B during linking and packaging. With ten extra units the peak falls
 from 380 to 256 KiB. Next use the measured peaks to
 guide scratch placement and larger compiler overlays. Preserve two
 generations on 48 KiB and recheck overlay traffic on record-heavy programs.
-Extend wide module
-constants beyond literals, add typed defaults and measure nested division
-code size. Define size aliases for memory64 separately.
+[Wide module expressions and defaults](examples/wide-defaults.tw) fold
+integer operators at the declared width. Next measure nested division
+code size and extend constant inference and conversions. Define size aliases for memory64 separately.
 
 **STAR93** joins TWBox and GSLIB as a full application port goal. The first
 [libwat fixed-point routines](src/libwat/fixed.tw) cover Q16.16 and
