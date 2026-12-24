@@ -7,10 +7,10 @@ const consoleIO = {
     error: b=>fs.writeSync(2,b)
 };
 
-function execute(wasm,args,io=consoleIO) {
+function session(args,io,start) {
     let index = 0, next = 0;
     const files = new Map();
-    function transfer(name,input) {
+    function transfer(memory,name,input) {
         if (name==='more') return Number(index<args.length);
         if (name==='close') {
             const handle = memory.readInt32LE(input);
@@ -44,10 +44,11 @@ function execute(wasm,args,io=consoleIO) {
         }
         return io[name](buffer);
     }
-    function service(name) {
+    function service(name,getMemory) {
         return (out,input)=>{
+            const memory = Buffer.from(getMemory().buffer);
             let result;
-            try { result = transfer(name,input); }
+            try { result = transfer(memory,name,input); }
             catch (e) {
                 if (!e.code) throw e;
                 result = -1;
@@ -56,18 +57,34 @@ function execute(wasm,args,io=consoleIO) {
             return 0;
         };
     }
-    const names = ['arg','read','write','error','more','open','readFile','close'];
-    const platform = Object.fromEntries(names.map(n=>[n,service(n)]));
-    const mod = wasm instanceof WebAssembly.Module ? wasm : new WebAssembly.Module(wasm);
-    const instance = new WebAssembly.Instance(mod,{platform});
-    const memory = Buffer.from(instance.exports.memory.buffer);
-    try { return instance.exports.run(0); }
+    try { return start(service); }
     finally {
         for (const file of files.values()) {
             try { file.close(); } catch { /* Preserve the original trap. */ }
         }
     }
 }
+
+function execute(wasm,args,io=consoleIO) {
+    return session(args,io,service=>{
+        const names = ['arg','read','write','error','more','open','readFile','close'];
+        const memory = ()=>instance.exports.memory;
+        const platform = Object.fromEntries(names.map(n=>[n,service(n,memory)]));
+        const mod = wasm instanceof WebAssembly.Module ? wasm : new WebAssembly.Module(wasm);
+        const instance = new WebAssembly.Instance(mod,{platform});
+        return instance.exports.run(0);
+    });
+}
+
+// Share the argument cursor and file handles, never the units' memories.
+execute.units = function(units,args,io=consoleIO) {
+    const root = Object.keys(units).at(-1);
+    const run = units[root]?.interface?.exports.find(e=>e.fn==='run');
+    if (!run || (run.form ?? units[root].interface.form)!=='direct32' ||
+        run.params.length!==1 || run.params[0]!==0 || run.result!==0)
+        throw Error('Stream entry must be run(i32) -> i32');
+    return session(args,io,service=>require('../compiler/link').link(units,service)[root].run(0));
+};
 
 module.exports = execute;
 if (require.main===module) {

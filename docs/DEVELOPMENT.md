@@ -373,6 +373,53 @@ permission to make code executable. Failure to do so returns 73.
 The same argument bounds, trap status and memory costs apply as for
 the [standalone program](#windows-x64-applications).
 
+## Linking platform services
+
+[MAIN](../examples/streams/main.tw) imports a function from
+[PRINT](../examples/streams/print.tw). Both import argument and output
+services. Pass the entry unit last. The result prints `second` and then
+`first`, one per line.
+
+~~~sh
+./twmake --make reverse PRINT=examples/streams/print.tw MAIN=examples/streams/main.tw
+./reverse first second
+~~~
+
+~~~powershell
+.\twmake.exe reverse.exe PRINT=examples/streams/print.tw MAIN=examples/streams/main.tw
+.\reverse.exe first second
+~~~
+
+Each unit calling a built-in service needs the [TWBox layout](TWBOX.md#memory-and-interfaces)
+and exact area32 signature. Other units can use their normal layouts.
+Only the final unit needs a direct `run(i32) -> i32`. A library alone
+can bring in the stream runtime. The entry receives zero and returns
+the process exit code. An explicit provider named `platform` handles the
+whole namespace, including errors for missing exports. Without any
+built-in imports the usual numeric program interface still applies.
+
+An offset always names bytes in the unit making the service call. Pass
+a value or a file handle across a unit boundary. Passing an integer offset
+does not transfer the buffer it refers to. In the Wasm host, use
+`require('./runtime/streams').units({PRINT,MAIN},args,io)` with the
+results of `compileUnit`. Plain linking supplies no host services.
+
+For a typed DOS cross-build, run these commands in a POSIX shell from
+the checkout. Keep the generated Wasm files together with their .twi
+interfaces. The same plan works with `x86_64.wasm --elf64` or
+`x86_64.wasm --pe64` in place of `near.wasm 256 --dos-streams`.
+
+~~~sh
+node tw.js build build/reverse
+node tw.js compile examples/streams/print.tw -o build/reverse/PRINT.WAS --unit PRINT
+node tw.js compile examples/streams/main.tw -o build/reverse/MAIN.WAS --unit MAIN
+(cd build/reverse && printf 'PRINT\nMAIN\n' | node ../../tools/link.js near.wasm 256 --dos-streams > REV.EXE)
+~~~
+
+The DOS stream image allocates two pages per unit and a shared stack.
+Both the linked code and the adapter must fit one 64 KiB code segment.
+The standalone DOS AWS linker still consumes one raw Wasm unit.
+
 ## Native Windows TWMAKE
 
 Start with a current [standalone compiler](#standalone-windows-compiler).

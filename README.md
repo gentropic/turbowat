@@ -49,6 +49,15 @@ build `twmake.exe` once. It can then work from local sources alone.
 This prints 42. Add `--cache DIR` before `sum.exe` to reuse work across
 builds. Choose an existing directory dedicated to this project.
 
+A [two-unit example](docs/DEVELOPMENT.md#linking-platform-services)
+reads one argument in the main program and the next in a library. Both
+keep their text at offset zero. The program prints `second` then `first`.
+
+~~~powershell
+.\twmake.exe reverse.exe PRINT=examples/streams/print.tw MAIN=examples/streams/main.tw
+.\reverse.exe first second
+~~~
+
 With a current `twmake.exe`, [rebuild all three Windows tools](docs/DEVELOPMENT.md#rebuild-the-windows-kit)
 directly from source. Run from the checkout root.
 

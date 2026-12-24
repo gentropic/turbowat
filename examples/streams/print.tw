@@ -1,0 +1,14 @@
+frames area32 auto
+import "platform" "arg" fn next(p:i32,cap:i32)->i32
+import "platform" "write" fn write(p:i32,n:i32)->i32
+
+// Consume the next argument in this unit's own raw page.
+export area32 fn printNext()->i32 {
+    const n = next(0,65535)
+    let status = 1
+    if n>=0 {
+        store8(n,10)
+        status = write(0,n+1)!=n+1
+    }
+    return status
+}

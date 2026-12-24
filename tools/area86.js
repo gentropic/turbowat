@@ -2,7 +2,7 @@
 // numeric records. APP86 owns gate layout, code emission and relocation.
 const {filter,backend,build} = require('../compiler');
 
-module.exports = function area86(graph) {
+module.exports = function area86(graph,streams=false) {
     const units = [...graph.values()], root = units.at(-1);
     const run = root.exports.get('run');
     if (run?.form!=='direct32' || run.arity!==1)
@@ -14,15 +14,24 @@ module.exports = function area86(graph) {
         for (const sig of u.imports)
             if (graph.get(sig.unit)===u) throw Error('Value imports require distinct unit memories');
     }
+    const modules = build();
+    const adapter = streams && require('./stream-images').dosAdapter(backend('streams86',modules),units.length);
+    if (streams && (run.params.length!==1 || run.params[0]!==0 || run.result!==0))
+        throw Error('Stream entry must be run(i32) -> i32');
+    const hosted = sig=>adapter && sig.unit==='platform' && !graph.has(sig.unit);
     let index = 0, current, site;
     const refs = new Map(), sites = [];
     return {
         begin() { current = units[index++]; },
         site(p) { site = p; },
-        arity(i) { return current.imports[i].arity; },
+        arity(i) {
+            const sig = current.imports[i];
+            return hosted(sig) ? adapter.binding(sig.fn) : sig.arity;
+        },
         define(i,p) { current.entries.set(i,p); return 0; },
         relocate(i) {
             const sig = current.imports[i];
+            if (hosted(sig)) return 0;
             if (!refs.has(sig)) refs.set(sig,{from:current,index:refs.size});
             sites.push([site,refs.get(sig).index]);
             return 0;
@@ -53,9 +62,9 @@ module.exports = function area86(graph) {
                 put(offset);
                 put(edge);
             }
-            const image = filter(backend('app86',build()),plan);
+            const image = filter(backend('app86',modules),plan,{parameter:adapter ? adapter.prefix : 0});
             if (image.length>capacity) throw Error('Native area32 code exceeds image capacity');
-            return image;
+            return adapter ? adapter.finish(image) : image;
         }
     };
 };

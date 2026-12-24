@@ -76,7 +76,9 @@ def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None):
         fd = cpu.reg_read(reg.UC_X86_REG_BX)
         size = cpu.reg_read(reg.UC_X86_REG_CX)
         if op != 0x3e:
-            assert stack-65536 <= addr < addr+size <= stack
+            raw_end = stack-((stack-addr-1)//131072)*131072
+            assert base+len(image)-32 <= raw_end-131072 and raw_end<=stack
+            assert raw_end-65536 <= addr < addr+size <= raw_end
         n = min(size, chunk)
         flags = cpu.reg_read(reg.UC_X86_REG_EFLAGS) & ~1
         if op == 0x3d:
@@ -309,3 +311,20 @@ def test_native_windows_streams(box, tmp_path):
         for bad in [(tw,'build',src,'-o',out), (make,out,f'MAIN={src}'), command]:
             invoke(*bad, success=False)
             assert out.read_bytes() == expected
+
+
+def test_dos_stream_graph(tmp_path):
+    env = dict(os.environ, AS='missing-as', LD='missing-ld')
+    subprocess.run(['node', ROOT/'tw.js','build',tmp_path],env=env,check=True)
+    for name in ('PRINT','MAIN'):
+        source = ROOT/'examples/streams'/(name.lower()+'.tw')
+        subprocess.run(['node', ROOT/'tw.js','compile',source,'-o',tmp_path/(name+'.WAS'),
+                        '--unit',name],env=env,check=True)
+    app = tmp_path/'reverse.exe'
+    image = subprocess.check_output(
+        ['node',ROOT/'tools/link.js','near.wasm','17','--dos-streams'],
+        cwd=tmp_path,env=env,input=b'PRINT\r\nMAIN\r\n')
+    app.write_bytes(image)
+    assert struct.unpack_from('<H',image,10)[0] == 2*8192+256
+    assert dos(app,b' first "second word"')==(0,b'second word\nfirst\n',b'')
+    assert dos(app,b' first')==(2,b'',b'')

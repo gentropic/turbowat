@@ -311,128 +311,7 @@ fn header(out:i32,entry:i32,lo:i32,hi:i32,site:i32) -> i32 {
     return z
 }
 
-fn edges(first:i32,count:i32,u:i32) -> i32 {
-    let e = load32(u+32)
-    let site = load32(u+28)
-    let j = 0
-    let z = 0
-    while (j<load32(u+4)) & !load32(16) {
-        const k = load32(e)
-        const dst = first+k*40
-        const off = load32(e+4)
-        const n = load32(e+8)
-        const output = load32(e+12)
-        if (k<0) | (k>=count) | (dst==u) | (off<0) | (n<0) | (load8(site)!=0xe9) {
-            z = fail(1)
-        } else {
-            const entry = load32(dst+28)+off
-            if off>=load32(dst) { z = fail(1) }
-            z = patch(site+1,pos())
-            if output==-1 {
-                if (n&7) { z = fail(1) }
-                z = direct(u,dst,entry,n)
-            } else {
-                if (output<=0) | (output>n) | (((n|output)&3)!=0) |
-                   (n>load32(u+16)) | (n>load32(dst+16)) { z = fail(1) }
-                z = area(u,dst,entry,n,output)
-            }
-        }
-        site = site+5
-        e = e+16
-        j = j+1
-    }
-    return z
-}
-
-fn link(src:i32,end:i32,out:i32) -> i32 {
-    const count = load32(src)
-    const runOffset = load32(src+4)
-    const elf = load32(src+8)
-    const first = src+12
-    const last = first+40*count
-    let z = 0
-    if (count<=0) | (count>((end-first)>>5)) | (40*count<0) |
-       (40*count>end-first) | (elf<0) | (elf>1) { z = fail(1) }
-    if elf {
-        if load32(24)-out<232 { z = fail(15) }
-        else { store32(20,out+232) }
-    }
-    const raw = pos()
-    z = w(0xeb0f)
-    store32(32,pos())
-    z = t(0x4c89dc) // trap unwinds all units
-    z = w(0x48b8)
-    z = imm(0)
-    z = imm(1)
-    z = w(0x5dc3)
-    z = d(0x554989e3)
-    z = t(0x4989f1)
-    let u = first
-    let lo = 0
-    let hi = 0
-    let slot = 0
-    while (u<last) & !load32(16) {
-        const min = load32(u+8)
-        const max = load32(u+12)
-        const frame = load32(u+16)
-        if (min<0) | (max<min) | (max>65536) | (frame<0) |
-           ((min<32768) & (frame>min*65536)) { z = fail(1) }
-        // Eight-byte growth header followed by the full virtual reservation.
-        lo = lo+8
-        if !lo { hi = hi+1 }
-        store32(u+20,lo)
-        store32(u+24,hi)
-        hi = hi+((((lo>>16)&65535)+max)>>16)
-        lo = lo+max*65536
-        slot = slot-8
-        store32(u+36,slot)
-        z = w(0x6a00)
-        z = selectUnit(u)
-        z = t(0x817efc)
-        z = imm(max-min)
-        z = trapIf(0x0f87)
-        u = u+40
-    }
-    z = w(0x57e8)
-    const rootSite = pos()
-    z = imm(0)
-    z = t(0x4c89dc)
-    z = w(0x5dc3)
-    let p = last
-    u = first
-    while (u<last) & !load32(16) {
-        const imports = load32(u+4)
-        const size = load32(u)
-        store32(u+32,p)
-        store32(u+28,pos())
-        if (imports<0) | (imports>((end-p)>>4)) | (size<=0) |
-           (size>end-p-16*imports) | (size<5*imports) { z = fail(1) }
-        p = p+16*imports
-        const stop = p+size
-        while (p<stop) & !load32(16) {
-            z = b(load8(p))
-            p = p+1
-        }
-        u = u+40
-    }
-    if !load32(16) {
-        if (p!=end) | (runOffset<0) | (runOffset>=load32(last-40)) { z = fail(1) }
-        z = patch(rootSite,load32(last-12)+runOffset)
-    }
-    u = first
-    while (u<last) & !load32(16) {
-        z = edges(first,count,u)
-        u = u+40
-    }
-    if elf & !load32(16) {
-        const start = pos()
-        const site = startup(raw)
-        z = header(out,start,lo,hi,site)
-    }
-    return z
-}
-
-// One checked area32 stream unit. The unused ELF header holds label
+// The stream adapter serves all units. The unused ELF header holds label
 // offsets until both passes and the last import relocation are complete.
 fn mark(slot:i32) -> i32 {
     store32(slot,pos())
@@ -470,7 +349,7 @@ fn Sinvalid() -> i32 { return load32(4)+88 }
 fn Sfailed() -> i32 { return load32(4)+92 }
 fn Sfinish() -> i32 { return load32(4)+96 }
 
-fn streamCode() -> i32 {
+fn streamCode(graph:i32) -> i32 {
     let z = 0
     z = mark(S_start())
     z = b(0x4c) // lea r15,[rsp+0x10]
@@ -493,7 +372,8 @@ fn streamCode() -> i32 {
     z = mark(Senter())
     z = b(0x55) // push rbp
     z = t(0x4989e3) // mov r11,rsp
-    z = w(0x6a00) // push 0x0
+    if graph { z = w(0x31ff) } // graph entry takes the seed in EDI
+    else { z = w(0x6a00) }
     z = b(0xe8) // call guest run
     store32(44,pos())
     z = imm(0)
@@ -637,7 +517,8 @@ fn streamCode() -> i32 {
 fn service(p:i32) -> i32 {
     const a = load32(p)
     const tail = load32(p+4)
-    const n = load32(p+8)
+    let n = load32(p+8)
+    if n<0 { n = 0-n }
     const args = load32(p+12)
     let target = -1
     if (n==4) & (args==0) & (a==0x65726f6d) & (tail==0x0) { target = load32(Shost_more()) }
@@ -649,6 +530,157 @@ fn service(p:i32) -> i32 {
     if (n==5) & (args==2) & (a==0x74697277) & (tail==0x65) { target = load32(Shost_write()) }
     if (n==5) & (args==2) & (a==0x6f727265) & (tail==0x72) { target = load32(Shost_error()) }
     return target
+}
+
+fn edges(first:i32,count:i32,u:i32,format:i32) -> i32 {
+    let e = load32(u+32)
+    let site = load32(u+28)
+    let j = 0
+    let z = 0
+    while (j<load32(u+4)) & !load32(16) {
+        const k = load32(e)
+        const dst = first+k*40
+        const off = load32(e+4)
+        const n = load32(e+8)
+        const output = load32(e+12)
+        if n<0 {
+            // Services use the active RSI directly. WIN binds its sites
+            // when it prefixes this raw graph with the Windows adapter.
+            if ((format!=3) & (format!=4)) | (load8(site)!=0xe9) |
+               (load32(u+8)!=2) | (load32(u+12)!=2) | (load32(u+16)!=65536) {
+                z = fail(1)
+            }
+            if format==3 {
+                const target = service(e)
+                if target<0 { z = fail(1) }
+                z = patch(site+1,target)
+            }
+        } else {
+            if (k<0) | (k>=count) | (dst==u) | (off<0) | (load8(site)!=0xe9) {
+                z = fail(1)
+            } else {
+                const entry = load32(dst+28)+off
+                if off>=load32(dst) { z = fail(1) }
+                z = patch(site+1,pos())
+                if output==-1 {
+                    if (n&7) { z = fail(1) }
+                    z = direct(u,dst,entry,n)
+                } else {
+                    if (output<=0) | (output>n) | (((n|output)&3)!=0) |
+                       (n>load32(u+16)) | (n>load32(dst+16)) { z = fail(1) }
+                    z = area(u,dst,entry,n,output)
+                }
+            }
+        }
+        site = site+5
+        e = e+16
+        j = j+1
+    }
+    return z
+}
+
+fn link(src:i32,end:i32,out:i32) -> i32 {
+    const count = load32(src)
+    const runOffset = load32(src+4)
+    // 0 raw numeric, 1 numeric ELF, 2 single stream, 3 stream ELF,
+    // 4 raw stream graph for WIN. The graph prologue owns R9 and R11.
+    const format = load32(src+8)
+    const elf = (format==1) | (format==3)
+    const first = src+12
+    const last = first+40*count
+    let z = 0
+    if (count<=0) | (count>((end-first)>>5)) | (40*count<0) |
+       (40*count>end-first) | (format<0) | (format>4) { z = fail(1) }
+    if elf {
+        if load32(24)-out<232 { z = fail(15) }
+        else { store32(20,out+232) }
+    }
+    if format==3 {
+        let pass = 0
+        while (pass<2) & !load32(16) {
+            store32(20,out+232)
+            store32(36,pass)
+            z = streamCode(1)
+            pass = pass+1
+        }
+        z = patch(load32(44),pos())
+    }
+    const raw = pos()
+    z = w(0xeb0f)
+    store32(32,pos())
+    z = t(0x4c89dc) // trap unwinds all units
+    z = w(0x48b8)
+    z = imm(0)
+    z = imm(1)
+    z = w(0x5dc3)
+    z = d(0x554989e3)
+    z = t(0x4989f1)
+    let u = first
+    let lo = 0
+    let hi = 0
+    let slot = 0
+    while (u<last) & !load32(16) {
+        const min = load32(u+8)
+        const max = load32(u+12)
+        const frame = load32(u+16)
+        if (min<0) | (max<min) | (max>65536) | (frame<0) |
+           ((min<32768) & (frame>min*65536)) { z = fail(1) }
+        // Eight-byte growth header followed by the full virtual reservation.
+        lo = lo+8
+        if !lo { hi = hi+1 }
+        store32(u+20,lo)
+        store32(u+24,hi)
+        hi = hi+((((lo>>16)&65535)+max)>>16)
+        lo = lo+max*65536
+        slot = slot-8
+        store32(u+36,slot)
+        z = w(0x6a00)
+        z = selectUnit(u)
+        z = t(0x817efc)
+        z = imm(max-min)
+        z = trapIf(0x0f87)
+        u = u+40
+    }
+    z = w(0x57e8)
+    const rootSite = pos()
+    z = imm(0)
+    z = t(0x4c89dc)
+    z = w(0x5dc3)
+    let p = last
+    u = first
+    while (u<last) & !load32(16) {
+        const imports = load32(u+4)
+        const size = load32(u)
+        store32(u+32,p)
+        store32(u+28,pos())
+        if (imports<0) | (imports>((end-p)>>4)) | (size<=0) |
+           (size>end-p-16*imports) | (size<5*imports) { z = fail(1) }
+        p = p+16*imports
+        const stop = p+size
+        while (p<stop) & !load32(16) {
+            z = b(load8(p))
+            p = p+1
+        }
+        u = u+40
+    }
+    if !load32(16) {
+        if (p!=end) | (runOffset<0) | (runOffset>=load32(last-40)) { z = fail(1) }
+        z = patch(rootSite,load32(last-12)+runOffset)
+    }
+    u = first
+    while (u<last) & !load32(16) {
+        z = edges(first,count,u,format)
+        u = u+40
+    }
+    if elf & !load32(16) {
+        if format==3 { z = header(out,out+232,lo,hi,load32(40)) }
+        else {
+            const start = pos()
+            const site = startup(raw)
+            z = header(out,start,lo,hi,site)
+        }
+    }
+    return z
 }
 
 // Format 2 uses the usual one-unit plan with checked service records
@@ -669,7 +701,7 @@ fn streams(src:i32,n:i32,out:i32) -> i32 {
         while (pass<2) & !load32(16) {
             store32(20,out+232)
             store32(36,pass)
-            z = streamCode()
+            z = streamCode(0)
             pass = pass+1
         }
         const guest = pos()

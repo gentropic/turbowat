@@ -405,7 +405,7 @@ fn resolve(r:i32,p:i32,n:i32,sig:i32) -> i32 {
                         } else {
                             if (load32(got)!=0) | (load32(got+4)!=4) { z = fail(3) }
                             // A stream entry must be exactly run(i32) -> i32.
-                            if !load32(load32(1116)) & (load32(r+28)>0) {
+                            if load32(1096) {
                                 if (load32(got+12)!=1) | load32(got+16) | load32(got+20) { z = fail(3) }
                             }
                         }
@@ -421,11 +421,11 @@ fn resolve(r:i32,p:i32,n:i32,sig:i32) -> i32 {
     return hit
 }
 
-// Single-unit stream bindings are available on both x64 hosts.
+// Each service sees the importing unit memory on both x64 hosts.
 // Explicit graph providers always take precedence.
 fn platform(p:i32,n:i32) -> i32 {
     let valid = 0
-    if (n==8) & !load32(load32(1116)) {
+    if n==8 {
         valid = (load32(p)==0x74616c70) & (load32(p+4)==0x6d726f66)
     }
     return valid
@@ -445,7 +445,11 @@ fn serviceEdge(r:i32,e:i32,p:i32,n:i32,sig:i32) -> i32 {
         store32(e,0)
         store32(e+4,0)
         z = copy(e,p,n)
-        store32(e+8,n)
+        // Negative length distinguishes services from ordinary graph
+        // edges. Preserve the compact, untagged single-unit layout.
+        store32(1096,1)
+        if load32(load32(1116)) { store32(e+8,0-n) }
+        else { store32(e+8,n) }
         store32(e+12,args)
     }
     return z
@@ -500,9 +504,7 @@ fn image(count:i32,last:i32,out:i32) -> i32 {
     if ok() {
         store32(1124,0x6e7572)
         store32(plan,count)
-        store32(plan+4,resolve(last,1124,3,0))
-        store32(plan+8,1)
-        if (count==1) & (load32(last+28)>0) { store32(plan+8,2) }
+        store32(1096,0) // set when an edge binds a host service
     }
     while (r!=0) & ok() {
         const u = plan+12+40*load32(r+12)
@@ -516,6 +518,12 @@ fn image(count:i32,last:i32,out:i32) -> i32 {
         const dst = reserve(n)
         if ok() { z = copy(dst,load32(r+32),n) }
         r = load32(r)
+    }
+    if ok() {
+        store32(plan+4,resolve(last,1124,3,0))
+        // Numeric graph, compact one-unit streams or linked streams.
+        store32(plan+8,1)
+        if load32(1096) { store32(plan+8,2+(count>1)) }
     }
     // Compact once the last edge is resolved. Preserve the plan on retry.
     const bytes = free()-plan

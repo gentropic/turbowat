@@ -264,14 +264,31 @@ function checkCall(from,expected,to,label) {
     }
 }
 
-function checkUnits(specs) {
+const arities = new Map(Object.entries({
+    arg:2,read:2,write:2,error:2,more:0,open:2,readFile:3,close:1
+}));
+function serviceName(unit,sig) {
+    const {frameBytes,memory} = unit.interface;
+    if (sig.unit!=='platform' || sig.params.length!==arities.get(sig.fn) ||
+        sig.form!=='area32' || sig.params.some(t=>t!==0) || sig.result!==0 ||
+        frameBytes!==65536 || memory.min!==2 || memory.max!==2)
+        throw Error('Invalid platform signature');
+    return sig.fn;
+}
+
+function checkUnits(specs,{streams=false}={}) {
     const graph = new Map();
     const entries = specs instanceof Map ? specs : Object.entries(specs);
     for (const [name,spec] of entries) graph.set(name,checkUnit(name,spec));
     for (const [name,from] of graph)
-        for (const sig of from.imports)
+        for (const sig of from.imports) {
+            if (streams && sig.unit==='platform' && !graph.has(sig.unit)) {
+                serviceName(specs instanceof Map ? specs.get(name) : specs[name],sig);
+                continue;
+            }
             checkCall(from,sig,graph.get(sig.unit),name+' -> '+sig.unit+'.'+sig.fn);
+        }
     return graph;
 }
 
-module.exports = {compileUnit,inspect,checkUnits};
+module.exports = {compileUnit,inspect,checkUnits,serviceName};

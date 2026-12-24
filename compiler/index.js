@@ -17,7 +17,9 @@ function filter(tool,input,option,capacity=65536) {
     }
     let bytes = Buffer.from(memory.buffer);
     [4096,out,capacity].forEach((v,i)=>bytes.writeUInt32LE(v,4*i));
-    if (option==='-c') bytes.writeUInt32LE(0x4f424a,12);
+    // Target-specific filter parameter (DOS unit count or CS prefix).
+    if (Number.isInteger(option?.parameter)) bytes.writeUInt32LE(option.parameter,12);
+    else if (option==='-c') bytes.writeUInt32LE(0x4f424a,12);
     else if (option && typeof option==='object') {
         const {min,max} = option;
         if (!Number.isInteger(min) || !Number.isInteger(max) || min<2 || max<min || max>65536)

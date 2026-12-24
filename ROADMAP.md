@@ -151,7 +151,8 @@ while removing them and Python from required builds.
 - [x] Bind [TWBox platform services](docs/TWBOX.md) from one Windows unit in native TW and TWMAKE. Check clean and cached builds against the assembled adapter.
 - [x] Emit Linux and DOS streams in TurboWAT, compare against the GNU references and [measure the DOS linker separately](docs/design/HOSTS.md#disk-backed-dos-tools). Build TWBox with Linux TWMAKE and DOS AWC plus AWS.
 - [ ] Reproduce AWS and its runtime template on DOS from source. Carry source-level service signatures into the DOS link and measure the complete rebuild on disk.
-- [ ] Extend platform services to multi-unit graphs with per-unit memory and explicit provider precedence.
+- [x] [Link platform services across units](docs/DEVELOPMENT.md#linking-platform-services) with private memories and shared process services in native Linux and Windows TWMAKE, the Wasm host and typed DOS cross-builds. Resolve explicit providers first.
+- [ ] Bring the typed graph and service records to the standalone DOS linker. Preserve single-unit AWS and measure the extra memory and scratch space needed to check interfaces and assign pages.
 - [x] Emit [x86-64 application gates and standalone Linux ELF images](compiler/backend/app64.tw) and compare with GNU gates and Wasm.
 - [x] Emit [8086 graph gates](compiler/backend/app86.tw) and relocate near calls in TurboWAT. Compare the full images to GNU output and the results and memory to Wasm.
 - [x] [Emit DOS overlay calls and loader fixups](compiler/backend/loader86.tw) in TurboWAT and reproduce all four DOS files without Python or GNU binutils.

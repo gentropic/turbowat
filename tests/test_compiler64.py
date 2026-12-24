@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def prepare(folder):
     folder.mkdir(parents=True, exist_ok=True)
     for source in [*ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
-                   *ROOT.glob('examples/abi/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
+                   *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
                    ROOT/'compiler/backend/driver64.tw', ROOT/'compiler/backend/link64.tw',
                    ROOT/'compiler/backend/win64.tw', ROOT/'tools/rebuild-windows.ps1',
@@ -33,6 +33,14 @@ def prepare(folder):
     app = subprocess.check_output(['node',ROOT/'tools/link.js','emit.wasm','--elf64'],
                                   cwd=folder,input=b'PARTS\nMAIN\n',env=env)
     (folder/'app').write_bytes(app)
+    for name in ('PRINT','MAIN'):
+        subprocess.run(['node','tw.js','compile',f'examples/streams/{name.lower()}.tw',
+                        '-o',folder/(name+'BOX.WAS'),'--unit',name],cwd=ROOT,check=True,env=env)
+    for fmt in ['elf','pe']:
+        image = subprocess.check_output(
+            ['node',ROOT/'tools/link.js','emit.wasm','--'+fmt+'64'],cwd=folder,
+            input=b'PRINT=PRINTBOX\nMAIN=MAINBOX\n',env=env)
+        (folder/('reverse.'+fmt)).write_bytes(image)
     trap = folder/'trap.tw'
     trap.write_text('export fn run(n:i32)->i32 { let a:[2]i32=[40,42] return a[n] }')
     subprocess.run(['node','tw.js','compile',trap,'-o',folder/'TRAP.WAS','--unit','TRAP'],
@@ -341,6 +349,88 @@ def check_native_kit(kit,exe,tool,wd,env):
     return tool
 
 
+def check_stream_graph(folder,tool,wd,env,fmt):
+    kit = folder/'kit'
+    exe = wd/'stream graph.exe'
+    cache = wd/'graph cache'
+    cache.mkdir()
+    lib, main = wd/'lib.tw', wd/'entry.tw'
+    for dest, name in [(lib,'print'), (main,'main')]:
+        shutil.copyfile(kit/f'examples/streams/{name}.tw',dest)
+
+    def build(*units, cached=True, success=True):
+        previous = exe.read_bytes() if exe.exists() else None
+        args = ['--cache',cache] if cached else []
+        result = subprocess.run([tool,'--make',*args,exe,*units],cwd=kit,env=env,
+                                capture_output=True,timeout=15)
+        assert (result.returncode==0)==success, (units,result)
+        if not success:
+            assert exe.read_bytes()==previous
+
+    def run(*args, expected=0):
+        r = subprocess.run([exe,*args],cwd=wd,env=env,capture_output=True,timeout=5)
+        assert r.returncode==expected and not r.stderr, r
+        return r.stdout
+
+    specs = (f'PRINT={lib}',f'MAIN={main}')
+    for cached in (False, True, True):
+        build(*specs,cached=cached)
+        assert exe.read_bytes()==(folder/('reverse.'+fmt)).read_bytes()
+        assert run('first', 'a\u00e7\u00e3o')=='a\u00e7\u00e3o\nfirst\n'.encode()
+        assert run('first',expected=2)==b''
+
+    # Only the library uses the host. The main unit has a different layout.
+    main.write_text('frames 64 area32 import "PRINT" "printNext" fn p()->i32 '
+                    'export fn run(n:i32)->i32{return p()}')
+    build(*specs)
+    assert run('solo')==b'solo\n'
+    original = lib.read_text()
+    for old,new in [('"write"','"wrong"'),('cap:i32','cap:u32'),('platform','unknown')]:
+        lib.write_text(original.replace(old,new))
+        build(*specs,success=False)
+    lib.write_text(original)
+    build(*specs)
+    assert run('restored')==b'restored\n'
+
+    # Open in the caller, use and close in the callee, then output again
+    # from the original unit. This also exercises the Win64 scratch area.
+    main.write_text("""frames area32 auto
+        import "platform" "arg" fn arg(p:i32,n:i32)->i32
+        import "platform" "open" fn open(p:i32,n:i32)->i32
+        import "PRINT" "show" fn show(h:i32)->i32
+        import "platform" "write" fn write(p:i32,n:i32)->i32
+        export fn run(seed:i32)->i32 {
+            const n=arg(0,65535)
+            if n<0 { return 1 }
+            store8(n,0)
+            const handle=open(0,n)
+            if handle<0 { return 2 }
+            if show(handle) { return 3 }
+            return write(0,n)!=n
+        }""")
+    lib.write_text("""frames area32 auto
+        import "platform" "readFile" fn read(p:i32,n:i32,h:i32)->i32
+        import "platform" "close" fn close(h:i32)->i32
+        import "platform" "write" fn write(p:i32,n:i32)->i32
+        export area32 fn show(h:i32)->i32 {
+            const n=read(0,4096,h)
+            if close(h) { return 1 }
+            return write(0,n)!=n
+        }""")
+    name = 'a\u00e7\u00e3o file.bin'
+    data = bytes(range(256))*8
+    (wd/name).write_bytes(data)
+    build(*specs)
+    assert run(name)==data+name.encode()
+
+    # Explicit providers win even for a matching builtin service name.
+    lib.write_text('frames area32 auto export area32 fn more()->i32{return 42}')
+    main.write_text('frames area32 auto import "platform" "more" fn more()->i32 '
+                    'export fn run(n:i32)->i32{return more()}')
+    build(f'platform={lib}',specs[1])
+    assert run()==b'42\n'
+
+
 def check_twmake(folder,cases,exe,wd):
     kit = folder/'kit'
     env = {'PATH':'/nonexistent'}
@@ -352,6 +442,7 @@ def check_twmake(folder,cases,exe,wd):
 
     tool = check_native_kit(kit,exe,tool,wd,env)
     check_incremental(kit,tool,wd,env)
+    check_stream_graph(folder,tool,wd,env,"elf")
 
     def build(*specs,success=True):
         previous = out.read_bytes() if out.exists() else None
@@ -687,6 +778,7 @@ def check_windows_make(folder, parent, shell, env):
     subprocess.run([shell, '-NoProfile', '-File', kit/'tools/rebuild-windows.ps1',
                     parent, tool, '-TwMake'], cwd=kit, env=env, timeout=60, check=True)
     tool = check_windows_kit(folder, parent, tool, env)
+    check_stream_graph(folder,tool,wd,env,"pe")
     # This check also runs without the optional binutils reference suite.
     joined = wd/'twbox.tw'
     subprocess.run([shell, '-NoProfile', '-File', ROOT/'tools/join-twbox.ps1', joined],

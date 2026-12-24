@@ -640,6 +640,34 @@ the guest entry and IAT calls, patches the import jumps in declaration
 order and wraps the result as PE32+. Mode -1 wraps preassembled code
 for the independent reference build.
 
+### Linked stream applications
+
+The [graph example](../DEVELOPMENT.md#linking-platform-services) uses
+the same gates as numeric programs. TWMAKE resolves named providers
+before testing for built-ins. A service edge carries a negative name
+length in the third word, where ordinary edges have a nonnegative
+byte count. Format 3 selects a linked stream executable. The one-unit
+format 2 stays unchanged. Cached plans resolve services again at link
+time and the executable digest covers the adapter.
+
+Linux APP64 emits the syscall adapter first and patches each service
+jump directly to its label. The graph selects the active memory in RSI,
+keeps its allocation base in R9 and uses R15 as the argument cursor.
+Windows uses format 4 internally for raw graph code. WIN mode -3 adds
+the PE adapter and rebases the remaining jumps. The UTF-16 scratch and
+64 bytes of process state precede all unit reservations. During each
+Windows service, R15 saves the current unit and RSI holds the process
+base across system calls. Restoring both the unit and R9 allows nested
+calls and subsequent switches. The file token and argument cursor
+belong to the process.
+
+The typed DOS cross-linker uses the same service dictionary as AWS.
+STREAMS86 clears two pages per unit and initializes the provider
+segment pairs in SS. APP86 includes the startup prefix in absolute CS
+addresses for gate metadata and callee entries. Relative calls retain
+their offsets. A service runs with the importing unit's DS and ES.
+The shared PSP cursor and argument staging buffer live in CS.
+
 ## Native TWMAKE on Windows x64
 
 The [Windows manifest](../../tools/twmake-windows.units) selects a

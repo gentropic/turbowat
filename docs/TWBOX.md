@@ -26,8 +26,8 @@ empty PATH. The resulting program needs only the Windows system DLLs.
 .\twbox.exe echo Hello
 ~~~
 
-These bindings apply to one compilation unit importing platform services.
-Explicit unit graphs still resolve their own imports. The native in-memory
+TWBox currently builds as one unit. Libraries can also [import these
+services independently](DEVELOPMENT.md#linking-platform-services). The native in-memory
 runner and import-free builds use the numeric interface. Use the multicall
 program for `true` and `false` exit statuses or the standalone cross-builds below.
 

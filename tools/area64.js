@@ -1,6 +1,34 @@
 // Translate a checked interface graph to numeric object records. No
 // application names or source text enter the native linker.
-const {filter,backend,build} = require('../compiler');
+const {filter,backend,build,compile,read} = require('../compiler');
+const {share} = require('../compiler/host');
+
+// Reuse the native TWMAKE packer. APP records absolute unit and edge
+// addresses in the plan, so all three emitters share one workspace.
+function streamPE(plan,modules) {
+    const APP = new WebAssembly.Instance(new WebAssembly.Module(backend('app64',modules))).exports;
+    const {memory} = APP;
+    const imports = {APP,platform:{memory}};
+    function load(code) {
+        return new WebAssembly.Instance(new WebAssembly.Module(share(code)),imports).exports;
+    }
+    imports.WIN = load(backend('win64',modules));
+    imports.PACK = load(backend('pe64',modules));
+    const pack = load(compile(read('make/winpack.tw'),modules));
+    const out = 4096+plan.length, limit = 0x7fff0000-out;
+    for (let cap=Math.min(4096,limit); cap>0; cap=Math.min(cap*2,limit)) {
+        if (out+cap>memory.buffer.byteLength)
+            memory.grow(Math.ceil((out+cap-memory.buffer.byteLength)/65536));
+        const buf = Buffer.from(memory.buffer);
+        [4096,out,cap].forEach((v,i)=>buf.writeUInt32LE(v,4*i));
+        plan.copy(buf,4096);
+        const size = pack.run(plan.length);
+        if (size>0 && size<=cap) return buf.subarray(out,out+size);
+        if (size!==-15) throw Error('Windows stream link failure '+size);
+        if (cap===limit) break;
+    }
+    throw Error('Windows stream image exceeds signed workspace');
+}
 
 module.exports = function area64(graph,specs,emitter,format='raw',modules=build()) {
     const units = [...graph.values()], root = units.at(-1);
@@ -20,6 +48,7 @@ module.exports = function area64(graph,specs,emitter,format='raw',modules=build(
     plan.writeUInt32LE(objects.at(-1).offsets[run.index],4);
     plan.writeUInt32LE(Number(format==='elf'),8);
     const chunks = [plan];
+    let streams = false;
     for (const [name,u] of graph) {
         const i = indices.get(name), obj = objects[i];
         const {min,max} = specs[name].interface.memory;
@@ -29,6 +58,14 @@ module.exports = function area64(graph,specs,emitter,format='raw',modules=build(
         for (const [j,sig] of u.imports.entries()) {
             if (obj.offsets[j]!==5*j) throw Error('Invalid import relocation');
             const k = indices.get(sig.unit);
+            if (k===undefined && sig.unit==='platform' && format!=='raw') {
+                const field = require('../compiler/interface').serviceName(specs[name],sig);
+                streams = true;
+                edges.write(field,16*j);
+                edges.writeInt32LE(units.length===1 ? field.length : -field.length,16*j+8);
+                edges.writeUInt32LE(sig.params.length,16*j+12);
+                continue;
+            }
             if (k===i) throw Error('Value imports require distinct unit memories');
             const entry = objects[k].offsets[units[k].exports.get(sig.fn).index];
             const area = sig.form==='area32';
@@ -38,6 +75,12 @@ module.exports = function area64(graph,specs,emitter,format='raw',modules=build(
             edges.writeInt32LE(area ? sig.outputBytes : -1,16*j+12);
         }
         chunks.push(edges,obj.code);
+    }
+    if (streams) {
+        if (run.params.length!==1 || run.params[0]!==0 || run.result!==0)
+            throw Error('Stream entry must be run(i32) -> i32');
+        plan.writeUInt32LE(units.length===1 ? 2 : 3,8);
+        if (format==='pe') return streamPE(Buffer.concat(chunks),modules);
     }
     const image = filter(backend('app64',modules),Buffer.concat(chunks));
     if (format==='pe') {

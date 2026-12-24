@@ -284,12 +284,14 @@ fn gate(p:i32,frames:i32,count:i32,size:i32) -> i32 {
                (bytes>caller) | (bytes>provider) { z = fail(1) }
             else {
                 z = b(0xbb) // mov bx,offset metadata
-                z = word(pos()+5)
+                // Only the two absolute CS addresses include the MZ
+                // adapter prefix. Relative branches move with the body.
+                z = word(load32(12)+pos()+5)
                 z = b(0xe9)
                 z = word(size+1-pos()-2)
                 z = word(6*src)
                 z = word(6*dst)
-                z = word(entry)
+                z = word(load32(12)+entry)
                 z = word(result>>2)
                 z = word(bytes>>2)
                 z = word((caller-bytes)>>2)
@@ -353,6 +355,7 @@ fn link(src:i32,n:i32) -> i32 {
         next = site+3
         p = p+8
     }
+    if (load32(12)<0) | (load32(12)>65536-pos()) { z = fail(2) }
     return z
 }
 

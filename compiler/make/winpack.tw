@@ -9,7 +9,8 @@ export fn run(n:i32) -> i32 {
     const out = load32(4)
     const cap = load32(8)
     let size = -15
-    if load32(src+8)==2 {
+    const format = load32(src+8)
+    if format==2 {
         const count = load32(src+16)
         store32(0,src+52)
         store32(12,count)
@@ -19,10 +20,11 @@ export fn run(n:i32) -> i32 {
         size = windows(-2)
         store32(0,src)
     } else { if cap>8 {
-        store32(src+8,0)
+        store32(src+8,4*(format==3))
         store32(4,out+8)
         store32(8,cap-8)
         size = graph(n)
+        store32(src+8,format)
         if size>0 {
             // Last unit's linear base plus its maximum page count.
             const last = src+12+40*(load32(src)-1)
@@ -31,10 +33,22 @@ export fn run(n:i32) -> i32 {
             store32(out,lo+pages*65536)
             store32(out+4,load32(last+24)+((((lo>>16)&65535)+pages)>>16))
             const dst = out+8+size
-            store32(0,out)
             store32(4,dst)
             store32(8,cap-8-size)
-            size = pe(size+8)
+            if format==3 {
+                // Put UTF-16 scratch and host state before the graph.
+                const low = load32(out)
+                store32(28,low+0x20040)
+                store32(32,load32(out+4)+((((low>>16)&65535)+2+(((low&65535)+64)>>16))>>16))
+                store32(12,0)
+                store32(16,0)
+                store32(20,out+8)
+                store32(24,size)
+                size = windows(-3)
+            } else {
+                store32(0,out)
+                size = pe(size+8)
+            }
             let i = 0
             while i<size {
                 store8(out+i,load8(dst+i))

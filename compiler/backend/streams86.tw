@@ -99,10 +99,37 @@ fn Simage() -> i32 { return 200 }
 
 // The startup stub clears both pages below SS. Frame records use DS,
 // raw bytes use ES. DOS passes the PSP immediately below CS.
+// Additional providers occupy consecutive page pairs below the root.
+// APP86 expects (DS, ES, cursor) descriptors at the base of SS.
+// Emit this loop before the root startup so all adapter targets keep
+// their existing displacements relative to the guest.
+fn Sprovider() -> i32 { return 204 }
+fn providers(count:i32) -> i32 {
+    let z = op(0x31db) // xor bx,bx
+    z = op(0x8cd2) // mov dx,ss
+    z = imm(0x81ea,8192*count)
+    z = mark(Sprovider())
+    z = op(0x368917) // mov ss:[bx],dx
+    z = op(0x8ec2) // mov es,dx
+    z = op(0x31c031ff)
+    z = imm(0xb9,32768)
+    z = op(0xf3ab)
+    z = imm(0x81c2,4096)
+    z = op(0x36895702) // mov ss:[bx+2],dx
+    z = op(0x8ec2)
+    z = imm(0xb9,32768)
+    z = op(0xf3ab)
+    z = imm(0x81c2,4096)
+    z = op(0x83c306)
+    z = imm(0x81fb,6*(count-1))
+    return short(0x72,Sprovider())
+}
+
 fn adapter() -> i32 {
     let z = 0
     z = mark(Sstart())
     z = op(0xfc) // cld
+    if load32(12)>1 { z = providers(load32(12)) }
     z = op(0x8cd0) // mov ax,ss
     z = op(0x2d0020) // sub ax,0x2000
     z = op(0x8ed8) // mov ds,ax
@@ -355,12 +382,18 @@ export fn run(n:i32) -> i32 {
     store32(20,0)
     store32(24,0)
     store32(28,32*(n!=0))
-    let z = adapter()
+    // Word 12 is the graph unit count, zero for a standalone unit.
+    let count = load32(12)
+    if !count { count = 1 }
+    let z = 0
+    if (count<1) | (count>((65535-256)/8192)) { z = fail(2) }
+    if ok() { z = adapter() }
     if !n { z = directory() }
     const body = (pos()+n+15)& -16
     let size = body+32
     if !n { size = pos() }
     if (n<0) | (n>65536) | (body>65536) { z = fail(2) }
+    if (body>>4)+8192*count+256>65535 { z = fail(2) }
     if size>load32(8) { z = fail(15) }
     if ok() {
         store32(20,0)
@@ -378,9 +411,9 @@ export fn run(n:i32) -> i32 {
             z = put(out+2,size&511)
             store32(out+4,(size+511)>>9)
             z = put(out+8,2)
-            z = put(out+10,8448)
-            z = put(out+12,8448)
-            z = put(out+14,(body>>4)+8192)
+            z = put(out+10,8192*count+256)
+            z = put(out+12,8192*count+256)
+            z = put(out+14,(body>>4)+8192*count)
             store32(out+16,4096)
             store32(out+20,0)
             store32(out+24,28)

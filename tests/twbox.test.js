@@ -160,3 +160,18 @@ test('Wasm adapter closes an owned file on a guest trap',()=>{
         {open:memoryFiles({a:'123'},events)}),WebAssembly.RuntimeError);
     assert.deepEqual(events,['open a','close a']);
 });
+
+test('linked streams share the argument cursor and isolate raw pages',()=>{
+    const specs = {};
+    for (const key of ['PRINT','MAIN'])
+        specs[key] = c.compileUnit(key,c.read('../examples/streams/'+key.toLowerCase()+'.tw'),modules);
+    const chunks = [];
+    const io = {write(b){ chunks.push(Buffer.from(b)); return b.length; }};
+    assert.equal(execute.units(specs,['first','second'],io),0);
+    assert.equal(Buffer.concat(chunks).toString(),'second\nfirst\n');
+    assert.equal(execute.units(specs,['only one'],io),2);
+    assert.throws(()=>require('../compiler/link').link(specs),/missing provider/);
+    const wrong = c.read('../examples/streams/print.tw').toString().replace('cap:i32','cap:u32');
+    specs.PRINT = c.compileUnit('PRINT',Buffer.from(wrong),modules);
+    assert.throws(()=>execute.units(specs,[],io),/Invalid platform signature/);
+});

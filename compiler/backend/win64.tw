@@ -1821,6 +1821,16 @@ fn Sfailed() -> i32 { return 1692 }
 fn Sfinish() -> i32 { return 1696 }
 fn Sguest_run() -> i32 { return 1700 }
 
+// For a graph, R9 is the reservation base. Process state immediately
+// precedes it, with UTF-16 scratch before the state. R15 preserves the
+// active unit across Win64 calls, which may overwrite R9.
+fn streamGraph() -> i32 { return load32(1704) }
+fn scratchOffset() -> i32 {
+    let offset = 0x20000
+    if streamGraph() { offset = -0x20040 }
+    return offset
+}
+
 // Align the Win64 stack and save the guest trap and memory registers.
 // RDI points to the input record. Sfinish stores the result and unwinds.
 fn streamEnter() -> i32 {
@@ -1832,6 +1842,10 @@ fn streamEnter() -> i32 {
     z = operand(0x4c,0x48245489) // mov QWORD PTR [rsp+0x48],r10
     z = op(0x8b4510) // mov eax,DWORD PTR [rbp+0x10]
     z = op(0x488d3c06) // lea rdi,[rsi+rax*1]
+    if streamGraph() {
+        z = op(0x4989f7) // mov r15,rsi
+        z = op(0x4c89ce) // mov rsi,r9
+    }
     return z
 }
 
@@ -1844,7 +1858,8 @@ fn streamBuffer() -> i32 {
     z = jump(0x0f82,Sinvalid()) // jb
     z = op(0x4139d5) // cmp r13d,edx
     z = jump(0x0f87,Sinvalid()) // ja
-    z = operand(0x4c8da406,0x10000) // lea r12,[rsi+rax*1+0x10000]
+    if streamGraph() { z = operand(0x4d8da407,0x10000) } // [r15+rax+65536]
+    else { z = operand(0x4c8da406,0x10000) }
     return z
 }
 
@@ -1854,7 +1869,7 @@ fn streamDecode() -> i32 {
     z = operand(0xba,0x8) // mov edx,0x8
     z = op(0x4d89e0) // mov r8,r12
     z = op(0x4589e9) // mov r9d,r13d
-    z = operand(0x488d86,0x20000) // lea rax,[rsi+0x20000]
+    z = operand(0x488d86,scratchOffset()) // lea rax,[rsi+scratch]
     z = operand(0x48,0x20244489) // mov QWORD PTR [rsp+0x20],rax
     z = op(0x48c74424) // mov QWORD PTR [rsp+0x28],0x10000
     z = operand(0x28,0x10000)
@@ -1866,13 +1881,17 @@ fn streamCode() -> i32 {
     let z = mark(Sstart())
     z = op(0x4883ec38) // sub rsp,0x38
     z = op(0x31c9) // xor ecx,ecx
-    z = operand(0xba,0x40040) // mov edx,0x40040
+    if streamGraph() {
+        z = operand(0x48ba,load32(28)) // mov rdx,allocation size
+        z = word(load32(32))
+    } else { z = operand(0xba,0x40040) }
     z = operand(0x41b8,0x3000) // mov r8d,0x3000
     z = operand(0x41b9,0x4) // mov r9d,0x4
     z = streamApi(1) // VirtualAlloc
     z = op(0x4885c0) // test rax,rax
     z = short(0x74,Sstartup_failed()) // je
-    z = op(0x488d7040) // lea rsi,[rax+0x40]
+    if streamGraph() { z = operand(0x488db0,0x20040) }
+    else { z = op(0x488d7040) }
     z = streamApi(0) // GetCommandLineW
     z = op(0x4889c1) // mov rcx,rax
     z = op(0x488d56ec) // lea rdx,[rsi-0x14]
@@ -1895,7 +1914,8 @@ fn streamCode() -> i32 {
     z = mark(Senter())
     z = op(0x55) // push rbp
     z = op(0x4989e3) // mov r11,rsp
-    z = op(0x6a00) // push 0x0
+    if streamGraph() { z = op(0x31ff) } // graph seed in EDI
+    else { z = op(0x6a00) }
     z = jump(0xe8,Sguest_run()) // call
     z = op(0x5d) // pop rbp
     z = op(0xc3) // ret
@@ -1956,7 +1976,7 @@ fn streamCode() -> i32 {
     z = streamDecode()
     z = op(0x85c0) // test eax,eax
     z = jump(0x0f84,Sfailed()) // je
-    z = operand(0x488d8e,0x20000) // lea rcx,[rsi+0x20000]
+    z = operand(0x488d8e,scratchOffset()) // lea rcx,[rsi+scratch]
     z = operand(0x66c7,0x4104) // mov WORD PTR [rcx+rax*2],0x0
     z = operand(0xba,0x80000000) // mov edx,0x80000000
     z = operand(0x41b8,0x7) // mov r8d,0x7
@@ -2040,7 +2060,7 @@ fn streamCode() -> i32 {
     z = op(0x85c0) // test eax,eax
     z = short(0x74,Sraw_output()) // je
     z = op(0x89c7) // mov edi,eax
-    z = operand(0x4c8da6,0x20000) // lea r12,[rsi+0x20000]
+    z = operand(0x4c8da6,scratchOffset()) // lea r12,[rsi+scratch]
     z = mark(Sconsole_loop())
     z = op(0x4c89f1) // mov rcx,r14
     z = op(0x4c89e2) // mov rdx,r12
@@ -2081,6 +2101,10 @@ fn streamCode() -> i32 {
     z = mark(Sfailed())
     z = operand(0xb8,0xffffffff) // mov eax,0xffffffff
     z = mark(Sfinish())
+    if streamGraph() {
+        z = op(0x4989f1) // mov r9,rsi
+        z = op(0x4c89fe) // mov rsi,r15
+    }
     z = op(0x8b4d18) // mov ecx,DWORD PTR [rbp+0x18]
     z = op(0x89040e) // mov DWORD PTR [rsi+rcx*1],eax
     z = operand(0x4c,0x40245c8b) // mov r11,QWORD PTR [rsp+0x40]
@@ -2096,7 +2120,8 @@ fn streamCode() -> i32 {
 fn service(p:i32) -> i32 {
     const a = load32(p)
     const b = load32(p+4)
-    const n = load32(p+8)
+    let n = load32(p+8)
+    if streamGraph() { n = 0-n }
     const args = load32(p+12)
     let target = -1
     if (n==4) & (args==0) & (a==0x65726f6d) & (b==0x0) { target = load32(Shost_more()) }
@@ -2110,9 +2135,32 @@ fn service(p:i32) -> i32 {
     return target
 }
 
-// Measure before writing. Object offsets stay relative to the first
-// guest byte, including the five-byte jump stub for each import.
-fn streamImage() -> i32 {
+// APP has bound the unit calls. Rebase the remaining service jumps
+// from its temporary graph workspace to the final PE code.
+fn bindStreams(plan:i32,src:i32,code:i32,header:i32) -> i32 {
+    let u = plan+12
+    const end = u+40*load32(plan)
+    while u<end {
+        let e = load32(u+32)
+        let site = load32(u+28)-src
+        let i = 0
+        while i<load32(u+4) {
+            if load32(e+8)<0 {
+                const target = service(e)
+                if target<0 { store32(1208,1) }
+                store32(code+site+1,target-header-site-5)
+            }
+            i = i+1
+            e = e+16
+            site = site+5
+        }
+        u = u+40
+    }
+    return 0
+}
+
+fn streamImage(graph:i32) -> i32 {
+    store32(1704,graph)
     const table = load32(0)
     const out = load32(4)
     const cap = load32(8)
@@ -2148,6 +2196,7 @@ fn streamImage() -> i32 {
                 store32(code+5*i+1,target-header-5*i-5)
                 i = i+1
             }
+            if graph { z = bindStreams(table,src,code,header) }
             size = -1
             if !load32(1208) { size = finish(232+header+bytes,1) }
         }
@@ -2166,7 +2215,7 @@ export fn run(base:i32) -> i32 {
         if (n>0) & (out>=4096) & (out<=memsize()*65536-2048) {
             if n<=memsize()*65536-out-2048 { size = finish(232+n,1) }
         }
-    } else { if base==-2 { size = streamImage() }
+    } else { if (base==-2) | (base==-3) { size = streamImage(base==-3) }
     else { if base<0 { size = finish(0-base,0) }
     else {
         store32(1200,0)

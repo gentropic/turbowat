@@ -109,9 +109,9 @@ function areaBridge(from,to,{fn,inputBytes,outputBytes}) {
     };
 }
 
-function link(units) {
+function link(units,service) {
     const typed = Object.values(units).some(spec=>Object.hasOwn(spec,'interface'));
-    const checked = typed && checkUnits(units);
+    const checked = typed && checkUnits(units,{streams:!!service});
     const graph = new Map();
     for (const [name,spec] of Object.entries(units)) {
         const module = new WebAssembly.Module(spec.wasm);
@@ -128,6 +128,10 @@ function link(units) {
             const to = graph.get(unit);
             if (to===from) throw Error('Value imports require distinct unit memories');
             bindings[unit] ??= Object.create(null);
+            if (typed && !to && service && unit==='platform') {
+                bindings[unit][fn] = service(fn,()=>from.instance.exports.memory);
+                continue;
+            }
             if (typed) {
                 bindings[unit][fn] = sig.form==='area32' ? areaBridge(from,to,sig) : (...args)=>{
                     if (to.frameBytes && to.top) throw new WebAssembly.RuntimeError('Direct entry is active');

@@ -46,6 +46,8 @@ function windowsImage(tool,code) {
     return bytes.subarray(out,out+n);
 }
 
+const {serviceName} = require('../compiler/interface');
+
 function bindings(unit) {
     const {imports,exports,frameBytes,memory} = unit.interface;
     const run = exports.find(e=>e.fn==='run');
@@ -53,15 +55,7 @@ function bindings(unit) {
         (run?.form ?? unit.interface.form)!=='direct32' || run.arity!==1 || run.params[0]!==0 || run.result!==0) throw Error('Expected a framed stream application');
     // The physical area32 call always carries two offsets, including
     // for a source signature with zero or three arguments.
-    const arities = new Map(Object.entries({
-        arg:2,read:2,write:2,error:2,more:0,open:2,readFile:3,close:1
-    }));
-    const names = imports.map(sig=>{
-        if (sig.unit!=='platform' || sig.params.length!==arities.get(sig.fn) ||
-            sig.form!=='area32' || sig.params.some(t=>t!==0) || sig.result!==0)
-            throw Error('Invalid platform signature');
-        return sig.fn;
-    });
+    const names = imports.map(sig=>serviceName(unit,sig));
     return {names,run};
 }
 
@@ -95,20 +89,28 @@ function records(bytes,table,unit,jumps) {
     });
 }
 
-function dosImage(unit,tools,names) {
-    const template = filter(tools.streams86,Buffer.alloc(0));
+function dosAdapter(tool,count) {
+    const template = filter(tool,Buffer.alloc(0),{parameter:count});
     const end = template.length-2;
     const services = new Map();
     for (let p=template.readUInt16LE(end); p<end; p+=11)
         services.set(template.toString('ascii',p+1,p+1+template[p]),template.readUInt16LE(p+9));
-    const bridge = {
-        begin(){}, site(){}, define(){return 0;}, relocate(){return 0;},
-        arity(i){
-            const offset = services.get(names[i]);
+    return {
+        prefix:template.readUInt16LE(end),
+        binding(name){
+            const offset = services.get(name);
             if (offset===undefined) throw Error('Unbound DOS service');
             return (offset<<16)|2;
         },
-        finish(body){ return filter(tools.streams86,body); }
+        finish(body){ return filter(tool,body,{parameter:count}); }
+    };
+}
+function dosImage(unit,tools,names) {
+    const adapter = dosAdapter(tools.streams86,1);
+    const bridge = {
+        begin(){}, site(){}, define(){return 0;}, relocate(){return 0;},
+        arity(i){ return adapter.binding(names[i]); },
+        finish:adapter.finish
     };
     return near(tools.near,Buffer.from('BOX\n'),{checked:{BOX:unit},bridge});
 }
@@ -153,3 +155,4 @@ function windowsNative(unit,tools,{code,jumps,entry}) {
         return bytes.subarray(out,out+n);
     }
 };
+module.exports.dosAdapter = dosAdapter;
