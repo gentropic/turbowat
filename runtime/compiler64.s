@@ -28,7 +28,25 @@ input_stat: .skip 144
 output_stat: .skip 144
 digits: .skip 16
 
+link_mode: .skip 4
+bss_end:
+.if bss_end-memory > 0x100000
+.error "compiler data overlaps text mapping"
+.endif
+
+// LINK places this driver immediately after the ELF and program headers.
+// These first two jumps are patched in every generation.
 .text
+driver:
+compiler_run: .byte 0xe9
+    .long 0
+link_run: .byte 0xe9
+    .long 0
+    .byte 0xe9
+    .long host_refill-.-4
+    .byte 0xe9
+    .long host_write-.-4
+    .long bss_end-memory
 _start:
     cmp qword ptr [rsp],2
     je open_input
@@ -43,11 +61,30 @@ _start:
     mov [dest],rax
 open_input:
     mov rdi,[rsp+16]
+    cmp byte ptr [rdi],45
+    jne source_file
+    cmp byte ptr [rdi+1],45
+    jne source_file
+    cmp byte ptr [rdi+2],108
+    jne source_file
+    cmp byte ptr [rdi+3],105
+    jne source_file
+    cmp byte ptr [rdi+4],110
+    jne source_file
+    cmp byte ptr [rdi+5],107
+    jne source_file
+    cmp byte ptr [rdi+6],0
+    jne source_file
+    mov dword ptr [link_mode],1
+    xor eax,eax
+    jmp input_fd
+source_file:
     xor esi,esi
     mov eax,2
     syscall
     test rax,rax
     js input_error
+input_fd:
     mov r12,rax
     mov rdi,r12
     lea rsi,[input_stat]
@@ -82,6 +119,8 @@ compile:
     mov rdi,r12
     mov eax,3
     syscall
+    cmp dword ptr [link_mode],0
+    jne link
     lea rsi,[memory]
     mov dword ptr [rsi],base
     mov dword ptr [rsi+4],32
@@ -110,6 +149,68 @@ invoke:
     mov [trap_sp],r11
     push qword ptr [source+used]
     call compiler_run
+    pop rbp
+    ret
+
+// Only the linker needs a growable wasm32 address space. Reserve its
+// maximum without committing pages. RSI-4 records growth since page two.
+link:
+    mov r12,[source+used]
+    add r12,4096+driver_end-driver
+    cmp r12,0x7fff0000
+    ja too_large
+    xor edi,edi
+    mov rsi,0x100001000
+    mov edx,3
+    mov r10d,0x4022
+    mov r8,-1
+    xor r9d,r9d
+    mov eax,9
+    syscall
+    cmp rax,-4095
+    jae memory_error
+    lea r15,[rax+4096]
+    mov dword ptr [r15+1116],driver_end-driver
+    lea rdi,[r15+4096]
+    lea rsi,[driver]
+    mov ecx,driver_end-driver
+    rep movsb
+    mov rsi,[source]
+    mov rcx,[source+used]
+    rep movsb
+    lea r10,[r12+65535]
+    shr r10,16
+    cmp r10d,2
+    jae pages_ready
+    mov r10d,2
+pages_ready:
+    lea eax,[r10-2]
+    mov [r15-4],eax
+    mov rsi,r15
+    call invoke_link
+    mov rdx,rax
+    shr rdx,32
+    jnz internal_error
+    test eax,eax
+    jle link_error
+    mov edx,[rsi+4]
+    cmp rdx,r12
+    jne internal_error
+    add rdx,rax
+    shl r10,16
+    cmp rdx,r10
+    ja internal_error
+    add rsi,r12
+    mov [body],rsi
+    mov [body+used],rax
+    xor r14d,r14d
+    jmp publish
+
+invoke_link:
+    push rbp
+    mov r11,rsp
+    push qword ptr [source+used]
+    call link_run
     pop rbp
     ret
 
@@ -305,6 +406,10 @@ new_file:
     mov rdi,rsp
     mov esi,193                    // WRONLY | CREAT | EXCL
     mov edx,384                    // user read/write
+    cmp dword ptr [link_mode],0
+    je create
+    mov edx,448                    // rebuilt executable, user rwx
+create:
     mov eax,2
     syscall
     test rax,rax
@@ -408,7 +513,8 @@ error input_error,66,"Cannot read source"
 error too_large,65,"Source exceeds signed compiler offsets"
 error memory_error,71,"Cannot grow compiler storage"
 error internal_error,70,"Invalid compiler workspace or trap"
-error usage,64,"Usage: twc source.tw [-o output.wasm]"
+error link_error,72,"Cannot link compiler bundle"
+error usage,64,"Usage: twc source.tw [-o output.wasm] | twc --link [-o twc] < bundle"
 report:
     mov edi,2
     mov eax,1
@@ -423,3 +529,4 @@ ignore_signal: .quad 1,0,0,0
 compiler_message: .ascii "Compiler error "
 position_message: .ascii " at byte "
 newline: .byte 10
+driver_end:

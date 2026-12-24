@@ -117,21 +117,60 @@ blobs into a release would still leave their reconstruction unresolved.
 ## Linux x86-64 compiler
 
 The [Linux driver](../../runtime/compiler64.s) and
-[bootstrap linker](../../tools/compiler64.js) produce a static ELF
+[bootstrap driver](../../tools/compiler64.js) produce a static ELF
 named twc. There is no interpreter, dynamic loader or libc dependency.
 The executable accepts a local source path and writes Wasm to stdout
 or to a named destination. See [build and verification](../DEVELOPMENT.md#standalone-linux-compiler).
 
 ### Trusted inputs and shared memory
 
-Node runs the seed and bridge to build the frontend and uses it to
-compile the x86-64 emitter. The emitter translates each frontend
-module in object mode. The linker checks fixed memory declarations,
-import names, i32 arities and jump slots. It replaces each five-byte
-stub with a jump to the matching export or one of two host services.
-GNU as and ld assemble the Linux driver and resolve those jumps.
-Only the trusted compiler units may use this layout. Ordinary area32
-applications retain separate memories, validation and transfer gates.
+The initial cross-build uses Node to run the Wasm seed and bridge.
+GNU as and ld turn the maintained system-call driver into flat code
+at its fixed address. Node instantiates the TurboWAT emitter and
+[LINK](../../compiler/backend/link64.tw) over one memory. LINK owns
+object generation, symbol resolution, relocation and ELF packaging.
+
+An installed compiler and [shell script](../../tools/rebuild-linux.sh)
+can then rebuild all eight frontend units, EMIT and LINK from source.
+The driver supplies its own resident code as the only native template.
+LINK rewrites both entry jumps. Changes to the driver itself still
+require the initial build. This is a self-rebuild from a trusted native
+compiler. Recovery with only the frozen seed remains separate.
+
+### Compiler link contract
+
+The private bundle is a sequence of uppercase unit names followed by
+LF and a TurboWAT Wasm module ending at section 10. A final END line
+commits the stream. The shell emits it only after all compilations
+succeed. This protocol is for trusted compiler builds. It assumes
+the compiler's i32-only signatures and section layout. It offers
+neither general Wasm validation nor application isolation.
+
+LINK emits one object at a time into a growing workspace. It keeps
+the name and section spans, function arities, offsets and native code
+until it can resolve all forward and backward imports. It checks
+provider names, physical arities, workspace classes and jump slots
+before compacting the objects. STREAM's first two functions remain
+the refill and write stubs. Their native entries jump to driver hooks.
+The public application linker retains its independent memory and
+area32 transfer rules.
+
+The first 232 bytes contain the ELF header and three program headers.
+Zeroed driver data starts at 0x300000, read-only executable code at
+0x400000, and the stack is non-executable. The driver at file offset
+232 begins with four five-byte jumps for MODULE.run, LINK.run, refill
+and write, followed by the data size. Linux enters at offset 256.
+
+The frontend uses fixed two-page memory. In link mode only, Linux
+reserves a separate 4 GiB virtual wasm32 range plus a guard word page
+for the growable emitter and linker. Anonymous pages are demand-backed.
+LINK uses bytes above the emitter's scratch area through 1199, receives
+the driver at 4096 and the bundle immediately after it. Signed byte
+offsets limit the combined input, objects, tables and scratch to less
+than 2 GiB. The resident source snapshot consumes additional storage.
+A virtual address-space limit can prevent this reservation.
+
+### Compilation services
 
 The driver calls MODULE.run with the byte count. RSI points to the
 shared 128 KiB workspace. R11 saves the entry stack for trap unwinding
@@ -162,33 +201,42 @@ All state belongs to one process and is discarded on exit.
 
 Compiler diagnostics preserve the status and byte position. Driver
 statuses are 64 for usage, 65 for input size, 66 for input I/O, 70
-for a trap or workspace error, 71 for allocation and 74 for output.
+for a trap or workspace error, 71 for allocation, 72 for a rejected compiler bundle and 74 for output.
 
 ### Rebuild evidence
 
-On zero-gravitas, the cross-build produced an 81,248-byte ELF. Ubuntu
-under WSL executed it with an unusable PATH. All eight frontend units,
-eight backend tools, 37 examples and one 10,000-function case matched
-the reference bytes with named output and stdout. Four malformed
-inputs matched the reference status and byte position. File tests
-included a limit that failed a write after 64 bytes and preserved the
-old output. Relinking the native-produced frontend and emitter with
-the bootstrap linker and GNU tools reproduced every ELF byte.
+On zero-gravitas the cross-build produced a 116,038-byte static ELF.
+Ubuntu under WSL ran the compiler with an unusable PATH. Two successive
+native rebuilds were byte-identical. Reversing all ten units changed the
+layout. That executable rebuilt the original bytes in canonical order.
+Nine failed bundle tests preserved the previous output. A separate
+cross-host relink checked the native-produced Wasm against the tracked
+checkpoints and produced the same ELF.
 
-Fresh process medians from 31 launches after one warmup, using local
-temporary files and stdout to /dev/null, were 0.73 ms for points,
-0.71 ms for methods, 3.08 ms for lexer.tw and 105 ms for the 334,218-byte
-stress case. These include process launch from Python and cached file
-reads. The earlier Windows Node measurements used a different launch
-environment and included rebuilding the compiler.
+All eight frontend units, nine backend tools, 37 examples and one
+10,000-function case matched Node with both named output and stdout.
+Four errors matched by status and byte position. An output limit
+of 64 bytes failed during writing and preserved the previous file.
+
+The [Linux benchmark](../../tools/bench_compiler64.py) measured 31 launches after one warmup
+on the Linux temporary filesystem. Cached inputs and an unusable
+PATH gave medians of 0.59 ms
+for points, 0.64 ms for methods, 3.22 ms for lexer.tw and 107 ms for
+the 334,218-byte stress case. These used stdout to /dev/null. The full
+shell rebuild, including the named executable write, took 39.0 ms.
+
+With the 39,728-byte bundle, the link process alone reported a
+336 KiB resident high-water mark including 220 KiB anonymous while
+blocked writing the final ELF. Its virtual size was 4,194,776 KiB.
+The shell and producing compiler processes are outside this sample.
+Windows Node measurements above used a different launch environment.
 
 ## Delivery order
 
-1. **Native compiler host.** Linux source-to-Wasm is available. Move
-   compiler relocation and ELF packaging into maintained TurboWAT
-   tools. Preserve the portable Wasm artifacts. Add a Windows x64
-   adapter using PE, Windows file services and the Windows calling
-   convention at OS boundaries. Keep the internal stack ABI private.
+1. **Native compiler host.** Preserve Linux self-rebuild parity while
+   removing the remaining driver dependency. Plan a Windows x64 adapter
+   using PE, Windows file services and the Windows calling convention
+   at OS boundaries. Keep the internal stack ABI private.
 2. **Own the native gates.** In parallel with the host, emit position-independent
    x86-64 import jumps and 8086 gates from checked layouts. Eliminate as and
    ld first for the split-result example, then for mixed graphs, callbacks,

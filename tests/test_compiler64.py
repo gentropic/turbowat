@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import platform
+import shutil
 import struct
 import subprocess
 import sys
@@ -12,6 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare(folder):
     folder.mkdir(parents=True, exist_ok=True)
+    for source in [*ROOT.glob('compiler/frontend/*.tw'), ROOT/'compiler/backend/x86_64.tw',
+                   ROOT/'compiler/backend/link64.tw', ROOT/'tools/rebuild-linux.sh']:
+        copy = folder/'kit'/source.relative_to(ROOT)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, copy)
     exe = folder/'twc'
     subprocess.run(['node', 'tw.js', 'host', 'linux', '-o', exe], cwd=ROOT, check=True)
     image = exe.read_bytes()
@@ -53,6 +59,53 @@ def prepare(folder):
     """, folder], cwd=ROOT, check=True)
 
 
+def check_generations(folder, cases, exe, wd):
+    kit = folder/'kit'
+    expected = exe.read_bytes()
+    env = {'PATH': '/nonexistent'}
+
+    def rebuild(parent, child):
+        subprocess.run(['/bin/sh', 'tools/rebuild-linux.sh', parent, child],
+                       check=True, env=env, cwd=kit, timeout=30)
+        assert child.read_bytes() == expected
+
+    second, third = wd/'second', wd/'third'
+    rebuild(exe, second)
+    rebuild(second, third)
+    # Relocate backward and forward. A different unit order must change
+    # the code layout but still reproduce the canonical build.
+    names = ['STREAM','LEX','SHAPE','CALL','EXPR','VALUE','STMT','MODULE','x86_64','link64']
+    labels = {'x86_64': 'EMIT', 'link64': 'LINK'}
+    units = {labels.get(c['name'], c['name']): (folder/f'{i}.wasm').read_bytes()
+             for i, c in enumerate(cases) if c['name'] in names}
+
+    def bundle(items):
+        return b''.join(name.encode()+b'\n'+code for name, code in items)+b'END\n'
+
+    target = wd/'reordered'
+    def link(data):
+        return subprocess.run([third, '--link', '-o', target], cwd=wd, env=env,
+                              capture_output=True, input=data, timeout=15)
+
+    result = link(bundle(reversed(list(units.items()))))
+    assert result.returncode == 0, result
+    reordered = target.read_bytes()
+    assert reordered != expected
+    rebuild(target, wd/'restored')
+
+    valid = bundle(units.items())
+    wrong = valid.replace(b'\x03LEX\x04peek', b'\x03LEX\x04fail', 1)
+    assert wrong != valid
+    for bad in [b'', b'END\n', valid[:-1], valid[:-32], valid+b'x', wrong,
+                b'STREAM\n'+units['STREAM']+valid,
+                bundle((k,v) for k,v in units.items() if k!='SHAPE'),
+                bundle({**units, 'EMIT': units['MODULE']}.items())]:
+        result = link(bad)
+        assert result.returncode == 72 and not result.stdout, result
+        assert target.read_bytes() == reordered
+    print('Two identical native rebuilds, reordered graph and failed links verified')
+
+
 def verify(folder):
     import resource
 
@@ -68,6 +121,7 @@ def verify(folder):
             return subprocess.run([exe, *args], cwd=wd, env={'PATH': '/nonexistent'},
                                   stderr=subprocess.PIPE, timeout=15, **kw)
 
+        check_generations(folder, cases, exe, wd)
         good = 0
         previous = b'previous build'
         for i, case in enumerate(cases):
@@ -129,7 +183,8 @@ def relink(folder):
             return wasm;
         }
         const modules = Object.fromEntries(Object.keys(units).map(id=>[id,artifact(id,id+'.WAS')]));
-        const image = require('./tools/compiler64')(modules,artifact('x86_64','x86_64.wasm'));
+        const image = require('./tools/compiler64')(modules,artifact('x86_64','x86_64.wasm'),
+            artifact('link64','link64.wasm'));
         if (!image.equals(read('twc'))) throw Error('Native compiler rebuild differs');
         console.log('Identical relink from native-produced Wasm:', image.length, 'bytes');
     """, folder], cwd=ROOT, check=True)

@@ -1,0 +1,369 @@
+// Trusted compiler graph only. The emitter and linker share a growable
+// memory. Bytes through 1058 belong to EMIT, 1100..1199 to LINK.
+memory 2 65536
+import "EMIT" "run" fn emit(n:i32) -> i32
+
+fn fail(code:i32) -> i32 {
+    if !load32(1100) { store32(1100,code) }
+    return 0
+}
+
+fn ok() -> i32 { return !load32(1100) }
+
+fn room(last:i32) -> i32 {
+    let z = 0
+    if (last<0) | (last>0x7fff0000) { z = fail(2) }
+    else {
+        const pages = (last+65535)>>16
+        if pages>memsize() {
+            if memgrow(pages-memsize())==-1 { z = fail(2) }
+        }
+    }
+    return z
+}
+
+// Destination precedes source, including during final compaction.
+fn copy(dst:i32,src:i32,n:i32) -> i32 {
+    let i = 0
+    while i<n {
+        store8(dst+i,load8(src+i))
+        i = i+1
+    }
+    return dst+n
+}
+
+fn cursor() -> i32 { return load32(1104) }
+fn stop() -> i32 { return load32(1108) }
+
+fn take(n:i32) -> i32 {
+    const p = cursor()
+    let z = 0
+    if (n<0) | (n>stop()-p) { z = fail(1) }
+    else { store32(1104,p+n) }
+    return p
+}
+
+fn byte() -> i32 {
+    let b = 0
+    if cursor()>=stop() { b = fail(1) }
+    else { b = load8(take(1)) }
+    return b
+}
+
+fn number() -> i32 {
+    let x = 0
+    let scale = 1
+    let b = 128
+    while (b>=128) & ok() {
+        b = byte()
+        if (scale==0x10000000) & (b>7) { x = fail(1) }
+        x = x+(b&127)*scale
+        scale = scale*128
+    }
+    return x
+}
+
+fn same(a:i32,b:i32,n:i32) -> i32 {
+    let i = 0
+    while i<n {
+        if load8(a+i)!=load8(b+i) { i = n }
+        i = i+1
+    }
+    return i==n
+}
+
+// Each record precedes its object code and retained emitter table.
+// +0 next, +4 name, +8 name length, +12 import section, +16 exports,
+// +20 file offset, +24 code size, +28 function count. The last record
+// ends at the first free byte. Its successor is the zero terminator.
+fn find(p:i32,n:i32) -> i32 {
+    let r = load32(1112)
+    let hit = 0
+    while (r!=0) & !hit {
+        if n==load32(r+8) {
+            if same(p,load32(r+4),n) { hit = r }
+        }
+        r = load32(r)
+    }
+    return hit
+}
+
+fn slot(r:i32,i:i32) -> i32 {
+    let s = 0
+    if (i<0) | (i>=load32(r+28)) { s = fail(3) }
+    else { s = r+32+load32(r+24)+8*i }
+    return s
+}
+
+// Re-read export names in place. Compare exact bytes and physical
+// argument counts before writing any displacement.
+fn resolve(r:i32,p:i32,n:i32,arity:i32) -> i32 {
+    const saved = cursor()
+    const end = stop()
+    let hit = -1
+    let z = 0
+    if !r { z = fail(3) }
+    else {
+        store32(1104,load32(r+16))
+        store32(1108,load32(1112))
+        const size = number()
+        if size>stop()-cursor() { z = fail(1) }
+        if ok() { store32(1108,cursor()+size) }
+        let count = number()
+        while (count>0) & ok() {
+            const len = number()
+            const name = take(len)
+            const kind = byte()
+            const index = number()
+            if (kind==0) & (len==n) & ok() {
+                if same(name,p,n) {
+                    const s = slot(r,index)
+                    if (hit>=0) | (load32(s)!=arity) { z = fail(3) }
+                    hit = load32(r+20)+load32(s+4)
+                }
+            }
+            count = count-1
+        }
+        if (cursor()!=stop()) | (hit<0) { z = fail(3) }
+        store32(1104,saved)
+        store32(1108,end)
+    }
+    return hit
+}
+
+fn jump(at:i32,site:i32,target:i32) -> i32 {
+    if ok() {
+        store8(at,0xe9)
+        store32(at+1,target-site-5)
+    }
+    return 0
+}
+
+fn relocate(r:i32) -> i32 {
+    let i = 0
+    let z = 0
+    if load32(r+12) {
+        store32(1104,load32(r+12))
+        store32(1108,load32(1112))
+        const size = number()
+        if size>stop()-cursor() { z = fail(1) }
+        if ok() { store32(1108,cursor()+size) }
+        const count = number()
+        while (i<count) & ok() {
+            const len = number()
+            const name = take(len)
+            const n = number()
+            const fnName = take(n)
+            if byte()!=0 { z = fail(1) }
+            z = number()
+            const s = slot(r,i)
+            if ok() {
+                const offset = load32(s+4)
+                const at = r+32+offset
+                if (offset!=5*i) | (load8(at)!=0xe9) { z = fail(3) }
+                const provider = find(name,len)
+                // EMIT and LINK share a different workspace from the
+                // frontend. Only LINK may call EMIT across this pair.
+                const emitter = find(1124,4)
+                const linker = find(1120,4)
+                if (r==emitter) | (provider==linker) |
+                   ((r==linker)!=(provider==emitter)) { z = fail(3) }
+                const target = resolve(provider,fnName,n,load32(s))
+                z = jump(at,load32(r+20)+offset,target)
+            }
+            i = i+1
+        }
+        if cursor()!=stop() { z = fail(1) }
+    }
+    return z
+}
+
+// The emitter checks the code and type sections. Retain the section
+// offsets needed for name resolution and check the workspace profile.
+fn object(r:i32,start:i32,grow:i32) -> i32 {
+    let z = take(8)
+    let id = 0
+    let length = 0
+    let code = -15
+    let cap = 4096
+    let next = 0
+    while (id!=10) & ok() {
+        id = byte()
+        if id==2 { store32(r+12,cursor()) }
+        if id==7 { store32(r+16,cursor()) }
+        length = number()
+        z = take(length)
+    }
+    if !load32(r+16) { z = fail(1) }
+    while (code==-15) & ok() {
+        z = room(r+32+cap)
+        if ok() {
+            store32(0,start)
+            store32(4,r+32)
+            store32(8,cap)
+            store32(12,0x4f424a)
+            code = emit(cursor()-start)
+            if code==-15 {
+                const remaining = 0x7fff0000-r-32
+                if cap>=remaining { z = fail(2) }
+                else {
+                    if cap>remaining-cap { cap = remaining }
+                    else { cap = cap+cap }
+                }
+            } else { if code<=0 { z = fail(4) } }
+        }
+    }
+    if ok() {
+        if (load32(1051)!=2) | (load32(1055)!=2+65534*grow) { z = fail(5) }
+        const table = load32(168)
+        const size = load32(172)-table
+        store32(r+24,code)
+        store32(r+28,size>>3)
+        next = copy(r+32+code,table,size)
+    }
+    return next
+}
+
+// The driver starts with two entry slots, two service jumps and the
+// BSS size. STREAM's first two functions are the resident hook stubs.
+fn entries(out:i32) -> i32 {
+    store32(1132,0x45525453)
+    store32(1136,0x4d41)
+    store32(1140,0x55444f4d)
+    store32(1144,0x454c)
+    store32(1148,0x6e7572)
+    store32(1152,0x74697277)
+    store8(1156,101)
+    const stream = find(1132,6)
+    let z = 0
+    const linker = find(1120,4)
+    const emitter = find(1124,4)
+    if !stream | !linker | !emitter { z = fail(3) }
+    if ok() {
+        if !load32(linker+12) | load32(emitter+12) { z = fail(3) }
+        z = resolve(emitter,1148,3,1)
+    }
+    if ok() {
+        const a = slot(stream,0)
+        const b = slot(stream,1)
+        const first = load32(a+4)
+        const second = load32(b+4)
+        const file = load32(stream+20)
+        if load32(stream+12) | (load32(a)!=1) | (load32(b)!=2) |
+           (first+5>second) | (second+5>load32(stream+24)) { z = fail(3) }
+        if resolve(stream,1152,5,2)!=file+second { z = fail(3) }
+        z = jump(stream+32+first,file+first,242)
+        z = jump(stream+32+second,file+second,247)
+        z = jump(out+232,232,resolve(find(1140,6),1148,3,1))
+        z = jump(out+237,237,resolve(find(1120,4),1148,3,1))
+    }
+    return z
+}
+
+fn header(out:i32,size:i32) -> i32 {
+    let i = 0
+    while i<232 {
+        store32(out+i,0)
+        i = i+4
+    }
+    store32(out,0x464c457f)
+    store32(out+4,0x010102)
+    store32(out+16,0x003e0002)
+    store32(out+20,1)
+    store32(out+24,0x400100)
+    store32(out+32,64)
+    store32(out+52,0x00380040)
+    store32(out+56,3)
+    // Map zeroed driver data below code so its address never depends
+    // on the size of the compiler. No section table or interpreter.
+    store32(out+64,1)
+    store32(out+68,6)
+    store32(out+80,0x300000)
+    store32(out+88,0x300000)
+    store32(out+104,load32(out+252))
+    store32(out+112,4096)
+    store32(out+120,1)
+    store32(out+124,5)
+    store32(out+136,0x400000)
+    store32(out+144,0x400000)
+    store32(out+152,size)
+    store32(out+160,size)
+    store32(out+168,4096)
+    store32(out+176,0x6474e551)
+    store32(out+180,6)
+    store32(out+224,16)
+    return size
+}
+
+// Host provides the driver at 4096 and its size at 1116. Input is
+// NAME LF followed by one compiler-produced Wasm, repeated until END LF.
+export fn run(n:i32) -> i32 {
+    const driver = load32(1116)
+    const start = 4096+driver
+    const out = start+n
+    let next = out+232+driver
+    let prev = 0
+    let done = 0
+    let z = 0
+    let size = 232+driver
+    store32(1100,0)
+    store32(1104,start)
+    store32(1108,out)
+    store32(1112,0)
+    store32(1120,0x4b4e494c)
+    store32(1124,0x54494d45)
+    store32(1128,0x444e45)
+    if (n<0) | (driver<24) | (driver>0x7fff0000-4096) | (out<start) | (next<out) { z = fail(2) }
+    z = room(next)
+    while !done & ok() {
+        const p = cursor()
+        let c = byte()
+        while (c!=10) & ok() {
+            if (c<65) | (c>90) { z = fail(1) }
+            c = byte()
+        }
+        const len = cursor()-p-1
+        if (len==3) & ok() { done = same(p,1128,3) }
+        if !done & ok() {
+            if (len<1) | find(p,len) { z = fail(3) }
+            const r = next
+            z = room(r+32)
+            if ok() {
+                store32(r,0)
+                store32(r+4,p)
+                store32(r+8,len)
+                store32(r+12,0)
+                store32(r+16,0)
+                store32(r+20,size)
+                let grow = 0
+                if len==4 { grow = same(p,1120,4) | same(p,1124,4) }
+                next = object(r,cursor(),grow)
+                if prev { store32(prev,r) }
+                else { store32(1112,r) }
+                prev = r
+                size = size+load32(r+24)
+            }
+        }
+    }
+    if cursor()!=out { z = fail(1) }
+    if ok() {
+        z = copy(out+232,4096,driver)
+        z = entries(out)
+        let r = load32(1112)
+        while (r!=0) & ok() {
+            z = relocate(r)
+            r = load32(r)
+        }
+        r = load32(1112)
+        while (r!=0) & ok() {
+            next = load32(r)
+            z = copy(out+load32(r+20),r+32,load32(r+24))
+            r = next
+        }
+    }
+    if ok() {
+        store32(4,out)
+        size = header(out,size)
+    } else { size = 0-load32(1100) }
+    return size
+}

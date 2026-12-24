@@ -28,7 +28,7 @@ for (const [id,file] of Object.entries(units)) {
         assert.deepEqual(compile(read('frontend/'+file+'.tw'),modules,1),modules[id]);
     });
 }
-for (const name of ['i8086','dos','x86_64','near'])
+for (const name of ['i8086','dos','x86_64','near','link64'])
     test('rebuild '+name,()=>checkpoint(name+'.wasm',backend(name,modules)));
 
 test('input chunk boundaries preserve code',()=>{

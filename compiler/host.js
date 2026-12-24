@@ -151,4 +151,4 @@ function compile(input, modules, block=64, layout, onComplete, {directLimit=0,st
     return result;
 }
 
-module.exports = {bind,compile,recordStore,units};
+module.exports = {bind,share,compile,recordStore,units};

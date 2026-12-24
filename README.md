@@ -9,13 +9,20 @@ into WebAssembly. Two backends turn a supported subset of that Wasm into
 On Linux x86-64, a standalone `twc` compiles source to Wasm. To build
 the first executable, use Node.js 24 and GNU as and ld with ELF x86-64
 support. The resulting executable needs only Linux at runtime.
+Once installed, it can recompile and link itself with a POSIX shell.
 
 ~~~sh
 mkdir -p build
 node tw.js host linux -o build/twc
 build/twc examples/points.tw -o build/points.wasm
 build/twc examples/methods.tw > build/methods.wasm
+sh tools/rebuild-linux.sh ./build/twc ./build/next-twc
+cmp build/twc build/next-twc
 ~~~
+
+The rebuild uses ten TurboWAT source files and retains the Linux
+system-call driver from the installed executable. Changing the driver
+requires a fresh bootstrap. The comparison is a separate check.
 
 Use `-o` when replacing an existing file. The compiler stages output
 before renaming it. Shell redirection truncates its destination first.

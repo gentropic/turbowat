@@ -131,17 +131,39 @@ A full small-machine recovery claim still requires the boot and disk tests.
 ## Standalone Linux compiler
 
 Use `node tw.js host linux -o build/twc` with a writable build directory.
-The [bootstrap linker](../tools/compiler64.js) needs GNU ELF x86-64 as
+The [bootstrap driver](../tools/compiler64.js) needs GNU ELF x86-64 as
 and ld. Set AS and LD for a cross-build. On zero-gravitas the existing
 PowerShell settings for DOS also support this target. Copy twc to
 Linux x86-64 and give it execute permission if the transfer loses
 the mode. Run `./twc source.tw -o output.wasm`, or omit `-o` for stdout.
 
+### Rebuilding from an installed compiler
+
+From a clean source tree on Linux x86-64, with `twc` in the current
+directory, the only programs needed for these two builds are the shell
+and the compiler. The script uses shell builtins and a pipe.
+
+~~~sh
+PATH=/nonexistent /bin/sh tools/rebuild-linux.sh ./twc ./second
+PATH=/nonexistent /bin/sh tools/rebuild-linux.sh ./second ./third
+cmp twc second
+cmp second third
+~~~
+
+A matching source revision and driver should reproduce the same bytes.
+The [linker](../compiler/backend/link64.tw) regenerates the ELF, code
+and jumps. The driver comes from the running compiler. Rebootstrap after
+editing runtime/compiler64.s. The internal `--link` mode is for trusted
+compiler modules only. Use fresh output paths for rebuild tests.
+
+### Independent checks
+
 The [cross-host test](../tests/test_compiler64.py) has three phases.
 Use an isolated directory for its generated files. Run prepare and
 relink in the same build environment. Run verify with Python 3 on
 Linux x86-64. It copies the executable to a temporary directory and
-starts each compile with an unusable PATH. No Node installation or
+runs two native rebuilds and a reordered graph with an unusable PATH.
+It also checks failed links against a pre-existing output file. No Node installation or
 shared libraries are required by the compiler.
 
 ~~~sh
@@ -154,10 +176,14 @@ On zero-gravitas prefix the middle command with
 `wsl.exe -d Ubuntu --exec` from the repository root. Alternatively
 transfer the prepared directory to the lab and bring it back after
 verification. The final command checks the rebuilt Wasm against
-tracked checkpoints before executing the rebuilt emitter and comparing
+tracked checkpoints before executing the rebuilt emitter and linker and comparing
 the entire ELF. Pytest runs all three phases on Linux x86-64 and
 the cross-build and ELF checks elsewhere.
 
-The installed command currently handles source-to-Wasm compilation.
+For timings and a Linux /proc snapshot during linking, run
+`python3 tools/bench_compiler64.py build/native-reference` on Linux
+after prepare. This measures fresh processes using cached input files.
+
+The installed command handles source-to-Wasm compilation and compiler rebuilds.
 Use the existing tools for .twi generation, graph links, packaging
 and external Wasm validation. See the [host contract](design/HOSTS.md#linux-x86-64-compiler).

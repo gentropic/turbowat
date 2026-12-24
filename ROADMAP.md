@@ -57,11 +57,13 @@ while removing them and Python from required builds.
 - [x] Index visible local names, then record fields. Measure both scratch and overlay reads.
 - [x] Separate logical unit names from DOS filenames and report host signature limits precisely.
 - [x] Run the eight shared-workspace compiler units in a [native Linux host](docs/design/HOSTS.md#linux-x86-64-compiler).
-- [ ] Emit the compiler host ELF and its import relocations without the bootstrap assembler and Node linker.
+- [x] Emit the compiler host ELF and its import relocations in [TurboWAT](compiler/backend/link64.tw).
+- [x] [Rebuild the Linux compiler](tools/rebuild-linux.sh) twice with only an installed compiler and a POSIX shell.
+- [ ] Reconstruct the syscall driver from maintained source without the installed driver or GNU tools.
 - [ ] Provide an equivalent Windows x64 compiler adapter and compare its outputs with Linux.
 - [ ] Emit graph gates, overlay calls and loader fixups without GNU binutils.
 - [ ] Build and link a local project with TWMAKE and no external build runtime.
-- [ ] Verify two clean native generations, then prove recovery from the declared seed.
+- [ ] Extend the two-generation check to the full native kit, then prove recovery from the declared seed.
 
 - Bring the archived incremental builder, library selection, segmented
   DOS and streaming ELF paths onto directly maintained sources. Compare
