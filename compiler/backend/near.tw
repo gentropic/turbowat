@@ -209,7 +209,7 @@ fn find(p:i32,end:i32,units:i32) -> i32 {
             if i==n { hit = p }
         }
         if units { p = dir(p) }
-        else { p = p+2+dir(p+1) }
+        else { p = p+3+dir(p+1) }
     }
     return hit
 }
@@ -217,7 +217,7 @@ fn find(p:i32,end:i32,units:i32) -> i32 {
 fn append(p:i32,x:i32) -> i32 {
     let i = 0
     const n = load32(1244)
-    let z = check(n>2147483645-p,17)
+    let z = check(n>2147483644-p,17)
     if ok() {
         z = save(p,16,x)
         z = save(p+1,16,n)
@@ -248,7 +248,7 @@ fn resolve(limit:i32) -> i32 {
     if ok() {
         p = find(p+2+dir(p+1),dir(p),0)
         z = check(!p,22)
-        if p { entry = dir(p) }
+        entry = p
     }
     return entry
 }
@@ -271,7 +271,7 @@ fn exports(count:i32,imports:i32,base:i32) -> i32 {
             z = expect(0)
             k = bounded(count-1)
             z = check(k<imports,7)
-            p = append(p,k)
+            p = append(p,k)+1
         }
         n = n-1
     }
@@ -279,6 +279,7 @@ fn exports(count:i32,imports:i32,base:i32) -> i32 {
     return p
 }
 
+// Export rows hold the full address before the name and arity after it.
 fn publish(p:i32) -> i32 {
     const end = dir(p)
     let entry = 0
@@ -289,9 +290,10 @@ fn publish(p:i32) -> i32 {
     while p<end {
         k = dir(p)
         a = write(-4,k)
-        z = save(p,16,a+65536*write(-8,k))
+        z = save(p,16,a)
+        z = save(p+2+dir(p+1),16,write(-8,k))
         if (dir(p+1)==3) & (dir(p+2)==114) & (dir(p+3)==117) & (dir(p+4)==110) & (write(-8,k)==1) { entry = a }
-        p = p+2+dir(p+1)
+        p = p+3+dir(p+1)
     }
     store32(1228,end)
     return entry
@@ -368,12 +370,13 @@ fn header(end:i32,base:i32) -> i32 {
                 argc = 2
             } else {
                 a = resolve(load32(1228))
-                argc = a>>16
+                argc = dir(a+2+dir(a+1))
+                a = dir(a)
             } }
             z = expect(0)
             z = check(write(-28,bounded(types-1))!=argc,24)
             z = save(i,4,argc)
-            z = save(i,0,a&65535)
+            z = save(i,0,a)
             i = i+1
         }
         z = leave(end)
@@ -658,6 +661,13 @@ fn access(wide:i32,wr:i32,offset:i32) -> i32 {
     return z
 }
 
+// The extended kit records a target's high word before its call site.
+fn callSite(entry:i32) -> i32 {
+    let z = 0
+    if entry>65535 { z = write(-35,entry>>16) }
+    return write(-1,load32(20))
+}
+
 fn operation(op:i32,dense:i32) -> i32 {
     const wide = (op==40) | (op==54)
     // Private helper IDs. Two banks of 33 BP slots, then literals 0..32.
@@ -676,8 +686,9 @@ fn operation(op:i32,dense:i32) -> i32 {
     // Preserve both host hook stubs at their original offsets.
     dense = dense & !offset & ((op<194) | (load32(20)-base>=69))
     if dense {
-        start = load8(slot)+256*load8(slot+1)
-        z = write(-1,load32(20))
+        if load32(8)>65536 { start = load32(2912+4*op) }
+        else { start = load8(slot)+256*load8(slot+1) }
+        z = callSite(start+(load32(20)-base+5)*!start)
         z = put(0xe8)
     }
     if start { z = word(base+start-load32(20)-2) }
@@ -685,8 +696,8 @@ fn operation(op:i32,dense:i32) -> i32 {
         if dense {
             z = four(0x0200eb00)
             start = load32(20)-base
-            store8(slot,start)
-            store8(slot+1,start>>8)
+            if load32(8)>65536 { store32(2912+4*op,start) }
+            else { store8(slot,start) store8(slot+1,start>>8) }
             z = put(0x5e)
         }
         if op<70 { z = access(wide,op>=54,offset) }
@@ -809,7 +820,7 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
     return level
 }
 
-// Calls use prior 16-bit offsets relative to the output base.
+// Calls use prior file offsets relative to the output base.
 fn invoke(f:i32,sp:i32,fast:i32) -> i32 {
     // The current entry is recorded before decoding its body.
     const callee = bounded(f)
@@ -817,7 +828,7 @@ fn invoke(f:i32,sp:i32,fast:i32) -> i32 {
     const entry = write(-4,callee)
     let z = checkStack(sp<args)
     if ok() {
-        z = write(-1,load32(20))
+        z = callSite(entry)
         if load32(1248) & (callee<load32(36)) { z = write(-34,callee) }
         z = put(0xe8)
         z = word(load32(4)+entry-load32(20)-2)
@@ -1050,7 +1061,7 @@ export fn run(n:i32) -> i32 {
     store32(24,end)
     store32(28,0)
     store32(32,0)
-    z = check(((src!=2656) & (src!=1264)) | (out<2912) | (cap<0) | (cap>65536) | (cap>131072-out),1)
+    z = check(((src!=2656) & (src!=1264)) | (out<2912) | (cap<0) | ((cap>65536) & (n!=-33)) | (cap>2147483647-out) | ((n!=-33) & (cap>131072-out)),1)
 
     if ok() {
         while i<floor {
@@ -1061,6 +1072,12 @@ export fn run(n:i32) -> i32 {
         while i<264 {
             store32(i,0)
             i = i+4
+        }
+        // The cross-builder streams output to its host, leaving room for
+        // full helper offsets above the input window.
+        if cap>65536 {
+            i = 2912
+            while i<3936 { store32(i,0) i = i+4 }
         }
         store32(1228,1)
         // Push DX:AX, call the final unit's run, return to the host.
@@ -1089,7 +1106,10 @@ export fn run(n:i32) -> i32 {
         }
     }
     z = check(!entry,25)
-    if ok() { z = patch(out+3,out+entry) }
+    if ok() {
+        z = patch(out+3,out+entry)
+        if load32(20)-out>65535 { z = write(-36,entry>>16) }
+    }
 
     if ok() {
         store32(28,n)

@@ -85,6 +85,34 @@ test('DOS overlay relocation shares helpers and rejects broken maps',()=>{
     assert.throws(()=>filter(loader,large),{status:2});
 });
 
+test('extended overlays distinguish equal low words and reject corrupt target banks',()=>{
+    const loader = backend('loader86',modules);
+    const starts = [6,45,80];
+    while (starts.at(-1)+6000<65536) starts.push(starts.at(-1)+6000);
+    starts.push(65536);
+    const raw = Buffer.alloc(65536+180,0x90);
+    raw.set([0x55,0x89,0xe5],65536+140);
+    for (const [site,to] of [[2,140],[10,100],[13,100]]) {
+        raw[site]=0xe8;
+        raw.writeInt16LE(to-site-3,site+1);
+    }
+    for (const [base,value] of [[0,0x40],[65536,0x48]])
+        raw.set([0xeb,4,0x5e,value,0xff,0xe6],base+98);
+    function pack(words) {
+        const fields = [67,raw.length,starts.length,words.length,...starts,...words];
+        const header = Buffer.alloc(4*fields.length);
+        fields.forEach((x,i)=>header.writeInt32LE(x,i*4));
+        return filter(loader,Buffer.concat([header,raw]));
+    }
+    const image = pack([10,-1,13,1]);
+    const origin = 8+image.readUInt32LE(4);
+    const helper = site=>origin+site+3+image.readInt16LE(origin+site+1);
+    assert.equal(image[helper(10)+1],0x40);
+    assert.equal(image[helper(13)+1],0x48);
+    for (const bad of [[],[10,-1,1],[10,-2,13,1],[10,-1,13,65537],[10,-1,13,-1]])
+        assert.throws(()=>pack(bad),{status:1});
+});
+
 test('8086 relocations share gates and reject malformed numeric plans',()=>{
     const tool = backend('app86',modules);
     // Two calls from unit 1 to the same import in unit 0.

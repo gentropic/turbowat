@@ -12,8 +12,8 @@ module.exports = function dos(dir,plan,stream,tools,write) {
             write('AW'+mode+'.EXE',filter(tools.disk86,Buffer.concat([Buffer.from(mode),raw])));
     }
     const mapped = execFileSync(process.execPath,
-        [path.join(__dirname,'link.js'),'near.wasm','256','65535','--dos-kit'],
-        {cwd:dir,input:plan});
+        [path.join(__dirname,'link.js'),'near.wasm','256','grow','--dos-kit'],
+        {cwd:dir,input:plan,maxBuffer:0x7fffffff});
     const count = mapped.readUInt32LE(8);
     if (count!==plan.trim().split('\n').length) throw Error('Incomplete DOS unit map');
     const header = Buffer.alloc(16);

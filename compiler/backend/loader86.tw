@@ -37,6 +37,7 @@ fn final() -> i32 { return load32(24) }
 fn capacity() -> i32 { return load32(28) }
 fn resident() -> i32 { return load32(32) }
 fn size() -> i32 { return load32(36) }
+fn extended() -> i32 { return size()>65535 }
 fn mark(label:i32) -> i32 {
     let z = 0
     if final() & (load32(label)!=pos()) { z = fail(3) }
@@ -676,7 +677,9 @@ fn loader() -> i32 {
     z = op(0x50521e)
     z = op(0x0e1f)
     z = imm(0x8b1e,load32(LImage()))
-    z = op(0x8b1431c9)
+    z = op(0x8b14)
+    if extended() { z = op(0x8b4c04) }
+    else { z = op(0x31c9) }
     z = imm(0xb8,0x4200)
     z = op(0xcd21)
     z = short(0x72,LLoadError())
@@ -728,7 +731,7 @@ fn local(p:i32,i:i32) -> i32 {
 }
 
 // Dense helpers return through SI. Copy each distinct body once next
-// to the gates. Scratch grows by one pair of words per unique helper.
+// to the gates. Scratch uses a file dword and a CS word per helper.
 fn localWord(p:i32) -> i32 { return load8(p)+256*load8(p+1) }
 fn helper(raw:i32,t:i32,limit:i32) -> i32 {
     let p = load32(40)
@@ -736,8 +739,8 @@ fn helper(raw:i32,t:i32,limit:i32) -> i32 {
     let addr = 0
     let z = 0
     while p<end {
-        if localWord(p)==t { addr = localWord(p+2) }
-        p = p+4
+        if load32(p)==t { addr = localWord(p+4) }
+        p = p+6
     }
     if !addr {
         const n = octet(raw+t-1)
@@ -746,16 +749,16 @@ fn helper(raw:i32,t:i32,limit:i32) -> i32 {
             if get(raw+t+n-2)!=0xe6ff { z = fail(1) }
         }
         // NEAR's helper IDs are byte-sized. The guest reserves
-        // 512..1535 for every possible ID, followed by I/O buffers.
-        if disk() & (end>1532) { z = fail(2) }
-        if end>memsize()*65536-4 {
+        // 512..1535 for helper address pairs, followed by I/O buffers.
+        if disk() & (end>1530) { z = fail(2) }
+        if end>memsize()*65536-6 {
             if memgrow(1)== -1 { z = fail(2) }
         }
         if ok() {
             addr = pos()
-            z = put(end,t)
-            z = put(end+2,addr)
-            store32(44,end+4)
+            store32(end,t)
+            z = put(end+4,addr)
+            store32(44,end+6)
             let i = 0
             while i<n {
                 z = b(octet(raw+t+i))
@@ -769,10 +772,11 @@ fn helper(raw:i32,t:i32,limit:i32) -> i32 {
 fn select(i:i32) -> i32 {
     // Each directory entry is followed by a shared six-byte loader
     // stub. A gate needs just one near call per overlay switch.
-    return rel(0xe8,load32(LUnits())+10*(i-1)+4)
+    return rel(0xe8,load32(LUnits())+(10+2*extended())*i-6)
 }
-fn relocate(raw:i32,site:i32) -> i32 {
-    const t = (site+3+get(raw+site+1)) & 65535
+fn relocate(raw:i32,site:i32,bank:i32) -> i32 {
+    const t = ((site+3+get(raw+site+1)) & 65535) | bank
+    if (t<0) | (t>=size()) { return fail(1) }
     const caller = owner(site)
     const callee = owner(t)
     const slot = local(site,caller)
@@ -780,7 +784,7 @@ fn relocate(raw:i32,site:i32) -> i32 {
     const origin = load32(LRaw())
     let addr = origin+target
     let z = 0
-    if (octet(raw+site)!=0xe8) | (t>=size()) | (site+3>start(caller+1)) { z = fail(1) }
+    if (octet(raw+site)!=0xe8) | (site+3>start(caller+1)) { z = fail(1) }
     if (caller!=callee) & ok() {
         if callee {
             if octet(raw+t)==0x5e {
@@ -817,19 +821,35 @@ fn overlays(raw:i32,calls:i32) -> i32 {
     while (i<count()) & ok() {
         z = word(start(i))
         z = word(start(i+1)-start(i))
-        z = imm(0xbe,pos()-4)
+        if extended() { z = word(start(i)>>16) }
+        z = imm(0xbe,pos()-4-2*extended())
         z = jump(LLoad())
         i = i+1
     }
     store32(44,load32(40))
     // The entry call is synthesized by NEAR before the first event.
-    z = relocate(raw,2)
     let p = calls
     let next = 6
-    while (p<raw) & ok() {
-        const site = field(p)
+    let bank = 0
+    // Extended maps prefix a call with a negated target bank when
+    // nonzero. The final word carries the entry bank unconditionally.
+    const end = raw-4*extended()
+    if extended() {
+        bank = field(end)
+        if (bank<0) | (bank>32767) { return fail(1) }
+    }
+    z = relocate(raw,2,bank<<16)
+    while (p<end) & ok() {
+        let site = field(p)
+        bank = 0
+        if (site<0) & extended() {
+            bank = 0-site
+            p = p+4
+            site = field(p)
+            if (p>=end) | (bank>32767) | (bank<1) { return fail(1) }
+        }
         if (site<next) | (site>size()-3) { z = fail(1) }
-        else { z = relocate(raw,site) }
+        else { z = relocate(raw,site,bank<<16) }
         next = site+3
         p = p+4
     }
@@ -880,7 +900,7 @@ fn header(out:i32,exe:i32,data:i32) -> i32 {
 }
 
 // Input: tool byte as i32 ('C' or 'E'), raw size, unit and call
-// counts, ordered unit and call offsets (all i32), then raw bytes.
+// counts (call table in dwords), ordered unit and call offsets (all i32), then raw bytes.
 // Output: code slot, MZ size (both i32), MZ file, relocated BIN.
 fn pack(src:i32,n:i32,out:i32) -> i32 {
     const mode = field(src)
@@ -890,15 +910,18 @@ fn pack(src:i32,n:i32,out:i32) -> i32 {
     store32(36,field(src+4))
     store32(48,units-1)
     let z = 0
-    if (size()<70) | (size()>65535) | (units<0) | (units>size()) |
-       (sites<0) | (sites>size()) | (16+4*(units+sites)+size()!=n) { z = fail(1) }
+    // Bound the directory before multiplying its counts by four.
+    const directory = n-16-size()
+    if (size()<70) | (directory<0) | (directory&3) |
+       (units<0) | (units>size()) | (sites<0) | (sites>size()) |
+       ((directory>>2)-units!=sites) { return fail(1) }
     const calls = src+16+4*units
     const raw = calls+4*sites
     let data = 2288
     store32(28,(size()+16)& -16)
     if paged & ok() {
         data = 1632
-        if units<3 { z = fail(1) }
+        if (units<3) | (sites<extended()) { z = fail(1) }
         else {
             if (field(src+16)!=6) | (field(src+20)<=6) |
                (field(src+20)>=start(1)) | (start(1)<70) { z = fail(1) }
@@ -908,14 +931,14 @@ fn pack(src:i32,n:i32,out:i32) -> i32 {
             while (i<count()) & ok() {
                 const a = start(i)
                 const limit = start(i+1)
-                if (a<0) | (limit>size()) | (limit<=a) { z = fail(1) }
+                if (a<0) | (limit>size()) | (limit<=a) | (limit-a>65535) | (resident()>65535) { z = fail(1) }
                 if limit-a>largest { largest = limit-a }
                 i = i+1
             }
             store32(28,(resident()+largest+15)& -16)
         }
     } else {
-        if (mode!=69) | units | sites { z = fail(1) }
+        if (mode!=69) | units | sites | extended() { z = fail(1) }
     }
     if ok() {
         store32(24,0)

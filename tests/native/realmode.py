@@ -144,8 +144,8 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             if bx == 0 and ax == 0x4202 and not phases:
                 cpu.mem_protect(start, DATA-start, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
             if bx == 5 and not disk:
-                assert overlay and ax == 0x4200 and cx == 0
-                loads.append(dx)
+                assert overlay and ax == 0x4200
+                loads.append((cx<<16)+dx)
             result = files[bx].seek((cx<<16)+dx, ax & 255)
             cpu.reg_write(reg.UC_X86_REG_DX, result>>16)
         elif op == 0x3f:

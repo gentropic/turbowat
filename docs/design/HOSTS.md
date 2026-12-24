@@ -166,16 +166,28 @@ blobs into a release would still leave their reconstruction unresolved.
 `node tw.js dos` runs NEAR in the raw link mode. Node collects its
 numeric events and passes LOADER86 a little-endian header containing
 the tool selector (67 for AWC or 69 for TWE), raw byte length, unit
-count and call count. Unit starts, call offsets and raw code follow.
+count and call table length in words. Unit starts, the call table and raw code follow.
 All fields except the code bytes are 32-bit words. TWE has no map.
 The result gives the code reservation and EXE length in two words,
 then the complete EXE and BIN files. Use trusted compiler output.
 
-The first two units stay resident. Each subsequent unit has a file
-offset and length in a four-byte directory entry. AWC reserves the
-resident size plus the largest overlay, rounded to a paragraph.
-For every near call, including the initial call at offset 2, the
-packager computes the target with 16-bit IP wrap. Same-partition
+The first two units stay resident. AWC reserves the resident size plus
+the largest overlay, rounded to a paragraph. The cross-builder grows its
+output buffer on demand. NEAR records export arity separately from file
+position and keeps full helper offsets in the host-backed build.
+
+For images through 65,535 bytes each directory entry holds a word
+offset and word length. The call table lists sites in increasing order.
+LOADER86 derives the low target word by adding the site, instruction
+length and relative displacement modulo 65,536.
+
+Larger AWC images append the high offset word to each directory entry.
+The loader seeks with CX:DX and still reads a single overlay into its
+16-bit code slot. In the call table, a negative dword immediately before
+a site gives the negated high word of that target. Omit it for targets
+below 65,536. The final dword is the unsigned high word for the implicit
+entry call at offset 2, including zero. This keeps ordinary calls compact.
+Helper sharing compares the complete target offset. Same-partition
 calls stay relative. Calls back into resident code get a displacement
 adjustment. Dense helpers that return through SI are copied once per
 target. A gate for a normal call loads the callee and restores the
@@ -189,7 +201,11 @@ DOS 2 process budget includes the PSP, loaded host, code reservation,
 data and stack. AWC consumes 23,168 bytes and TWE 22,464 bytes.
 The DOS 2 emulator also compiles NEAR, LOADER86 and DISK86 to the
 same Wasm modules as Node and native Linux. The [reference build](../../tests/dos_gnu.py)
-checks all four files against an independent assembly implementation.
+checks all four compact files against an independent assembly implementation.
+The [extended image test](../../tests/test_disk86.py) adds extra units
+before MODULE. AWP and AWB reproduce the cross-built files from that
+plan, then the 8086 loads MODULE above 64 KiB and recompiles STREAM.
+AWL still produces compact plans only.
 
 TWE opens a trusted image from its working directory or from the path
 in the DOS command tail. It uses the PSP in place before switching DS
@@ -210,11 +226,11 @@ use the same plan format as the resident build.
 
 | Command | Input | Output | Process bytes including PSP |
 | --- | --- | --- | ---: |
-| AWL | unit list and Wasm units | 116,002-byte plan | 22,768 |
-| AWP | plan | AWC.EXE | 22,352 |
-| AWB | plan | AWC.BIN | 22,416 |
-| AWE | TWE.BIN | TWE.EXE | 22,320 |
-| AWX | selector and native code | one of the five adapters | 19,664 |
+| AWL | unit list and Wasm units | 116,002-byte plan | 23,280 |
+| AWP | plan | AWC.EXE | 22,960 |
+| AWB | plan | AWC.BIN | 23,024 |
+| AWE | TWE.BIN | TWE.EXE | 22,912 |
+| AWX | selector and native code | one of the five adapters | 19,744 |
 
 AWL exclusively creates the TW18 directory before creating TW18.$$$.
 It buffers sequential code and call offsets separately. Earlier code
@@ -243,7 +259,7 @@ prefix. AWX copies the remaining bytes in 1 KiB chunks and pads the
 last paragraph. Only the resident path keeps the whole image in memory.
 
 The [two-generation check](../../tests/dos_rebuild.py) starts with
-AWC, TWE, their BIN files and AWX. Each generation compiles ten
+AWC, TWE, their BIN files and AWX. Each generation compiles thirteen
 frontend units and four backends, builds the other adapters, links the
 compiler and recreates TWE and AWX. The file shim counts allocations
 in 1 KiB clusters and charges a cluster for the scratch directory.

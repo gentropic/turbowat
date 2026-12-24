@@ -62,8 +62,10 @@ The JS host holds the input and result in memory. Its process footprint
 does not measure the DOS working set.
 
 The DOS overlay image is 65,102 bytes on disk. Its 16,576-byte code slot
-holds the resident pair plus the largest overlay. Only 433 bytes remain
-below the 65,535-byte image limit, independently of the process budget. The binary requires
+holds the resident pair plus the largest overlay. The [cross-builder and
+DOS packagers](design/HOSTS.md#dos-overlay-cross-build) support larger
+images with 32-bit file offsets. The DOS-hosted AWL linker has 433 bytes
+left below its 65,535-byte scratch layout limit. The binary requires
 matching gates and loader. Rebuild them together and measure both
 working storage and disk space. The compiler process budget excludes
 DOS and the memory needed to run programs it produces.

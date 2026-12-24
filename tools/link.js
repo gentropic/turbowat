@@ -62,7 +62,9 @@ function checkedInputs() {
 const checked = kit ? undefined : checkedInputs();
 if (x64) return fs.writeFileSync(1,checked);
 const wasm = bind(fs.readFileSync(process.argv[2]),['refill','write']);
-const out = Buffer.alloc(Number(process.argv[4]==='--typed' ? 65535 : process.argv[4] || 65535));
+const grow = kit && process.argv[4]==='grow';
+const capacity = grow ? 0x7fffffff-2912 : Number(process.argv[4]==='--typed' ? 65535 : process.argv[4] || 65535);
+let out = Buffer.alloc(grow ? 65536 : capacity);
 let i=0, fd, pos;
 
 function refill(n) {
@@ -105,20 +107,31 @@ function write(p,b) {
         if (p===-33) return bridge.define(b,records(-4,b));
         if (p===-34) return bridge.relocate(b);
     }
+    // -35 prefixes one call site. -36 closes an extended map with
+    // the high word for the implicit entry call.
+    if (grow && (p===-35 || p===-36)) {
+        calls.push(p===-35 ? -b : b);
+        return 0;
+    }
     if (p<=-3) return records(p,b);
     if ((p===-1 || p===-2)) {
         if (kit) (p===-2 ? starts : calls).push(b-2912);
         else console.error(p,b-2912);
         return 0;
     }
-    assert(p>=2912 && p<2912+out.length);
+    assert(p>=2912 && p<2912+capacity);
+    if (p-2912>=out.length) {
+        const next = Buffer.alloc(Math.min(capacity,2*out.length));
+        out.copy(next);
+        out = next;
+    }
     out[p-2912]=b;
     return 0;
 }
 const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(wasm),{platform:{refill,write}}).exports;
 const mem = Buffer.from(memory.buffer);
-[2656,2912,out.length].forEach((v,j)=>mem.writeUInt32LE(v,4*j));
-const size = run(bridge ? -32 : 0);
+[2656,2912,capacity].forEach((v,j)=>mem.writeUInt32LE(v,4*j));
+const size = run(bridge ? -32 : grow ? -33 : 0);
 if (size<0) {
     if (!checked && fd!==undefined) fs.closeSync(fd);
     process.exitCode = -size;
@@ -128,8 +141,8 @@ if (size<0) {
     if (kit) {
         const map = Buffer.alloc(16+4*(starts.length+calls.length));
         let p = 0;
-        for (const x of [67,size,starts.length,calls.length,...starts,...calls])
-            p = map.writeUInt32LE(x,p);
+        for (const fields of [[67,size,starts.length,calls.length],starts,calls])
+            for (const x of fields) p = map.writeUInt32LE(x>>>0,p);
         fs.writeFileSync(1,map);
     }
     fs.writeFileSync(1,bridge ? bridge.finish(body,out.length) : body);

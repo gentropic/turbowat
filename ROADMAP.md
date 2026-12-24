@@ -44,9 +44,11 @@ remainder, packed storage, private calls and multiple results.
 [Versioned public area32 interfaces](docs/design/ABI.md#integer-interfaces-version-3)
 preserve widths and signedness. Keep i32 layouts stable.
 
-Next lift the DOS near image ceiling. The 65,102-byte image leaves
-433 bytes before the file offset limit. Measure partitioning the code
-across volumes or widening file offsets independently of the resident
+The [modern cross-builder and DOS packagers](docs/design/HOSTS.md#dos-overlay-cross-build)
+can place and run overlays above 64 KiB. Next widen AWL's disk-backed
+scratch layout and call records. Its 65,102-byte image leaves 433 bytes.
+Keep the compact plan byte-identical, then exercise a larger self-link.
+Measure finer overlays and multiple volumes separately from the resident
 slot. Preserve two-generation recovery on 48 KiB. Extend wide module
 constants beyond literals, add typed defaults and measure nested division
 code size. Define size aliases for memory64 separately.

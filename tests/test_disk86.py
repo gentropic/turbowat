@@ -50,6 +50,48 @@ def test_disk_link_and_package(kit, tmp_path):
         assert output.read_bytes() == (kit/name).read_bytes()
 
 
+def test_extended_overlay(kit, tmp_path):
+    # Move the real final compiler unit above 64 KiB. Keep the
+    # resident pair, individual overlay sizes and process budget fixed.
+    units = (kit/'units.lst').read_text().splitlines()
+    source = tmp_path/'extra.tw'
+    source.write_text('export fn run(n:i32)->i32 { ' + 'n=n+1 '*120 + 'return n }')
+    subprocess.run(['node',ROOT/'tw.js','compile',source,'-o',tmp_path/'EXTRA.WAS'],check=True)
+    for unit in units:
+        (tmp_path/(unit+'.WAS')).write_bytes((kit/(unit+'.WAS')).read_bytes())
+    extra = ['PAD'+str(i) for i in range(9)]
+    for unit in extra:
+        (tmp_path/(unit+'.WAS')).write_bytes((tmp_path/'EXTRA.WAS').read_bytes())
+    units[-1:-1] = extra
+    plan = tmp_path/'C.PLN'
+    data = subprocess.check_output(
+        ['node',ROOT/'tools/link.js',kit/'near.wasm','256','grow','--dos-kit'],
+        cwd=tmp_path,input=('\n'.join(units)+'\n').encode())
+    plan.write_bytes(data)
+    _,size,count,words = struct.unpack_from('<4I',data)
+    bounds = [0,*struct.unpack_from(f'<{count-2}I',data,24),size]
+    assert bounds[-2] > 65535
+    entry_bank = struct.unpack_from('<I',data,16+4*(count+words-1))[0]
+    assert entry_bank==bounds[-2]>>16
+    image = subprocess.check_output(['node','-e',
+        "const fs=require('fs'); const [loader,plan]=process.argv.slice(1);"
+        "process.stdout.write(require('./compiler').filter(fs.readFileSync(loader),fs.readFileSync(plan)))",
+        kit/'loader86.wasm',plan],cwd=ROOT)
+    slot,length = struct.unpack_from('<2I',image)
+    exe = image[8:8+length]
+    for tool,name,expected in [('AWP','AWC.EXE',exe),('AWB','AWC.BIN',image[8+length:])]:
+        dest = tmp_path/name
+        assert not run(kit,tool,plan,dest,dos=2)['status']
+        assert dest.read_bytes()==expected
+    result = tmp_path/'out.wasm'
+    report = invoke('C',exe,tmp_path,kit/'STREAM.TW',result,application=True,
+                    overlay=bounds,code_bytes=slot,dos=2,record_io=Counter())
+    assert report['total']<=23504 and not report['status']
+    assert bounds[-2] in report['loads']
+    assert result.read_bytes()==(kit/'STREAM.WAS').read_bytes()
+    print(size, bounds[-2], slot, report['total'])
+
+
 def emit(kit, source, binary, tail=b''):
     exe = (kit/'TWE.EXE').read_bytes()
     slot = struct.unpack_from('<H', exe, 10)[0]*16 - 2288 - 1024
