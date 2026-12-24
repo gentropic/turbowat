@@ -254,6 +254,42 @@ missing requirements before execution wherever the link can establish them.
 - [ ] Test a library with allocated results, cleanup, failure and reentry
   before expanding to resources or asynchronous interfaces.
 
+## Embedded hosts and interpreter bootstrap
+
+Share one portable execution core between [scripting](#native-scripts-and-the-gslib-port)
+and bringing up a new machine. Keep canonical Wasm as the interchange format.
+
+### Embedding API
+
+- [ ] Prototype a C host library, provisionally `libturbowat`. Keep
+  `libwat` as the guest standard library. Create independent instances,
+  register typed imports and capabilities, load Wasm, call exports,
+  collect results, diagnostics and traps, then release resources.
+- [ ] Accept host buffers, arenas, scratch storage and I/O callbacks.
+  Make source compilation from memory optional. Support plugin hosts
+  without a filesystem, OS, threads, GC or executable memory.
+- [ ] Run the same plugin on an existing engine and the small interpreter.
+  Compare results, host effects, errors and peak memory. Exercise denied
+  imports, invalid modules, isolation and execution and memory budgets
+  before accepting untrusted plugins.
+- [ ] Offer native execution for trusted code where permitted. Explore
+  on-demand in-memory compilation and caching, or loading AOT artifacts
+  under platform rules. Native execution alone provides no sandbox.
+
+### Interpreter first on a new machine
+
+- [ ] Document the exact core Wasm subset the bootstrap uses. Reject
+  unsupported features explicitly. Port a direct interpreter and minimal
+  host adapter and compare a small program with an independent engine.
+  Keep any predecoded branches, immediates or internal bytecode private.
+- [ ] Bind the compiler modules and tools with shared workspace, source
+  rereads, scratch records and output hooks. Rebuild the compiler Wasm
+  byte for byte against the independent host.
+- [ ] Develop the target backend in TurboWAT and run it interpreted to
+  produce a native executable. Measure interpreter size, compiler and
+  guest memory, stack, scratch I/O and elapsed time separately. Investigate
+  whether the combined workspace can serve the 48 KiB recovery path.
+
 ## Long-term goal · Compile prebuilt WASI programs to native code
 
 Use Wasm as a distribution format. Given a supported precompiled module,
