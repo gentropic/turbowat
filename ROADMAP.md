@@ -31,7 +31,8 @@ explicit overrides and published signatures.
 calls and across Node area32 links. [Named arguments and defaults](examples/named.tw)
 support ordered labels and i32 literals. Extend defaults alongside typed
 constant evaluation. Use source signatures to invalidate dependent builds.
-Next add methods and uniform call syntax. Extend area32 linking to native
+[Associated functions and uniform calls](examples/methods.tw) now work on
+nested receivers and call results. Next extend area32 linking to native
 units before reviewing compiler organization, peak memory and speed.
 Keep checking the DOS process budget at each step.
 Follow the [interface decisions](docs/design/ABI.md#interface-decisions-for-area32)
@@ -76,7 +77,7 @@ individually. Check each off when the compiler and tests demonstrate it.
 - [x] Return records and fixed arrays by value within a unit.
 - [x] Return a modified point across units and verify
   the caller's original is unchanged.
-- [ ] Methods. Support associated functions and uniform function call
+- [x] Methods. Support associated functions and uniform function call
   syntax. Test that `p.shift(2, 3)` resolves to `Point.shift(p, 2, 3)`,
   a matching free function works as a fallback and the receiver runs once.
 

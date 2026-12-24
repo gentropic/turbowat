@@ -68,6 +68,25 @@ The offset never becomes a source-level pointer. Direct imports and exports
 require an i32 result. [Cross-unit area32](ABI.md#generated-cross-unit-area32)
 transfers records and arrays between separate memories.
 
+## Associated functions and receivers
+
+A declared record gives its associated functions a namespace.
+`Point.new(1, 2)` calls a qualified function directly. For `p.shift(2)`,
+resolve the static type of `p` and search for `Point.shift`. If absent,
+try the visible free function `shift`. Require the receiver to match the
+first parameter exactly before checking the other arguments. A mismatch
+on an associated declaration is final. The compiler uses the same
+function buckets for both spellings and checks the complete name.
+
+In [methods.tw](../../examples/methods.tw), the expression
+`line.start.shift(dx = 2).total()` compiles like
+`total(Point.shift(line.start, 2, 0))`. The receiver runs once, before
+the explicit arguments. Ordinary value copying, default insertion and
+calling convention selection apply at each step. Fields without
+parentheses keep their normal meaning. A receiver can be a local,
+a path including an array index, or the result of a named call.
+Bind a returned aggregate before accessing its fields directly.
+
 ## Multiple results
 
 A function can declare two or more ordered results. Each component
@@ -250,10 +269,9 @@ information, diagnose that before linking.
    overlapping assignments before committing writes.
 3. Extend frame ownership to cross-unit calls and host reentry. Preserve
    disjoint lifetimes, trap recovery and checked raw access.
-4. Complete structure results and generated interfaces across units before enabling
-   methods. Test a returned modified copy, an incompatible layout and a
-   nested receiver with a side effect. Associated functions get static
-   resolution. The receiver must evaluate once. Prefer composition.
+4. Carry static receiver resolution and value semantics through native
+   cross-unit area calls. Preserve tests for returned copies, incompatible
+   types and receivers with side effects.
 
 At each step compare Wasm, 8086 and x86-64 results, code size, peak live
 storage and DOS process size. Keep the general model independent of the

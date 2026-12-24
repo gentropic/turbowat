@@ -1,7 +1,7 @@
 const {limits,validateOutput} = require('./memory');
 // Dependencies must be instantiated before their callers even if a
 // host supplies the compiled modules in a different property order.
-const units = {STREAM:'stream', LEX:'lexer', SHAPE:'shapes', EXPR:'expressions',
+const units = {STREAM:'stream', LEX:'lexer', SHAPE:'shapes', CALL:'calls', EXPR:'expressions',
     VALUE:'values', STMT:'statements', MODULE:'module'};
 
 function lengthSlot(n) {

@@ -1,0 +1,18 @@
+frames auto
+struct Point { x:i32, y:i32 }
+struct Line { start:Point, finish:Point }
+
+fn Point.new(x:i32, y:i32) -> Point {
+    return Point { x:x, y:y }
+}
+
+fn area32 Point.shift(p:Point, dx:i32, dy:i32 = 0) -> Point {
+    return Point.new(p.x + dx, p.y + dy)
+}
+
+fn total(p:Point) -> i32 { return p.x + p.y }
+
+export fn run(n:i32) -> i32 {
+    let line = Line { start:Point.new(n, n), finish:Point.new(0, 0) }
+    return line.start.shift(dx = 2).total()
+}

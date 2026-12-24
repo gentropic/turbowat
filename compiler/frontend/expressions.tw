@@ -1,6 +1,8 @@
+import "CALL" "receivers" fn receivers(top:i32,dst:i32,wanted:i32) -> i32
+import "CALL" "emitCall" fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32
+import "CALL" "head" fn head(p:i32,end:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
-import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
@@ -23,19 +25,15 @@ import "LEX" "fieldType" fn fieldType(id:i32) -> i32
 import "LEX" "lastField" fn lastField(id:i32) -> i32
 import "LEX" "pathType" fn pathType() -> i32
 import "LEX" "pathSlot" fn pathSlot() -> i32
-import "LEX" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
+import "SHAPE" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
-import "LEX" "functionIndex" fn functionIndex(p:i32,q:i32) -> i32
 import "LEX" "resultType" fn resultType(f:i32) -> i32
 import "LEX" "areaCall" fn areaCall(f:i32) -> i32
-import "LEX" "set68" fn set68(i:i32) -> i32
 import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "LEX" "useRawMemory" fn useRawMemory() -> i32
-import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
 import "LEX" "rawOffset" fn rawOffset() -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "SHAPE" "beginArea" fn beginArea(f:i32,row:i32,dst:i32) -> i32
-import "SHAPE" "endArea" fn endArea(f:i32,row:i32) -> i32
 import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
 
 // Stack input: unsigned high word, then unsigned low word.
@@ -44,65 +42,6 @@ fn highWord() -> i32 {
     z = put(66)
     z = put(32)
     return put(134)
-}
-
-// Only consumers of a flat value need to expand a private result.
-// Use a scratch slot above live bindings. Finish before the next call.
-export fn unpack(t:i32) -> i32 {
-    const scratch = load32(12)+1
-    const width = layoutBytes(t)>>2
-    let i = 0
-    let z = set68(scratch)
-    if load32(856)<=scratch { store32(856,scratch+1) }
-    store32(956,scratch)
-    while (i<width) & ok() {
-        z = select68(i)
-        i = i+1
-    }
-    return z
-}
-
-// A direct result feeding an area argument is an ephemeral address.
-// Snapshot it now. In the opposite direction expand the completed area
-// into leaves while its storage is still live.
-fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
-    let ignore = 0
-    const t = resultType(id)
-    if id>=0 {
-        if area {
-            dst = endArea(id,top)
-            if (t!=0) & (top>0) & (dst<0) { ignore = unpack(t) }
-        } else {
-            store32(940,-1)
-            if load32(916) { ignore = frameAddress(load32(920)) }
-            ignore = put(16)
-            ignore = emitIndex(id)
-            if (t!=0) & (top>0) {
-                if dst<0 { ignore = unpack(t) }
-                else {
-                    store32(956,load32(12)+1)
-                    store32(948,0)
-                    ignore = set68(load32(956))
-                    dst = capture(dst,t,-2)
-                }
-            }
-        }
-    } else {
-        if (id==-255) | (id==-256) {
-            if (id==-256) & load8(863) { ignore = put(173) }
-            ignore = put(-id-192)
-            ignore = put(0)
-            if load8(863) { ignore = put(167) }
-        } else {
-            if load8(863) { ignore = put(173) }
-            if id<=-257 { ignore = put(132) id = id+4 }
-            if id==-253 { ignore = put(45) }
-            else { ignore = put(40) }
-            ignore = put(0)
-            ignore = rawOffset()
-        }
-    }
-    return dst
 }
 
 // Packed descriptor. High byte is binding strength, low byte is Wasm opcode.
@@ -239,8 +178,23 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
         c = peek(p,end)
         b = peek(p+1,end)
         wanted = expected
-        if operand & (expected!=0) & letter(c) {
-            if functionIndex(p,word(p,end))>=0 { expected = 0 }
+        if operand & letter(c) {
+            q = word(p,end)
+            k = peek(q,end)
+            if (k==46) | (k==91) | (lookup(p,q)<0) {
+                id = head(p,end)
+            } else {
+                store32(780,end)
+                store32(776,-1)
+                store32(768,0)
+            }
+            if load32(768) {
+                top = receivers(top,dst,wanted)
+                wanted = pathType()
+                dst = load32(4)
+                expected = wanted
+            }
+            if load32(776)>=0 { expected = 0 }
         }
         if operand & (expected!=0) {
             if c==40 {
@@ -251,7 +205,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 q = word(p,end)
                 id = lookup(p,q)
                 if id>=0 {
-                    p = resolvePath(q,end,id)
+                    p = resolvePath(q,load32(780),id)
                     if pathType()!=expected { ignore = fail(24) }
                     width = layoutBytes(expected)>>2
                     if dst>=0 {
@@ -312,11 +266,11 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         store32(956,0)
                         kind = localType(id)
                         if kind>2 {
-                            q = resolvePath(q,end,id)
+                            q = resolvePath(q,load32(780),id)
                             if pathType() { ignore = fail(24) }
                             id = pathSlot()
                         } else {
-                            if peek(q,end)==46 {
+                            if peek(q,load32(780))==46 {
                                 p = q+1
                                 q = word(p,end)
                                 if (kind!=2) | (q-p!=3) { ignore = fail(24) }
@@ -331,7 +285,8 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         operand = 0
                         p = q
                     } else {
-                        id = functionIndex(p,q)
+                        q = load32(772)
+                        id = load32(776)
                         k = keyword(p,q)
                         if (k==10) | (k==11) { ignore = useRawMemory() id = -243-k }
                         if (k==23) | (k==24) { id = -232-k }
@@ -396,9 +351,18 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 }
             }
         } else {
-            if (c==256) | (c==41) | (c==44) | (c==93) | letter(c) | (c==123) | (c==125) {
+            if (c==46) | (c==256) | (c==41) | (c==44) | (c==93) | letter(c) | (c==123) | (c==125) {
                 top = reduce(top,0)
                 id = get(top-1,108)
+                if c==46 {
+                    if (top==0) | (id<0) | (get(top-1,80)!=0) { ignore = fail(24) }
+                    else {
+                        p = skip(need(word(p+1,end),end,40),end)
+                        c = 41
+                        if peek(p,end)!=41 { c = 44 p = p-1 }
+                        ignore = save(top-1,80,get(id,120)-get(id-1,120))
+                    }
+                }
                 // Commit each scalar only at the enclosing argument or
                 // literal boundary. Parentheses and builtins stay on stack.
                 if (dst>=0) & !record & ((id>=0) | (id==-2) | isArray(~id)) {

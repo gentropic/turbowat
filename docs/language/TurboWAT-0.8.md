@@ -198,8 +198,6 @@ Explicit imports supply the caller's declaration. Incremental dependency
 checks remain planned. A bare Wasm signature alone permits positional
 calls only.
 
-### Proposed
-
 #### Associated functions and uniform function call syntax
 
 ~~~text
@@ -233,7 +231,13 @@ ambiguous qualification. A later definition cannot retroactively change a
 call. Lower resolved calls directly. No implicit receiver conversion,
 allocation, signature search or virtual dispatch is required.
 
-#### Multiple results (implemented)
+Receivers currently start with a binding, a field or indexed path, or
+a named call. Keep the dot adjacent to both names. Bind an arbitrary
+expression to a local before using it as a receiver. Use an explicit
+qualified import declaration to give an imported function a local
+associated name. See [methods.tw](../../examples/methods.tw).
+
+#### Multiple results
 
 ~~~text
 fn ordered(a: i32, b: i32) -> (i32, i32) {

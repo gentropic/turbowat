@@ -1,3 +1,4 @@
+import "CALL" "head" fn head(p:i32,end:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
@@ -30,12 +31,12 @@ import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
 import "LEX" "allocateArray" fn allocateArray(i:i32,t:i32) -> i32
 import "LEX" "releaseScope" fn releaseScope(first:i32) -> i32
 import "LEX" "set68" fn set68(i:i32) -> i32
-import "LEX" "startPath" fn startPath(i:i32) -> i32
-import "LEX" "addIndex" fn addIndex(i:i32,t:i32) -> i32
+import "SHAPE" "startPath" fn startPath(i:i32) -> i32
+import "SHAPE" "addIndex" fn addIndex(i:i32,t:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
 import "LEX" "pathSlot" fn pathSlot() -> i32
 import "LEX" "pathType" fn pathType() -> i32
-import "LEX" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
+import "SHAPE" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
 import "SHAPE" "typeName" fn typeName(p:i32,end:i32) -> i32
 import "SHAPE" "resultCount" fn resultCount(t:i32) -> i32
 import "VALUE" "bindResults" fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32
@@ -52,8 +53,12 @@ import "VALUE" "returnValue" fn returnValue(p:i32,end:i32,t:i32) -> i32
 
 export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
     const valid = letter(peek(p,end))
-    const q = word(p,end)
+    let q = word(p,end)
     let ignore = 0
+    if (slot<0) & (peek(q,end)==46) {
+        if (resolveType(p,q)<3) | !letter(peek(q+1,end)) { ignore = fail(10) }
+        q = word(q+1,end)
+    }
     if !valid | (keyword(p,q)!=0) |
        (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (resolveType(p,q)>=0) { ignore = fail(10) }
     if ok() {
@@ -230,18 +235,21 @@ fn binding(p:i32,end:i32,fixed:i32) -> i32 {
         // Consume a whole path once. A scalar leaf may start a longer expression.
         if !t & !fixed & letter(peek(p,end)) {
             stop = word(p,end)
-            t = lookup(p,stop)
-            if t>=0 {
-                if localType(t)>2 {
-                    p = resolvePath(stop,end,t)
-                    src = pathSlot()
-                    consumed = 1
-                    fixed = pathType()
+            t = head(p,end)
+            if t>=0 { fixed = resultType(t) }
+            else {
+                t = lookup(p,stop)
+                if t>=0 {
+                    if localType(t)>2 {
+                        p = resolvePath(stop,end,t)
+                        src = pathSlot()
+                        consumed = 1
+                        fixed = pathType()
+                    }
+                } else {
+                    t = resolveType(p,stop)
+                    if t>2 { fixed = t }
                 }
-            } else {
-                t = resolveType(p,stop)
-                if t>2 { fixed = t }
-                else { fixed = resultType(functionIndex(p,stop)) }
             }
         }
         if fixed>2 {

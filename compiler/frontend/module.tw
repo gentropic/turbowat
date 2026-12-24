@@ -442,6 +442,7 @@ export fn run(n:i32) -> i32 {
     store8(863,0)
     store32(920,0)
     store32(924,0)
+    store32(792,0)
     store32(1280,0)
     store32(1292,2)
     ignore = resetTypes()

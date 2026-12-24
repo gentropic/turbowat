@@ -19,8 +19,8 @@ column and a function ID in another.
 | 20–52 | Function source span, arity, export flag, two import spans, signature index. Definitions reuse columns 36 and 40 for result type and area flag. |
 | 56–72 | Record, field or parameter span, count or type, size, offset or default, and flags |
 | 76–92 | Operator, remaining arguments, control kind, saved local count, dimension or literal stack |
-| 96–108 | Array element ID, array count, signature arity, call ID |
-| 112–116 | Previous record or function in a lookup chain |
+| 96–108 | Array element ID, array count, parenthesis pairs reused for signature arity at finalization, call ID |
+| 112–116 | Previous record or function in a lookup chain. Method suffixes use 112 above the current type rows. |
 | 120 | Exclusive end of each function's source parameter list |
 | 124 | Shape row per source parameter across the unit |
 
@@ -70,6 +70,33 @@ emit Wasm for programs larger than an 8086 can execute. A near native
 image and its stack still need to fit their respective segments.
 
 ## Measurements
+
+### Associated functions and receivers
+
+[CALL](../../compiler/frontend/calls.tw) walks a receiver path for its
+static type before EXPR emits the path once. It saves the suffix count,
+base name end, base function ID and path end at bytes 768 through 783.
+The suffix IDs in column 112 are temporary. EXPR consumes them from
+outside in to set up ordinary calls on the operator stack. This reserves
+each outer area before evaluating its receiver. A remaining count of zero
+on a pending call marks the dot where explicit arguments begin.
+
+CALL looks ahead through balanced call parentheses, skipping line
+comments. Column 104 records each opening and closing offset in order of
+opening. A pending closing slot links back to the enclosing pair.
+Bytes 784 through 795 track the table length and scanned range so nested
+calls can find their ends by binary search. No source rewriting or host
+recursion is required. MODULE reuses column 104 for signature arities.
+
+Relative to c15b129, frontend Wasm grew from 27,815 to 30,251 bytes and
+AWC.BIN from 42,238 to 45,537 bytes. Moving path handling from LEX to
+SHAPE and call handling from EXPR into a new overlay reduced the slot
+from 18,080 to 16,736 bytes. The loader grew to 2,704 bytes. The process
+uses 22,352 bytes, leaving 1,152 bytes under the DOS budget.
+
+Under emulated DOS 2, `examples/methods.tw` used 610 stack bytes and
+177 overlay loads to emit 588 Wasm bytes. The older `examples/named.tw`
+still emits 285 bytes. Its overlay loads rose from 83 to 99.
 
 ### Named arguments and defaults
 

@@ -1,0 +1,254 @@
+import "LEX" "hashName" fn hashName(h:i32,p:i32,q:i32) -> i32
+import "SHAPE" "endArea" fn endArea(f:i32,row:i32) -> i32
+import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
+import "SHAPE" "beginArea" fn beginArea(f:i32,row:i32,dst:i32) -> i32
+import "LEX" "select68" fn select68(i:i32) -> i32
+import "LEX" "set68" fn set68(i:i32) -> i32
+import "LEX" "rawOffset" fn rawOffset() -> i32
+import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
+import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
+import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "LEX" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
+import "LEX" "fieldType" fn fieldType(id:i32) -> i32
+import "LEX" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "LEX" "localType" fn localType(i:i32) -> i32
+import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
+import "LEX" "isArray" fn isArray(t:i32) -> i32
+import "LEX" "resultType" fn resultType(f:i32) -> i32
+import "LEX" "areaCall" fn areaCall(f:i32) -> i32
+import "LEX" "functionIndex" fn functionIndex(p:i32,q:i32) -> i32
+import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
+import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
+import "LEX" "word" fn word(p:i32,end:i32) -> i32
+import "LEX" "put" fn put(b:i32) -> i32
+import "LEX" "fail" fn fail(code:i32) -> i32
+import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
+import "LEX" "letter" fn letter(c: i32) -> i32
+import "STREAM" "ok" fn ok() -> i32
+import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+// Only consumers of a flat value need to expand a private result.
+// Use a scratch slot above live bindings. Finish before the next call.
+export fn unpack(t:i32) -> i32 {
+    const scratch = load32(12)+1
+    const width = layoutBytes(t)>>2
+    let i = 0
+    let z = set68(scratch)
+    if load32(856)<=scratch { store32(856,scratch+1) }
+    store32(956,scratch)
+    while (i<width) & ok() {
+        z = select68(i)
+        i = i+1
+    }
+    return z
+}
+
+// A direct result feeding an area argument is an ephemeral address.
+// Snapshot it now. In the opposite direction expand the completed area
+// into leaves while its storage is still live.
+export fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
+    let ignore = 0
+    const t = resultType(id)
+    if id>=0 {
+        if area {
+            dst = endArea(id,top)
+            if (t!=0) & (top>0) & (dst<0) { ignore = unpack(t) }
+        } else {
+            store32(940,-1)
+            if load32(916) { ignore = frameAddress(load32(920)) }
+            ignore = put(16)
+            ignore = emitIndex(id)
+            if (t!=0) & (top>0) {
+                if dst<0 { ignore = unpack(t) }
+                else {
+                    store32(956,load32(12)+1)
+                    store32(948,0)
+                    ignore = set68(load32(956))
+                    dst = capture(dst,t,-2)
+                }
+            }
+        }
+    } else {
+        if (id==-255) | (id==-256) {
+            if (id==-256) & load8(863) { ignore = put(173) }
+            ignore = put(-id-192)
+            ignore = put(0)
+            if load8(863) { ignore = put(167) }
+        } else {
+            if load8(863) { ignore = put(173) }
+            if id<=-257 { ignore = put(132) id = id+4 }
+            if id==-253 { ignore = put(45) }
+            else { ignore = put(40) }
+            ignore = put(0)
+            ignore = rawOffset()
+        }
+    }
+    return dst
+}
+
+// Qualified names are ordinary function spans. Compare both halves
+// directly against source, without allocating a concatenated name.
+fn method(t:i32,p:i32,q:i32) -> i32 {
+    let f = 0
+    let h = 0
+    let owner = 0
+    let n = 0
+    let s = 0
+    let id = -1
+    let first = 0
+    let z = 0
+    if (t>2) & !isArray(t) {
+        owner = get(t,56)
+        n = get(t,60)
+        if owner<0 { z = fail(24) n = 0 }
+        h = hashName(0,owner,owner+n)
+        h = hashName(33*h+46,p,q)
+        f = load32(256+4*(h&127))-1
+        while (f>=0) & (id<0) & ok() {
+            if get(f,24)==n+1+q-p {
+                s = get(f,20)
+                if peek(s+n,q)==46 {
+                    if same(owner,s,n) & same(p,s+n+1,q-p) { id = f }
+                }
+            }
+            f = get(f,116)-1
+        }
+    }
+    if id<0 { id = functionIndex(p,q) }
+    if id<0 { z = fail(3) }
+    else {
+        first = get(id-1,120)
+        if (get(id,120)==first) | (fieldType(get(first,124))!=t) { z = fail(24) }
+    }
+    return id
+}
+
+// Match parentheses once per outer call. Column 104 is unused until
+// module finalization. A pending close links back to the enclosing pair,
+// then becomes the end offset. Nested lookups binary search the opens.
+fn afterCall(p:i32,end:i32) -> i32 {
+    let lo = 0
+    let hi = load32(784)
+    let mid = 0
+    let link = -1
+    let prev = 0
+    let z = 0
+    let c = 0
+    if (p>=load32(788)) & (p<load32(792)) {
+        while (lo<hi) & ok() {
+            mid = (lo+((hi-lo)>>1))&-2
+            if get(mid,104)<p { lo = mid+2 }
+            else { hi = mid }
+        }
+        if (lo>=load32(784)) | (get(lo,104)!=p) { z = fail(2) }
+        p = get(lo+1,104)
+    } else {
+        store32(788,p)
+        hi = 0
+        while (p<end) & ok() & ((link>=0) | !hi) {
+            c = peek(p,end)
+            if (c==47) & (peek(p+1,end)==47) { p = skip(p,end) }
+            else {
+                if c==40 {
+                    z = save(hi,104,p)
+                    z = save(hi+1,104,link)
+                    link = hi+1
+                    hi = hi+2
+                }
+                if c==41 {
+                    prev = get(link,104)
+                    z = save(link,104,p+1)
+                    link = prev
+                }
+                p = p+1
+            }
+        }
+        store32(784,hi)
+        store32(792,p)
+        if link>=0 { z = fail(2) }
+    }
+    return p
+}
+
+// Follow the static path and collect suffixes above the type lookup
+// chains in column 112. No addresses or instructions are emitted here.
+export fn head(p:i32,end:i32) -> i32 {
+    let q = word(p,end)
+    const local = lookup(p,q)
+    let t = localType(local)
+    let id = -1
+    let field = 0
+    let n = 0
+    let z = 0
+    let more = 1
+    if local<0 {
+        if (peek(q,end)==46) & (resolveType(p,q)>2) { q = word(q+1,end) }
+        id = functionIndex(p,q)
+        t = resultType(id)
+    }
+    store32(772,q)
+    store32(776,id)
+    store32(780,end)
+    p = q
+    if id>=0 {
+        p = skip(p,end)
+        if peek(p,end)==40 { p = afterCall(p,end) }
+        else { more = 0 }
+    } else { if local<0 { more = 0 } }
+    while more & ok() {
+        if (peek(p,end)==91) & isArray(t) {
+            q = skip(p+1,end)
+            p = skip(word(q,end),end)
+            if peek(p,end)!=93 { more = 0 }
+            else { p = p+1 t = arrayElement(t) }
+        } else { if peek(p,end)==46 {
+            q = word(p+1,end)
+            field = skip(q,end)
+            if (peek(field,end)==40) & letter(peek(p+1,end)) {
+                if !n { store32(780,p) }
+                id = method(t,p+1,q)
+                z = save(load32(932)+n,112,id)
+                n = n+1
+                t = resultType(id)
+                p = afterCall(field,end)
+            } else {
+                if (id>=0) | (t<3) | isArray(t) { more = 0 }
+                else {
+                    field = lookupName(p+1,q,t)
+                    if field<0 { more = 0 }
+                    else { t = fieldType(field) p = q }
+                }
+            }
+        } else { more = 0 } }
+    }
+    store32(768,n)
+    return id
+}
+
+// Install outer calls first, just as for written nested functions.
+// A zero remaining count marks a receiver awaiting its method suffix.
+export fn receivers(top:i32,dst:i32,wanted:i32) -> i32 {
+    let n = load32(768)
+    let id = 0
+    let op = 0
+    let z = 0
+    while (n>0) & ok() {
+        n = n-1
+        id = get(load32(932)+n,112)
+        if resultType(id)!=wanted { z = fail(24) }
+        wanted = fieldType(get(get(id-1,120),124))
+        op = 0
+        if areaCall(id) {
+            dst = beginArea(id,top,dst)
+            top = top+1
+        } else { if dst>=0 { op = ~dst dst = -1 } }
+        z = save(top,76,op)
+        z = save(top,80,0)
+        z = save(top,108,id)
+        top = top+1
+    }
+    store32(952,wanted)
+    store32(4,dst)
+    return top
+}

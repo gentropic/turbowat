@@ -35,6 +35,8 @@ an area call and the individual points through [direct helpers](docs/design/ABI.
 Both examples print 2442.
 Try `node tw.js run examples/abi/auto.tw 20` for [automatic private
 calls](docs/design/ABI.md#automatic-private-calls). It prints 68.
+[methods.tw](examples/methods.tw) calls `Point.new`, then chains
+`line.start.shift(dx = 2).total()`. Try `node tw.js run examples/methods.tw 20` for 42.
 [named.tw](examples/named.tw) mixes positional and named arguments and
 omits defaulted parameters. Try `node tw.js run examples/named.tw 20` for 42.
 [results.tw](examples/results.tw) returns an integer, a point and an array

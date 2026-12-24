@@ -137,13 +137,16 @@ fn matchName(i:i32,c:i32,p:i32,q:i32) -> i32 {
 }
 
 // Buckets accelerate lookup. Linked collision chains have no fixed length.
-export fn bucket(p:i32,q:i32) -> i32 {
-    let h = 0
+export fn hashName(h:i32,p:i32,q:i32) -> i32 {
     while p<q {
         h = 33*h+sourceByte(p)
         p = p+1
     }
-    return 256+4*(h&127)
+    return h
+}
+
+export fn bucket(p:i32,q:i32) -> i32 {
+    return 256+4*(hashName(0,p,q)&127)
 }
 
 // Exact ASCII matches, up to four characters per little-endian word.
@@ -286,8 +289,6 @@ fn flatBytes(t:i32) -> i32 {
     if t>2 { n = get(t,68) }
     return n
 }
-
-fn fieldOffset(id:i32) -> i32 { return get(id,68) }
 
 // Memory bindings need a destination, a path address and a copy cursor.
 export fn localSlots(t:i32) -> i32 {
@@ -499,24 +500,6 @@ export fn number68(p:i32,end:i32) -> i32 {
 
 export fn position69() -> i32 { return load32(4) }
 
-// Keep the accumulated dynamic address separate from the static leaf
-// offset and from the destination of a pending assignment.
-export fn startPath(i:i32) -> i32 {
-    let z = frameAddress(arrayBase(i))
-    store32(956,i+1)
-    return set68(i+1)
-}
-
-export fn addIndex(i:i32,t:i32) -> i32 {
-    const slot = load32(956)
-    let z = emitLocal(slot)
-    z = emitLocal(i)
-    z = small68(layoutBytes(arrayElement(t)))
-    z = put(108)
-    z = put(106)
-    return set68(slot)
-}
-
 export fn address69(leaf:i32) -> i32 {
     let z = emitLocal(load32(956))
     if leaf { z = small68(4*leaf) z = put(106) }
@@ -537,60 +520,3 @@ export fn select68(i:i32) -> i32 {
 
 export fn pathSlot() -> i32 { return load32(948) }
 export fn pathType() -> i32 { return load32(952) }
-
-export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
-    let t = localType(i)
-    let q = 0
-    let k = 0
-    let z = 0
-    let n = 0
-    store32(956,0)
-    if memoryType(t) { z = startPath(i) i = 0 }
-    while ((peek(p,end)==46) | (peek(p,end)==91)) & ok() {
-        if isArray(t) {
-            n = arrayCount(t)
-            if peek(p,end)==91 {
-                p = skip(p+1,end)
-                if letter(peek(p,end)) {
-                    q = word(p,end)
-                    k = lookup(p,q)
-                    if (k<0) | (localType(k)>1) { z = fail(24) }
-                    z = emitLocal(k)
-                    z = small68(n)
-                    z = guard54()
-                    z = addIndex(k,t)
-                    p = q
-                } else {
-                    p = number68(p,end)
-                    if position69()>=n { z = fail(25) }
-                    i = i+position69()*(layoutBytes(arrayElement(t))>>2)
-                }
-                t = arrayElement(t)
-                p = need(p,end,93)
-            } else {
-                q = word(p+1,end)
-                if (q-p!=4) | (peek(p+1,end)!=108) | (peek(p+2,end)!=101) | (peek(p+3,end)!=110) {
-                    z = fail(24)
-                }
-                p = q
-                i = ~n
-                t = 0
-            }
-        } else {
-            q = word(p+1,end)
-            if (t<3) | (peek(p,end)!=46) { z = fail(24) }
-            else {
-                k = lookupName(p+1,q,t)
-                if k<0 { z = fail(24) }
-                else {
-                    i = i+(fieldOffset(k)>>2)
-                    t = fieldType(k)
-                }
-            }
-            p = q
-        }
-    }
-    store32(948,i)
-    store32(952,t)
-    return p
-}

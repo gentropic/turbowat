@@ -667,3 +667,99 @@ test('source signatures retain labels and defaults independently of binary compa
     const a = unit('a','import "lib" "add" fn add(n:i32,k:i32=-1)->i32 '+program('return add(n=n)'));
     assert.equal(link({a,lib:current}).a.run(43),42);
 });
+
+const methods = `
+    struct Point { x:i32,y:i32 }
+    fn Point.new(x:i32,y:i32)->Point { return Point { x:x,y:y } }
+    fn Point.shift(p:Point,dx:i32,dy:i32=0)->Point {
+        return Point.new(p.x+dx,p.y+dy)
+    }
+    fn height(p:Point)->i32 { return p.y }
+`;
+
+test('qualified and receiver calls emit the same instructions for chained values',()=>{
+    for (const mode of ['','frames','frames auto','frames area32','memory64 2 frames']) {
+        const code = expr=>wasm(mode+methods+program('let p=Point.new(n,4) return '+expr));
+        assert.deepEqual(code('p.shift(dx=2).height()'),code('height(Point.shift(p,2,0))'));
+        assert.deepEqual(code('Point.new(n,4).shift(2,dy=3).height()'),
+            code('height(Point.shift(Point.new(n,4),2,3))'));
+    }
+});
+
+test('associated names take precedence, fields stay distinct, and explicit free calls work',()=>{
+    const decl = methods+'fn Point.height(p:Point)->i32 { return p.x } fn Point.x(p:Point)->i32 { return p.y } ';
+    const app = instantiate(decl+program('let p=Point.new(n,1) return p.height()+height(p)+p.x+p.x()'));
+    assert.equal(app.run(20),42);
+    for (const bad of ['p:i32','p:Point,y:i32','']) {
+        assert.throws(()=>wasm(methods+'fn Point.height('+bad+')->i32 { return 0 } '+
+            program('let p=Point.new(n,1) return p.height()')),/Compiler error/);
+    }
+    for (const body of ['p.unknown()','p.shift().height()','p.shift(p=p,dx=1).height()',
+        'p.shift(1).x','p.new(2)','Point.shift(n,1).height()','Missing.new(n)']) {
+        assert.throws(()=>wasm(methods+program('let p=Point.new(n,1) return '+body)),/Compiler error/,body);
+    }
+    assert.throws(()=>wasm(methods+'fn Missing.f(p:Point)->i32 { return 1 } '+program('return n')));
+    assert.throws(()=>wasm(methods+'fn Point.new(n:i32)->i32 { return n } '+program('return n')));
+});
+
+test('indexed receivers, inferred values and destructuring preserve copies',()=>{
+    const src = methods+`
+        fn Point.parts(p:Point)->(i32,i32) { return p.x,p.y }
+        fn Point.moved(p:Point)->Point { return p.shift(2) }
+    `+program(`
+        let ps:[2]Point=[Point.new(0,0),Point.new(20,1)]
+        let copy=ps[n].moved()
+        let x,y=copy.parts()
+        return x+ps[n].x
+    `);
+    for (const mode of ['','frames','frames area32','frames auto']) {
+        const app = instantiate(mode+src);
+        assert.equal(app.run(1),42);
+        assert.throws(()=>app.run(2),WebAssembly.RuntimeError);
+    }
+});
+
+test('evaluate a call receiver once before its arguments under mixed conventions',()=>{
+    const src = 'frames '+methods+`
+        fn tick()->i32 { store32(0,load32(0)+1) return load32(0) }
+        fn area32 next()->Point { return Point.new(tick(),0) }
+        fn area32 Point.join(p:Point,x:i32)->i32 { return p.x*10+x }
+    `+program('return next().shift(0 // ) (\n).join(x=tick())');
+    const app = instantiate(src);
+    assert.equal(app.run(0),12);
+    assert.equal(app.run(0),34);
+});
+
+test('method chains use growable rows and explicit calls share the lookup result',()=>{
+    const app = instantiate(methods+program('let p=Point.new(n,0) return p'+
+        '.shift(0,1)'.repeat(150)+'.height()'));
+    assert.equal(app.run(0),150);
+});
+
+test('area32 imports can declare qualified local method names',()=>{
+    const decl = 'frames area32 struct Point { x:i32 } ';
+    const a = unit('a',decl+'import "b" "read" fn Point.value(p:Point)->i32 '+
+        program('let p=Point { x:n } return p.value()+Point.value(p)'));
+    const b = unit('b',decl+'export area32 fn read(p:Point)->i32 { return p.x }');
+    assert.equal(link({a,b}).a.run(21),42);
+});
+
+test('same-name methods distinguish colliding owners and retain earlier free calls',()=>{
+    // Ax and BW collide under h*33+c.
+    const src = `struct Ax { n:i32 } struct BW { n:i32 }
+        fn read(a:Ax)->i32 { return a.n }
+        fn before(a:Ax)->i32 { return a.read() }
+        fn Ax.read(a:Ax)->i32 { return a.n+1 }
+        fn BW.read(b:BW)->i32 { return b.n+2 }
+        fn twice(x:i32)->i32 { return x*2 }
+    `+program('let a=Ax { n:n } let b=BW { n:n } return before(a)+a.read()+b.read().twice()');
+    assert.equal(instantiate(src).run(10),45);
+});
+
+test('qualified exports link by their complete names',()=>{
+    const decl = 'struct Point { x:i32 } ';
+    const a = unit('a',decl+'import "b" "Point.read" fn Point.read(p:Point)->i32 '+
+        program('let p=Point { x:n } return p.read()'));
+    const b = unit('b',decl+'export fn Point.read(p:Point)->i32 { return p.x }');
+    assert.equal(link({a,b}).a.run(42),42);
+});
