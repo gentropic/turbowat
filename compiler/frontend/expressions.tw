@@ -1,3 +1,5 @@
+import "SHAPE" "captureScalar" fn captureScalar(dst:i32,id:i32,row:i32,t:i32) -> i32
+import "TYPES" "infix" fn infix(p:i32,end:i32,top:i32,t:i32,c:i32,b:i32) -> i32
 import "TYPES" "query" fn query(k:i32,p:i32,end:i32) -> i32
 import "CALL" "fieldStart" fn fieldStart(p:i32,end:i32,field:i32) -> i32
 import "CALL" "emitCall" fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32
@@ -5,9 +7,8 @@ import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "CALL" "zeroArgument" fn zeroArgument(dst:i32,t:i32) -> i32
 import "CALL" "argument" fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32
-import "WIDE" "reduce" fn reduce(top:i32,strength:i32,t:i32) -> i32
+import "TYPES" "reduce" fn reduce(top:i32,strength:i32,t:i32) -> i32
 import "WIDE" "convert64" fn convert64(id:i32,t:i32) -> i32
-import "LEX" "binary" fn binary(c:i32,b:i32) -> i32
 import "LEX" "highWord" fn highWord() -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "CALL" "receivers" fn receivers(top:i32,dst:i32,wanted:i32) -> i32
@@ -279,8 +280,14 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
             }
         } else {
             if (c==46) | (c==256) | (c==41) | (c==44) | (c==93) | letter(c) | (c==123) | (c==125) {
-                top = reduce(top,0,scalar)
-                scalar = load32(4)
+                // A value already at a call or literal boundary has no
+                // pending operator. Avoid switching overlays just to return it.
+                if top>0 {
+                    if get(top-1,76)>0 {
+                        top = reduce(top,0,scalar)
+                        scalar = load32(4)
+                    }
+                }
                 id = get(top-1,108)
                 if (scalar< -7) & (top>0) & (id!=-1) & ((id> -432) | (c!=41)) {
                     if (dst<0) | ((id<0) & (id!=-2) & !isArray(~id)) { ignore = fail(24) }
@@ -297,18 +304,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 // Commit each scalar only at the enclosing argument or
                 // literal boundary. Parentheses and builtins stay on stack.
                 if (dst>=0) & !record & ((id>=0) | (id==-2) | isArray(~id)) {
-                    kind = 0
-                    if id>=0 {
-                        arity = get(top-1,80)
-                        if arity<0 { arity = ~arity }
-                        kind = fieldType(get(get(id,120)-arity,124))
-                        if kind>=-7 { kind = 0 }
-                    }
-                    if id==-2 { kind = fieldType(get(top-1,80)) }
-                    if isArray(~id) { kind = arrayElement(~id) }
-                    if kind< -7 { scalar = convert64(kind-431,scalar) }
-                    else { if scalar< -7 { ignore = fail(24) } }
-                    dst = capture(dst,kind,0)
+                    dst = captureScalar(dst,id,top-1,scalar)
                     scalar = 0
                 }
                 if (top>0) & isArray(~id) {
@@ -388,20 +384,9 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 } } }
             } else {
                 if record { ignore = fail(24) }
-                op = binary(c,b)
-                if op==0x0575 { if peek(p+2,end)==62 { op = 0x0576 } }
-                if !op { ignore = fail(2) }
-                else {
-                    top = reduce(top,op>>8,scalar)
-                    if ok() {
-                        ignore = save(top,80,load32(4))
-                        top = pushop(top,op)
-                    }
-                    if ok() {
-                        p = p+1+(((op>>8)==5) | ((op<=0x014e) & (b==61)))+(op==0x0576)
-                        operand = 1
-                    }
-                }
+                p = infix(p,end,top,scalar,c,b)
+                top = load32(4)
+                operand = 1
             }
         } }
         if (result>0) & (top==0) & !operand { done = 1 }

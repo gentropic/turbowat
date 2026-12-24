@@ -158,6 +158,7 @@ fn LLoad() -> i32 { return 264 }
 fn LLoadError() -> i32 { return 268 }
 fn LReadError() -> i32 { return 272 }
 fn LUnits() -> i32 { return 276 }
+fn LSwitchImage() -> i32 { return 280 }
 // Verify the two hooks before replacing their prologues. Preserve
 // the subtraction helper in the first stub.
 fn startup(paged:i32) -> i32 {
@@ -674,7 +675,15 @@ fn loader() -> i32 {
     let z = mark(LImage())
     z = word(0)
     z = mark(LLoad())
-    z = op(0x50521e)
+    // DI points at the gate's inline destination. On entry replace the
+    // original return IP with the continuation just past that word.
+    // On reload the callee has already popped its arguments.
+    z = b(0x5f)
+    z = short(0x73,LSwitchImage())
+    z = op(0x5b8d5d02)
+    z = b(0x53)
+    z = mark(LSwitchImage())
+    z = op(0x5750521e)
     z = op(0x0e1f)
     z = imm(0x8b1e,load32(LImage()))
     z = op(0x8b14)
@@ -687,7 +696,8 @@ fn loader() -> i32 {
     z = imm(0xba,load32(LRaw())+resident())
     z = call(LRead())
     z = short(0x72,LLoadError())
-    z = op(0x1f5a58c3)
+    z = op(0x1f5a585f)
+    z = op(0x2eff25) // jmp word ptr cs:[di]
     z = mark(LLoadError())
     z = b(0x1f)
     z = jump(LFailed())
@@ -769,10 +779,10 @@ fn helper(raw:i32,t:i32,limit:i32) -> i32 {
     return addr
 }
 
-fn select(i:i32) -> i32 {
-    // Each directory entry is followed by a shared six-byte loader
-    // stub. A gate needs just one near call per overlay switch.
-    return rel(0xe8,load32(LUnits())+(10+2*extended())*i-6)
+fn select(i:i32,restore:i32,dest:i32) -> i32 {
+    const stub = load32(LUnits())+(14+2*extended())*i-10
+    let z = rel(0xe8,stub+3*restore)
+    return word(dest)
 }
 fn relocate(raw:i32,site:i32,bank:i32) -> i32 {
     const t = ((site+3+get(raw+site+1)) & 65535) | bank
@@ -794,14 +804,10 @@ fn relocate(raw:i32,site:i32,bank:i32) -> i32 {
                 else {
                     if (get(raw+t)!=0x8955) | (octet(raw+t+2)!=0xe5) { z = fail(1) }
                 }
-                // Discard the near return IP before calling a callee
-                // that pops its arguments. Reload the suspended caller.
                 addr = pos()
-                z = b(0x5e)
-                z = select(callee)
-                z = rel(0xe8,origin+target)
-                if caller { z = select(caller) }
-                z = rel(0xe9,origin+slot+3)
+                z = select(callee,0,origin+target)
+                if caller { z = select(caller,1,origin+slot+3) }
+                else { z = rel(0xe9,origin+slot+3) }
             }
         }
         if final() & ok() {
@@ -822,7 +828,9 @@ fn overlays(raw:i32,calls:i32) -> i32 {
         z = word(start(i))
         z = word(start(i+1)-start(i))
         if extended() { z = word(start(i)>>16) }
-        z = imm(0xbe,pos()-4-2*extended())
+        // STC / JMP +1 enters a callee. CLC resumes the caller.
+        z = op(0xf9eb01f8)
+        z = imm(0xbe,pos()-8-2*extended())
         z = jump(LLoad())
         i = i+1
     }

@@ -32,12 +32,13 @@ Linux x86-64 bootstrap with C99, see [recovering the kit](#recovering-the-kit).
    C sources in seed/ remain available for independent investigation.
 2. The bridge compiles thirteen files individually. STREAM handles buffered
    input and patchable output. LEX contains token, symbol, type and address
-   operations. WIDE reduces operators. TYPES handles layout and conversions. NUM handles numeric
+   operations. WIDE emits wide arithmetic. TYPES handles layout, symbol
+   declarations, operator reduction and conversions. NUM handles numeric
    intrinsics, byte literals and constant expressions. PCKD interns
    dimensions, reads declarations and emits narrow accesses. SHAPE
    resolves paths. CALL resolves receiver chains, plans calls and emits them.
    EXPR parses expressions. VALUE handles aggregates and byte views.
-   STMT handles symbol declarations, bindings, assignment and control. PREFIX writes the Wasm header
+   STMT handles bindings, assignment and control. PREFIX writes the Wasm header
    and early sections. MODULE reads declarations and drives emission.
 3. [host.js](../compiler/host.js) binds refill and write hooks and imports a
    shared memory in the in-memory Wasm instances. The stored modules stay
@@ -190,7 +191,7 @@ node tools/dos-floppies.mjs build/dos-native build build/dos-media
 ```
 
 Keep each generated pair together. A contains DOS, four seed files,
-the unmodified sources and RECOVER.BAT. It uses 349 of 354 data
+the unmodified sources and RECOVER.BAT. It uses 350 of 354 data
 clusters with the local DOS 2 files. B starts with a 64-cluster copy
 of the matching compiler overlay named TWSEED.OVL. Boot a write-protected
 copy of A with a fresh writable copy of its B image. Run `A:RECOVER`
@@ -209,7 +210,7 @@ node tools/boot-dos.mjs build/dos-native build build/dos-proof
 
 To exercise 32-bit file positions on the same media, generate a separate
 [stress kit](../tests/extended-dos.js). Three small source units move
-MODULE above byte 65,535. This uses 353 of 354 clusters on A with the
+MODULE above byte 65,535. This uses 354 of 354 clusters on A with the
 memory probe. Run from the repository root with fresh output paths.
 
 ```sh
@@ -218,7 +219,7 @@ node tools/boot-dos.mjs build/extended-kit build build/extended-proof 165
 ```
 
 For the regular kit the runner generates private images with `--probe`. This replaces
-RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (350 clusters on A). The timed image takes 351 clusters.
+RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (351 clusters on A). The timed image takes 352 clusters.
 DOSBox-X boots silently at maximum cycles. It holds the images open
 until exit. Allow 120 seconds per boot or append a different positive
 limit in seconds. If the guest runs out of time, retry in a new

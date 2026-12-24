@@ -59,11 +59,13 @@ An independent validator is still needed for targets beyond V8.
 
 ## DOS overlay traffic
 
-The thirteen frontend units total 44,186 Wasm bytes. NUM handles numeric
+The thirteen frontend units total 44,343 Wasm bytes. NUM handles numeric
 intrinsics and constant expressions. PREFIX writes the early
 sections once. MODULE can now handle common parameter types directly.
-WIDE reduces integer operators. TYPES handles layout and PCKD emits packed accesses. Symbol lookup remains resident. STMT owns declarations, CALL emits
-calls and VALUE handles byte views. Measure traffic again when
+TYPES handles layout, symbol declarations and operator reduction. WIDE
+emits two-word arithmetic. PCKD emits packed accesses. The name tree
+stays resident. STMT manages scope exit. CALL emits calls and numeric
+intrinsics. VALUE handles byte views. Measure traffic again when
 changing these overlay boundaries. The following measurements predate the split.
 
 | Workload | Loads before | Loads after | Bytes before | Bytes after |
@@ -76,6 +78,45 @@ Each invocation also loads resident code once. The generation includes recompili
 new kit. The slot and loader together cost 192 additional RAM bytes,
 leaving 144 bytes of process headroom. See the [disk benchmark](../runbooks/86BOX.md#hard-disk-timing)
 for elapsed guest time.
+
+### Rebalancing the thirteen frontend units
+
+Keep the same source kit for both compilers. With a DOS kit built at
+`f6897f0` as input, the command below compiles all thirteen frontend
+sources under the current DOS compiler and checks each Wasm file
+against the kit. The totals exclude the initial resident read.
+
+```sh
+uv run --locked python tools/bench_hosts.py --frontend build/baseline-kit
+```
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Resident code | 9,784 | 8,678 |
+| Largest overlay (EXPR) | 6,792 | 6,309 |
+| Rounded code slot | 16,576 | 14,992 |
+| Loaded host including gates | 3,680 | 3,264 |
+| AWC process bytes | 23,168 | 21,168 |
+| Overlay loads | 73,127 | 58,665 |
+| Overlay bytes read | 402,030,966 | 319,578,594 |
+
+The parser skips a trip to the reducer when there is no pending
+operator. Infix parsing, reduction and pushing the next operator now
+take one visit to TYPES. Scalar capture lives alongside SHAPE's area
+writer. Moving symbol checks beside type resolution also avoids a
+round trip between STMT and TYPES for each declaration.
+
+All thirteen inputs read fewer bytes. Small programs vary. The four
+samples below include the resident read and use the ordinary
+`tools/bench_hosts.py` run. Revisit the cost of record lookup on scene
+before moving more name operations out of resident code.
+
+| Sample | Loads before | Loads after | Bytes before | Bytes after |
+| --- | ---: | ---: | ---: | ---: |
+| points | 233 | 229 | 1,184,535 | 1,210,810 |
+| named | 235 | 215 | 1,176,526 | 1,135,117 |
+| methods | 415 | 397 | 1,995,629 | 2,040,562 |
+| abi/scene | 291 | 325 | 1,398,826 | 1,670,116 |
 
 ## Foundation measurements
 
@@ -136,11 +177,11 @@ zero for constants 1 through 4 into small negative constant helpers.
 Expression loops preserve suspended operands so a division can appear
 inside another expression or loop condition.
 
-The current compiler process uses 23,168 of 23,504 bytes on the 48 KiB
-recovery profile. Its 16,576-byte code slot holds 9,784 resident bytes
-plus the largest overlay (EXPR, 6,792 bytes), rounded to a paragraph.
-The rest is a 256-byte PSP, 3,680-byte loader, 1,632 data bytes and
-1,024 stack bytes. This leaves 336 bytes outside the reserved process.
+The current compiler process uses 21,168 of 23,504 bytes on the 48 KiB
+recovery profile. Its 14,992-byte code slot holds 8,678 resident bytes
+plus the largest overlay (EXPR, 6,309 bytes), rounded to a paragraph.
+The rest is a 256-byte PSP, 3,264-byte loader, 1,632 data bytes and
+1,024 stack bytes. This leaves 2,336 bytes outside the reserved process.
 Keep stack margin. These samples do not establish worst-case stack use.
 Read counts include the initial resident load. They measure logical I/O,
 not physical floppy revolutions or elapsed time.
@@ -193,12 +234,23 @@ adjustment. Dense helpers that return through SI are copied once per
 target. A gate for a normal call loads the callee and restores the
 caller before returning to the instruction following that call.
 
-Calls to the same overlay share one selection stub that loads the directory entry address into SI and jumps to the loader.
+Each overlay has one selection stub with two entry points. Carry set
+means enter a function. Carry clear means resume the caller. MOV and JMP
+preserve carry until the loader tests it. Both paths pop the gate return
+IP into DI, pointing to a destination word in resident code. Entry also
+replaces the original near return IP with the address just past that word.
+The callee returns there after popping its arguments. The second half
+of the gate selects the caller's overlay and resumes at the inline
+destination. The loader preserves DX:AX through the transfer and jumps
+through CS:[DI]. Calls from resident code can resume with a direct jump.
+
+An overlay-to-overlay gate takes ten bytes instead of thirteen. The
+extra four bytes per selection stub are shared across call sites.
 
 The first pass measures code and assigns labels. The second writes
 the loader, fixes displacements and installs the hook offsets. The
 DOS 2 process budget includes the PSP, loaded host, code reservation,
-data and stack. AWC consumes 23,168 bytes and TWE 22,464 bytes.
+data and stack. AWC consumes 21,168 bytes and TWE 22,464 bytes.
 The DOS 2 emulator also compiles NEAR, LOADER86 and DISK86 to the
 same Wasm modules as Node and native Linux. The [reference build](../../tests/dos_gnu.py)
 checks all four compact files against an independent assembly implementation.
@@ -207,8 +259,8 @@ before MODULE. AWP and AWB reproduce the cross-built files from that
 plan, then the 8086 loads MODULE above 64 KiB and recompiles STREAM.
 AWL regenerates the same extended plan under DOS 2. The separate
 [floppy rehearsal](../DEVELOPMENT.md#dos-recovery-rehearsal) uses three
-extra source units. Its 73,154-byte compiler starts MODULE at 66,962
-and fits the same 16,576-byte code slot as the regular build.
+extra source units. Its 73,223-byte compiler starts MODULE at 67,031
+and fits the same 14,992-byte code slot as the regular build.
 
 TWE opens a trusted image from its working directory or from the path
 in the DOS command tail. It uses the PSP in place before switching DS
@@ -229,10 +281,10 @@ use the same plan format as the resident build.
 
 | Command | Input | Output | Process bytes including PSP |
 | --- | --- | --- | ---: |
-| AWL | unit list and Wasm units | 116,002-byte plan | 22,976 |
-| AWP | plan | AWC.EXE | 22,960 |
-| AWB | plan | AWC.BIN | 23,024 |
-| AWE | TWE.BIN | TWE.EXE | 22,912 |
+| AWL | unit list and Wasm units | 116,167-byte plan | 22,976 |
+| AWP | plan | AWC.EXE | 23,136 |
+| AWB | plan | AWC.BIN | 23,216 |
+| AWE | TWE.BIN | TWE.EXE | 23,104 |
 | AWX | selector and native code | one of the five adapters | 20,576 |
 
 AWL creates its own TW18 directory. It needs two temporary files,
@@ -250,8 +302,8 @@ writes the header and unit starts into the prefix, removes the records
 file, then appends code in 1 KiB blocks using the inactive helper table
 as workspace. No temporary file needs a fixed boundary between regions.
 
-The regular build produces 46,772 bytes of records, 65,102 bytes of code
-and a 116,002-byte plan. Peak scratch plus plan is 181,104 logical bytes.
+The regular build produces 46,644 bytes of records, 65,171 bytes of code
+and a 116,167-byte plan. Peak scratch plus plan is 181,338 logical bytes.
 With 1 KiB clusters and the private directory the peak is 179 KiB,
 excluding input units and other files already on the disk.
 

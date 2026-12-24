@@ -1,5 +1,4 @@
 import "TYPES" "query" fn query(k:i32,p:i32,end:i32) -> i32
-import "TYPES" "checked" fn checked(t:i32) -> i32
 import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
 import "LEX" "digit" fn digit(c: i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
@@ -10,13 +9,12 @@ import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "LEX" "unsignedOp" fn unsignedOp(op:i32) -> i32
-import "LEX" "binary" fn binary(c:i32,b:i32) -> i32
+import "TYPES" "binary" fn binary(c:i32,b:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
 import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
-import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 
 // Mode 1 emits a runtime literal. Mode 0 is the i32 evaluator.
@@ -88,9 +86,6 @@ export fn literal(p:i32,end:i32,negative:i32) -> i32 {
     return integer(p,end,negative,1)
 }
 
-// Compile-time i32 expressions share the lexer and operator descriptors
-// with runtime expressions. Use the idle, paged expression columns:
-// 76 = operator, 80 = left operand, 108 = left type. No recursion or depth table.
 fn nibble(c:i32) -> i32 {
     let n = c-48
     if !digit(c) {
@@ -182,25 +177,6 @@ export fn intrinsic(p:i32,q:i32) -> i32 {
     return op
 }
 
-export fn emitNumeric(op:i32) -> i32 {
-    let z = 0
-    let shift = 24-8*(op&1)
-    if op>=132 { z = checked(131-op) }
-    else { if op<128 { z = put(op) }
-    else {
-        if op<130 {
-            z = small68(0x7fffffff>>(shift-1))
-            z = put(113)
-        } else {
-            z = small68(shift)
-            z = put(116)
-            z = small68(shift)
-            z = put(117)
-        }
-    } }
-    return z
-}
-
 fn numeric(op:i32,a:i32,b:i32) -> i32 {
     let value = 0
     let mask = 255+65280*(op&1)
@@ -253,6 +229,9 @@ fn apply(op:i32,a:i32,b:i32) -> i32 {
     return value
 }
 
+// Compile-time i32 expressions share the lexer and operator descriptors
+// with runtime expressions. Use the idle, paged expression columns:
+// 76 = operator, 80 = left operand, 108 = left type. No recursion or depth table.
 export fn evaluate(p:i32,end:i32) -> i32 {
     let top = 0
     let value = 0

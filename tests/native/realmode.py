@@ -139,7 +139,7 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
             if op == 0x41:
                 assert handle not in files
                 path.unlink()
-                if record_io is not None:
+                if key=='AWL' and record_io is not None:
                     record_io['release',handle] = (lengths[handle],files[1].tell())
                 del lengths[handle]
             else:

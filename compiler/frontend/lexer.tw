@@ -197,7 +197,7 @@ export fn need(p:i32,end:i32,c:i32) -> i32 {
 // low bits first, then suffix bytes for a full hash collision.
 // A matching hash never substitutes for comparing the source bytes.
 // change: zero queries, positive inserts, negative removes a leaf.
-fn tree(p:i32,q:i32,t:i32,change:i32) -> i32 {
+export fn tree(p:i32,q:i32,t:i32,change:i32) -> i32 {
     let link = load32(1224)
     let parent = -1
     let column = 0
@@ -288,16 +288,6 @@ export fn resultType(f:i32) -> i32 {
     return t
 }
 
-// Record IDs grow upward and array IDs downward. Their backing columns
-// are independent, so interning a shape cannot split a field list.
-export fn resetTypes() -> i32 {
-    let i = 32
-    while i<768 { store32(i,0) i = i+4 }
-    store32(932,3)
-    store32(936,0)
-    return 0
-}
-
 // Aggregate identity is independent of addressability and ABI form.
 export fn isAggregate(t:i32) -> i32 { return t>=3 }
 export fn isArray(t:i32) -> i32 { return t>2147483647-load32(936) }
@@ -340,28 +330,6 @@ export fn constant(p:i32,q:i32) -> i32 {
 export fn fieldType(id:i32) -> i32 { return get(id,64) }
 export fn lastField(id:i32) -> i32 { return get(id,72)<0 }
 
-// A record's first field is its root. The final field has no children,
-// so its left link can carry the end marker.
-export fn enterField(p:i32,q:i32,t:i32,i:i32) -> i32 {
-    let z = save(i,112,0)
-    return tree(p,q,t,i+1)
-}
-
-export fn lookupName(p:i32,q:i32,t:i32) -> i32 {
-    let i = 0
-    let hit = -1
-    if t {
-        hit = tree(p,q,t,0)
-    } else {
-        i = load32(32+(bucket(p,q)&127))
-        while (i!=0) & (hit<0) {
-            if matches(p,q,i) { hit = i }
-            i = get(i,112)
-        }
-    }
-    return hit
-}
-
 export fn emitIndex(i:i32) -> i32 {
     let z = 0
     while (i>=128) & ok() {
@@ -397,13 +365,7 @@ export fn frameAddress(offset:i32) -> i32 {
 // Use Wasm's checked memory immediate, so an unsigned address cannot
 // wrap back into the array page. The alignment byte is already emitted.
 export fn rawOffset() -> i32 {
-    let offset = load32(8)
-    let z = 0
-    while offset>=128 {
-        z = put(offset|128)
-        offset = offset>>7
-    }
-    return put(offset)
+    return emitIndex(load32(8))
 }
 
 // Bytes 920..923 hold the live extent. Legacy modules use a negative
@@ -418,24 +380,6 @@ export fn useRawMemory() -> i32 {
 }
 
 export fn arrayBase(i:i32) -> i32 { return get(i,12) }
-
-// Discard the first array leaving scope and everything above it.
-// Hidden names have a zero source pointer and may carry stale tags.
-export fn releaseScope(first:i32) -> i32 {
-    let i = first
-    if load32(916) {
-        while i<load32(12) {
-            if (get(i,0)!=0) & memoryType(localType(i)) {
-                store32(920,arrayBase(i))
-                i = load32(12)
-            }
-            i = i+1
-        }
-    }
-    i = syncNames(first)
-    store32(12,first)
-    return 0
-}
 
 export fn set68(i:i32) -> i32 {
     let z = put(33)
@@ -488,27 +432,4 @@ export fn highWord() -> i32 {
 export fn unsignedOp(op:i32) -> i32 {
     const code = op&255
     return op+((code==109) | (code==111) | (code==117) | ((code>=72) & (code<=78)))
-}
-
-export fn binary(c:i32,b:i32) -> i32 {
-    let op = 0
-    if c==42 { op = 0x076c }
-    if c==47 { op = 0x076d }
-    if c==37 { op = 0x076f }
-    if c==43 { op = 0x066a }
-    if c==45 { op = 0x066b }
-    if c==38 { op = 0x0471 }
-    if c==94 { op = 0x0373 }
-    if c==124 { op = 0x0272 }
-    if c==60 { op = 0x0148 }
-    if c==62 { op = 0x014a }
-    if (c==60) & (b==60) { op = 0x0574 }
-    if (c==62) & (b==62) { op = 0x0575 }
-    if b==61 {
-        if c==61 { op = 0x0146 }
-        if c==33 { op = 0x0147 }
-        if c==60 { op = 0x014c }
-        if c==62 { op = 0x014e }
-    }
-    return op
 }

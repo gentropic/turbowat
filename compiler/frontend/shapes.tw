@@ -1,3 +1,4 @@
+import "WIDE" "convert64" fn convert64(id:i32,t:i32) -> i32
 import "TYPES" "packed" fn packed(t:i32) -> i32
 import "PCKD" "writeSmall" fn writeSmall(t:i32) -> i32
 import "TYPES" "storage" fn storage(t:i32) -> i32
@@ -33,7 +34,7 @@ import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "memoryType" fn memoryType(t:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
-import "LEX" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
+import "TYPES" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "LEX" "digit" fn digit(c:i32) -> i32
 import "LEX" "position69" fn position69() -> i32
 
@@ -446,4 +447,22 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
     store32(948,i)
     store32(952,t)
     return p
+}
+
+// Commit a scalar to the enclosing call, record or array.
+export fn captureScalar(dst:i32,id:i32,row:i32,t:i32) -> i32 {
+    let kind = 0
+    let arity = 0
+    let z = 0
+    if id>=0 {
+        arity = get(row,80)
+        if arity<0 { arity = ~arity }
+        kind = fieldType(get(get(id,120)-arity,124))
+        if kind>=-7 { kind = 0 }
+    }
+    if id==-2 { kind = fieldType(get(row,80)) }
+    if isArray(~id) { kind = arrayElement(~id) }
+    if kind< -7 { t = convert64(kind-431,t) }
+    else { if t< -7 { z = fail(24) } }
+    return capture(dst,kind,0)
 }

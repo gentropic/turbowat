@@ -1,3 +1,13 @@
+import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
+import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
+import "LEX" "tree" fn tree(p:i32,q:i32,t:i32,change:i32) -> i32
+import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
+import "LEX" "functionIndex" fn functionIndex(p:i32,q:i32) -> i32
+import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
+import "LEX" "letter" fn letter(c:i32) -> i32
+import "LEX" "peek" fn peek(p:i32,end:i32) -> i32
+import "LEX" "unsignedOp" fn unsignedOp(op:i32) -> i32
+import "WIDE" "wide" fn wide(op:i32,rank:i32,l:i32,r:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
@@ -14,7 +24,6 @@ import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
 import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
-import "LEX" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "LEX" "set68" fn set68(i:i32) -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
@@ -62,6 +71,21 @@ export fn layoutBytes(t:i32) -> i32 {
     stride = flatBytes(t)
     if array & (t< -2) & (t>=-7) { stride = 1+!(t&1) }
     return product(stride,count)
+}
+
+export fn lookupName(p:i32,q:i32,t:i32) -> i32 {
+    let i = 0
+    let hit = -1
+    if t {
+        hit = tree(p,q,t,0)
+    } else {
+        i = load32(32+(bucket(p,q)&127))
+        while (i!=0) & (hit<0) {
+            if matches(p,q,i) { hit = i }
+            i = get(i,112)
+        }
+    }
+    return hit
 }
 
 export fn resolveType(p:i32,q:i32) -> i32 {
@@ -171,5 +195,115 @@ export fn query(k:i32,p:i32,end:i32) -> i32 {
         p = need(q,end,41)
     }
     store32(4,n)
+    return p
+}
+
+export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
+    const valid = letter(peek(p,end))
+    let q = word(p,end)
+    let ignore = 0
+    if (slot<0) & (peek(q,end)==46) {
+        if !isAggregate(resolveType(p,q)) | !letter(peek(q+1,end)) { ignore = fail(10) }
+        q = word(q+1,end)
+    }
+    if !valid | (keyword(p,q)!=0) |
+       (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (resolveType(p,q)>=0) | (constant(p,q)!=0) { ignore = fail(10) }
+    if ok() {
+        if slot<0 {
+            ignore = save(~slot,20,p)
+            ignore = save(~slot,24,q-p)
+        } else {
+            ignore = save(slot,0,p)
+            ignore = save(slot,4,q-p)
+            ignore = save(slot,16,0)
+        }
+    }
+    return q
+}
+
+// Record IDs grow upward and array IDs downward. Their backing columns
+// are independent, so interning a shape cannot split a field list.
+export fn resetTypes() -> i32 {
+    let i = 32
+    while i<768 { store32(i,0) i = i+4 }
+    store32(932,3)
+    store32(936,0)
+    return 0
+}
+
+export fn reduce(top:i32, strength:i32,t:i32) -> i32 {
+    let op = 0
+    let rank = 0
+    let more = 1
+    let ignore = 0
+    while (top>0) & more & ok() {
+        rank = get(top-1,76)>>8
+        if (rank==0) | (rank<strength) { more = 0 }
+        else {
+            if (rank==1) & (strength==1) { ignore = fail(7) }
+            top = top-1
+            op = get(top,76)&255
+            if (t< -7) | ((rank!=8) & (get(top,80)< -7)) {
+                t = wide(op,rank,get(top,80),t)
+            } else {
+                if (rank==8) & (op==115) {
+                    ignore = put(65)
+                    ignore = put(127)
+                }
+                // Small operands promote to i32. Either u32 operand selects
+                // unsigned arithmetic, except shifts use the left type only.
+                if rank!=8 {
+                    if (rank==5) | (get(top,80)==-2) { t = get(top,80) }
+                }
+                if t==-2 { op = unsignedOp(op) } else { t = 0 }
+                if op<80 { t = 0 }
+                ignore = put(op)
+            }
+        }
+    }
+    store32(4,t)
+    return top
+}
+
+export fn binary(c:i32,b:i32) -> i32 {
+    let op = 0
+    if c==42 { op = 0x076c }
+    if c==47 { op = 0x076d }
+    if c==37 { op = 0x076f }
+    if c==43 { op = 0x066a }
+    if c==45 { op = 0x066b }
+    if c==38 { op = 0x0471 }
+    if c==94 { op = 0x0373 }
+    if c==124 { op = 0x0272 }
+    if c==60 { op = 0x0148 }
+    if c==62 { op = 0x014a }
+    if (c==60) & (b==60) { op = 0x0574 }
+    if (c==62) & (b==62) { op = 0x0575 }
+    if b==61 {
+        if c==61 { op = 0x0146 }
+        if c==33 { op = 0x0147 }
+        if c==60 { op = 0x014c }
+        if c==62 { op = 0x014e }
+    }
+    return op
+}
+
+// Reduce and push in one visit. Return the new stack depth through
+// the scratch word and the first unconsumed byte as the result.
+export fn infix(p:i32,end:i32,top:i32,t:i32,c:i32,b:i32) -> i32 {
+    let op = binary(c,b)
+    let z = 0
+    if op==0x0575 { if peek(p+2,end)==62 { op = 0x0576 } }
+    if !op { z = fail(2) }
+    else {
+        top = reduce(top,op>>8,t)
+        if ok() {
+            z = save(top,80,load32(4))
+            z = save(top,76,op)
+            top = top+1
+            p = p+1+(((op>>8)==5) | ((op<=0x014e) & (b==61)))+(op==0x0576)
+        }
+    }
+    store32(4,top)
     return p
 }

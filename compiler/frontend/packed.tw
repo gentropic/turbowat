@@ -7,7 +7,7 @@ import "LEX" "address69" fn address69(i:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "NUM" "evaluate" fn evaluate(p:i32,end:i32) -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
-import "LEX" "enterField" fn enterField(p:i32,q:i32,t:i32,i:i32) -> i32
+import "LEX" "tree" fn tree(p:i32,q:i32,t:i32,change:i32) -> i32
 import "LEX" "localType" fn localType(i:i32) -> i32
 import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
@@ -27,10 +27,17 @@ import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "memoryType" fn memoryType(t:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
-import "LEX" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
+import "TYPES" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "LEX" "position69" fn position69() -> i32
 import "LEX" "rawOffset" fn rawOffset() -> i32
+
+// A record's first field is its root. The final field has no children,
+// so its left link can carry the end marker.
+fn enterField(p:i32,q:i32,t:i32,i:i32) -> i32 {
+    let z = save(i,112,0)
+    return tree(p,q,t,i+1)
+}
 
 // Intern inner dimensions first. Column 92 is scratch during a type
 // annotation and holds literal cursors only after the type is complete.

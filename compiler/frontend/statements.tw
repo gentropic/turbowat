@@ -1,3 +1,4 @@
+import "TYPES" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
 import "PCKD" "sliceOp" fn sliceOp(p:i32,end:i32,dst:i32) -> i32
 import "PCKD" "checkView" fn checkView(i:i32) -> i32
 import "TYPES" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
@@ -5,7 +6,6 @@ import "TYPES" "checked" fn checked(t:i32) -> i32
 import "TYPES" "scalarType" fn scalarType(p:i32,q:i32) -> i32
 import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
 import "LEX" "highWord" fn highWord() -> i32
-import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "LEX" "syncNames" fn syncNames(stop:i32) -> i32
 import "CALL" "head" fn head(p:i32,end:i32) -> i32
@@ -21,7 +21,6 @@ import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
-import "LEX" "functionIndex" fn functionIndex(p:i32,q:i32) -> i32
 import "LEX" "resultType" fn resultType(f:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
 import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
@@ -38,7 +37,6 @@ import "LEX" "rawOffset" fn rawOffset() -> i32
 import "LEX" "useRawMemory" fn useRawMemory() -> i32
 import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
 import "SHAPE" "allocateArray" fn allocateArray(i:i32,t:i32) -> i32
-import "LEX" "releaseScope" fn releaseScope(first:i32) -> i32
 import "LEX" "set68" fn set68(i:i32) -> i32
 import "SHAPE" "startPath" fn startPath(i:i32) -> i32
 import "SHAPE" "addIndex" fn addIndex(i:i32,t:i32) -> i32
@@ -59,27 +57,22 @@ import "VALUE" "memoryValue" fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -
 import "VALUE" "updateArray" fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32
 import "VALUE" "returnValue" fn returnValue(p:i32,end:i32,t:i32) -> i32
 
-export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
-    const valid = letter(peek(p,end))
-    let q = word(p,end)
-    let ignore = 0
-    if (slot<0) & (peek(q,end)==46) {
-        if !isAggregate(resolveType(p,q)) | !letter(peek(q+1,end)) { ignore = fail(10) }
-        q = word(q+1,end)
-    }
-    if !valid | (keyword(p,q)!=0) |
-       (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (resolveType(p,q)>=0) | (constant(p,q)!=0) { ignore = fail(10) }
-    if ok() {
-        if slot<0 {
-            ignore = save(~slot,20,p)
-            ignore = save(~slot,24,q-p)
-        } else {
-            ignore = save(slot,0,p)
-            ignore = save(slot,4,q-p)
-            ignore = save(slot,16,0)
+// Discard the first array leaving scope and everything above it.
+// Hidden names have a zero source pointer and may carry stale tags.
+fn releaseScope(first:i32) -> i32 {
+    let i = first
+    if load32(916) {
+        while i<load32(12) {
+            if (get(i,0)!=0) & memoryType(localType(i)) {
+                store32(920,arrayBase(i))
+                i = load32(12)
+            }
+            i = i+1
         }
     }
-    return q
+    i = syncNames(first)
+    store32(12,first)
+    return 0
 }
 
 fn writeMemory(p:i32,end:i32,k:i32) -> i32 {

@@ -71,8 +71,13 @@ test('DOS overlay relocation shares helpers and rejects broken maps',()=>{
     assert.equal(target(131)-50,target(10));
     assert.deepEqual(result.subarray(target(10),target(10)+4),raw.subarray(100,104));
     assert.equal(target(84),end+30);
-    assert.equal(result[target(2)],0x5e);
-    assert.equal(result[target(145)-50],0x5e);
+    const stub = gate=>gate+3+result.readInt16LE(gate+1);
+    const entry = target(2), nested = target(145)-50;
+    assert.equal(result[entry],0xe8);
+    assert.equal(result[stub(entry)],0xf9);
+    assert.equal(result[stub(nested)],0xf9);
+    assert.equal(result[stub(nested+5)],0xf8);
+    assert.equal(stub(nested+5),stub(entry)+3);
     for (const [p,v] of [[0,0],[4,179],[8,0xffffffff],[12,6],[16,7],[24,45],[28,181],
                          [32,11],[36,10],[48,178],[start+10,0],[start+99,0xff],[start+140,0]]) {
         const bad = Buffer.from(plan);

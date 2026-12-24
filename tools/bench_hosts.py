@@ -58,6 +58,31 @@ def dos(folder):
     return dict(resident_bytes=bounds[1],slot_bytes=slot,overlay_bytes=sizes,cases=cases)
 
 
+def frontend(folder, inputs):
+    """Measure the same sources and expected Wasm across compiler builds."""
+    bounds,slot = build(folder)
+    exe = (folder/'AWC.EXE').read_bytes()
+    cases = {}
+    for name in (inputs/'units.lst').read_text(encoding='ascii').splitlines():
+        if not (name.isascii() and name.replace('_','A').isalnum() and name not in cases):
+            raise ValueError('Invalid or duplicate unit name')
+        output = folder/(name+'.out')
+        stats = invoke('C',exe,folder,inputs/(name+'.TW'),output,application=True,
+                       overlay=bounds,code_bytes=slot,dos=2,record_io=Counter(),
+                       timeout_us=240_000_000)
+        if stats['status'] or output.read_bytes()!=(inputs/(name+'.WAS')).read_bytes():
+            raise ValueError('Unexpected compiler output for '+name)
+        cases[name] = dict(loads=len(stats['loads']),overlay_bytes=stats['code']-bounds[1])
+    return dict(cases=cases,loads=sum(c['loads'] for c in cases.values()),
+                overlay_bytes=sum(c['overlay_bytes'] for c in cases.values()))
+
+
 if __name__=='__main__':
     with TemporaryDirectory() as tmp:
-        print(json.dumps(dict(workstation=workstation(),dos=dos(Path(tmp))),indent=2))
+        if len(sys.argv)==3 and sys.argv[1]=='--frontend':
+            report = frontend(Path(tmp),Path(sys.argv[2]))
+        elif len(sys.argv)==1:
+            report = dict(workstation=workstation(),dos=dos(Path(tmp)))
+        else:
+            raise SystemExit('Usage: bench_hosts.py [--frontend KIT]')
+        print(json.dumps(report,indent=2))

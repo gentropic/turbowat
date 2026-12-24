@@ -3,7 +3,7 @@ import "LEX" "rawOffset" fn rawOffset() -> i32
 import "SHAPE" "endArea" fn endArea(f:i32,row:i32) -> i32
 import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
 import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
-import "NUM" "emitNumeric" fn emitNumeric(op:i32) -> i32
+import "TYPES" "checked" fn checked(t:i32) -> i32
 import "NUM" "intrinsic" fn intrinsic(p:i32,q:i32) -> i32
 import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
@@ -15,7 +15,7 @@ import "SHAPE" "beginArea" fn beginArea(f:i32,row:i32,dst:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
 import "LEX" "set68" fn set68(i:i32) -> i32
 import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
-import "LEX" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
+import "TYPES" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "LEX" "fieldType" fn fieldType(id:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "LEX" "localType" fn localType(i:i32) -> i32
@@ -287,6 +287,25 @@ export fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
     z = save(row,80,n)
     store32(4,dst)
     return p
+}
+
+fn emitNumeric(op:i32) -> i32 {
+    let z = 0
+    let shift = 24-8*(op&1)
+    if op>=132 { z = checked(131-op) }
+    else { if op<128 { z = put(op) }
+    else {
+        if op<130 {
+            z = small68(0x7fffffff>>(shift-1))
+            z = put(113)
+        } else {
+            z = small68(shift)
+            z = put(116)
+            z = small68(shift)
+            z = put(117)
+        }
+    } }
+    return z
 }
 
 // A direct result feeding an area argument is an ephemeral address.

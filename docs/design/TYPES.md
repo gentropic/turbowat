@@ -1,7 +1,8 @@
 # Type system and layout
 
-The [LEX module](../../compiler/frontend/lexer.tw) owns the current type
-tables. [TYPES](../../compiler/frontend/types.tw) handles checked layout queries. Frame ownership is opt-in.
+The [LEX module](../../compiler/frontend/lexer.tw) provides the name tree and
+field accessors. [TYPES](../../compiler/frontend/types.tw) initializes the
+tables and handles name resolution and checked layout queries. Frame ownership is opt-in.
 Storage and emission still share code with path resolution.
 
 ## Implemented queries
@@ -59,7 +60,8 @@ the direct or area32 layout. Defaults are checked at declaration time.
 
 ## Wide scalar lowering
 
-[WIDE](../../compiler/frontend/wide.tw) reduces operators for both widths. IDs −8 and −9 are i64 and
+TYPES reduces operators and invokes [WIDE](../../compiler/frontend/wide.tw)
+for two-word operations. IDs −8 and −9 are i64 and
 u64. A wide binding owns consecutive low and high i32 locals. It has
 one name. Inference reserves the second slot after the expression has
 been parsed. Numeric literals accumulate two words using 16-bit pieces

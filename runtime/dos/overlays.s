@@ -3,6 +3,13 @@
 // On return the gate reloads the caller without disturbing DX:AX or BP.
 image61: .word 0
 load61:
+    pop di
+    jnc resume61
+    pop bx
+    lea bx,[di+2]
+    push bx
+resume61:
+    push di
     push ax
     push dx
     push ds
@@ -21,7 +28,8 @@ load61:
     pop ds
     pop dx
     pop ax
-    ret
+    pop di
+    jmp word ptr cs:[di]
 error61:
     pop ds
     jmp failed

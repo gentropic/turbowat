@@ -1,8 +1,6 @@
 import "LEX" "unsignedOp" fn unsignedOp(op:i32) -> i32
 import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "LEX" "guard54" fn guard54() -> i32
-import "STREAM" "get" fn get(i:i32,c:i32) -> i32
-import "STREAM" "ok" fn ok() -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "set68" fn set68(i:i32) -> i32
@@ -217,7 +215,7 @@ fn dividePair(a:i32,signed:i32,rem:i32) -> i32 {
     return emitLocal(a+1)
 }
 
-fn wide(op:i32,rank:i32,l:i32,r:i32) -> i32 {
+export fn wide(op:i32,rank:i32,l:i32,r:i32) -> i32 {
     const i = scratch()
     const j = i+2
     let t = -8
@@ -311,38 +309,4 @@ export fn convert64(id:i32,t:i32) -> i32 {
         if id==-432 { t = 0 }
     }
     return t
-}
-
-export fn reduce(top:i32, strength:i32,t:i32) -> i32 {
-    let op = 0
-    let rank = 0
-    let more = 1
-    let ignore = 0
-    while (top>0) & more & ok() {
-        rank = get(top-1,76)>>8
-        if (rank==0) | (rank<strength) { more = 0 }
-        else {
-            if (rank==1) & (strength==1) { ignore = fail(7) }
-            top = top-1
-            op = get(top,76)&255
-            if (t< -7) | ((rank!=8) & (get(top,80)< -7)) {
-                t = wide(op,rank,get(top,80),t)
-            } else {
-                if (rank==8) & (op==115) {
-                    ignore = put(65)
-                    ignore = put(127)
-                }
-                // Small operands promote to i32. Either u32 operand selects
-                // unsigned arithmetic, except shifts use the left type only.
-                if rank!=8 {
-                    if (rank==5) | (get(top,80)==-2) { t = get(top,80) }
-                }
-                if t==-2 { op = unsignedOp(op) } else { t = 0 }
-                if op<80 { t = 0 }
-                ignore = put(op)
-            }
-        }
-    }
-    store32(4,t)
-    return top
 }
