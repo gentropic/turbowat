@@ -227,3 +227,19 @@ test('frames is contextual and private frame bases do not change the public ABI'
     assert.equal(run.length,1);
     assert.equal(run(5),29);
 });
+
+test('full name hash collisions survive refills, scope reuse and owner changes',()=>{
+    const names = Array.from({length:128},(_,i)=>'prefix'.repeat(10)+
+        i.toString(2).padStart(7,'0').replaceAll('0','Ab').replaceAll('1','BA'));
+    const fields = names.map(n=>n+':i32').join(',');
+    const init = names.map((n,i)=>n+':'+i).join(',');
+    const locals = names.map((n,i)=>'let '+n+'='+i).join(' ');
+    const program = 'struct R {'+fields+'} struct S {'+fields+'} '+
+        'export fn run(n:i32)->i32 { if n { '+locals+' n='+names[127]+' } '+
+        locals+' let a=R {'+init+'} let b=S {'+init+'} return n+'+
+        names[65]+'+a.'+names[97]+'+b.'+names[125]+' }';
+    const bytes = compile(Buffer.from(program),modules,1);
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(1),414);
+    assert.throws(()=>compile(Buffer.from(program.replace('let a=','let '+names[99]+'=1 let a=')),modules),
+        {status:10});
+});

@@ -122,6 +122,8 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     let more = 0
     let body = 0
     let ignore = 0
+    store32(1224,0)
+    store32(1228,0)
     store32(12,0)
     if load32(916) {
         if ((pub==2) & !area) | (load32(916)==-1) { ignore = fail(28) }
@@ -241,6 +243,11 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             ignore = beginBody(body)
             if area { ignore = bindArea() }
             else { if aggregate { ignore = materialize(args) } }
+            // Parameter planning and materialization can relocate names.
+            if automatic | aggregate {
+                store32(1224,0)
+                store32(1228,0)
+            }
             p = statements(p,end,area)
         }
         if ok() {

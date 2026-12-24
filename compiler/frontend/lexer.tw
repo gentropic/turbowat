@@ -212,14 +212,71 @@ export fn need(p:i32,end:i32,c:i32) -> i32 {
     return p
 }
 
-export fn lookup(p:i32,q:i32) -> i32 {
-    let i = load32(12)
-    let found = -1
-    while (i>0) & (found<0) {
-        i = i-1
-        if matchName(i,0,p,q) { found = i }
+// Digital search tree. Children are one-based row numbers. Walk the
+// low bits first, then suffix bytes for a full hash collision.
+// A matching hash never substitutes for comparing the source bytes.
+// change: zero queries, positive inserts, negative removes a leaf.
+fn tree(p:i32,q:i32,t:i32,change:i32) -> i32 {
+    let link = load32(1224)
+    let parent = -1
+    let column = 0
+    // Sentinel above the key bits avoids an unbounded bit counter.
+    let h = (hashName(0,p,q)&1073741823)|1073741824
+    let tail = q
+    let span = 0
+    let hit = -1
+    let z = 0
+    if t {
+        span = 56
+        link = (t+2)*(get(t,64)!=0)
     }
-    return found
+    while (link>0) & (hit<0) & ok() {
+        if matchName(link-1,span,p,q) { hit = link-1 }
+        else {
+            parent = link-1
+            column = 88+12*(h&1)
+            if t { column = 72+40*(h&1) }
+            link = get(parent,column)
+            h = h>>1
+            if (h==1) & (tail>p) {
+                tail = tail-1
+                h = 128|sourceByte(tail)
+            }
+        }
+    }
+    if ((change>0) & (hit<0)) | (change<0) {
+        if change<0 { change = 0 }
+        if parent>=0 { z = save(parent,column,change) }
+        else { if !t { store32(1224,change) } }
+    }
+    return hit
+}
+
+// Synchronize only published slots. Undo in reverse order so a removed
+// node has no surviving children. Hidden slots have no source span.
+export fn syncNames(stop:i32) -> i32 {
+    let i = load32(1228)
+    let p = 0
+    let z = 0
+    while (i!=stop) & ok() {
+        if i>stop { i = i-1 }
+        p = get(i,0)
+        if p {
+            if i<stop {
+                z = save(i,88,0)
+                z = save(i,100,0)
+                z = tree(p,p+get(i,4),0,i+1)
+            } else { z = tree(p,p+get(i,4),0,-1) }
+        }
+        if i<stop { i = i+1 }
+    }
+    store32(1228,i)
+    return z
+}
+
+export fn lookup(p:i32,q:i32) -> i32 {
+    let z = syncNames(load32(12))
+    return tree(p,q,0,0)
 }
 
 export fn functionIndex(p:i32,q:i32) -> i32 {
@@ -261,8 +318,8 @@ export fn resetTypes() -> i32 {
 }
 
 export fn isArray(t:i32) -> i32 { return t>2147483647-load32(936) }
-export fn arrayElement(t:i32) -> i32 { return get(2147483647-t,96) }
-export fn arrayCount(t:i32) -> i32 { return get(2147483647-t,100) }
+export fn arrayElement(t:i32) -> i32 { return get(2*(2147483647-t),96) }
+export fn arrayCount(t:i32) -> i32 { return get(2*(2147483647-t)+1,96) }
 
 // Header column 72 records transitive containment of an array.
 export fn memoryType(t:i32) -> i32 {
@@ -328,21 +385,20 @@ export fn matches(p:i32,q:i32,id:i32) -> i32 {
 }
 
 export fn fieldType(id:i32) -> i32 { return get(id,64) }
-export fn lastField(id:i32) -> i32 { return get(id,72) }
+export fn lastField(id:i32) -> i32 { return get(id,72)<0 }
 
-// Owner zero searches record headers. Otherwise search only that
-// owner's fields. Return the descriptor ID or -1 in both cases.
+// A record's first field is its root. The final field has no children,
+// so its left link can carry the end marker.
+export fn enterField(p:i32,q:i32,t:i32,i:i32) -> i32 {
+    let z = save(i,112,0)
+    return tree(p,q,t,i+1)
+}
+
 export fn lookupName(p:i32,q:i32,t:i32) -> i32 {
     let i = 0
-    let stop = 0
     let hit = -1
     if t {
-        i = t+1
-        stop = i+get(t,64)
-        while (i<stop) & (hit<0) {
-            if matches(p,q,i) { hit = i }
-            i = i+1
-        }
+        hit = tree(p,q,t,0)
     } else {
         i = load32(32+(bucket(p,q)&127))
         while (i!=0) & (hit<0) {
@@ -459,6 +515,7 @@ export fn releaseScope(first:i32) -> i32 {
             i = i+1
         }
     }
+    i = syncNames(first)
     store32(12,first)
     return 0
 }

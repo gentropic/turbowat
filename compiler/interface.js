@@ -88,9 +88,9 @@ function describe(unit,input,wasm,get,base,frameBytes) {
                 }
                 desc = {record:name(t,56),fields:fields.map(([key,child])=>[key,ids.get(child)])};
             } else {
-                const row = 0x7fffffff-t, child = get(row,96);
+                const row = 0x7fffffff-t, child = get(2*row,96);
                 if (!ids.has(child)) { stack.push(t,child); continue; }
-                desc = {count:get(row,100),element:ids.get(child)};
+                desc = {count:get(2*row+1,96),element:ids.get(child)};
             }
             ids.set(t,types.length);
             types.push(desc);

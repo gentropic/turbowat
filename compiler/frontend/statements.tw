@@ -1,3 +1,4 @@
+import "LEX" "syncNames" fn syncNames(stop:i32) -> i32
 import "CALL" "head" fn head(p:i32,end:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
@@ -197,6 +198,7 @@ fn names(p:i32,end:i32,fixed:i32) -> i32 {
     }
     z = save(n,92,get(i,0))
     z = save(n+1,92,get(i,4))
+    z = syncNames(first)
     store32(12,first)
     p = skip(need(p,end,61),end)
     if ok() { p = bindResults(p,end,i-first+1,fixed) }
@@ -353,8 +355,8 @@ fn beginFor(p:i32,end:i32,top:i32) -> i32 {
     }
     if ok() {
         store32(940,-1)
-        z = save(top,84,6)
-        z = save(top,88,i)
+        z = save(2*top,84,6)
+        z = save(2*top+1,84,i)
         z = save(i,0,0)
         z = save(i+1,16,1)
         z = bindType(i+1,t)
@@ -432,8 +434,8 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 if ok() {
                     pending = 0
                     store32(940,-1)
-                    ignore = save(top,84,k)
-                    ignore = save(top,88,load32(12))
+                    ignore = save(2*top,84,k)
+                    ignore = save(2*top+1,84,load32(12))
                     top = top+1
                     p = stop
                     if k==4 {
@@ -486,9 +488,9 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 else {
                     top = top-1
                     store32(940,-1)
-                    k = get(top,84)
+                    k = get(2*top,84)
                     if load32(12)>load32(856) { store32(856,load32(12)) }
-                    ignore = releaseScope(get(top,88))
+                    ignore = releaseScope(get(2*top+1,84))
                     pending = k==3
                     if k==6 {
                         ignore = advanceFor(load32(12))

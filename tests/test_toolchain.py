@@ -68,6 +68,24 @@ def execute(tools,tmp_path,src,cases,*,bounds_trap=False):
     return dos
 
 
+def test_index_rollback_and_collisions(tools,tmp_path):
+    # Ab and BA collide under hash*33. Reuse their slots in reverse order.
+    src = b"""frames auto
+        struct Pair { Ab:i32, BA:i32 }
+        fn split(n:i32)->(i32,i32) { return n,2 }
+        export fn run(n:i32)->i32 {
+            if n { let Ab,BA=split(n) n=Ab+BA }
+            let BA,Ab=split(n)
+            let p=Pair { Ab:BA, BA:Ab }
+            return p.Ab+p.BA
+        }"""
+    execute(tools,tmp_path,src,[(0,2),(38,42)])
+    (tmp_path/'overlay.wasm').unlink()
+    compile_all(tools,tmp_path,src.replace(b'BA,Ab',b'BA,BA'),10)
+    (tmp_path/'overlay.wasm').unlink()
+    compile_all(tools,tmp_path,src.replace(b'BA:i32',b'Ab:i32'),10)
+
+
 @pytest.mark.parametrize('pages',[1,2,3])
 def test_declared_memory(tools,tmp_path,pages):
     src = f'memory {pages} 5 '.encode()+program(

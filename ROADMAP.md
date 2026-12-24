@@ -55,7 +55,7 @@ Follow the [compiler host review](docs/design/HOSTS.md). Measure fresh
 and warm builds separately. Keep the Node and GNU paths as references
 while removing them and Python from required builds.
 
-- [ ] Index visible local names, then record fields. Measure both scratch and overlay reads.
+- [x] Index visible local names, then record fields. Measure both scratch and overlay reads.
 - [ ] Separate logical unit names from DOS filenames and report host signature limits precisely.
 - [ ] Run the eight shared-workspace compiler units in a native host.
 - [ ] Emit graph gates, overlay calls and loader fixups without GNU binutils.
@@ -197,7 +197,7 @@ memory needed to run it.
 
 Plan a [four-disk 1.44 MB edition and three printed books](docs/design/WORKSTATION.md). Preserve the 360 KiB recovery path. Test the distribution with a USB floppy drive and verify the documented procedures offline. Start with LuaLaTeX and evaluate ConTeXt for the print edition.
 
-## TWMAKE · Build from local and published Wasm
+## TWMAKE Â· Build from local and published Wasm
 
 Use **TWMAKE** as the public name for the planned build driver. Preserve
 the archived MKWAT commands on existing media and test
@@ -239,7 +239,7 @@ missing requirements before execution wherever the link can establish them.
 - [ ] Test a library with allocated results, cleanup, failure and reentry
   before expanding to resources or asynchronous interfaces.
 
-## Long-term goal · Compile prebuilt WASI programs to native code
+## Long-term goal Â· Compile prebuilt WASI programs to native code
 
 Use Wasm as a distribution format. Given a supported precompiled module,
 produce a standalone native executable without needing the original source
