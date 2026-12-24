@@ -12,6 +12,7 @@ import "LEX" "isArray" fn isArray(t:i32) -> i32
 import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
 import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
+import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
@@ -20,7 +21,7 @@ import "PCKD" "typeName" fn typeName(p:i32,end:i32) -> i32
 import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "NUM" "evaluateAs" fn evaluateAs(p:i32,end:i32,wide:i32) -> i32
-import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
+import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32,p:i32) -> i32
 import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
 
 // Each aggregate row points to consecutive child descriptors. Aliases
@@ -46,6 +47,7 @@ export fn initialType(p:i32,q:i32,end:i32) -> i32 {
 // The root belongs to a parameter or a named constant. Column 92
 // holds parent rows and child indices while NUM folds scalar leaves.
 export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
+    let valueStart = 0
     let depth = 0
     let parent = 0
     let child = 0
@@ -59,13 +61,14 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
     while !done & ok() {
         next = 0
         p = skip(p,end)
+        valueStart = p
         if t>0 {
             q = word(p,end)
             ref = constant(p,q)
             if ref {
                 ref = project(ref,q,end)
                 p = load32(4)
-                if get(ref,64)!=t { z = fail(24) }
+                if get(ref,64)!=t { z = issue(24,valueStart,2,t,get(ref,64)) }
                 z = save(row,68,get(ref,68))
             } else {
                 next = 1
@@ -77,7 +80,7 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
                         next = 0
                     }
                 } else {
-                    if resolveType(p,q)!=t { z = fail(24) }
+                    if resolveType(p,q)!=t { z = issue(24,p,2,t,resolveType(p,q)) }
                     p = need(q,end,123)
                 }
                 if next & ok() {
@@ -98,10 +101,10 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
             else {
                 p = evaluateAs(p,end,0)
                 if t==-1 { t = load32(952) }
-                else { if load32(952)< -7 { z = fail(24) } }
+                else { if load32(952)< -7 { z = issue(24,valueStart,2,t,load32(952)) } }
             }
             if t< -7 { z = save(row,72,load32(948)) }
-            else { z = checkDefault(t,load32(4)) }
+            else { z = checkDefault(t,load32(4),valueStart) }
             z = save(row,68,load32(4))
         }
         z = save(row,64,t)
@@ -124,7 +127,7 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
             else {
                 p = skip(p,end)
                 q = word(p,end)
-                if !matches(p,q,t+child+1) { z = fail(24) }
+                if !matches(p,q,t+child+1) { z = issue(24,p,3,t+child+1,0) }
                 p = need(q,end,58)
                 t = get(t+child+1,64)
             }
@@ -141,7 +144,7 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     let z = 0
     let t = -1
     if !letter(peek(start,end)) | keyword(start,q) { z = fail(9) }
-    if constant(start,q) | (resolveType(start,q)>=0) { z = fail(10) }
+    if constant(start,q) | (resolveType(start,q)>=0) { z = issue(10,start,5,0,0) }
     p = skip(q,end)
     if peek(p,end)==58 {
         p = typeName(skip(p+1,end),end)
@@ -216,9 +219,10 @@ export fn emitInit(row:i32,dst:i32) -> i32 {
 
 export fn emitNamed(row:i32,p:i32,end:i32,t:i32,dst:i32) -> i32 {
     let z = 0
+    const here = p-get(row,60)
     row = project(row,p,end)
     p = load32(4)
-    if get(row,64)!=t { z = fail(24) }
+    if get(row,64)!=t { z = issue(24,here,2,t,get(row,64)) }
     if ok() { dst = emitInit(row,dst) }
     store32(4,dst)
     return p
@@ -228,7 +232,7 @@ export fn scalarConstant(p:i32,q:i32,end:i32) -> i32 {
     let row = constant(p,q)
     let z = 0
     let t = 0
-    if !row { z = fail(3) }
+    if !row { z = issue(3,p,5,0,0) }
     else {
         row = project(row,q,end)
         q = load32(4)

@@ -23,7 +23,8 @@ Do not manipulate desktop focus or send keys. Use progress.log to see
 host elapsed seconds and the guest's position in the batch.
 
 The timed image stores the input emitter on B as TWEMIT.OVL to keep
-the whole run on one source disk. Record this layout when comparing
+the whole run on one boot. STREAM.TW and LEX.TW also start on B.
+Record this layout when comparing
 drive timings with earlier builds.
 
 START follows the rename of TWSEED.OVL on B and the memory probe.

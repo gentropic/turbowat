@@ -68,7 +68,10 @@ claims through reproducible tests.
 
 1. **Consistent initialization.** [Nested constants and defaults](examples/initializers.tw)
    work with direct and area calls, local copies, methods and returns.
-   Next improve diagnostics with positions and expected and actual types.
+   [First-error diagnostics](docs/design/HOSTS.md#compiler-diagnostics)
+   include line and column, mismatched aggregate types, fields and ranges.
+   Extend precise token spans to remaining parser failures and show
+   parameter names for argument errors. Track resource demand and capacity.
    Explore array literal inference and richer index expressions.
 2. **Everyday programs.** Start with byte strings, typed slices and
    iteration in libwat and TWBox. Follow with text, namespaces and

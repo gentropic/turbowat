@@ -197,6 +197,9 @@ fn diagnosticCode() -> i32 {
     z = jump(0xe8,Lsend()) // call send
     z = op(0x8b4618) // mov eax,[rsi+24]
     z = jump(0xe8,Ldecimal()) // call decimal
+    z = op(0x488d5e20) // lea rbx,[rsi+32]
+    z = operand(0x448ba6,1252) // mov r12d,[rsi+1252]
+    z = jump(0xe8,Lsend())
     z = operand(0x498d9e,0x320) // lea rbx,[r14+800]
     z = op(0xc6030a) // mov byte ptr [rbx],10
     z = operand(0x41bc,0x1) // mov r12d,1

@@ -20,6 +20,7 @@ import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
+import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
@@ -108,11 +109,11 @@ fn rangeSize(t:i32) -> i32 {
     return 256+65280*!(t&1)-254*(t==-7)
 }
 
-export fn checkDefault(t:i32,value:i32) -> i32 {
+export fn checkDefault(t:i32,value:i32,p:i32) -> i32 {
     let z = 0
     const x = value+bias(t)
     if t< -2 {
-        if (x<0) | (x>=rangeSize(t)) { z = fail(24) }
+        if (x<0) | (x>=rangeSize(t)) { z = issue(24,p,4,t,value) }
     }
     return z
 }
@@ -202,11 +203,11 @@ export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
     let q = word(p,end)
     let ignore = 0
     if (slot<0) & (peek(q,end)==46) {
-        if !isAggregate(resolveType(p,q)) | !letter(peek(q+1,end)) { ignore = fail(10) }
+        if !isAggregate(resolveType(p,q)) | !letter(peek(q+1,end)) { ignore = issue(10,p,5,0,0) }
         q = word(q+1,end)
     }
     if !valid | (keyword(p,q)!=0) |
-       (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (resolveType(p,q)>=0) | (constant(p,q)!=0) { ignore = fail(10) }
+       (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (resolveType(p,q)>=0) | (constant(p,q)!=0) { ignore = issue(10,p,5,0,0) }
     if ok() {
         if slot<0 {
             ignore = save(~slot,20,p)

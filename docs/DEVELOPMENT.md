@@ -196,9 +196,9 @@ node tools/dos-floppies.mjs build/dos-native build build/dos-media
 ```
 
 Keep each generated set together. With the local DOS 2 files the
-standard kit uses two bootable source volumes (212 and 197 of 354
-data clusters, or 213 and 198 with the memory probe). B starts with
-the matching compiler overlay (71 clusters). Its filename tracks
+standard kit uses two bootable source volumes (221 and 197 of 354
+data clusters, or 222 and 198 with the memory probe). B starts with
+the matching compiler overlay (77 clusters). Its filename tracks
 volume order. The launcher stays on A unless moving it to B as
 TWSEED.LDR saves a disk. Boot a write-protected copy of A.img with
 a fresh writable copy of B.img. Run `A:RECOVER` from the root.
@@ -207,9 +207,11 @@ removes these seed files from B before linking. Use a fresh set
 for each generation. The batch passes `A:\TWE.BIN` explicitly
 so TWE can run from A while writing its replacement on B.
 
-The `--timed` layout keeps one uninterrupted boot (351 clusters on A).
+The `--timed` layout keeps one uninterrupted boot (344 clusters on A).
 TWE.EXE on A reads `B:\TWEMIT.OVL` instead. The batch removes that
-input after wrapping the last tool.
+input after wrapping the last tool. To fit A, the builder stages early
+source files on the fresh B disk, currently STREAM.TW and LEX.TW. The
+batch deletes each staged copy after successfully compiling it.
 
 When the kit outgrows A.img, the builder writes A2.img, A3.img and so
 on. Each is bootable and carries its own batch file. Keep B mounted
@@ -237,7 +239,7 @@ node tools/boot-dos.mjs build/dos-native build build/dos-proof
 
 To exercise both volume changes and 32-bit file positions, generate a
 [stress kit](../tests/extended-dos.js). Five small source units move
-MODULE to offset 79,061. With the memory probe, A uses 219 clusters
+MODULE to offset 84,909. With the memory probe, A uses 228 clusters
 and A2 uses 198. Run from the repository root with fresh output paths.
 
 ```sh
@@ -256,7 +258,7 @@ node tools/boot-dos.mjs build/large-kit build build/large-proof 165 --work
 ```
 
 The runner generates private images with `--probe`. For the regular kit this replaces
-RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM (352 clusters on A). The timed image takes 354 clusters.
+RECOVER.BAT with AUTOEXEC.BAT and adds MEM.COM on each boot volume.
 Timing requires one uninterrupted boot per generation. The builder
 rejects multi-volume kits in `--timed` mode.
 DOSBox-X boots silently at maximum cycles. It holds the images open

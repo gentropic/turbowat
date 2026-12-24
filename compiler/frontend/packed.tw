@@ -20,6 +20,7 @@ import "STREAM" "ok" fn ok() -> i32
 import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
@@ -152,8 +153,8 @@ export fn declareType(p:i32,end:i32) -> i32 {
         q = word(p,end)
         if !letter(peek(p,end)) | keyword(p,q) { z = fail(9) }
         if i==t {
-            if (lookupName(p,q,0)>=0) | constant(p,q) { z = fail(10) }
-        } else { if enterField(p,q,t,i)>=0 { z = fail(10) } }
+            if (lookupName(p,q,0)>=0) | constant(p,q) { z = issue(10,p,5,0,0) }
+        } else { if enterField(p,q,t,i)>=0 { z = issue(10,p,5,0,0) } }
         if ok() {
             z = save(i,56,p)
             z = save(i,60,q-p)

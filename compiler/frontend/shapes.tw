@@ -29,6 +29,7 @@ import "STREAM" "ok" fn ok() -> i32
 import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
@@ -374,7 +375,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                         k = constant(p,q)
                         if !k | (get(k,64)>0) | (get(k,64)< -7) { z = fail(24) }
                         k = get(k,68)
-                        if (k<0) | (k>=n) { z = fail(25) }
+                        if (k<0) | (k>=n) { z = issue(25,p,7,n,k) }
                         off = off+k*storage(arrayElement(t))
                     } else {
                         if localType(k)>1 { z = fail(24) }
@@ -385,8 +386,9 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                     }
                     p = q
                 } else {
+                    q = p
                     p = number68(p,end)
-                    if position69()>=n { z = fail(25) }
+                    if position69()>=n { z = issue(25,q,7,n,position69()) }
                     off = off+position69()*storage(arrayElement(t))
                 }
                 t = arrayElement(t)
@@ -405,7 +407,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
             if !isAggregate(t) | (peek(p,end)!=46) { z = fail(24) }
             else {
                 k = lookupName(p+1,q,t)
-                if k<0 { z = fail(24) }
+                if k<0 { z = issue(24,p+1,8,t,0) }
                 else {
                     off = off+get(k,68)
                     t = fieldType(k)

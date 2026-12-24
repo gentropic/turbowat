@@ -15,6 +15,7 @@ import "STREAM" "ok" fn ok() -> i32
 import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
@@ -167,7 +168,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
             infer = 0
             kind = pathType()
             if (kind==-1) & (peek(p,end)!=91) { kind = scalarType(p,t) }
-            if kind==-1 { z = fail(9) }
+            if kind==-1 { z = issue(9,p,6,0,0) }
             p = t
         }
         p = skip(need(p,end,61),end)
@@ -244,7 +245,7 @@ fn assign(p:i32,stop:i32,end:i32) -> i32 {
     let i = lookup(p,stop)
     let kind = localType(i)
     let ignore = 0
-    if i<0 { ignore = fail(3) }
+    if i<0 { ignore = issue(3,p,5,0,0) }
     else {
         if (kind==1) | (get(i,16)) { ignore = fail(12) }
         else {

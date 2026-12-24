@@ -734,6 +734,9 @@ fn driver() -> i32 {
     z = jump(0xe8,LSend()) // call send
     z = operand(0x8b0425,dataMemory()+24) // mov eax,[memory+24]
     z = jump(0xe8,LNumber()) // call number
+    z = operand(0x488d3425,dataMemory()+32) // lea rsi,[memory+32]
+    z = operand(0x8b1425,dataMemory()+1252) // mov edx,[memory+1252]
+    z = jump(0xe8,LSend())
     z = operand(0x488d3425,address(LNewline())) // lea rsi,[newline]
     z = operand(0xba,0x1) // mov edx,1
     z = jump(0xe8,LSend()) // call send
@@ -861,8 +864,7 @@ fn driver() -> i32 {
     z = operand(0xb8,60)
     z = op(0x0f05) // exit
     z = op(0x0f0b)
-    z = op(0x0f1f4400) // align signal action to eight bytes
-    z = octet(0)
+    z = octet(0x90) // align signal action to eight bytes
     z = mark(LIgnoreSignal())
     z = word(1)
     let i = 0

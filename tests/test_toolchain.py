@@ -24,6 +24,16 @@ def tools(tmp_path_factory):
     return folder,bounds,slot
 
 
+@pytest.mark.parametrize('src,status', [
+    (b'struct A{x:i32} struct B{x:i32}\r\nconst C:A=B{x:0}',24),
+    (b'const Bad:[2]u8=[0,256]',24),
+    (b'export fn run(n:i32)->i32{return missing}',3),
+    (b'export fn run(n:i32)->i32{return n',9),
+])
+def test_frontend_diagnostic_status(tools,tmp_path,src,status):
+    compile_all(tools,tmp_path,src,status)
+
+
 def test_linux_driver_reference(tmp_path):
     obj, binary = tmp_path/'driver.o',tmp_path/'driver.bin'
     subprocess.run([os.getenv('AS','as'),'--64','-o',obj,ROOT/'runtime/compiler64.s'],check=True)
@@ -45,8 +55,8 @@ def compile_all(tools,tmp_path,src,status=0):
     source = tmp_path/'INPUT.TW'
     source.write_bytes(src)
     dest = tmp_path/'OUT.WAS'
-    proc = subprocess.run(['node', ROOT/'tw.js','compile',source,'-o',dest])
-    assert proc.returncode == status
+    proc = subprocess.run(['node', ROOT/'tw.js','compile',source,'-o',dest],stderr=subprocess.PIPE)
+    assert proc.returncode == status, proc.stderr
     wasm = b'' if status else dest.read_bytes()
     d = folder
     out = tmp_path/'overlay.wasm'
@@ -54,6 +64,9 @@ def compile_all(tools,tmp_path,src,status=0):
                application=True,overlay=bounds,code_bytes=slot,dos=2,record_io=Counter(),
                short=len(src)<512)
     assert r['total']<=23504 and r['status']==status
+    if status:
+        prefix = f"Compiler error {status} at byte {r['offset']}".encode()
+        assert proc.stderr.strip()==prefix+r['detail']
     assert out.read_bytes()==wasm
     return wasm
 

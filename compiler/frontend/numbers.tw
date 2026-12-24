@@ -2,7 +2,7 @@ import "FOLD" "numeric" fn numeric(op:i32,a:i32,b:i32) -> i32
 import "FOLD" "combine" fn combine(op:i32,i:i32,t:i32,b:i32,k:i32) -> i32
 import "FOLD" "convert" fn convert(op:i32,t:i32,x:i32,y:i32) -> i32
 import "TYPES" "query" fn query(k:i32,p:i32,end:i32) -> i32
-import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
+import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32,p:i32) -> i32
 import "LEX" "digit" fn digit(c: i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
@@ -278,7 +278,7 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
                                 if q>=132 {
                                     t = convert(q,t,value,high)
                                     high = load32(948)
-                                    if t>=-7 { z = checkDefault(t,value) }
+                                    if t>=-7 { z = checkDefault(t,value,p) }
                                 } else {
                                     if t< -7 { z = fail(24) }
                                     value = numeric(q,get(2*top,80),value)

@@ -21,7 +21,7 @@ let loaderOnB = false;
 // A timed run cannot reboot between source volumes. Keep the emitter
 // image on B for that layout, under a distinct name until the last use.
 const timed = option==='--timed';
-const link = [], sources = new Map();
+const link = [], sources = new Map(), staged = new Set();
 for (const name of ['TWE.EXE','TWE.BIN','AWX.EXE','units.lst'])
     if (!timed || name!=='TWE.BIN') link.push({name,data:read(kit,name)});
 const units = read(kit,'units.lst').toString('ascii').trim().split(/\r?\n/);
@@ -54,6 +54,7 @@ function batch(ids,index,last) {
     const input = !index && last ? 'TWSEED.OVL' : ticket(index);
     const lines = ['ECHO OFF','IF NOT EXIST B:'+input+' GOTO BUSY'];
     if (timed) lines.push('IF NOT EXIST B:TWEMIT.OVL GOTO BUSY');
+    for (const id of staged) lines.push('IF NOT EXIST B:'+id+'.TW GOTO BUSY');
     if (loaderOnB) lines.push('IF NOT EXIST B:TWSEED.LDR GOTO BUSY');
     if (separate && last) lines.push('IF EXIST A:C.PLN GOTO BUSY');
     if (!index) {
@@ -85,7 +86,8 @@ function batch(ids,index,last) {
         lines.push('DEL '+id+'.BIN');
     }
     for (const id of ids) {
-        step(loaderOnB?'B:AWC':'A:AWC','A:'+id+'.TW',id+'.WAS');
+        step(loaderOnB?'B:AWC':'A:AWC',(staged.has(id)?'B:':'A:')+id+'.TW',id+'.WAS');
+        if (staged.has(id)) lines.push('DEL B:'+id+'.TW');
         // Long compilations can span multiple BIOS midnights. Timestamp
         // each unit while still leaving room for the linker on B.
         if (option==='--timed') lines.push('A:TICK '+(id===units[0]?'>':'>>')+'B:UNITS.TIM');
@@ -131,7 +133,7 @@ function batch(ids,index,last) {
 
 function layout(ids,index,last) {
     const compiler = loaderOnB ? [] : [{name:'AWC.EXE',data:loader}];
-    return [...files,...compiler,...(last ? link : []),...ids.map(id=>sources.get(id)),batch(ids,index,last)];
+    return [...files,...compiler,...(last ? link : []),...ids.filter(id=>!staged.has(id)).map(id=>sources.get(id)),batch(ids,index,last)];
 }
 function fits(entries) {
     // Reserve one root slot for the volume label.
@@ -144,11 +146,20 @@ if (!separate && !fits(layout(all,0,true))) {
     loaderOnB = true;
     loaderOnB = fits(layout(all,0,true)) && fits([{data:seed},{data:loader}]);
 }
+// Single-boot measurements can borrow space on the fresh work disk.
+// Stage the earliest sources first so their clusters are released early.
+if (timed) {
+    for (const id of units) {
+        if (fits(layout(all,0,true))) break;
+        staged.add(id);
+    }
+}
 const volumes = planVolumes(units,backendIds,layout,fits,separate);
 if (option==='--timed' && volumes.length>1)
     throw Error('Timed recovery needs a single uninterrupted boot');
 const work = [{name:volumes.length===1?'TWSEED.OVL':ticket(0),data:seed}];
 if (timed) work.push({name:'TWEMIT.OVL',data:read(kit,'TWE.BIN')});
+for (const id of staged) work.push(sources.get(id));
 if (loaderOnB) work.push({name:'TWSEED.LDR',data:loader});
 const b = makeFloppy('360',work,{label:'TWWORK'});
 fs.mkdirSync(dest);

@@ -517,6 +517,9 @@ diagnostic:
     call send
     mov eax,[memory+24]
     call number
+    lea rsi,[memory+32]
+    mov edx,[memory+1252]
+    call send
     lea rsi,[newline]
     mov edx,1
     call send

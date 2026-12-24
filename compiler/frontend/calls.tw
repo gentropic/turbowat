@@ -30,6 +30,7 @@ import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
 import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
+import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
@@ -82,7 +83,7 @@ fn method(t:i32,p:i32,q:i32) -> i32 {
         }
     }
     if id<0 { id = functionIndex(p,q) }
-    if id<0 { z = fail(3) }
+    if id<0 { z = issue(3,p,5,0,0) }
     else {
         first = get(id-1,120)
         if (get(id,120)==first) | (fieldType(get(first,124))!=t) { z = fail(24) }
@@ -256,7 +257,7 @@ export fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
         eq = skip(q,end)
         label = (peek(eq,end)==61) & (peek(eq+1,end)!=61)
     }
-    if named & !label & !close { z = fail(17) }
+    if named & !label & !close { z = issue(17,p,0,0,0) }
     while (n>0) & more & ok() {
         if dst>=0 { dst = (dst+3)& -4 }
         param = get(get(id,120)-n,124)
@@ -266,7 +267,7 @@ export fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
             if label { p = eq+1 n = ~n }
             store32(952,fieldType(param))
         } else {
-            if !get(param,72) { z = fail(17) }
+            if !get(param,72) { z = issue(17,p,0,0,0) }
             else {
                 if fieldType(param)>0 { dst = emitInit(param,dst) }
                 else {
@@ -280,7 +281,7 @@ export fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
             n = n-1
         }
     }
-    if !n & !close { z = fail(17) }
+    if !n & !close { z = issue(17,p,0,0,0) }
     z = save(row,80,n)
     store32(4,dst)
     return p
@@ -356,6 +357,6 @@ export fn fieldStart(p:i32,end:i32,field:i32) -> i32 {
     let q = 0
     p = skip(p,end)
     q = word(p,end)
-    if !matches(p,q,field) { z = fail(24) }
+    if !matches(p,q,field) { z = issue(24,p,3,field,0) }
     return need(q,end,58)
 }

@@ -261,7 +261,14 @@ def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trac
         if not exited:
             raise RuntimeError('DOS filter did not exit')
     assert version_queries == int(key in ('C','E')) and not made_dir
+    diagnostic = {}
+    if key=='C' and application and record_io is not None and status:
+        length, = struct.unpack('<I',m.mem_read(DATA+1252,4))
+        if 0<length<=736:
+            offset, = struct.unpack('<I',m.mem_read(DATA+24,4))
+            diagnostic = {'offset':offset, 'detail':bytes(m.mem_read(DATA+32,length))}
     return dict(tool=key, status=status, data=budget, stack=STACK, stack_used=STACK-low if trace else None,
+                **diagnostic,
                 loader=len(host), code=raw, slot=capacity, psp=256,
                 total=256+len(host)+reserve, scratch=scratch, output=dest.stat().st_size,
                 work_peak=work_peak*1024, scratch_peak=scratch_peak*1024,

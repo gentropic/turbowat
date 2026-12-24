@@ -57,14 +57,38 @@ logical and physical counts and the first matching function. Other
 failures retain the engine reason. No unvalidated output is published.
 An independent validator is still needed for targets beyond V8.
 
+## Compiler diagnostics
+
+LEX keeps the first failure in word 16. A site with more context calls
+`issue` with the absolute source position, detail kind and two operands
+(words at 1236, 1240, 1244 and 1248). For example, kind 2 carries the
+expected and actual type IDs, kind 3 the expected field row, and kind 4
+the destination type and rejected integer. MODULE resets the detail
+before each run and returns the negative status. Word 24 is the
+zero-based byte offset, including at EOF. Sites using plain `fail`
+still use the parser cursor. Read failures use the last refill boundary.
+
+On failure only, PREFIX reuses bytes 32 through 767 for the message
+suffix. Word 1252 gives its byte length. The formatter walks earlier
+source bytes through the existing random-read hook to count lines and
+byte columns. It recovers names from source spans and walks array shapes
+iteratively. This costs a linear scan on failure and no line table.
+A full buffer ends in ` ...`. The input, numeric status and position are
+independent of this display space.
+
+Node, Windows x64 and Linux x86-64 append the suffix to the numeric
+diagnostic. The DOS filter keeps its exit status and binary output
+contract. The [8086 tests](../../tests/test_toolchain.py) read the
+suffix from guest memory and compare it with Node's stderr.
+
 ## DOS overlay traffic
 
-The fifteen frontend units total 48,961 Wasm bytes. FOLD evaluates
+The fifteen frontend units total 52,818 Wasm bytes. FOLD evaluates
 constant arithmetic and selections. INIT reads and emits aggregate
-constants and defaults. Compared with 3f8ee7a this adds 2,521 Wasm bytes.
-AWC.BIN grows from 68,598 to 71,849 bytes and AWC.EXE from 3,392 to
-3,568 bytes. MODULE starts at offset 65,641 even in the standard kit.
-The code slot remains 14,992 bytes. NUM handles numeric
+constants and defaults. Diagnostics add 3,857 Wasm bytes over 0bf3db1.
+AWC.BIN grows from 71,849 to 77,928 bytes and AWC.EXE from 3,568 to
+3,616 bytes. MODULE starts at offset 71,489 in the standard kit.
+The code slot grows from 14,992 to 16,144 bytes. NUM handles numeric
 intrinsics and constant expressions. PREFIX writes the early
 sections once. MODULE can now handle common parameter types directly.
 TYPES handles layout, symbol declarations and operator reduction. WIDE
@@ -182,11 +206,11 @@ zero for constants 1 through 4 into small negative constant helpers.
 Expression loops preserve suspended operands so a division can appear
 inside another expression or loop condition.
 
-The current compiler process uses 21,168 of 23,504 bytes on the 48 KiB
-recovery profile. Its 14,992-byte code slot holds 8,678 resident bytes
-plus the largest overlay (EXPR, 6,309 bytes), rounded to a paragraph.
-The rest is a 256-byte PSP, 3,264-byte loader, 1,632 data bytes and
-1,024 stack bytes. This leaves 2,336 bytes outside the reserved process.
+The current compiler process uses 22,640 of 23,504 bytes on the 48 KiB
+recovery profile. Its 16,144-byte code slot holds 8,778 resident bytes
+plus the largest overlay (PREFIX, 7,364 bytes), rounded to a paragraph.
+The rest is a 256-byte PSP, 3,584-byte loader, 1,632 data bytes and
+1,024 stack bytes. This leaves 864 bytes outside the reserved process.
 Keep stack margin. These samples do not establish worst-case stack use.
 Read counts include the initial resident load. They measure logical I/O,
 not physical floppy revolutions or elapsed time.
@@ -264,8 +288,8 @@ before MODULE. AWP and AWB reproduce the cross-built files from that
 plan, then the 8086 loads MODULE above 64 KiB and recompiles STREAM.
 AWL regenerates the same extended plan under DOS 2. The separate
 [floppy rehearsal](../DEVELOPMENT.md#dos-recovery-rehearsal) uses five
-extra source units. Its 85,269-byte compiler starts MODULE at 79,061
-and fits the same 14,992-byte code slot as the regular build.
+extra source units. Its 91,348-byte compiler starts MODULE at 84,909
+and fits the same 16,144-byte code slot as the regular build.
 
 TWE opens a trusted image from its working directory or from the path
 in the DOS command tail. It uses the PSP in place before switching DS
@@ -278,7 +302,7 @@ the builder checks both seed files fit together and stages the launcher
 as TWSEED.LDR. This adds four clusters on B during compilation. The
 batch frees both inputs before running AWL. Multi-volume builds keep
 the launcher with the sources. Timed builds put the emitter image
-on B as TWEMIT.OVL to avoid a reboot between source disks. Compare
+on B as TWEMIT.OVL and stage early source files there as needed. Compare
 timings only after accounting for the different drive accesses.
 
 The [volume planner](../../tools/dos-volumes.mjs) counts the generated

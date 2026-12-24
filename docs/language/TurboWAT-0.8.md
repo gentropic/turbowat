@@ -559,9 +559,25 @@ before code. A stripped library can lose development features while
 remaining executable. Verify optimization claims before relying on them.
 See the [custom section plan](../../ROADMAP.md#wasm-custom-sections).
 
-Give diagnostics stable codes and source locations. A small host can print
-a number and position. A separate tool can provide explanations, structured
-output and editor support. Distinguish a definite error from a retained
+#### Compiler diagnostics
+
+The compiler reports the first failure. For example, compiling
+`const X:u8=256` produces the following message on desktop hosts.
+
+~~~
+Compiler error 24 at byte 11 (1:12) - 256 outside u8 range
+~~~
+
+Byte offsets start at zero. Lines and byte columns start at one. CRLF
+counts as one line break, as do CR and LF alone. Tabs occupy one byte.
+For selected type, name and punctuation failures the location points at
+the offending token. Other failures report where parsing stopped. The
+[host contract](../design/HOSTS.md#compiler-diagnostics) keeps numeric
+codes available for small hosts and leaves room for editor integration.
+
+#### Further tooling
+
+Develop structured output and editor support. Distinguish a definite error from a retained
 runtime guard. Explore `///` documentation, `@test` functions and a common
 annotation syntax. Separate layout obligations from optional hints.
 

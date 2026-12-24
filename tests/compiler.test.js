@@ -253,18 +253,49 @@ test('wide records and deeply nested record arguments use growable storage',()=>
 
 test('type diagnostics preserve the error and byte position across refills',()=>{
     const cases = [
-        ['struct P { x:i32,x:i32 }',10,17],
-        ['struct P { x:i32 } struct P { y:i32 }',10,26],
-        ['struct A { x:i32 } struct B { x:i32 } export fn run(n:i32) -> i32 { let a:A = B { x:n } return a.x }',24,79],
-        ['export fn run(n:i32) -> i32 { let x:Missing = n return n }',9,44],
-        ['export fn run(n:i32) -> i32 { view v = [0,n] return v }',24,53]
+        ['struct P { x:i32,x:i32 }',10,17,'invalid or duplicate name x'],
+        ['struct P { x:i32 } struct P { y:i32 }',10,26,'invalid or duplicate name P'],
+        ['struct A { x:i32 } struct B { x:i32 } export fn run(n:i32) -> i32 { let a:A = B { x:n } return a.x }',24,78,'expected A, got B'],
+        ['export fn run(n:i32) -> i32 { let x:Missing = n return n }',9,36,'unknown type Missing'],
+        ['export fn run(n:i32) -> i32 { view v = [0,n] return v }',24,52,'expected i32, got view']
     ];
-    for (const [text,status,pos] of cases) {
+    for (const [text,status,pos,detail] of cases) {
         for (const block of [1,64,176]) {
             assert.throws(()=>compile(Buffer.from(text),modules,block),
-                {status,message:'Compiler error '+status+' at byte '+pos});
+                {status,offset:pos,message:'Compiler error '+status+' at byte '+pos+' (1:'+(pos+1)+') - '+detail});
         }
     }
+});
+
+test('first diagnostics keep their byte column, value and shape across refills',()=>{
+    for (const [src,token,status,detail] of [
+        ['struct P{x:i32} const C=P{y:2}', 'y:2',24,'expected field x, got y'],
+        ['struct P{x:i32} const C=P{x:2} const D=C.bad','bad',24,'P has no field bad'],
+        ['const A:[3]i32=[] const B:[2]i32=A','A',24,'expected [2]i32, got [3]i32'],
+        ['const X:[2]u8=[0,256]', '256',24,'256 outside u8 range'],
+        ['const X:i8=-2147483648','-2147483648',24,'-2147483648 outside i8 range'],
+        ['const X:[2]i32=[] const Y=X[31]', '31',25,'index 31 outside length 2'],
+        ['export fn run(n:i32)->i32 {return missing}', 'missing',3,'unknown name missing'],
+        ['export fn run(n:i32)->i32 {return n', '',9,"expected '}'"],
+        ['struct P{x:i32} fn f(p:P)->i32{return p.x} export fn run(n:i32)->i32{return f(n)}',
+            'n)}',24,'expected P, got i32']
+    ]) {
+        for (const eol of ['\r','\n','\r\n']) {
+            const prefix = ('// '+'x'.repeat(93)+eol).repeat(11)+'\t';
+            const pos = src.lastIndexOf(token), offset = prefix.length+pos;
+            const message = 'Compiler error '+status+' at byte '+offset+' (12:'+(pos+2)+') - '+detail;
+            for (const block of [1,64,2048])
+                assert.throws(()=>compile(Buffer.from(prefix+src),modules,block),{status,offset,message});
+        }
+    }
+});
+
+test('long names truncate only the rendered diagnostic',()=>{
+    const src='export fn run(n:i32)->i32{return ';
+    const name='x'.repeat(8193);
+    assert.throws(()=>compile(Buffer.from(src+name+'}'),modules,1),
+        e=>e.status===3 && e.offset===src.length && /unknown name x+ \.\.\.$/.test(e.message));
+    assert.ok(compile(Buffer.from(src+'n}'),modules,1).length);
 });
 
 test('checked array access and DOS code',()=>{

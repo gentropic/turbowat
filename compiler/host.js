@@ -143,7 +143,12 @@ function compile(input, modules, block=64, layout, onComplete, {directLimit=0,st
     bytes.writeUInt32LE(directLimit,1232);
     bytes.writeUInt32LE(block,1296);
     let n = imports.MODULE.run(input.length);
-    if (n<0) throw Object.assign(Error('Compiler error '+(-n)+' at byte '+bytes.readUInt32LE(24)),{status:-n});
+    if (n<0) {
+        const offset = bytes.readUInt32LE(24);
+        const detail = bytes.toString('ascii',32,32+bytes.readUInt32LE(1252));
+        const message = 'Compiler error '+(-n)+' at byte '+offset+detail;
+        throw Object.assign(Error(message),{status:-n,offset});
+    }
     if (pos!==input.length) throw Error('Incomplete input');
     const result = output.finish(n);
     const info = ()=>metadata(bytes,imports.STREAM.get,input,sourceBase);

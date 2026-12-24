@@ -72,6 +72,10 @@ def prepare(folder):
         const long = 'x'.repeat(8193);
         add('wide',Buffer.from(big+'export fn run(n:i32)->i32 { let '+long+'=n return '+long+'+f9999() }'));
         add('bad-empty',Buffer.alloc(0));
+        add('bad-field',Buffer.from('struct P{x:i32}\r\nconst C=P{y:2}'));
+        add('bad-record',Buffer.from('struct A{x:i32} struct B{x:i32}\nconst V:A=B{x:2}'));
+        add('bad-range',Buffer.from('const C:[2]u8=[2,256]'));
+        add('bad-eof',Buffer.from('export fn run()->i32{return 1'));
         add('bad-duplicate',Buffer.from(big+'export fn run(n:i32)->i32 { let n=0 return n }'));
         add('bad-type',Buffer.from('export fn run(n:i32)->i32 { let x:Missing=n return x }'));
         add('bad-truncated',Buffer.from(big+'export fn run(n:i32)->i32 { return '));

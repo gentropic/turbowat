@@ -1,8 +1,9 @@
-import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
+import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32,p:i32) -> i32
 import "TYPES" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
 import "NUM" "evaluateAs" fn evaluateAs(p:i32,end:i32,wide:i32) -> i32
 import "INIT" "declareConstant" fn declareConstant(p:i32,end:i32) -> i32
 import "INIT" "initialize" fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32
+import "PREFIX" "diagnose" fn diagnose(code:i32,offset:i32) -> i32
 import "PREFIX" "finish" fn finish(out:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
@@ -16,6 +17,7 @@ import "LEX" "digit" fn digit(c: i32) -> i32
 import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
@@ -41,6 +43,7 @@ import "STMT" "statements" fn statements(p:i32,end:i32,area:i32) -> i32
 // Keep parameter spans and checked constants in the shape table.
 // Column 124 maps a logical parameter to its row, independent of ABI.
 fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
+    let valueStart = 0
     const row = load32(932)
     const t = load32(952)
     let z = save(i,124,row)
@@ -50,6 +53,7 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
     z = save(row,64,t)
     p = skip(p,end)
     if peek(p,end)==61 {
+        valueStart = skip(p+1,end)
         if t>0 {
             p = initialize(p+1,end,row,t)
         } else {
@@ -59,8 +63,8 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
                 z = save(row,112,load32(948))
             } else {
                 p = evaluateAs(p+1,end,0)
-                if load32(952)< -7 { z = fail(24) }
-                if t< -2 { z = checkDefault(t,load32(4)) }
+                if load32(952)< -7 { z = issue(24,valueStart,2,t,load32(952)) }
+                if t< -2 { z = checkDefault(t,load32(4),valueStart) }
             }
             z = save(row,68,load32(4))
         }
@@ -207,7 +211,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         slot = skip(need(p,end,58),end)
         p = signatureType(slot,end,0)
         t = pathType()
-        if t==-1 { ignore = fail(9) }
+        if t==-1 { ignore = issue(9,slot,6,0,0) }
         if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = fail(30) }
         if (t>0) & !(automatic | area) {
             if packed(t) { ignore = fail(30) }
@@ -244,9 +248,10 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     if ok() {
         if peek(p,end)!=62 { ignore = fail(9) }
         else {
-            p = signatureType(skip(p+1,end),end,1)
+            slot = skip(p+1,end)
+            p = signatureType(slot,end,1)
             t = pathType()
-            if t==-1 { ignore = fail(9) }
+            if t==-1 { ignore = issue(9,slot,6,0,0) }
             if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = fail(30) }
             if (pub!=0) & !area & (t!=0) { ignore = fail(30) }
             if pub!=2 { ignore = save(f,36,t) }
@@ -345,6 +350,9 @@ export fn run(n:i32) -> i32 {
     let ignore = 0
     store32(12,0)
     store32(16,0)
+    store32(1236,0)
+    store32(1240,0)
+    store32(1252,0)
     store32(20,out)
     store32(24,out+cap)
     store32(28,2)
@@ -411,7 +419,11 @@ export fn run(n:i32) -> i32 {
     if p!=end { ignore = fail(15) }
     if ok() { ignore = finish(out) }
     if (load32(16)==19) | (load32(16)==20) { p = load32(1304) }
+    if load32(1236) { p = load32(1236) }
+    if p>end { p = end }
+    if p<start { p = start }
     store32(24,p-start)
+    if load32(16) { ignore = diagnose(load32(16),p-start) }
     result = load32(20)-out
     // Report the raw origin for host adapters that own physical byte zero.
     store32(28,load32(8))
