@@ -1,3 +1,4 @@
+const {recordStore,outputStore,metadata} = require('./workspace');
 const {limits,validateOutput} = require('./memory');
 // Dependencies must be instantiated before their callers even if a
 // host supplies the compiled modules in a different property order.
@@ -83,45 +84,20 @@ function share(wasm) {
     return Buffer.concat(parts);
 }
 
-function recordStore() {
-    // Allocate each column independently in pages. Missing cells read zero.
-    const columns = new Map();
-    let selected = 0;
-    return function access(p,b) {
-        if (p===-3) {
-            if (b<0) throw Error('Invalid record row');
-            selected = b;
-        } else if (p<0) {
-            const col = (-p-4)>>>2, row = p&1 ? selected : b;
-            if (row<0) throw Error('Invalid record row');
-            const key = row>>>8;
-            let pages = columns.get(col);
-            if (!(p&1)) return pages?.get(key)?.[row&255] ?? 0;
-            if (!pages) columns.set(col,pages=new Map());
-            let page = pages.get(key);
-            if (!page) pages.set(key,page=new Int32Array(256));
-            page[row&255] = b;
-        }
-        return 0;
-    };
-}
-
-function explainSignature(err,get,input,base,count,importCount,frames) {
-    for (let i=0;i<count;i++) {
-        if (get(i,28)!==err.physical) continue;
-        const start = get(i,20)-base;
-        const name = input.toString('ascii',start,start+get(i,24));
-        const logical = get(i,120)-(i ? get(i-1,120) : 0);
-        const hidden = frames && i>=importCount && !get(i,32);
-        Object.assign(err,{logical,fn:name,form:'direct32',hiddenFrame:!!hidden});
-        err.message = name+' (direct32): '+logical+' logical parameters, '+err.physical+
+function explainSignature(err,info) {
+    for (let i=0;i<info.functions;i++) {
+        const {name,physical,first,end,hiddenFrame:hidden,form} = info.signature(i);
+        if (physical!==err.physical) continue;
+        const logical = end-first;
+        Object.assign(err,{logical,fn:name,form,hiddenFrame:hidden});
+        err.message = name+' ('+form+'): '+logical+' logical parameters, '+err.physical+
             ' physical'+(hidden?' including the frame base':'')+
             ', Node limit '+err.limit+'. '+err.message;
         break;
     }
 }
 
-function compile(input, modules, block=64, layout, onComplete, {directLimit=0}={}) {
+function compile(input, modules, block=64, layout, onComplete, {directLimit=0,stats}={}) {
     const sourceBase = 2896;
     if (!Number.isInteger(block) || block<1) throw Error('Invalid block');
     if (input.length>0x7ffffffe-sourceBase) throw Error('Source exceeds signed compiler offsets');
@@ -134,36 +110,19 @@ function compile(input, modules, block=64, layout, onComplete, {directLimit=0}={
         throw Error('Incompatible compiler workspaces');
     const memory = new WebAssembly.Memory({initial,maximum});
     const bytes = Buffer.from(memory.buffer);
-    let body = Buffer.alloc(4096);
-    const prefix = [];
-    let pos = 0, used = 0;
+    const output = outputStore(bytes,stats);
+    let pos = 0;
     function refill(n) {
         const got = input.copy(bytes,sourceBase,pos,pos+n);
         pos += got;
         return got;
     }
-    const records = recordStore();
+    const records = recordStore(stats);
     function write(p,b) {
-        if (p===-1) {
-            if (b<0 || b>1280) throw Error('Invalid prefix');
-            prefix.push(Buffer.from(bytes.subarray(32,32+b)));
-        } else if (p===0) {
-            return input.readUInt8(b);
-        } else if (p===-2) {
-            return records(-3,b);
-        } else if (p<0) {
-            return records(p,b);
-        } else {
-            if (p<32 || p-32>used) throw Error('Invalid patch');
-            if (p-32===body.length) {
-                const next = Buffer.alloc(body.length*2);
-                body.copy(next);
-                body = next;
-            }
-            body[p-32] = b;
-            used = Math.max(used,p-31);
-        }
-        return 0;
+        if (p===0) return input.readUInt8(b);
+        if (p===-2) return records(-3,b);
+        if (p<-2) return records(p,b);
+        return output.write(p,b);
     }
     const imports = {platform:{memory,refill,write}};
     for (const unit of Object.keys(units)) {
@@ -178,18 +137,17 @@ function compile(input, modules, block=64, layout, onComplete, {directLimit=0}={
     bytes.writeUInt32LE(block,1296);
     let n = imports.MODULE.run(input.length);
     if (n<0) throw Object.assign(Error('Compiler error '+(-n)+' at byte '+bytes.readUInt32LE(24)),{status:-n});
-    const tail = n-used-prefix.reduce((sum,b)=>sum+b.length,0);
-    if (pos!==input.length || tail<0 || tail>1280) throw Error('Invalid output');
-    const result = Buffer.concat([...prefix,bytes.subarray(32,32+tail),body.subarray(0,used)]);
+    if (pos!==input.length) throw Error('Incomplete input');
+    const result = output.finish(n);
+    const info = ()=>metadata(bytes,imports.STREAM.get,input,sourceBase);
     try { validateOutput(result); }
     catch (err) {
         if (err.code==='TW_HOST_SIGNATURE')
-            explainSignature(err,imports.STREAM.get,input,sourceBase,bytes.readUInt32LE(924),
-                bytes.readUInt32LE(1280),bytes.readUInt32LE(28));
+            explainSignature(err,info());
         throw err;
     }
     if (layout) layout.rawOrigin = bytes.readUInt32LE(28);
-    if (onComplete) onComplete(result,imports.STREAM.get,sourceBase,bytes.readUInt32LE(28));
+    if (onComplete) onComplete(result,imports.STREAM.get,sourceBase,bytes.readUInt32LE(28),info());
     return result;
 }
 

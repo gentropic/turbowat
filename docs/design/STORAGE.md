@@ -34,13 +34,39 @@ Positive output positions include the 32-byte driver header.
 Names consist of a source position and length. The driver needs stable,
 seekable input for the duration of a compilation. A reread restores the
 sequential cursor. Function and record lookups use resident bucket heads
-and exact comparisons along collision chains. Local and field names use digital search trees. A zero source pointer
+and exact comparisons along collision chains. Local and field names
+use digital search trees. A zero source pointer
 hides a temporary. Only completed records and published functions enter
 the lookup chains. See [type layout](TYPES.md) for array identity.
 
 Wasm section counts, lengths, call targets and local indices use unsigned
 LEB encodings. The output prefix is emitted in chunks, even within a
 single name or signature. The body spool still supports earlier patches.
+
+## Host services
+
+[workspace.js](../../compiler/workspace.js) separates three operations
+from engine setup. Record reads return zero for an untouched cell.
+The patchable body grows in 4 KiB pages without recopying prior pages.
+A prefix flush snapshots the requested bytes immediately. Finish checks
+the remaining length and assembles one contiguous buffer for validation.
+A failure must prevent publication. A native host can replay the same
+operations on disk and stream the result from a validated spool.
+
+After emission the adapter exposes function signatures, source
+parameters and shapes. Array identity follows the array count at 936.
+A query distinguishes i32, records, arrays and ordered results without
+expanding repeated elements. The interface writer consumes those values
+without depending on column offsets. Keep storage sizes, logical type
+identity and lowered parameter counts separate when adding wider types.
+
+Pass `{stats}` as the final options argument of compile or compileUnit
+to count page payload, cell transfers, body capacity, flushed prefix
+bytes and final output. The review probe at 1,024 live locals used
+45,056 record bytes and 5,008 body bytes in 8,192 bytes of pages.
+Doubling from 512 to 1,024 increased record reads from 24,409 to
+55,871 for locals and from 12,188 to 27,913 for fields. These counts
+exclude allocator overhead, the engine, and source file storage.
 
 ## Host costs
 
@@ -90,8 +116,8 @@ can double their row footprint when they dominate the scratch file.
 
 Compared with the [review baseline](REVIEW.md), the 128-local DOS
 probe reads 129,552 scratch bytes in a run with 1,425 seeks and
-3,298,303 code bytes. Fields read 153,743 scratch bytes with 1,976
-seeks and 127,459 code bytes. Scoped locals still read 1,423 scratch
+3,298,471 code bytes. Fields read 153,743 scratch bytes with 1,976
+seeks and 127,683 code bytes. Scoped locals still read 1,423 scratch
 bytes. Peaks for all three are unchanged. AWC uses 23,152 of 23,504
 process bytes. Node medians for 1,024 locals and fields were 2.94 and
 2.09 ms on zero-gravitas. Use the review probes to remeasure.

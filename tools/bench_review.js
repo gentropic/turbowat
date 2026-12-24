@@ -9,14 +9,15 @@ const program = body=>'export fn run(n:i32)->i32 { '+body+' }';
 function measure(text) {
     if (fixtures) return text;
     const src = Buffer.from(text);
-    const wasm = compile(src,modules);
+    const stats = {};
+    const wasm = compile(src,modules,64,undefined,undefined,{stats});
     const times = [];
     for (let i=0;i<7;i++) {
         const start = performance.now();
         compile(src,modules);
         times.push(performance.now()-start);
     }
-    return {source:src.length,wasm:wasm.length,ms:+times.sort((a,b)=>a-b)[3].toFixed(3)};
+    return {source:src.length,wasm:wasm.length,stats,ms:+times.sort((a,b)=>a-b)[3].toFixed(3)};
 }
 
 const fixtures = process.argv.includes('--fixtures');

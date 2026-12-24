@@ -34,9 +34,8 @@ constant evaluation. Use source signatures to invalidate dependent builds.
 [Associated functions and uniform calls](examples/methods.tw) now work on
 nested receivers and call results. [Native area32 linking](docs/design/ABI.md#native-area32-linking)
 now produces raw 8086 and System V x86-64 images with a host assembler.
-The [compiler review](docs/design/REVIEW.md) prioritizes scalable
-local and field lookup and host diagnostics before freezing the native
-workspace interface. Track executable packaging and small-host linking separately.
+The [compiler review](docs/design/REVIEW.md) led to indexed names,
+explicit host diagnostics and [workspace services](docs/design/STORAGE.md#host-services). Track executable packaging and small-host linking separately.
 Keep checking the DOS process budget at each step.
 Follow the [interface decisions](docs/design/ABI.md#interface-decisions-for-area32)
 and keep the [running component example](docs/design/ABI.md#one-function-two-boundaries)

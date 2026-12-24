@@ -243,3 +243,50 @@ test('full name hash collisions survive refills, scope reuse and owner changes',
     assert.throws(()=>compile(Buffer.from(program.replace('let a=','let '+names[99]+'=1 let a=')),modules),
         {status:10});
 });
+
+test('lookup work grows slower than a pairwise scan for wide declarations',()=>{
+    function measure(count,fields) {
+        const names = Array.from({length:count},(_,i)=>'item'+i);
+        const record = fields ? 'struct R {'+names.map(n=>n+':i32').join(',')+'}' : '';
+        const body = fields ? '' : names.map(n=>'let '+n+'=1').join(' ');
+        const input = Buffer.from(record+' export fn run(n:i32)->i32 {'+body+' return n }');
+        const stats = {};
+        const wasm = compile(input,modules,1,undefined,undefined,{stats});
+        assert.equal(stats.artifactBytes,wasm.length);
+        assert.ok(stats.bodyBytes<=stats.bodyCapacity && stats.bodyCapacity-stats.bodyBytes<4096);
+        assert.ok(stats.recordBytes>0 && stats.recordReads>0 && stats.recordWrites>0);
+        return stats.recordReads;
+    }
+    for (const fields of [false,true]) assert.ok(measure(1024,fields)<3*measure(512,fields));
+});
+
+test('workspace replays row, prefix and cross-page patch operations',()=>{
+    const {recordStore,outputStore} = require('../compiler/workspace');
+    const stats = {}, record = recordStore(stats);
+    assert.equal(record(-4,256),0);
+    assert.equal(stats.recordBytes,0);
+    for (const i of [0,255,256]) {
+        record(-3,i);
+        record(-5,i+1);
+    }
+    assert.equal(stats.recordBytes,2048);
+    assert.equal(record(-4,255),256);
+    assert.equal(record(-4,256),257);
+    assert.throws(()=>record(-3,-1),/record row/);
+    const workspace = Buffer.alloc(131072);
+    const spool = outputStore(workspace,stats);
+    workspace.write('abc',32);
+    spool.write(-1,3);
+    workspace.write('def',32);
+    for (let i=0;i<8193;i++) spool.write(32+i,0);
+    for (let i=0;i<5;i++) spool.write(32+4094+i,i+1);
+    assert.throws(()=>spool.write(32+8194,0),/Invalid patch/);
+    assert.throws(()=>spool.write(-1,1281),/Invalid prefix/);
+    assert.throws(()=>spool.finish(8193),/Invalid output/);
+    const result = spool.finish(8199);
+    assert.equal(result.length,8199);
+    assert.equal(result.toString('ascii',0,6),'abcdef');
+    assert.deepEqual(result.subarray(4100,4105),Buffer.of(1,2,3,4,5));
+    assert.equal(stats.bodyCapacity,12288);
+    assert.equal(stats.prefixCopies,3);
+});

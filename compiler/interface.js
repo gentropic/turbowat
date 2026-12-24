@@ -59,15 +59,9 @@ function inspect(bytes) {
     return {imports,exports,indices};
 }
 
-// Consume the frontend's retained columns after emission. Source spans
-// use the input window's absolute base, even on a one-byte refill.
-function describe(unit,input,wasm,get,base,frameBytes) {
+function describe(unit,wasm,info) {
     const physical = inspect(wasm);
     const types = ['i32'], ids = new Map([[0,0]]);
-    function name(row,col) {
-        const start = get(row,col)-base;
-        return input.toString('ascii',start,start+get(row,col+4));
-    }
     // Keep one entry per reachable shape, children before parents.
     // No recursive descent or expansion of repeated array elements.
     function intern(id) {
@@ -76,50 +70,48 @@ function describe(unit,input,wasm,get,base,frameBytes) {
             const t = stack.pop();
             if (ids.has(t)) continue;
             let desc;
-            if (get(t,56)) {
-                const fields = [];
-                const count = get(t,64);
-                for (let i=t+1;i<=t+count;i++) fields.push([name(i,56),get(i,64)]);
+            const shape = info.shape(t);
+            if (shape.kind==='record') {
+                const fields = shape.fields;
                 const missing = fields.filter(([,child])=>!ids.has(child));
                 if (missing.length) {
                     stack.push(t);
                     for (const [,child] of missing) stack.push(child);
                     continue;
                 }
-                desc = {record:name(t,56),fields:fields.map(([key,child])=>[key,ids.get(child)])};
+                desc = {record:shape.name,fields:fields.map(([key,child])=>[key,ids.get(child)])};
             } else {
-                const row = 0x7fffffff-t, child = get(2*row,96);
+                if (shape.kind!=='array') throw Error('Unsupported interface type '+shape.kind);
+                const child = shape.element;
                 if (!ids.has(child)) { stack.push(t,child); continue; }
-                desc = {count:get(2*row+1,96),element:ids.get(child)};
+                desc = {count:shape.count,element:ids.get(child)};
             }
             ids.set(t,types.length);
             types.push(desc);
         }
         return ids.get(id);
     }
-    const mixed = physical.imports.some((_,i)=>get(i,32)<0) ||
-        Array.from(physical.indices.values()).some(i=>get(i,32)===2);
+    const mixed = physical.imports.some((_,i)=>info.signature(i).form==='area32') ||
+        Array.from(physical.indices.values()).some(i=>info.signature(i).form==='area32');
     let multiple = false;
     function signature(index,fn,arity) {
         const params = [], sourceParams = [];
-        for (let p=index ? get(index-1,120) : 0;p<get(index,120);p++) {
-            const row = get(p,124);
-            params.push(intern(get(row,64)));
-            const source = {name:name(row,56)};
-            if (get(row,72)) source.default = get(row,68);
+        const sig = info.signature(index);
+        for (let p=sig.first;p<sig.end;p++) {
+            const {type,source} = info.parameter(p);
+            params.push(intern(type));
             sourceParams.push(source);
         }
         // Source dependencies only. The binary linker still checks positional types.
         const entry = {fn,index,params,sourceParams,arity,result:0};
         if (mixed) {
-            const mode = get(index,32);
-            entry.form = mode===1 ? 'direct32' : 'area32';
-            const id = mode<0 ? ~mode : get(index,36);
-            if (id>2 && get(id,56)===-1) {
+            entry.form = sig.form;
+            const shape = info.shape(sig.result);
+            if (shape.kind==='results') {
                 multiple = true;
                 delete entry.result;
-                entry.results = Array.from({length:get(id,64)},(_,i)=>intern(get(id+1+i,64)));
-            } else entry.result = intern(id);
+                entry.results = shape.items.map(intern);
+            } else entry.result = intern(sig.result);
         }
         return entry;
     }
@@ -127,18 +119,18 @@ function describe(unit,input,wasm,get,base,frameBytes) {
         ({unit,...signature(index,fn,arity)}));
     const exports = Array.from(physical.exports,([fn,arity])=>
         signature(physical.indices.get(fn),fn,arity));
-    const abi = mixed ? {format:multiple ? 'tw.interface/2.1' : 'tw.interface/2.0',frameBytes} :
+    const abi = mixed ? {format:multiple ? 'tw.interface/2.1' : 'tw.interface/2.0',frameBytes:info.frames} :
         {format:'tw.interface/1.0',form:'direct32'};
     return {...abi,unit,wasmSHA256:digest(wasm),
         memory:nativeMemory(wasm),types,imports,exports};
 }
 
-function compileUnit(unit,input,modules,block=64) {
+function compileUnit(unit,input,modules,block=64,options) {
     if (typeof unit!=='string' || !unit) throw Error('Expected a unit name');
     let manifest;
-    const wasm = compile(input,modules,block,undefined,(wasm,get,base,frameBytes)=>{
-        manifest = describe(unit,input,wasm,get,base,frameBytes);
-    });
+    const wasm = compile(input,modules,block,undefined,(wasm,_get,_base,_frames,info)=>{
+        manifest = describe(unit,wasm,info);
+    },options);
     return {wasm,interface:manifest};
 }
 
