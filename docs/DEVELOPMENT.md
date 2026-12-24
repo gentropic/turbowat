@@ -122,7 +122,7 @@ keeps benchmarks and the emulator harness on the same production path.
 
 ### Disk-backed DOS tools
 
-`node tw.js dos` also builds four standalone 8086 commands. To relink
+`node tw.js dos` also builds five standalone 8086 commands. To relink
 from trusted compiler units, work in a fresh writable directory with
 `UNITS.LST` and its eight `.WAS` files. Keep the original tools and
 outputs separate. Run each line only if the previous command succeeded.
@@ -145,11 +145,51 @@ A:\TWE < EMIT.WAS > TWE.BIN
 AWE < TWE.BIN > TWE.EXE
 ```
 
+AWX wraps raw -Oz code produced by TWE. Select L for NEAR, P, B or E
+for LOADER86, or X for DISK86 itself. For example, with the seed on
+A and a copy of its AWC.BIN in the current directory on B, rebuild
+the wrapper from source as follows.
+
+```bat
+A:\AWC < A:\DISK.TW > DISK.WAS
+A:\TWE < DISK.WAS > DISK.BIN
+A:\AWX X < DISK.BIN > AWX.EXE
+```
+
 Run `python -m pytest tests/test_disk86.py` with Unicorn to compare
 the plan and files with Node, exercise short transfers and check
 scratch cleanup. See [storage measurements](design/HOSTS.md#disk-backed-dos-tools).
 This check uses an emulated DOS file interface. Booting DOS with
 two bounded disk images is a separate test.
+
+### DOS recovery rehearsal
+
+Run `python tests/dos_rebuild.py` from the checkout with Node and
+Unicorn installed. Node prepares the seed and expected files. Python
+supplies DOS services and schedules commands. The 8086 programs
+produce the new Wasm, raw code and executable files. The harness checks
+the seed inputs, compares nine files per generation and starts a fresh
+work directory for generation two. It presents the rebuilt TWE.BIN as
+drive A for that generation because TWE opens it by absolute path.
+
+To prepare **local** 360 KiB images, set STARSTEREO to the directory
+containing `release/fat12.mjs`. Use the [archived setup](runbooks/86BOX.md)
+for BOOT.BIN, IO.SYS, MSDOS.SYS and COMMAND.COM in build. Choose a new
+destination directory. Keep the DOS files and images outside Git.
+
+```sh
+node tw.js dos build/dos-native
+node tools/dos-floppies.mjs build/dos-native build build/dos-media
+```
+
+The A image includes the five seed files, sources and RECOVER.BAT.
+It uses 339 of 354 data clusters with the local DOS 2 files. The
+emulated link peaks at 347 on B. The batch is for one generation.
+To test it, boot a write-protected copy of A with a fresh B and run
+`A:\RECOVER`. Compare A against the original image and all nine outputs
+on B against the kit. A second boot needs a fresh work disk and a
+copy of the system image seeded with the first generation's files.
+The booted two-drive check remains outstanding.
 
 ### Reference tools
 

@@ -1,0 +1,70 @@
+// Local-only DOS 2 media. Never distribute the operating system inputs.
+import fs from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const [kit,system,dest] = process.argv.slice(2);
+if (!dest || !process.env.STARSTEREO)
+    throw Error('Set STARSTEREO and run node tools/dos-floppies.mjs KIT DOS2 NEW_DIRECTORY');
+const formatter = path.resolve(process.env.STARSTEREO,'release/fat12.mjs');
+const {makeFloppy,used,capacity} = await import(pathToFileURL(formatter));
+const read = (dir,name)=>fs.readFileSync(path.join(dir,name));
+const files = ['IO.SYS','MSDOS.SYS','COMMAND.COM'].map(name=>({
+    name,data:read(system,name),attr:name==='COMMAND.COM'?32:7
+}));
+for (const name of ['AWC.EXE','AWC.BIN','TWE.EXE','TWE.BIN','AWX.EXE','units.lst'])
+    files.push({name,data:read(kit,name)});
+const units = read(kit,'units.lst').toString('ascii').trim().split(/\r?\n/);
+const backends = {NEAR:'near',LOAD:'loader86',EMIT:'stream',DISK:'disk86'};
+for (const id of units) {
+    if (!/^[A-Z0-9_]{1,8}$/.test(id)) throw Error('Invalid unit');
+    files.push({name:id+'.TW',data:read(kit,id+'.TW')});
+}
+for (const [id,backend] of Object.entries(backends))
+    files.push({name:id+'.TW',data:read('compiler/backend',backend+'.tw')});
+
+// Run manually on a fresh B drive. AWC opens its BIN in the current
+// directory. TWE always opens A:\TWE.BIN. Keep all writes on B.
+const lines = ['ECHO OFF','B:', 'CD \\', 'IF EXIST *.* GOTO BUSY',
+    'COPY A:\\AWC.BIN AWC.BIN /B','IF NOT EXIST AWC.BIN GOTO FAIL'];
+function step(tool,input,output) {
+    lines.push(tool+' <'+input+' >'+output,'IF ERRORLEVEL 1 GOTO FAIL',
+               'IF NOT EXIST '+output+' GOTO FAIL');
+}
+function emit(id) {
+    step('A:\\TWE',id+'.WAS',id+'.BIN');
+    lines.push('DEL '+id+'.WAS');
+}
+function wrap(id,modes) {
+    emit(id);
+    for (const mode of modes) step('A:\\AWX '+mode,id+'.BIN','AW'+mode+'.EXE');
+    lines.push('DEL '+id+'.BIN');
+}
+for (const id of [...units,...Object.keys(backends)])
+    step('A:\\AWC','A:\\'+id+'.TW',id+'.WAS');
+lines.push('DEL AWC.BIN');
+wrap('NEAR','L');
+step('AWL','A:\\UNITS.LST','C.PLN');
+for (const id of units) lines.push('DEL '+id+'.WAS');
+wrap('LOAD','PBE');
+step('AWP','C.PLN','AWC.EXE');
+step('AWB','C.PLN','AWC.BIN');
+lines.push('DEL C.PLN');
+step('A:\\TWE','EMIT.WAS','TWE.BIN');
+lines.push('DEL EMIT.WAS');
+step('AWE','TWE.BIN','TWE.EXE');
+wrap('DISK','X');
+lines.push('ECHO Build finished. Compare all nine files.','GOTO END',
+           ':BUSY','ECHO Supply an empty work disk.','GOTO END',
+           ':FAIL','ECHO Build failed. Discard the work disk.',':END','');
+files.push({name:'RECOVER.BAT',data:Buffer.from(lines.join('\r\n'),'ascii')});
+const boot = read(system,'BOOT.BIN');
+const a = makeFloppy('360',files,{label:'TURBOWAT',boot});
+// Preserve the DOSBIOS boot record except for the formatter's geometry.
+a.copy(boot,11,11,28);
+boot.copy(a);
+const b = makeFloppy('360',[],{label:'TWWORK'});
+fs.mkdirSync(dest);
+fs.writeFileSync(path.join(dest,'A.img'),a,{flag:'wx'});
+fs.writeFileSync(path.join(dest,'B.img'),b,{flag:'wx'});
+console.log('Seed clusters',used('360',files)/1024,'of',capacity('360')/1024);

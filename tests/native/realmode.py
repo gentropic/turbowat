@@ -14,23 +14,27 @@ PAGE = 4096
 
 def invoke(key, exe, folder, source, dest, *, short=False, disk_limit=None, trace=False,
            dos=6, fail_create=False, application=False, code_bytes=None, overlay=None,
-           count_instructions=False, record_io=None, phases=False, timeout_us=60_000_000):
+           tail=b'', count_instructions=False, record_io=None, phases=False, timeout_us=60_000_000):
     """The DOS shim supplies files only. The 8086 adapter does all buffering."""
     header = struct.unpack_from('<14H', exe)
     host = exe[32:]
     reserve = header[5]*16
     assert header[5] == header[6] and header[8] == STACK
     assert header[7]*16+STACK == len(host)+reserve
-    disk = key in ('AWL','AWP','AWB','AWE')
+    disk = key in ('AWL','AWP','AWB','AWE','AWX')
     capacity = 0 if disk else code_bytes
     budget = reserve-capacity-STACK
     assert budget in ((2048,) if disk else (2288,) if key=='E' else (1632,3072) if application and record_io is not None else
                       (3072,) if application else (4096,8192,16384,32768,65536))
     code = DATA-capacity-len(host)
     m = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_16)
-    start = code//PAGE*PAGE
+    start = (code-(256 if key=='AWX' else 0))//PAGE*PAGE
     m.mem_map(start, DATA-start)
     m.mem_write(code, host)
+    if key == 'AWX':
+        assert len(tail) <= 126
+        m.mem_write(code-128, bytes([len(tail)])+tail+b'\r')
+        m.reg_write(reg.UC_X86_REG_DS, (code-256)>>4)
     m.mem_map(DATA, max(PAGE,budget), uc.UC_PROT_READ | uc.UC_PROT_WRITE)
     if budget < PAGE:
         def guard(cpu, access, address, size, value, user):

@@ -105,3 +105,31 @@ def test_embedded_code(kit, tmp_path, backend, tools):
         assert image[start+9:start+45] == raw[9:45]
         assert image[start+6] == image[start+45] == 0xe9
         assert image[start+len(raw):] == bytes((-start-len(raw)) % 16)
+
+
+@pytest.mark.parametrize('backend,modes', [('near','L'), ('loader86','PBE'), ('disk86','X')])
+def test_wrap(kit, tmp_path, backend, modes):
+    raw = tmp_path/'RAW.BIN'
+    emit(kit, kit/(backend+'.wasm'), raw)
+    for mode in modes:
+        name = 'AW'+mode+'.EXE'
+        out = tmp_path/name
+        report = run(kit, 'AWX', raw, out, dos=2, short=True,
+                     tail=b'  '+mode.lower().encode()+b' ')
+        assert not report['status']
+        assert out.read_bytes() == (kit/name).read_bytes()
+
+
+def test_wrap_errors(kit, tmp_path):
+    raw = tmp_path/'RAW.BIN'
+    emit(kit, kit/'near.wasm', raw)
+    for i, tail in enumerate([b'', b'  ', b'Q', b'L X', b'LL']):
+        out = tmp_path/str(i)
+        assert run(kit, 'AWX', raw, out, tail=tail)['status']
+        assert not out.stat().st_size
+    assert run(kit, 'AWX', raw, tmp_path/'full', tail=b'L', disk_limit=2048)['status']
+    for i, data in enumerate([bytes(69), bytes(70), raw.read_bytes()+bytes(4096)]):
+        raw.write_bytes(data)
+        out = tmp_path/('bad'+str(i))
+        assert run(kit, 'AWX', raw, out, tail=b'L')['status']
+        assert not out.stat().st_size

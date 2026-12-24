@@ -187,6 +187,7 @@ use the same plan format as the resident build.
 | AWP | plan | AWC.EXE | 23,152 |
 | AWB | plan | AWC.BIN | 23,216 |
 | AWE | TWE.BIN | TWE.EXE | 23,120 |
+| AWX | selector and native code | one of the five adapters | 19,296 |
 
 AWL exclusively creates the TW18 directory before creating TW18.$$$.
 It buffers sequential code and call offsets separately. Earlier code
@@ -201,9 +202,19 @@ entries and code. AWP streams the measured MZ header and body. AWB
 copies the raw image in 512-byte blocks, then seeks back to patch calls.
 AWE needs only the emitter file length. [Unicorn tests](../../tests/test_disk86.py)
 compare all four outputs byte for byte, including TWE compiling itself.
-TWE also reproduces the embedded NEAR and LOADER86 code before hook
-installation. Running DISK86 to wrap that code still requires a larger host. The emulator supplies
-files without floppy geometry, DOS memory residency or seek timing.
+TWE emits raw NEAR, LOADER86 and DISK86. AWX reads its selector from
+the DOS command tail, measures stdin and supplies the first 70 bytes
+to DISK86. Both hook jumps fit there. For X the embedded generator
+requires neither jump. DISK86 emits the MZ header, adapter and patched
+prefix. AWX copies the remaining bytes in 1 KiB chunks and pads the
+last paragraph. Only the resident path keeps the whole image in memory.
+
+The [two-generation check](../../tests/dos_rebuild.py) starts with
+AWC, TWE, their BIN files and AWX. Each generation compiles eight
+frontend units and four backends, builds the other adapters, links the
+compiler and recreates TWE and AWX. The file shim counts allocations
+in 1 KiB clusters and charges a cluster for the scratch directory.
+It supplies no DOS kernel, command processor or physical seek timing.
 
 ## Linux x86-64 compiler
 
@@ -548,8 +559,8 @@ expressions, including shifts of one and 31.
    using PE, Windows file services and the Windows calling convention
    at OS boundaries. Keep the internal stack ABI private.
 2. **Rebuild on DOS.** Preserve GNU comparisons for the 8086
-   near gates and overlay images. Rebuild the disk adapters from
-   source on DOS and measure scratch traffic on the two-drive layout.
+   near gates and overlay images. Measure scratch traffic and
+   verify the regenerated adapters on the booted two-drive layout.
 3. **Reduce incremental build overhead.** Profile digest and file costs.
    Evaluate reusing a process while preserving fresh compiler state.
    Keep checking cached output against clean builds.

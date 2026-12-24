@@ -6,7 +6,7 @@ const {filter} = require('../compiler');
 
 module.exports = function dos(dir,plan,stream,tools,write) {
     const loader = tools.loader86;
-    for (const [target,modes] of [['near','L'],['loader86','PBE']]) {
+    for (const [target,modes] of [['near','L'],['loader86','PBE'],['disk86','X']]) {
         const raw = filter(tools.i8086,tools[target],'-Oz');
         for (const mode of modes)
             write('AW'+mode+'.EXE',filter(tools.disk86,Buffer.concat([Buffer.from(mode),raw])));

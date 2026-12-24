@@ -73,12 +73,13 @@ while removing them and Python from required builds.
 - [ ] Validate external Wasm and interfaces independently before native linking.
 - [x] [Recover the Linux kit](docs/runbooks/SEED.md) from the frozen Wasm seed or entirely from project source with C99. Verify two native rebuilds and an application from the extracted archive.
 - [x] [Link and package on the 8086](docs/design/HOSTS.md#disk-backed-dos-tools) with disk scratch and reproduce all four DOS files under the emulator's 23,504-byte process budget.
+- [x] Regenerate the five DOS adapters including AWX itself under 8086 emulation. Check all nine kit files across [two generations](docs/DEVELOPMENT.md#dos-recovery-rehearsal).
 - [ ] Rehearse the separate small-machine DOS recovery with both drives and an unchanged system disk.
 
 - Bring the archived incremental builder, library selection, segmented
   DOS and streaming ELF paths onto directly maintained sources. Compare
   clean and incremental builds, including a dependency change.
-- Regenerate the DOS link and packaging tools on the small host. Rehearse a complete
+- Boot DOS 2 on a 48 KiB machine. Rehearse a complete
   two-generation recovery from two 360 KiB floppies. Compare both disks
   and check that the system disk remains unchanged.
 - Keep portable programs in Wasm throughout. Define feature requirements

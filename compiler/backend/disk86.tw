@@ -608,16 +608,111 @@ fn package(bin:i32,stream:i32) -> i32 {
     return imm(0x5dc2,8)
 }
 
-fn driver(link:i32,bin:i32,stream:i32,data:i32) -> i32 {
+fn LArgument() -> i32 { return 272 }
+fn LAccepted() -> i32 { return 276 }
+fn LNext() -> i32 { return 280 }
+fn LChunk() -> i32 { return 284 }
+fn LPad() -> i32 { return 288 }
+fn LExit() -> i32 { return 292 }
+fn LTrailing() -> i32 { return 296 }
+
+// AWX mode < raw > image. ES temporarily addresses the DOS PSP.
+// Accept one selector with surrounding whitespace. Restore ES before
+// calling the embedded generator with the logical length in DX:AX.
+fn wrapper() -> i32 {
+    let z = b(0x07)
+    z = imm(0xbe,128)
+    z = op(0x268a0c)
+    z = b(0x46)
+    z = mark(LArgument())
+    z = op(0x09c9)
+    z = distant(0x74,LError())
+    z = op(0x4926ac)
+    z = op(0x3c20)
+    z = short(0x76,LArgument())
+    z = op(0x24df)
+    z = imm(0xa2,512)
+    z = mark(LTrailing())
+    z = op(0x09c9)
+    z = short(0x74,LAccepted())
+    z = op(0x4926ac)
+    z = op(0x3c20)
+    z = short(0x76,LTrailing())
+    z = jump(LError())
+    z = mark(LAccepted())
+    z = op(0x1e07)
+    z = op(0x31db31d2)
+    z = imm(0xb8,0x4202)
+    z = call(LDos())
+    z = op(0x09d2)
+    z = distant(0x75,LError())
+    z = imm(0x3d,23504)
+    z = distant(0x73,LError())
+    z = b(0x50)
+    z = op(0x31d231c9)
+    z = call(LSeek())
+    z = imm(0xba,513)
+    z = imm(0xb9,70)
+    z = call(LRead())
+    z = setWord(0,512)
+    z = setWord(4,640)
+    z = setWord(8,23504)
+    z = setWord(12,0x5841) // AX prefix mode
+    z = op(0x58504099)
+    z = call(LRaw())
+    // AX = complete EXE length, [32] = generated prefix length.
+    // SI counts bytes remaining on stdin. DI counts paragraph padding.
+    z = b(0x5e)
+    z = op(0x09d2)
+    z = distant(0x75,LError())
+    z = imm(0x81ee,70)
+    z = imm(0x8b0e,32)
+    z = op(0x89c729cf)
+    z = op(0x29f7)
+    z = imm(0xbb,1)
+    z = imm(0xba,640)
+    z = call(LWrite())
+    z = mark(LNext())
+    z = op(0x09f6)
+    z = short(0x74,LPad())
+    z = imm(0xb9,1024)
+    z = op(0x39ce)
+    z = short(0x73,LChunk())
+    z = op(0x89f1)
+    z = mark(LChunk())
+    z = op(0x29ce51)
+    z = op(0x31db)
+    z = imm(0xba,512)
+    z = call(LRead())
+    z = op(0x5943)
+    z = imm(0xba,512)
+    z = call(LWrite())
+    z = short(0xeb,LNext())
+    z = mark(LPad())
+    z = op(0x89f909c9)
+    z = short(0x74,LExit())
+    z = imm(0xba,48)
+    z = call(LWrite())
+    z = mark(LExit())
+    z = imm(0xb8,0x4c00)
+    z = op(0xcd21)
+    z = mark(LError())
+    z = imm(0xb8,0x4c01)
+    return op(0xcd21)
+}
+
+fn driver(link:i32,bin:i32,stream:i32,data:i32,self:i32) -> i32 {
     // DS follows the loaded image. Clear all state including handle flags.
-    let z = op(0x8cc8)
+    let z = 0
+    if self { z = b(0x1e) }
+    z = op(0x8cc8)
     z = imm(0x05,load32(28))
     z = op(0x8ed88ec0)
     z = op(0x31ff31c0)
     z = imm(0xb9,data>>1)
     z = op(0xfcf3ab)
-    if link { z = linker() }
-    else { z = package(bin,stream) }
+    if self { z = wrapper() }
+    else { if link { z = linker() } else { z = package(bin,stream) } }
     // Checked exact transfers. Retry positive short reads and writes.
     z = mark(LRead())
     z = op(0xb43f)
@@ -651,7 +746,7 @@ fn hook(p:i32,i:i32,label:i32) -> i32 {
 }
 
 // Input is one selector byte followed by the -Oz image of NEAR (L)
-// or LOADER86 (P compiler EXE, B compiler BIN, E emitter EXE).
+// or LOADER86 (P compiler EXE, B compiler BIN, E emitter EXE) or DISK86 itself (X).
 export fn run(n:i32) -> i32 {
     const src = load32(0)+1
     const out = load32(4)
@@ -659,36 +754,50 @@ export fn run(n:i32) -> i32 {
     const link = mode==76
     const bin = mode==66
     const stream = mode==69
+    const self = mode==88
+    const prefix = load32(12)==0x5841
     const data = 2048
     store32(16,0)
     let z = 0
-    if !(link | bin | stream | (mode==80)) | (n<71) | (n>23504) { z = fail(1) }
+    if !(self | link | bin | stream | (mode==80)) | (n<71) | (n>23504) { z = fail(1) }
     else {
-        if (get(src+6)!=0x8955) | (get(src+45)!=0x8955) |
-           (get(src+43)!=4) | (get(src+67)!=8) { z = fail(1) }
+        if prefix & ((src!=513) | (out!=640)) { z = fail(1) }
+        // All three -Oz inputs start with push DX, push AX, call run, ret.
+        if (get(src)!=0x5052) | (load8(src+2)!=0xe8) | (load8(src+5)!=0xc3) |
+           (get(src+3)>=n-6) { z = fail(1) }
+        if !self & ((get(src+6)!=0x8955) | (get(src+45)!=0x8955) |
+           (get(src+43)!=4) | (get(src+67)!=8)) { z = fail(1) }
     }
     store32(20,0)
     store32(24,0)
-    if ok() { z = driver(link,bin,stream,data) }
+    if ok() { z = driver(link,bin,stream,data,self) }
     const body = (pos()+n+14)& -16
     const len = 32+body
     const reserve = (data+1024)>>4
     if 256+body+data+1024>23504 { z = fail(2) }
+    if prefix & (32+pos()+70>2048-640) { z = fail(2) }
     if len>load32(8) { z = fail(15) }
     if ok() {
         store32(28,body>>4)
         store32(20,0)
         store32(24,1)
-        z = driver(link,bin,stream,data)
+        z = driver(link,bin,stream,data,self)
         const raw = out+32+pos()
+        // DOS supplies only the first 70 bytes. Both patches lie
+        // inside that window. The remainder passes through unchanged.
+        let limit = n-1
+        if prefix { limit = 70 }
         let i = 0
-        while (i<n-1) & ok() {
+        while (i<limit) & ok() {
             z = b(load8(src+i))
             i = i+1
         }
-        z = align()
-        z = hook(raw,6,LFetch())
-        z = hook(raw,45,LSend())
+        if prefix { store32(32,32+pos()) }
+        else { z = align() }
+        if !self & ok() {
+            z = hook(raw,6,LFetch())
+            z = hook(raw,45,LSend())
+        }
         z = put(out,0x5a4d)
         z = put(out+2,len&511)
         store32(out+4,(len+511)>>9)
