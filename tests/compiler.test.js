@@ -28,8 +28,53 @@ for (const [id,file] of Object.entries(units)) {
         assert.deepEqual(compile(read('frontend/'+file+'.tw'),modules,1),modules[id]);
     });
 }
-for (const name of ['i8086','dos','x86_64','near','link64','driver64','app64'])
+for (const name of ['i8086','dos','x86_64','near','link64','driver64','app86','app64'])
     test('rebuild '+name,()=>checkpoint(name+'.wasm',backend(name,modules)));
+
+test('8086 relocations share gates and reject malformed numeric plans',()=>{
+    const tool = backend('app86',modules);
+    // Two calls from unit 1 to the same import in unit 0.
+    const plan = Buffer.alloc(16+14+8+20+16);
+    const fields = (p,...values)=>values.forEach((x,i)=>plan.writeInt32LE(x,p+4*i));
+    fields(0,14,7,2,1);
+    plan.set([0x52,0x50,0xe8,0,0,0xc3,0xc3,0xe8,0,0,0xe8,0,0,0xc3],16);
+    fields(30,16,32,1,0,6,12,4,7,0,10,0);
+    const image = filter(tool,plan,undefined,8);
+    const target = p=>(p+3+image.readUInt16LE(p+1))&65535;
+    assert.equal(target(7),target(10));
+    assert.equal(target(7)+20,image.length);
+    assert.equal(image.readUInt16LE(target(7)+1),target(7)+6);
+    assert.deepEqual(Array.from({length:7},(_,i)=>image.readUInt16LE(target(7)+6+2*i)),
+        [6,0,6,1,3,5,1]);
+    for (const bad of [plan.subarray(0,15),plan.subarray(0,57),plan.subarray(0,73),
+                       Buffer.concat([plan,Buffer.of(1)])])
+        assert.throws(()=>filter(tool,bad),{status:1});
+    for (const [p,v] of [[0,65537],[4,14],[8,0],[8,10922],[12,-1],[12,2147483647],
+                         [30,131076],[34,7],[38,0],[42,2],[46,14],[50,20],[54,0],
+                         [54,16],[54,2],[58,6],[62,1],[66,7],[66,12],[70,-1]]) {
+        const bad = Buffer.from(plan);
+        bad.writeInt32LE(v,p);
+        assert.throws(()=>filter(tool,bad),{status:1});
+    }
+});
+
+test('8086 image fits exactly one segment including a wrapped near call',()=>{
+    const tool = backend('app86',modules);
+    function image(size) {
+        const plan = Buffer.alloc(16+size+4);
+        plan.writeUInt32LE(size);
+        plan.writeUInt32LE(6,4);
+        plan.writeUInt32LE(1,8);
+        plan.set([0x52,0x50,0xe8,0,0,0xc3,0xc3],16);
+        return filter(tool,plan);
+    }
+    const room = 65536-(image(7).length-7);
+    const full = image(room);
+    assert.equal(full.length,65536);
+    assert.equal(full.readUInt16LE(3)+5,room+318);
+    assert.equal((65536+full.readInt16LE(65534))&65535,6);
+    assert.throws(()=>image(room+1),{status:2});
+});
 
 test('application linker checks record extents and carries 4 GiB reservations',()=>{
     const tool = backend('app64',modules);

@@ -134,7 +134,7 @@ results justify changing it. Never cap program size to improve a benchmark.
 | --- | --- |
 | [tw.js](../../tw.js) rebuilds from the seed on every invocation. [host.js](../../compiler/host.js) binds hooks, shares memory, pages records, patches output and validates Wasm. | Install the verified frontend once. Supply native file and record services. Compare output, diagnostics, short reads, failed writes and workspace reuse against the Wasm implementation. |
 | [interface.js](../../compiler/interface.js) serializes source metadata and verifies typed graphs. [link.js](../../compiler/link.js) executes independent Wasm instances. | Implement graph checks and interface reading and writing in TurboWAT. Retain source names and defaults for rebuilds, and preserve digest checks, nominal type comparison, calling forms and ordered results. Keep the Wasm engine as a reference. |
-| [Native link driver](../../tools/link.js) plans relocations. [assemble.js](../../tools/assemble.js) invokes GNU as and ld for 8086 gates and x86-64 reference tests. [APP64](../../compiler/backend/app64.tw) emits x86-64 gates and Linux application images. | Emit the specific entry, transfer and return sequences and their fixups in TurboWAT. Compare instruction bytes where deterministic, then execute both versions on identical inputs. |
+| [Native link driver](../../tools/link.js) plans relocations. [APP86](../../compiler/backend/app86.tw) and [APP64](../../compiler/backend/app64.tw) emit the gates and apply call fixups. [assemble.js](../../tools/assemble.js) supplies GNU reference images for tests. | Move the 8086 plan writer and typed interface checks to the small host. Preserve byte comparisons and test results and memory against Wasm. |
 | [dos.py](../../tools/dos.py) partitions overlays, patches calls, assembles the loader and gates, reads symbols with nm and packages MZ files. | Generate the overlay map and gates from typed relocation records. Emit the loader and MZ header from maintained sources. Compare gate targets, segment sizes, disk behavior and recovery. |
 | Tests and benchmarks use Node, Python, Unicorn and other host tools. | Keep independent oracles. A release build and a recovery drill must succeed with those tools absent. |
 
@@ -250,7 +250,7 @@ Ten failed bundle tests preserved the previous output. A separate
 cross-host relink checked the native-produced Wasm against the tracked
 checkpoints and produced the same ELF.
 
-All eight frontend units, eleven backend tools, 37 examples and one
+All eight frontend units, twelve backend tools, 37 examples and one
 10,000-function case matched Node with both named output and stdout.
 Four errors matched by status and byte position. An output limit
 of 64 bytes failed during writing and preserved the previous file.
@@ -486,10 +486,9 @@ expressions, including shifts of one and 31.
    including the driver. Plan a Windows x64 adapter
    using PE, Windows file services and the Windows calling convention
    at OS boundaries. Keep the internal stack ABI private.
-2. **Own the native gates.** Extend the x86-64 gate work to 8086.
-   Compare with GNU tools for the split-result example, mixed graphs,
-   callbacks, traps and crossed pages. Preserve the existing frame and memory contracts.
-   Port the DOS overlay patcher and loader separately to remove nm and the
+2. **Own the DOS overlays.** Preserve GNU comparisons for the 8086
+   near gates, mixed graphs, callbacks, traps and crossed pages.
+   Port the DOS overlay patcher and loader to remove nm and the
    remaining assembler jobs. Raw images require a host adapter.
 3. **Reduce incremental build overhead.** Profile digest and file costs.
    Evaluate reusing a process while preserving fresh compiler state.

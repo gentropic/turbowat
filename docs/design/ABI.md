@@ -284,8 +284,10 @@ bootstrap retains its DOS filename grammar and raw streaming path.
 The [provider](../../examples/abi/parts.tw) returns two integers. The
 [caller](../../examples/abi/combine.tw) keeps an array live so the result
 starts at byte 65,532. For input 40 the two words sum to 42. Build with
-Node. Only the 8086 example below requires GNU ELF binutils.
-Set `AS` and `LD` for that command if the tools are outside PATH. Use a shell with binary-safe redirection such as Bash.
+Node and a shell with binary-safe redirection such as Bash.
+Both production link paths emit their own call adapters. For a GNU
+reference image append `--gnu-reference` to either raw link command
+and set `AS` and `LD` if those tools are outside PATH.
 
 ~~~sh
 node tw.js build build/native
@@ -325,9 +327,27 @@ The [near emitter](../../compiler/backend/near.tw) uses mode -32 only
 for verified graphs with area interfaces. In this mode the write hook
 returns import arity at -32, records a function definition at -33 and
 identifies the imported target of the latest call site at -34. The
-[relocator](../../tools/area86.js) patches near calls to
-[8086 gates](../../runtime/dos/area86.s). The bootstrap and direct-only
-near links retain the original shared-memory path and provider-first order.
+[Node plan writer](../../tools/area86.js) resolves names and records
+used imports in first-call order. [APP86](../../compiler/backend/app86.tw)
+emits the entry stub, transfer routine and one gate per used import,
+then patches the near calls. The bootstrap and direct-only near links
+retain the original shared-memory path and provider-first order.
+
+The private plan uses little-endian 32-bit fields. A header gives the
+body size, run offset, unit count and gate count. The near body is
+followed by one frame size per unit. Each gate record gives caller
+and provider indices, entry offset, total byte width and result width
+(-1 for direct calls). Ordered pairs of call offset and gate index
+follow until EOF. APP86 replaces each consumed caller index with its
+gate offset, so it needs no separate symbol table. It checks record
+extents, frame capacities, call opcodes and disjoint relocation sites.
+It assumes trusted near bodies and independently checked interfaces.
+
+The split-result example uses 945 bytes of body, 318 bytes of shared
+code, 29 bytes of startup and one 20-byte area gate. Tests compare
+the full image with the [GNU reference](../../runtime/dos/area86.s)
+and check the returned value and both pages of every unit against the
+Wasm graph. DOS overlay patching and loader assembly are separate.
 
 Supply a near return address, input in DX:AX and two distinct 64 KiB
 pages per unit. DS and ES select the final unit. Reserve six bytes per

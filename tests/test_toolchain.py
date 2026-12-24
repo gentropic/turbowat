@@ -861,12 +861,16 @@ def area_image(tools,tmp_path,sources):
                         '--unit',name],check=True)
     return subprocess.run(['node',ROOT/'tools/link.js',tools[0]/'near.wasm','1','--typed'],
                           cwd=tmp_path,input=''.join(name+'\n' for name in sources).encode(),
-                          capture_output=True)
+                          env=dict(os.environ,AS='missing-as',LD='missing-ld'),capture_output=True)
 
 
 def compare_area(tools,tmp_path,sources,cases):
     image = area_image(tools,tmp_path,sources)
     assert image.returncode==0,image.stderr
+    reference = subprocess.check_output(['node',ROOT/'tools/link.js',tools[0]/'near.wasm',
+                                         '1','--typed','--gnu-reference'],cwd=tmp_path,
+                                        input=''.join(name+'\n' for name in sources).encode())
+    assert image.stdout==reference
     def native(*options):
         return subprocess.check_output(['node',ROOT/'tools/link.js',tools[0]/'x86_64.wasm',
                                         '--x86-64',*options], cwd=tmp_path,
@@ -1069,6 +1073,21 @@ def test_native_area_page_boundary(tools,tmp_path):
             return last(a,2)
         }
     """},[(40,42)])
+
+
+def test_native_area_repeated_calls(tools,tmp_path):
+    # Two call sites reuse each gate. The outer call has no stack arguments.
+    compare_area(tools,tmp_path,{'LIB':"""
+        frames 32 area32
+        export area32 fn add(n:i32)->i32 { return n+1 }
+    """,'MID':"""
+        frames 32 area32
+        import "LIB" "add" fn add(n:i32)->i32
+        export fn start()->i32 { return add(add(19)) }
+    """,'MAIN':"""
+        import "MID" "start" fn start()->i32
+        export fn run(n:i32)->i32 { return start()+start()+n }
+    """},[(0,42)])
 
 
 def test_native_area_direct_entry(tools,tmp_path):

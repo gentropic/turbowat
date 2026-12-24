@@ -1,0 +1,375 @@
+// Lay out a checked near graph. All executable offsets are relative
+// to the first byte of the image. Only the host buffers use wasm32.
+memory 2 65536
+
+fn fail(code:i32) -> i32 {
+    if !load32(16) { store32(16,code) }
+    return 0
+}
+fn ok() -> i32 { return !load32(16) }
+fn pos() -> i32 { return load32(20) }
+fn b(x:i32) -> i32 {
+    const p = pos()
+    let z = 0
+    if p>=65536 { z = fail(2) }
+    else {
+        if p>=load32(8) { z = fail(15) }
+        else {
+            store8(load32(4)+p,x)
+            store32(20,p+1)
+        }
+    }
+    return z
+}
+fn word(x:i32) -> i32 {
+    let z = b(x)
+    return b(x>>8)
+}
+// Instruction bytes in reading order, immediate words little-endian.
+fn op(x:i32) -> i32 {
+    let z = 0
+    if x&0xff000000 { z = b(x>>24) }
+    if x&0xffff0000 { z = b(x>>16) }
+    if x&0xffffff00 { z = b(x>>8) }
+    return b(x)
+}
+fn patch(site:i32,target:i32) -> i32 {
+    if ok() {
+        const p = load32(4)+site+1
+        const delta = target-site-3
+        store8(p,delta)
+        store8(p+1,delta>>8)
+    }
+    return 0
+}
+fn branch(code:i32) -> i32 {
+    let z = b(code)
+    const p = pos()
+    z = b(0)
+    return p
+}
+fn fix(p:i32,target:i32) -> i32 {
+    const d = target-p-1
+    let z = 0
+    if ok() {
+        if (d< -128) | (d>127) { z = fail(2) }
+        else { store8(load32(4)+p,d) }
+    }
+    return z
+}
+fn call() -> i32 {
+    const p = pos()
+    let z = b(0xe8)
+    z = word(0)
+    return p
+}
+
+// Copy CX dwords between independently selected page pairs.
+// SI and DI address SS descriptors. AX=-1 selects zero fill.
+fn transfer() -> i32 {
+    let z = b(0xfc) // cld
+    const again = pos()
+    z = op(0x5657) // save si,di
+    z = op(0x89d3) // bx = dx
+    z = op(0xd1e3d1e3) // dword index to byte offset, page in carry
+    const lowDst = branch(0x73)
+    z = op(0x83c702) // add di,2
+    z = fix(lowDst,pos())
+    z = op(0x368e05) // es = ss:[di]
+    z = op(0x89df) // di = bx
+    z = op(0x83f8ff)
+    const zero = branch(0x74)
+    z = op(0x89c3) // bx = ax
+    z = op(0xd1e3d1e3)
+    const lowSrc = branch(0x73)
+    z = op(0x83c602)
+    z = fix(lowSrc,pos())
+    z = op(0x368e1c) // ds = ss:[si]
+    z = op(0x89de) // si = bx
+    z = op(0xa5a540) // movsw twice, inc ax
+    const next = branch(0xeb)
+    z = fix(zero,pos())
+    z = op(0x26c705)
+    z = word(0)
+    z = op(0x26c74502)
+    z = word(0)
+    z = fix(next,pos())
+    z = op(0x425f5e) // inc dx, restore di,si
+    z = fix(branch(0xe2),again)
+    return b(0xc3)
+}
+
+// One shared routine for all area32 calls. BX points to seven words
+// in CS. Save both frame cursors so callbacks cannot overwrite callers.
+fn shared() -> i32 {
+    const trap = pos()
+    let z = b(0xcc)
+    z = op(0x5589e5) // push bp, mov bp,sp
+    z = op(0x1e0653) // ds,es,bx
+    z = op(0x2e8b37) // si = caller
+    z = op(0x2e8b7f02) // di = provider
+    z = op(0x36ff7404) // push caller top
+    z = op(0x36ff7504) // push provider top
+
+    // Aligned 17-bit result offset -> dword index. Check both
+    // reservations before adding their widths, including the high page.
+    z = op(0x8b4608)
+    z = op(0x8b560a)
+    z = op(0xa803)
+    z = fix(branch(0x75),trap)
+    z = op(0x83fa01)
+    z = fix(branch(0x77),trap)
+    z = op(0xd1ead1d8) // shr dx,1 then rcr ax,1
+    z = op(0xd1e8)
+    z = op(0x3b46f8)
+    z = fix(branch(0x72),trap)
+    z = op(0x2e3b470a)
+    z = fix(branch(0x77),trap)
+    z = b(0x50) // [bp-12] = result base
+    z = op(0x8b56f6)
+    z = op(0x2e3b570c)
+    z = fix(branch(0x77),trap)
+    z = op(0x2e034708)
+    z = op(0x2e035708)
+    z = op(0x36894404)
+    z = op(0x36895504)
+
+    // The input starts after the result, or at the zero sentinel.
+    z = op(0x31c031d2)
+    z = op(0x2e8b4f06)
+    z = op(0x2e3b4f08)
+    const empty = branch(0x74)
+    z = op(0x8b46f4)
+    z = op(0x01c8)
+    const args = call()
+    z = fix(empty,pos())
+    z = op(0x3b4604)
+    z = fix(branch(0x75),trap)
+    z = op(0x3b5606)
+    z = fix(branch(0x75),trap)
+
+    // Zero the provider's result area, then stage the input by value.
+    z = op(0x8b56f6)
+    z = op(0xb8ffff)
+    const clear = call()
+    z = op(0x8b5efa)
+    z = op(0x8b46f6)
+    const outPtr = call()
+    z = op(0x5250)
+    z = op(0x2e8b4f08)
+    z = op(0x2e2b4f06)
+    const noArgs = branch(0x74)
+    z = op(0x8b46f4)
+    z = op(0x2e034706)
+    z = op(0x8b56f6)
+    z = op(0x2e035706)
+    const copyIn = call()
+    z = op(0x8b5efa)
+    z = op(0x8b46f6)
+    z = op(0x2e034706)
+    const inPtr = call()
+    const invoke = branch(0xeb)
+    z = fix(noArgs,pos())
+    z = op(0x31c031d2)
+    z = fix(invoke,pos())
+    z = op(0x5250)
+    z = op(0x368e1d) // provider DS and ES
+    z = op(0x368e4502)
+    z = op(0x2eff5704) // call cs:[bx+4]
+
+    // Reverse direction. Publish results only for a zero DX:AX status.
+    z = op(0x8b5efa)
+    z = op(0x2e8b7702)
+    z = op(0x2e8b3f)
+    z = op(0x89c109d1)
+    const release = branch(0x75)
+    z = op(0x8b46f6)
+    z = op(0x8b56f4)
+    z = op(0x2e8b4f06)
+    const copyOut = call()
+    z = op(0x31c031d2)
+    z = fix(release,pos())
+    z = op(0x8b4ef6)
+    z = op(0x36894c04)
+    z = op(0x8b4ef8)
+    z = op(0x36894d04)
+    z = op(0x8d66fc) // lea sp,[bp-4]
+    z = op(0x071f5d)
+    z = op(0xc20800)
+
+    z = patch(args,pos())
+    z = patch(outPtr,pos())
+    z = patch(inPtr,pos())
+    z = op(0x31d2) // AX dword index -> DX:AX byte offset
+    z = op(0xd1e0d1e0)
+    z = op(0xd1d2c3)
+    z = patch(clear,pos())
+    z = patch(copyIn,pos())
+    z = patch(copyOut,pos())
+    return transfer()
+}
+
+// The near prologue at offset 2 calls this stub. Install the root
+// page pair and reset every descriptor's dword cursor before run.
+fn boot(root:i32,entry:i32) -> i32 {
+    let z = patch(2,pos())
+    z = op(0x368c1e)
+    z = word(root)
+    z = op(0x368c06)
+    z = word(root+2)
+    z = op(0xbb0400)
+    z = op(0x31c0)
+    const loopTop = pos()
+    z = op(0x368907)
+    z = op(0x83c306)
+    if (root+4<=127) | (root+4>=65408) {
+        z = op(0x83fb)
+        z = b(root+4)
+    } else {
+        z = op(0x81fb)
+        z = word(root+4)
+    }
+    z = fix(branch(0x76),loopTop)
+    z = b(0xe9)
+    return word(entry-pos()-2)
+}
+
+// Direct calls in a mixed graph switch pages too. A direct callee
+// cannot borrow a provider with live area frames.
+fn direct(dst:i32,entry:i32,bytes:i32) -> i32 {
+    let z = op(0x36833e)
+    z = word(dst+4)
+    z = b(0)
+    z = op(0x7401cc)
+    z = op(0x5589e5)
+    z = op(0x1e06)
+    z = op(0x368e1e)
+    z = word(dst)
+    z = op(0x368e06)
+    z = word(dst+2)
+    if bytes {
+        z = b(0xbe)
+        z = word(bytes)
+        const again = pos()
+        z = op(0xff7202) // push [bp+si+2]
+        z = op(0x83ee02)
+        z = fix(branch(0x75),again)
+    }
+    z = patch(call(),entry)
+    z = op(0x071f5d)
+    z = b(0xc2)
+    return word(bytes)
+}
+
+// Edge words: caller, provider, entry, total bytes, result bytes
+// (-1 for direct). Reuse the consumed caller word for the gate address.
+fn gate(p:i32,frames:i32,count:i32,size:i32) -> i32 {
+    const src = load32(p)
+    const dst = load32(p+4)
+    const entry = load32(p+8)
+    const bytes = load32(p+12)
+    const result = load32(p+16)
+    let z = 0
+    if (src<0) | (src>=count) | (dst<0) | (dst>=count) | (src==dst) |
+       (entry<6) | (entry>=size) | (bytes<0) | (bytes&3) { z = fail(1) }
+    if ok() {
+        store32(p,pos())
+        if result== -1 {
+            if bytes>65536-8 { z = fail(1) }
+            else { z = direct(6*dst,entry,bytes) }
+        } else {
+            const caller = load32(frames+4*src)
+            const provider = load32(frames+4*dst)
+            if (result<=0) | (result&3) | (result>bytes) |
+               (bytes>caller) | (bytes>provider) { z = fail(1) }
+            else {
+                z = b(0xbb) // mov bx,offset metadata
+                z = word(pos()+5)
+                z = b(0xe9)
+                z = word(size+1-pos()-2)
+                z = word(6*src)
+                z = word(6*dst)
+                z = word(entry)
+                z = word(result>>2)
+                z = word(bytes>>2)
+                z = word((caller-bytes)>>2)
+                z = word((provider-bytes)>>2)
+            }
+        }
+    }
+    return z
+}
+
+// Header, near body, one frame size per unit, one record per used
+// import, then ordered (call offset, edge index) pairs until EOF.
+fn link(src:i32,n:i32) -> i32 {
+    const size = load32(src)
+    const entry = load32(src+4)
+    const count = load32(src+8)
+    const edges = load32(src+12)
+    const body = src+16
+    const end = src+n
+    let z = 0
+    // Six descriptor bytes per unit plus the host return address,
+    // DX:AX and the call into the boot stub must fit SS.
+    if (size<7) | (size>65536) | (size>n-16) | (entry<6) | (entry>=size) |
+       (count<=0) | (count>65536) | (6*count+8>65536) | (edges<0) | (edges>size) { z = fail(1) }
+    const frames = body+size
+    const first = frames+4*count
+    const sites = first+20*edges
+    if ok() {
+        if (sites>end) | ((end-sites)&7) | (edges>((end-sites)>>3)) { z = fail(1) }
+        if load8(body+2)!=0xe8 { z = fail(1) }
+    }
+    let p = frames
+    while (p<first) & ok() {
+        const limit = load32(p)
+        if (limit<0) | (limit>131072) | (limit&3) { z = fail(1) }
+        p = p+4
+    }
+    p = body
+    while (p<frames) & ok() {
+        z = b(load8(p))
+        p = p+1
+    }
+    if ok() {
+        z = shared()
+        z = boot(6*(count-1),entry)
+    }
+    p = first
+    while (p<sites) & ok() {
+        z = gate(p,frames,count,size)
+        p = p+20
+    }
+    let next = 6
+    while (p<end) & ok() {
+        const site = load32(p)
+        const index = load32(p+4)
+        if (site<next) | (site>size-3) | (index<0) | (index>=edges) { z = fail(1) }
+        if ok() {
+            if load8(body+site)!=0xe8 { z = fail(1) }
+            z = patch(site,load32(first+20*index))
+        }
+        next = site+3
+        p = p+8
+    }
+    return z
+}
+
+export fn run(n:i32) -> i32 {
+    const src = load32(0)
+    const out = load32(4)
+    const cap = load32(8)
+    const room = memsize()*65536
+    let result = -1
+    if (src>=32) & (src<=room) & (n>=16) & (n<=room-src) &
+       (out>=32) & (out<=room) & (cap>=0) & (cap<=room-out) &
+       ((out+cap<=src) | (src+n<=out)) {
+        store32(16,0)
+        store32(20,0)
+        result = link(src,n)
+        result = pos()
+        if !ok() { result = -load32(16) }
+    }
+    return result
+}

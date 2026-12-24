@@ -33,7 +33,7 @@ support ordered labels and i32 literals. Extend defaults alongside typed
 constant evaluation. Use source signatures to invalidate dependent builds.
 [Associated functions and uniform calls](examples/methods.tw) now work on
 nested receivers and call results. [Native area32 linking](docs/design/ABI.md#native-area32-linking)
-now produces raw 8086 and System V x86-64 images with a host assembler.
+now produces raw 8086 and System V x86-64 images without a host assembler.
 The [compiler review](docs/design/REVIEW.md) led to indexed names,
 explicit host diagnostics and [workspace services](docs/design/STORAGE.md#host-services). Track executable packaging and small-host linking separately.
 Keep checking the DOS process budget at each step.
@@ -62,7 +62,8 @@ while removing them and Python from required builds.
 - [x] Generate the [Linux syscall driver](compiler/backend/driver64.tw) from maintained source without copying installed code or invoking GNU tools.
 - [ ] Provide an equivalent Windows x64 compiler adapter and compare its outputs with Linux.
 - [x] Emit [x86-64 application gates and standalone Linux ELF images](compiler/backend/app64.tw) and compare with GNU gates and Wasm.
-- [ ] Emit 8086 graph gates, overlay calls and loader fixups without GNU binutils.
+- [x] Emit [8086 graph gates](compiler/backend/app86.tw) and relocate near calls in TurboWAT. Compare the full images to GNU output and the results and memory to Wasm.
+- [ ] Emit DOS overlay calls and loader fixups without GNU binutils.
 - [x] Build a [local Linux application](docs/design/HOSTS.md#native-twmake-on-linux-x86-64) with native TWMAKE and shell builtins.
 - [x] Add [incremental Linux builds](docs/design/HOSTS.md#incremental-linux-builds), per-export source dependencies and digest-checked local manifests to TWMAKE.
 - [x] Batch verification in TWMAKE and reuse relocatable native objects across links.

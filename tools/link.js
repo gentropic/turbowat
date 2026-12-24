@@ -48,7 +48,8 @@ function checkedInputs() {
             const {min,max} = specs[name].interface.memory;
             if (min!==2 || max!==2) throw Error(name+': 8086 near linking requires two fixed pages');
         }
-        bridge = require('./area86')(checked);
+        const link = process.argv.includes('--gnu-reference') ? require('../tests/area86-gnu') : require('./area86');
+        bridge = link(checked);
     }
     return specs;
 }

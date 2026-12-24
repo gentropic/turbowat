@@ -123,9 +123,10 @@ writable. The storage notes include the full DOS stress test command.
 The tests emulate the loaders with guarded memory and DOS file services.
 Compare status, result, traps and memory with Node and both native targets.
 
-[Native area32 linking](design/ABI.md#native-area32-linking) uses GNU
-tools for 8086 and the x86-64 reference implementation. The production
-x86-64 path uses TurboWAT. Run
+[Native area32 linking](design/ABI.md#native-area32-linking) emits
+gates in TurboWAT for both targets. Pass `--gnu-reference` after
+`--typed` for the 8086 comparison or after `--x86-64` for System V.
+GNU tools remain necessary for these comparisons and the DOS overlays. Run
 `uv run --locked python -m pytest -q -k "typed_near or native_area"`
 to compare the original Wasm graph with both native images in Unicorn.
 The test harness supplies separate page mappings and checks memory as
