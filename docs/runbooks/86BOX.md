@@ -1,4 +1,59 @@
-# Running archived DOS tests without desktop automation
+# Timing DOS recovery without desktop automation
+
+## Current compiler
+
+Prepare the [DOS 2 inputs](../DEVELOPMENT.md#dos-recovery-rehearsal)
+including MEM2.COM. Set BOX86 to a build with native fast-forward,
+BOX86_ROMS and BOX86_ASSETS to its resource directories, and STARSTEREO
+to the directory containing release/fat12.mjs. From the project root
+on zero-gravitas use a new destination directory for every trial.
+
+~~~powershell
+. ./build/zero-gravitas.ps1
+node tw.js dos build/dos-native
+node tools/boot-86box.mjs build/dos-native build build/xt-timed
+~~~
+
+The runner requests native fast-forward at startup and disables keyboard
+hooks on Windows. It creates a fresh IBM PC with a 4,772,728 Hz 8088,
+48 KiB installed, CGA and two 360 KiB drives. Keep the floppy speed
+settings at their defaults. The runner watches B, stops its own VM on
+completion and keeps both images, configuration and logs for inspection.
+Do not manipulate desktop focus or send keys. Use progress.log to see
+host elapsed seconds and the guest's position in the batch.
+
+START follows the memory probe and precedes copying AWC.BIN to B.
+FIRST includes that copy and compiling STREAM. FRONT finishes the other
+seven frontend units. COMPILED finishes the four backend sources.
+LINKER builds AWL. LINKED includes the link and deleting unit files.
+PACKED finishes AWC. END finishes TWE and AWX. These are cumulative
+BIOS ticks from INT 1Ah. Subtract adjacent samples and divide by
+18.2065 for guest seconds. The total excludes boot and includes the
+batch and timing commands. Compare START to END on both clocks for
+the effective speedup. Real drive condition and rotational timing
+can affect a hardware run.
+
+After the run, check the unchanged A image and the nine outputs again
+with `node tools/check-dos-floppies.mjs build/dos-native build/xt-timed`.
+Use build/xt-timed/guest-kit as the next seed if repeating the run.
+A timed batch uses six additional clusters through the link. UNITS.TIM
+appends a four-byte sample after each compilation. Use those samples
+to count midnight rollovers, assuming each unit takes less than a day.
+Older sparse samples can miss whole days.
+
+### Partial 8088 trial
+
+With build 12045 and the kit at 738294f, START to FIRST took 30,481
+BIOS ticks (1,674 guest seconds) in 458 wall seconds, about 3.65x.
+This covers the binary copy and first unit only. The trial was stopped
+during LEX. A separate file-service trace counted 473 overlay loads
+for STREAM and 46,222 across the twelve compilations (2,973,047 and
+281,416,818 bytes respectively). Scaling by loads or bytes suggests
+44–45 guest hours before adjustments for scratch traffic, linking and
+packaging. Budget roughly two to three guest days for a generation.
+The complete 86Box time remains unmeasured.
+
+## Archived experiments
 
 Run the following commands in the historical worktree (`../DEVELOPMENT.md#historical-builds`).
 Paths in these instructions refer to that checkout. Use native fast-forward
