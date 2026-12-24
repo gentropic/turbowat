@@ -315,7 +315,7 @@ export fn matches(p:i32,q:i32,id:i32) -> i32 {
     return matchName(id,56,p,q)
 }
 
-// Constants occupy the first shape rows. Reuse their field link
+// Constants occupy shape rows. Reuse their field link
 // column for collision chains. resetTypes clears the bucket heads.
 export fn constant(p:i32,q:i32) -> i32 {
     let row = load32(160+(bucket(p,q)&63))

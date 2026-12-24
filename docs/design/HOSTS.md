@@ -26,7 +26,7 @@ The [runbook](../runbooks/SEED.md) documents the trusted inputs.
 One route begins with the 6,132-byte frozen module. The other uses
 [front.c](../../seed/front.c) and its original limits solely to rebuild
 that module from source. Both reproduce the seed, compile a 7,158-byte
-bridge, reproduce all fourteen frontend units and run the maintained
+bridge, reproduce all fifteen frontend units and run the maintained
 backend and linker to emit twc. The old C backend is unused. Only
 the bootstrap needs the system C toolchain and runtime. The script
 uses shell utilities to prepare directories, set permissions and compare
@@ -59,11 +59,12 @@ An independent validator is still needed for targets beyond V8.
 
 ## DOS overlay traffic
 
-The fourteen frontend units total 46,440 Wasm bytes. FOLD evaluates
-constant arithmetic in its own overlay. Compared with 9008dfe, integer
-inference and conversions add 626 Wasm bytes. AWC.BIN grows from
-67,540 to 68,598 bytes. AWC.EXE remains 3,392 bytes. The code
-slot remains 14,992 bytes. NUM handles numeric
+The fifteen frontend units total 48,961 Wasm bytes. FOLD evaluates
+constant arithmetic and selections. INIT reads and emits aggregate
+constants and defaults. Compared with 3f8ee7a this adds 2,521 Wasm bytes.
+AWC.BIN grows from 68,598 to 71,849 bytes and AWC.EXE from 3,392 to
+3,568 bytes. MODULE starts at offset 65,641 even in the standard kit.
+The code slot remains 14,992 bytes. NUM handles numeric
 intrinsics and constant expressions. PREFIX writes the early
 sections once. MODULE can now handle common parameter types directly.
 TYPES handles layout, symbol declarations and operator reduction. WIDE
@@ -263,7 +264,7 @@ before MODULE. AWP and AWB reproduce the cross-built files from that
 plan, then the 8086 loads MODULE above 64 KiB and recompiles STREAM.
 AWL regenerates the same extended plan under DOS 2. The separate
 [floppy rehearsal](../DEVELOPMENT.md#dos-recovery-rehearsal) uses five
-extra source units. Its 82,018-byte compiler starts MODULE at 75,730
+extra source units. Its 85,269-byte compiler starts MODULE at 79,061
 and fits the same 14,992-byte code slot as the regular build.
 
 TWE opens a trusted image from its working directory or from the path
@@ -276,7 +277,9 @@ When the complete source disk fits by placing AWC.EXE on B as well,
 the builder checks both seed files fit together and stages the launcher
 as TWSEED.LDR. This adds four clusters on B during compilation. The
 batch frees both inputs before running AWL. Multi-volume builds keep
-the launcher with the sources.
+the launcher with the sources. Timed builds put the emitter image
+on B as TWEMIT.OVL to avoid a reboot between source disks. Compare
+timings only after accounting for the different drive accesses.
 
 The [volume planner](../../tools/dos-volumes.mjs) counts the generated
 batch, DOS files, tools and complete sources against the 354 data
@@ -376,7 +379,7 @@ prefix. AWX copies the remaining bytes in 1 KiB chunks and pads the
 last paragraph. Only the resident path keeps the whole image in memory.
 
 The [two-generation check](../../tests/dos_rebuild.py) starts with
-AWC, TWE, their BIN files and AWX. Each generation compiles fourteen
+AWC, TWE, their BIN files and AWX. Each generation compiles fifteen
 frontend units and four backends, builds the other adapters, links the
 compiler and recreates TWE and AWX. The file shim counts allocations
 in 1 KiB clusters and charges a cluster for the scratch directory.
@@ -405,7 +408,7 @@ before the two entry jumps are patched. LINK owns
 object generation, symbol resolution, relocation and ELF packaging.
 
 An installed compiler and [shell script](../../tools/rebuild-linux.sh)
-can then rebuild all fourteen frontend units, EMIT, HOST and LINK from source.
+can then rebuild all fifteen frontend units, EMIT, HOST and LINK from source.
 The parent generates the child's startup code and links the newly compiled
 HOST into the child. A driver source change therefore affects startup
 in the grandchild. The test changes a diagnostic to verify this. This is a self-rebuild from a trusted native
@@ -774,8 +777,14 @@ before using its cache commands.
 * In Wasm function order, -1 marks a private function. Otherwise a
   signature holds form (0 direct, 1 area), input bytes, result bytes,
   parameter count, result ID and ordered parameter IDs. Each parameter
-  then carries a name, a 0/1 flag and an optional default word. These
-  participate only in source dependencies. Function names and
+  then carries a name, a word count and that many default words.
+  Zero means absent. A one-word scalar retains its earlier encoding.
+  Wide values use low then high words. Aggregates start with their
+  child count followed by the children in declaration order. A zero
+  child count encodes a zero-filled subtree. This stream participates
+  only in source dependencies. Node uses `{words:[...]}` for wide and
+  nonempty aggregate defaults, retaining numbers and `[]` for the
+  original cases. Function names and
   export indices come from Wasm. EMIT supplies arities and offsets.
 * MODULE walks reachable shapes iteratively using retired local rows.
   LINK substitutes canonical child references before comparing the

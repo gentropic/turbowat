@@ -94,7 +94,7 @@ def check_generations(folder, cases, exe, wd):
     rebuild(second, third)
     # Relocate backward and forward. A different unit order must change
     # the code layout but still reproduce the canonical build.
-    names = ['STREAM','LEX','WIDE','TYPES','FOLD','NUM','PCKD','SHAPE','CALL','EXPR','VALUE','STMT','PREFIX','MODULE','x86_64','driver64','link64']
+    names = ['STREAM','LEX','WIDE','TYPES','FOLD','NUM','PCKD','SHAPE','INIT','CALL','EXPR','VALUE','STMT','PREFIX','MODULE','x86_64','driver64','link64']
     labels = {'x86_64': 'EMIT', 'driver64': 'HOST', 'link64': 'LINK'}
     units = {labels.get(c['name'], c['name']): (folder/f'{i}.wasm').read_bytes()
              for i, c in enumerate(cases) if c['name'] in names}
@@ -269,6 +269,17 @@ def check_incremental(kit,tool,wd,env):
     compare([f'aux {i}' for i in range(10)]+['first unit','main'],42)
     if not windows:
         assert (cache/'u10.two').read_bytes()==subprocess.check_output([tool,lib],env=env)
+    compare([],42,[])
+    # Same Wasm, different nested default. Recompile the dependent
+    # caller, whose explicit import still supplies the old argument.
+    header = 'struct P { a:[2]i32 } '
+    sig = 'fn val(p:P=P{a:[2,40]})->i32 '
+    lib.write_text(header+'export '+sig+'{return p.a[0]+p.a[1]}')
+    main.write_text(header+'import "DATA" "val" '+sig+'export fn run(n:i32)->i32{return val()}')
+    plan[:] = [f'DATA={lib}',f'MAIN={main}']
+    compare(['DATA','MAIN'],42)
+    lib.write_text(lib.read_text().replace('[2,40]', '[3,40]'))
+    compare(['DATA','MAIN'],42,[])
     compare([],42,[])
     # New typed leaves must change the export key even when the
     # physical area32 ABI and generated instructions stay identical.

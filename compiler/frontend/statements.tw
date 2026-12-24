@@ -30,7 +30,7 @@ import "LEX" "localType" fn localType(i:i32) -> i32
 import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
 import "TYPES" "localSlots" fn localSlots(t:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
-import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "INIT" "initialType" fn initialType(p:i32,q:i32,end:i32) -> i32
 import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 import "LEX" "rawOffset" fn rawOffset() -> i32
@@ -186,7 +186,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
                         kind = pathType()
                     }
                 } else {
-                    t = resolveType(p,stop)
+                    t = initialType(p,stop,end)
                     if isAggregate(t) { kind = t }
                 }
             }

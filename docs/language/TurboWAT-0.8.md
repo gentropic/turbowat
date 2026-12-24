@@ -294,10 +294,12 @@ fn weighted(x: i32, scale: i32 = 1, offset: i32 = 0) -> i32 {
 | `weighted(2, offset = 3, scale = 4)` | Labels out of declaration order. |
 
 Required parameters precede defaulted parameters. An integer default accepts
-a constant expression. A fixed array accepts `[]` to supply a fresh
-zero-filled value, including for arrays of records. See the
-[constants example](../../examples/constants.tw). Nonempty array and
-record defaults remain open. An empty call is valid when every parameter
+a [constant expression](../../examples/constants.tw). Record and array
+defaults accept nested literals and earlier module constants. Supply all
+fields in declaration order and exactly the declared number of elements,
+or use `[]` to zero the entire array. The compiler checks defaults even
+on unused functions. Each omitted argument gets a fresh value.
+An empty call is valid when every parameter
 has a default. Labels work on scalars, records and arrays.
 Use declaration order and reject unknown, repeated or backward labels.
 Emit supplied arguments once in source order. When a label skips optional
@@ -349,9 +351,24 @@ fn decode(c:i32 = Zero + 7, table:[Digits]i32 = []) -> i32 {
 }
 ~~~
 
-Place module constants after memory and frame directives and before
-types and functions. A module constant can use earlier constants.
-It shares the declaration namespace with types, functions and bindings.
+Interleave module constants and types after memory and frame directives
+and before functions. Only earlier declarations are visible.
+
+~~~tw
+struct Point { x:i32, y:i32 }
+const Origin = Point{x:0,y:0}
+const Points:[2]Point = [Origin,Point{x:3,y:4}]
+fn height(p:Point=Points[1])->i32 { return p.y }
+~~~
+
+A record constructor identifies its type. Give a module array literal an
+explicit type. Aliases and selections can infer their type. Select fields,
+`.len` and elements using decimal indices or earlier 32-bit integer constants.
+For a runtime index, first copy the array into a local with `let a=Points`.
+Function calls are runtime operations. See the
+[aggregate example](../../examples/initializers.tw).
+
+A module constant shares the declaration namespace with types, functions and bindings.
 Local `const` still accepts a runtime initializer.
 
 Use decimal and hexadecimal i32 literals, ASCII bytes such as `'0'`,

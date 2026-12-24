@@ -81,9 +81,36 @@ function metadata(bytes,get,input,base) {
         return {name:name(i,20),physical:get(i,28),first,end,result,
             form:area?'area32':'direct32',hiddenFrame:!!frames && !area && i>=imports && !mode};
     }
+    // Keep the compact [] form. Nonempty aggregates carry a flat
+    // preorder stream of child counts and scalar words, as in TWMAKE.
+    function defaultValue(root) {
+        const type = get(root,64), value = get(root,68);
+        if (type<=0) return type< -7 ? {words:[value,get(root,112)]} : value;
+        if (!value) return [];
+        const words = [], pending = [[root,root+1]];
+        while (pending.length) {
+            let [row,end] = pending.pop();
+            while (row<end) {
+                const t = get(row,64), v = get(row,68);
+                if (t>0 && v) {
+                    const index = 0x7fffffff-t;
+                    const count = index<arrays ? get(2*index+1,96) : get(t,64);
+                    words.push(count);
+                    if (row+1<end) pending.push([row+1,end]);
+                    row = v;
+                    end = row+count;
+                } else {
+                    words.push(v);
+                    if (t< -7) words.push(get(row,72));
+                    row++;
+                }
+            }
+        }
+        return {words};
+    }
     function parameter(i) {
         const row = get(i,124), source = {name:name(row,56)};
-        if (get(row,72)) source.default = get(row,64)>0 ? [] : get(row,68);
+        if (get(row,72)) source.default = defaultValue(row);
         return {source,type:get(row,64)};
     }
     function shape(id) {

@@ -8,6 +8,7 @@ NUM=compiler/frontend/numbers.tw
 PREFIX=compiler/frontend/prefix.tw
 PCKD=compiler/frontend/packed.tw
 SHAPE=compiler/frontend/shapes.tw
+INIT=compiler/frontend/initializers.tw
 CALL=compiler/frontend/calls.tw
 EXPR=compiler/frontend/expressions.tw
 VALUE=compiler/frontend/values.tw

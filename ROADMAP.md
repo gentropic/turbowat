@@ -29,10 +29,9 @@ sites and nested frame pressure before changing defaults. Preserve
 explicit overrides and published signatures.
 [Multiple results](docs/design/TYPES.md#multiple-results) now work in private
 calls and across Node, 8086 and x86-64 area32 links. [Named arguments and defaults](examples/named.tw)
-support ordered labels, folded integer expressions and empty array defaults.
-[Module constants](examples/constants.tw) work in dimensions, static indices
-and function bodies. Extend evaluation to future scalar types and general
-aggregate defaults. Track source signatures when invalidating dependent builds.
+support ordered labels, folded integer expressions and nested record and
+array defaults. [Module constants](examples/constants.tw) work in dimensions,
+static indices and function bodies. Extend evaluation to future scalar types. Native TWMAKE tracks default values when invalidating dependent builds.
 [i32 arithmetic](docs/language/TurboWAT-0.8.md#i32-operations) includes
 signed and unsigned division, remainder, comparisons, masked shifts and
 explicit bit truncation and extension. [Typed integers](examples/integers.tw)
@@ -67,11 +66,10 @@ working storage and diagnostics alongside the language tests. Keep
 resource limits out of source semantics. Establish speed and safety
 claims through reproducible tests.
 
-1. **Consistent initialization.** Next extend defaults beyond scalars and
-   empty arrays. Share aggregate initialization rules across constants,
-   declarations, arguments and returns. Test nested records, arrays,
-   omitted arguments, copying and invalid fields on direct and area calls.
-   Include source positions and expected and actual types in diagnostics.
+1. **Consistent initialization.** [Nested constants and defaults](examples/initializers.tw)
+   work with direct and area calls, local copies, methods and returns.
+   Next improve diagnostics with positions and expected and actual types.
+   Explore array literal inference and richer index expressions.
 2. **Everyday programs.** Start with byte strings, typed slices and
    iteration in libwat and TWBox. Follow with text, namespaces and
    visibility, enums, tagged unions, matching, optional and error

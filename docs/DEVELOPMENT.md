@@ -30,19 +30,20 @@ Linux x86-64 bootstrap with C99, see [recovering the kit](#recovering-the-kit).
    [bridge.tw](../bootstrap/bridge.tw). Keep both bootstrap sources stable.
    The seed source is [module.tw](../bootstrap/module.tw). The original
    C sources in seed/ remain available for independent investigation.
-2. The bridge compiles fourteen files individually. STREAM handles buffered
+2. The bridge compiles fifteen files individually. STREAM handles buffered
    input and patchable output. LEX contains token, symbol, type and address
    operations. WIDE emits wide arithmetic. TYPES handles layout, symbol
    declarations, operator reduction and conversions. FOLD evaluates constant arithmetic. NUM handles numeric
    intrinsics, byte literals and constant expressions. PCKD interns
    dimensions, reads declarations and emits narrow accesses. SHAPE
-   resolves paths. CALL resolves receiver chains, plans calls and emits them.
+   resolves paths. INIT checks and emits aggregate constants and defaults.
+   CALL resolves receiver chains, plans calls and emits them.
    EXPR parses expressions. VALUE handles aggregates and byte views.
    STMT handles bindings, assignment and control. PREFIX writes the Wasm header
    and early sections. MODULE reads declarations and drives emission.
 3. [host.js](../compiler/host.js) binds refill and write hooks and imports a
    shared memory in the in-memory Wasm instances. The stored modules stay
-   unchanged. The current compiler rebuilds all fourteen and checks byte equality.
+   unchanged. The current compiler rebuilds all fifteen and checks byte equality.
    Keep the compiler sources within the bridge language until a deliberate
    bootstrap upgrade. Some imported symbol names still carry numeric suffixes
    for binary compatibility.
@@ -127,7 +128,7 @@ keeps benchmarks and the emulator harness on the same production path.
 
 `node tw.js dos` also builds five standalone 8086 commands. To relink
 from trusted compiler units, work in a fresh writable directory with
-`UNITS.LST` and its fourteen `.WAS` files. Keep the original tools and
+`UNITS.LST` and its fifteen `.WAS` files. Keep the original tools and
 outputs separate. Run each line only if the previous command succeeded.
 Use ordinary seekable files for redirection. Discard partial outputs on
 error. The compiler link needs room for both the plan and scratch.
@@ -194,17 +195,21 @@ node tw.js dos build/dos-native
 node tools/dos-floppies.mjs build/dos-native build build/dos-media
 ```
 
-Keep each generated set together. In the standard kit A contains DOS,
-the emitter, its overlay, AWX, unmodified sources and RECOVER.BAT.
-It uses 351 of 354 data clusters with the local DOS 2 files. B starts
-with the matching compiler overlay TWSEED.OVL (67 clusters) and its
-launcher TWSEED.LDR (four clusters). The builder puts the launcher
-on B only when that saves an A disk. Boot a write-protected
-copy of A with a fresh writable copy of its B image. Run `A:RECOVER`
-from the root. The batch restores AWC.BIN and, when present, AWC.EXE on B.
-It removes both seed files from B before linking. Use a fresh
-set for each generation. The batch passes `A:\TWE.BIN` explicitly
+Keep each generated set together. With the local DOS 2 files the
+standard kit uses two bootable source volumes (212 and 197 of 354
+data clusters, or 213 and 198 with the memory probe). B starts with
+the matching compiler overlay (71 clusters). Its filename tracks
+volume order. The launcher stays on A unless moving it to B as
+TWSEED.LDR saves a disk. Boot a write-protected copy of A.img with
+a fresh writable copy of B.img. Run `A:RECOVER` from the root.
+The batch restores AWC.BIN and, when present, AWC.EXE on B and
+removes these seed files from B before linking. Use a fresh set
+for each generation. The batch passes `A:\TWE.BIN` explicitly
 so TWE can run from A while writing its replacement on B.
+
+The `--timed` layout keeps one uninterrupted boot (351 clusters on A).
+TWE.EXE on A reads `B:\TWEMIT.OVL` instead. The batch removes that
+input after wrapping the last tool.
 
 When the kit outgrows A.img, the builder writes A2.img, A3.img and so
 on. Each is bootable and carries its own batch file. Keep B mounted
@@ -232,7 +237,7 @@ node tools/boot-dos.mjs build/dos-native build build/dos-proof
 
 To exercise both volume changes and 32-bit file positions, generate a
 [stress kit](../tests/extended-dos.js). Five small source units move
-MODULE to offset 75,730. With the memory probe, A uses 208 clusters
+MODULE to offset 79,061. With the memory probe, A uses 219 clusters
 and A2 uses 198. Run from the repository root with fresh output paths.
 
 ```sh

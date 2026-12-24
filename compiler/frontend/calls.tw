@@ -1,3 +1,5 @@
+import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
+import "INIT" "emitInit" fn emitInit(row:i32,dst:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "rawOffset" fn rawOffset() -> i32
 import "SHAPE" "endArea" fn endArea(f:i32,row:i32) -> i32
@@ -139,6 +141,7 @@ fn afterCall(p:i32,end:i32) -> i32 {
 // Follow the static path and collect suffixes above the type lookup
 // chains in column 112. No addresses or instructions are emitted here.
 export fn head(p:i32,end:i32) -> i32 {
+    const start = p
     let q = word(p,end)
     const local = lookup(p,q)
     let t = localType(local)
@@ -168,7 +171,13 @@ export fn head(p:i32,end:i32) -> i32 {
         p = skip(p,end)
         if peek(p,end)==40 { p = afterCall(p,end) }
         else { more = 0 }
-    } else { if local<0 { more = 0 } }
+    } else { if local<0 {
+        more = 0
+        if (peek(p,end)==46) | (peek(p,end)==91) {
+            field = constant(start,q)
+            if field { t = fieldType(field) more = 1 }
+        }
+    } }
     while more & ok() {
         if (peek(p,end)==91) & isArray(t) {
             q = skip(p+1,end)
@@ -226,21 +235,6 @@ export fn receivers(top:i32,dst:i32,wanted:i32) -> i32 {
     return top
 }
 
-// Empty array literals and omitted array arguments have the same value.
-// Area calls clear their own argument storage on every invocation.
-export fn zeroArgument(dst:i32,t:i32) -> i32 {
-    let width = layoutBytes(t)>>2
-    let z = 0
-    if dst>=0 { dst = capture(dst,t,-1) }
-    else {
-        while (width>0) & ok() {
-            z = small68(0)
-            width = width-1
-        }
-    }
-    return dst
-}
-
 // Advance through one source signature. Complement the remaining count
 // after a label so nested calls keep independent positional/named state.
 // Return the next token, its expected type (952) and packing cursor (4).
@@ -274,7 +268,7 @@ export fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
         } else {
             if !get(param,72) { z = fail(17) }
             else {
-                if fieldType(param)>0 { dst = zeroArgument(dst,fieldType(param)) }
+                if fieldType(param)>0 { dst = emitInit(param,dst) }
                 else {
                     z = small68(get(param,68))
                     if fieldType(param)< -7 {

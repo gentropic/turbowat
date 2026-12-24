@@ -38,8 +38,8 @@ The first route omits that C compiler and uses the 6,132-byte Wasm file.
 Both routes compile seed/recover.c, a small interpreter for the trusted
 compiler subset. It checks that the seed recompiles its own source
 byte for byte, compiles bootstrap/bridge.tw and runs the bridge to
-compile the fourteen frontend units in tools/twc.units. The new frontend
-must reproduce all fourteen modules. It then builds the emitter, driver
+compile the fifteen frontend units in tools/twc.units. The new frontend
+must reproduce all fifteen modules. It then builds the emitter, driver
 and linker. The interpreter runs the TurboWAT linker to produce twc.
 
 The script runs twc to build twmake from tools/twmake.units. These two

@@ -902,6 +902,15 @@ test('empty array defaults are fresh values on both calling conventions',()=>{
     assert.equal(link({lib,caller}).caller.run(0),42);
 });
 
+test('source interfaces retain nested defaults independently of compiler row IDs',()=>{
+    const src='frames area32 struct P { a:[2]i32, b:i64 } '+
+        'export area32 fn val(p:P=P{a:[2,40],b:1<<32})->i32 {return p.a[0]}';
+    const params=s=>unit('lib',s).interface.exports[0].sourceParams;
+    assert.deepEqual(params(src),[{name:'p',default:{words:[2,2,2,40,0,1]}}]);
+    assert.deepEqual(params(src),params(src.replace('struct','const X=5 struct')));
+    assert.notDeepEqual(params(src),params(src.replace('40','41')));
+});
+
 test('a late label can skip hundreds of defaults',()=>{
     const params = Array.from({length:300},(_,i)=>'v'+i+':i32='+i);
     const app = instantiate('frames auto fn sum('+params+')->i32 { return v128+v299 } '+

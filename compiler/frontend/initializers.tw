@@ -1,0 +1,241 @@
+import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
+import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "word" fn word(p:i32,end:i32) -> i32
+import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
+import "LEX" "letter" fn letter(c:i32) -> i32
+import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
+import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
+import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
+import "FOLD" "project" fn project(row:i32,p:i32,end:i32) -> i32
+import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
+import "LEX" "isArray" fn isArray(t:i32) -> i32
+import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
+import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
+import "LEX" "small68" fn small68(n:i32) -> i32
+import "LEX" "fail" fn fail(code:i32) -> i32
+import "STREAM" "get" fn get(i:i32,c:i32) -> i32
+import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
+import "STREAM" "ok" fn ok() -> i32
+import "PCKD" "typeName" fn typeName(p:i32,end:i32) -> i32
+import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "NUM" "evaluateAs" fn evaluateAs(p:i32,end:i32,wide:i32) -> i32
+import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
+import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
+
+// Each aggregate row points to consecutive child descriptors. Aliases
+// share that vector. Zero denotes an empty array initializer, even for
+// arrays too large to expand into compiler records.
+fn count(t:i32) -> i32 {
+    let n = 0
+    if isArray(t) { n = arrayCount(t) }
+    else { n = get(t,64) }
+    return n
+}
+
+export fn initialType(p:i32,q:i32,end:i32) -> i32 {
+    let t = resolveType(p,q)
+    let row = 0
+    if t<0 {
+        row = constant(p,q)
+        if row { t = get(project(row,q,end),64) }
+    }
+    return t
+}
+
+// The root belongs to a parameter or a named constant. Column 92
+// holds parent rows and child indices while NUM folds scalar leaves.
+export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
+    let depth = 0
+    let parent = 0
+    let child = 0
+    let first = 0
+    let q = 0
+    let ref = 0
+    let n = 0
+    let z = 0
+    let done = 0
+    let next = 0
+    while !done & ok() {
+        next = 0
+        p = skip(p,end)
+        if t>0 {
+            q = word(p,end)
+            ref = constant(p,q)
+            if ref {
+                ref = project(ref,q,end)
+                p = load32(4)
+                if get(ref,64)!=t { z = fail(24) }
+                z = save(row,68,get(ref,68))
+            } else {
+                next = 1
+                if isArray(t) {
+                    p = skip(need(p,end,91),end)
+                    if peek(p,end)==93 {
+                        z = save(row,68,0)
+                        p = p+1
+                        next = 0
+                    }
+                } else {
+                    if resolveType(p,q)!=t { z = fail(24) }
+                    p = need(q,end,123)
+                }
+                if next & ok() {
+                    first = load32(932)
+                    n = count(t)
+                    if n>2147483647-first { z = fail(11) }
+                    else {
+                        store32(932,first+n)
+                        z = save(row,68,first)
+                        z = save(depth,92,row)
+                        z = save(depth+1,92,0)
+                        depth = depth+2
+                    }
+                }
+            }
+        } else {
+            if t< -7 { p = evaluateAs(p,end,t) }
+            else {
+                p = evaluateAs(p,end,0)
+                if t==-1 { t = load32(952) }
+                else { if load32(952)< -7 { z = fail(24) } }
+            }
+            if t< -7 { z = save(row,72,load32(948)) }
+            else { z = checkDefault(t,load32(4)) }
+            z = save(row,68,load32(4))
+        }
+        z = save(row,64,t)
+        while (depth>0) & !next & ok() {
+            parent = get(depth-2,92)
+            t = get(parent,64)
+            if get(depth-1,92)==count(t) {
+                p = need(p,end,125-32*isArray(t))
+                depth = depth-2
+            } else { p = need(p,end,44) next = 1 }
+        }
+        done = depth==0
+        if next & ok() {
+            parent = get(depth-2,92)
+            t = get(parent,64)
+            child = get(depth-1,92)
+            row = get(parent,68)+child
+            z = save(depth-1,92,child+1)
+            if isArray(t) { t = arrayElement(t) }
+            else {
+                p = skip(p,end)
+                q = word(p,end)
+                if !matches(p,q,t+child+1) { z = fail(24) }
+                p = need(q,end,58)
+                t = get(t+child+1,64)
+            }
+        }
+    }
+    return skip(p,end)
+}
+
+export fn declareConstant(p:i32,end:i32) -> i32 {
+    const row = load32(932)
+    const start = skip(p,end)
+    const q = word(start,end)
+    const chain = 160+(bucket(start,q)&63)
+    let z = 0
+    let t = -1
+    if !letter(peek(start,end)) | keyword(start,q) { z = fail(9) }
+    if constant(start,q) | (resolveType(start,q)>=0) { z = fail(10) }
+    p = skip(q,end)
+    if peek(p,end)==58 {
+        p = typeName(skip(p+1,end),end)
+        t = load32(952)
+        if t==-1 { z = fail(24) }
+    }
+    p = skip(need(p,end,61),end)
+    if (t==-1) & letter(peek(p,end)) {
+        z = initialType(p,word(p,end),end)
+        if z>0 { t = z }
+    }
+    store32(932,row+1)
+    if ok() { p = initialize(p,end,row,t) }
+    z = save(row,56,start)
+    z = save(row,60,q-start)
+    z = save(row,112,load32(chain))
+    store32(chain,row)
+    return p
+}
+
+// Empty array literals and omitted array arguments have the same value.
+// Area calls clear their own argument storage on every invocation.
+export fn zeroArgument(dst:i32,t:i32) -> i32 {
+    let width = layoutBytes(t)>>2
+    let z = 0
+    if dst>=0 { dst = capture(dst,t,-1) }
+    else {
+        while (width>0) & ok() {
+            z = small68(0)
+            width = width-1
+        }
+    }
+    return dst
+}
+
+// Traverse one level at a time above the permanent shape rows.
+// Direct calls consume stack words. Frames receive packed leaves.
+export fn emitInit(row:i32,dst:i32) -> i32 {
+    const base = load32(932)
+    let top = base
+    let t = 0
+    let first = 0
+    let z = 0
+    let stop = row+1
+    while (row<stop) & ok() {
+        t = get(row,64)
+        first = get(row,68)
+        row = row+1
+        if t>0 {
+            if first {
+                if row<stop {
+                    z = save(top,56,row)
+                    z = save(top,60,stop)
+                    top = top+1
+                }
+                row = first
+                stop = first+count(t)
+            } else { dst = zeroArgument(dst,t) }
+        } else {
+            z = small68(first)
+            if t< -7 { z = small68(get(row-1,72)) }
+            if dst>=0 { dst = capture(dst,t,0) }
+        }
+        if (row==stop) & (top>base) {
+            top = top-1
+            row = get(top,56)
+            stop = get(top,60)
+        }
+    }
+    return dst
+}
+
+export fn emitNamed(row:i32,p:i32,end:i32,t:i32,dst:i32) -> i32 {
+    let z = 0
+    row = project(row,p,end)
+    p = load32(4)
+    if get(row,64)!=t { z = fail(24) }
+    if ok() { dst = emitInit(row,dst) }
+    store32(4,dst)
+    return p
+}
+
+export fn scalarConstant(p:i32,q:i32,end:i32) -> i32 {
+    let row = constant(p,q)
+    let z = 0
+    let t = 0
+    if !row { z = fail(3) }
+    else {
+        row = project(row,q,end)
+        q = load32(4)
+        t = get(row,64)
+        if t>0 { z = fail(24) }
+        else { z = emitInit(row,-1) }
+    }
+    store32(4,t)
+    return q
+}

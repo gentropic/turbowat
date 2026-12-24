@@ -35,7 +35,7 @@ import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "memoryType" fn memoryType(t:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "TYPES" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
-import "LEX" "digit" fn digit(c:i32) -> i32
+import "FOLD" "number68" fn number68(p:i32,end:i32) -> i32
 import "LEX" "position69" fn position69() -> i32
 
 export fn reserveFrame(t:i32) -> i32 {
@@ -66,27 +66,6 @@ export fn allocateArray(i:i32,t:i32) -> i32 {
     z = save(i+2,0,0)
     z = save(i,12,reserveFrame(t))
     return 0
-}
-
-// Numeric tokens share the old output header word after validation.
-fn index69(n:i32) -> i32 {
-    store32(4,n)
-    return 0
-}
-
-fn number68(p:i32,end:i32) -> i32 {
-    let n = 0
-    let z = 0
-    if !digit(peek(p,end)) { z = fail(25) }
-    while digit(peek(p,end)) & ok() {
-        if (n>214748364) | ((n==214748364) & (peek(p,end)>55)) { z = fail(25) }
-        else {
-            n = n*10+peek(p,end)-48
-        }
-        p = p+1
-    }
-    z = index69(n)
-    return p
 }
 
 // Nonnegative destinations are static frame offsets. A negative one
@@ -393,7 +372,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                     k = lookup(p,q)
                     if k<0 {
                         k = constant(p,q)
-                        if !k { z = fail(24) }
+                        if !k | (get(k,64)>0) | (get(k,64)< -7) { z = fail(24) }
                         k = get(k,68)
                         if (k<0) | (k>=n) { z = fail(25) }
                         off = off+k*storage(arrayElement(t))

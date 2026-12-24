@@ -67,7 +67,7 @@ one name. Inference reserves the second slot after the expression has
 been parsed. Numeric literals accumulate two words using 16-bit pieces
 so the frozen bootstrap compiler can reproduce the parser.
 
-For module constants and parameter defaults,
+For integer module constants and integer parameter defaults,
 [NUM](../../compiler/frontend/numbers.tw) reuses its iterative operator
 stack. Column 80 holds low and high words at rows 2i and 2i+1.
 Column 108 holds the left type, or the outer width while evaluating
@@ -95,6 +95,24 @@ Division emits a 64-step restoring loop. Signed operands use unsigned
 magnitudes, then restore the quotient sign and the dividend's sign for
 the remainder. Nested loops preserve surrounding operands. Packed fields
 store low then high words at offsets 0 and 4 relative to the field.
+
+## Aggregate constants and defaults
+
+[INIT](../../compiler/frontend/initializers.tw) checks initializers at
+declaration time. Column 92 holds alternating parent rows and child
+cursors while parsing. Each descriptor stores its type in 64. For an
+aggregate, 68 points to consecutive child rows. Aliases share those
+immutable rows. Zero denotes an entire zero-filled subtree, so `[]`
+requires no descriptor per element. FOLD follows static selections.
+Parameter rows can be separated by child rows. The signature map in
+124 locates the preceding parameter for the default ordering check.
+
+Emission walks the descriptors iteratively. Pending sibling ranges use
+columns 56 and 60 above the permanent rows (cursor at 932). Direct calls
+receive stack words. Framed calls capture packed leaves into the caller's
+argument area. Every use materializes an independent value. The compact
+zero representation saves compiler space even when the generated program
+still needs storage for every element.
 
 ## Record parameters
 

@@ -18,9 +18,12 @@ const files = ['IO.SYS','MSDOS.SYS','COMMAND.COM'].map(name=>({
 }));
 const loader = read(kit,'AWC.EXE');
 let loaderOnB = false;
+// A timed run cannot reboot between source volumes. Keep the emitter
+// image on B for that layout, under a distinct name until the last use.
+const timed = option==='--timed';
 const link = [], sources = new Map();
 for (const name of ['TWE.EXE','TWE.BIN','AWX.EXE','units.lst'])
-    link.push({name,data:read(kit,name)});
+    if (!timed || name!=='TWE.BIN') link.push({name,data:read(kit,name)});
 const units = read(kit,'units.lst').toString('ascii').trim().split(/\r?\n/);
 const backends = {NEAR:'near',LOAD:'loader86',EMIT:'stream',DISK:'disk86'};
 const backendIds = Object.keys(backends);
@@ -50,6 +53,7 @@ function ticket(index) {
 function batch(ids,index,last) {
     const input = !index && last ? 'TWSEED.OVL' : ticket(index);
     const lines = ['ECHO OFF','IF NOT EXIST B:'+input+' GOTO BUSY'];
+    if (timed) lines.push('IF NOT EXIST B:TWEMIT.OVL GOTO BUSY');
     if (loaderOnB) lines.push('IF NOT EXIST B:TWSEED.LDR GOTO BUSY');
     if (separate && last) lines.push('IF EXIST A:C.PLN GOTO BUSY');
     if (!index) {
@@ -67,7 +71,7 @@ function batch(ids,index,last) {
     stamp('START');
     lines.push('B:');
     function step(tool,input,output) {
-        if (tool==='A:TWE') tool+=' A:\\TWE.BIN';
+        if (tool==='A:TWE') tool+=timed?' B:\\TWEMIT.OVL':' A:\\TWE.BIN';
         lines.push(tool+' <'+input+' >'+output,'IF ERRORLEVEL 1 GOTO F',
                    'IF NOT EXIST '+output+' GOTO F');
     }
@@ -107,6 +111,7 @@ function batch(ids,index,last) {
         lines.push('DEL EMIT.WAS');
         step('AWE','TWE.BIN','TWE.EXE');
         wrap('DISK','X');
+        if (timed) lines.push('DEL TWEMIT.OVL');
         stamp('END');
         if (option) lines.push('ECHO OK>B:DONE.TXT');
         lines.push('ECHO Build finished. Compare all nine files.');
@@ -143,6 +148,7 @@ const volumes = planVolumes(units,backendIds,layout,fits,separate);
 if (option==='--timed' && volumes.length>1)
     throw Error('Timed recovery needs a single uninterrupted boot');
 const work = [{name:volumes.length===1?'TWSEED.OVL':ticket(0),data:seed}];
+if (timed) work.push({name:'TWEMIT.OVL',data:read(kit,'TWE.BIN')});
 if (loaderOnB) work.push({name:'TWSEED.LDR',data:loader});
 const b = makeFloppy('360',work,{label:'TWWORK'});
 fs.mkdirSync(dest);

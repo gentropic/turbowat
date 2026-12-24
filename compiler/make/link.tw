@@ -249,9 +249,9 @@ fn parameters(n:i32) -> i32 {
     let z = 0
     while (n>0) & ok() {
         z = name()
-        const flag = word()
-        if flag==1 { z = word() }
-        else { if flag { z = fail(3) } }
+        const words = word()
+        if (words<0) | (words>536870911) { z = fail(3) }
+        else { z = take(words*4) }
         n = n-1
     }
     return z

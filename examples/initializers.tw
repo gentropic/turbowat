@@ -1,0 +1,20 @@
+frames auto
+const Size = 2
+struct Point { x:i32, y:i32 }
+const Origin = Point{x:1,y:2}
+struct Path { points:[Size]Point, weight:u8, scale:i64 }
+const Base:Path = Path{points:[Origin,Point{x:3,y:4}],weight:5,scale:1<<32}
+const Last = Base.points[1]
+const Total = Base.points.len + Last.y
+fn read(path:Path=Base, bias:i32=Total)->i32 {
+    let copy=path
+    copy.points[0].x=99
+    return path.points[0].x+path.points[1].y+path.weight+wrap32(path.scale>>32)+bias
+}
+fn make()->Path { return Base }
+export fn run(n:i32)->i32 {
+    let a=Base
+    a.points[1]=Origin
+    let b:Path=make()
+    return read(bias=n)+read()+a.points[1].y+b.points[1].y+Base.points[0].x
+}

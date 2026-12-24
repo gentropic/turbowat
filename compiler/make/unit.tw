@@ -118,6 +118,53 @@ fn intern(t:i32) -> i32 {
     }
     return z
 }
+// Length in words preserves the old absent and one-word cases.
+// Stream child counts and leaves in declaration order, never row IDs.
+fn defaultWords(root:i32) -> i32 {
+    const start = load32(800)
+    let z = word(0)
+    let depth = 0
+    let row = root
+    let end = row+1
+    while (row<end) & (load32(804)>0) {
+        const t = get(row,64)
+        const value = get(row,68)
+        row = row+1
+        if t>0 {
+            let n = 0
+            if value {
+                if array(t) { n = count(t) } else { n = get(t,64) }
+                if row<end {
+                    z = save(depth,8,row)
+                    z = save(depth,12,end)
+                    depth = depth+1
+                }
+                row = value
+                end = row+n
+            }
+            z = word(n)
+        } else {
+            z = word(value)
+            if t< -7 {
+                if row-1==root { z = word(get(root,112)) }
+                else { z = word(get(row-1,72)) }
+            }
+        }
+        if (row==end) & (depth>0) {
+            depth = depth-1
+            row = get(depth,8)
+            end = get(depth,12)
+        }
+    }
+    let words = (load32(800)-start-4)>>2
+    let i = 0
+    while i<4 {
+        z = write(start+i,words&255)
+        words = words>>8
+        i = i+1
+    }
+    return z
+}
 fn param(i:i32) -> i32 { return get(get(i,124),64) }
 fn visible(i:i32) -> i32 { return (i<load32(1280)) | (get(i,32)!=0) }
 
@@ -189,8 +236,8 @@ export fn run(n:i32) -> i32 {
                 while p<end {
                     const row = get(p,124)
                     z = name(row)
-                    z = word(get(row,72))
-                    if get(row,72) { z = word(get(row,68)) }
+                    if get(row,72) { z = defaultWords(row) }
+                    else { z = word(0) }
                     p = p+1
                 }
             } else { z = word(-1) }

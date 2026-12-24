@@ -1,3 +1,16 @@
+import "LEX" "digit" fn digit(c: i32) -> i32
+import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
+import "STREAM" "ok" fn ok() -> i32
+import "LEX" "isArray" fn isArray(t:i32) -> i32
+import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
+import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
+import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
+import "LEX" "letter" fn letter(c:i32) -> i32
+import "LEX" "word" fn word(p:i32,end:i32) -> i32
+import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
+import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
+import "LEX" "tree" fn tree(p:i32,q:i32,t:i32,change:i32) -> i32
+import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "LEX" "unsignedOp" fn unsignedOp(op:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
@@ -227,4 +240,87 @@ export fn convert(op:i32,t:i32,x:i32,y:i32) -> i32 {
     store32(948,y)
     if (op==132) | (op==141) { op = 131 }
     return 131-op
+}
+
+// Numeric tokens share the old output header word after validation.
+fn index69(n:i32) -> i32 {
+    store32(4,n)
+    return 0
+}
+
+export fn number68(p:i32,end:i32) -> i32 {
+    let n = 0
+    let z = 0
+    if !digit(peek(p,end)) { z = fail(25) }
+    while digit(peek(p,end)) & ok() {
+        if (n>214748364) | ((n==214748364) & (peek(p,end)>55)) { z = fail(25) }
+        else {
+            n = n*10+peek(p,end)-48
+        }
+        p = p+1
+    }
+    z = index69(n)
+    return p
+}
+
+// Project an immutable value without constructing a runtime copy.
+// A null child vector denotes a zero subtree. Only its selected leaf
+// needs a temporary descriptor, in the first unused shape row.
+export fn project(row:i32,p:i32,end:i32) -> i32 {
+    let t = get(row,64)
+    let child = 0
+    let q = 0
+    let n = 0
+    let z = 0
+    let value = 0
+    while ((peek(p,end)==46) | (peek(p,end)==91)) & ok() {
+        if isArray(t) {
+            n = arrayCount(t)
+            if peek(p,end)==91 {
+                p = skip(p+1,end)
+                if letter(peek(p,end)) {
+                    q = word(p,end)
+                    child = constant(p,q)
+                    if !child | (get(child,64)>0) | (get(child,64)< -7) { z = fail(24) }
+                    child = get(child,68)
+                    p = q
+                } else { p = number68(p,end) child = load32(4) }
+                if (child<0) | (child>=n) { z = fail(25) }
+                p = need(p,end,93)
+                t = arrayElement(t)
+            } else {
+                q = word(p+1,end)
+                if (q-p!=4) | (peek(p+1,end)!=108) | (peek(p+2,end)!=101) | (peek(p+3,end)!=110) { z = fail(24) }
+                value = n
+                row = 0
+                t = 0
+                p = q
+            }
+        } else {
+            if (t<3) | (peek(p,end)!=46) { z = fail(24) }
+            else {
+                q = word(p+1,end)
+                child = tree(p+1,q,t,0)
+                if child<0 { z = fail(24) }
+                else {
+                    n = get(child,64)
+                    child = child-t-1
+                    t = n
+                }
+                p = q
+            }
+        }
+        if row {
+            row = get(row,68)
+            if row { row = row+child }
+        }
+    }
+    if !row {
+        row = load32(932)
+        z = save(row,64,t)
+        z = save(row,68,value)
+        z = save(row,72,0)
+    }
+    store32(4,p)
+    return row
 }
