@@ -337,6 +337,37 @@ fn frame(args:i32,slots:i32) -> i32 {
     return z
 }
 
+fn trap() -> i32 {
+    let z = 0
+    z = four(0x4c89dc48)
+    z = put(0xb8)
+    z = immediate(0)
+    z = immediate(1)
+    z = pair(0x5dc3)
+    return z
+}
+
+// ECX is the divisor and EAX the dividend. Widen signed division so
+// INT_MIN % -1 returns zero without taking a processor exception.
+fn divide(op:i32) -> i32 {
+    let z = four(0x85c9750f) // test ecx,ecx / jnz past trap
+    z = trap()
+    if op&1 {
+        z = four(0x4863c048) // movsxd rax,eax
+        z = four(0x63c94899) // movsxd rcx,ecx / cqo
+        z = pair(0x48f7)
+        z = put(0xf9) // idiv rcx
+        if op==109 {
+            z = four(0x4863c848) // movsxd rcx,eax
+            z = four(0x39c8740f) // cmp rax,rcx / je past trap
+            z = trap()
+            z = pair(0x89c0) // zero the high half of the i32 result
+        }
+    } else { z = four(0x31d2f7f1) } // xor edx,edx / div ecx
+    if op>=111 { z = pair(0x89d0) }
+    return z
+}
+
 fn binary(op:i32) -> i32 {
     // Right operand in ECX, left in EAX. Comparisons yield 0 or 1.
     let z = pair(0x5958)
@@ -346,6 +377,9 @@ fn binary(op:i32) -> i32 {
         if op==72 { cc = 0x9c }
         if op==73 { cc = 0x92 } // SETB
         if op==74 { cc = 0x9f }
+        if op==75 { cc = 0x97 }
+        if op==77 { cc = 0x96 }
+        if op==79 { cc = 0x93 }
         if op==76 { cc = 0x9e }
         if op==78 { cc = 0x9d }
         z = pair(0x39c8)
@@ -362,18 +396,11 @@ fn binary(op:i32) -> i32 {
     if op==113 { z = pair(0x21c8) }
     if op==114 { z = pair(0x09c8) }
     if op==115 { z = pair(0x31c8) }
+    if (op>=109) & (op<=112) { z = divide(op) }
+    if op==116 { z = pair(0xd3e0) }
     if op==117 { z = pair(0xd3f8) }
+    if op==118 { z = pair(0xd3e8) }
     return put(0x50)
-}
-
-fn trap() -> i32 {
-    let z = 0
-    z = four(0x4c89dc48)
-    z = put(0xb8)
-    z = immediate(0)
-    z = immediate(1)
-    z = pair(0x5dc3)
-    return z
 }
 
 fn access(op:i32,wr:i32) -> i32 {
@@ -723,8 +750,8 @@ fn body(f:i32) -> i32 {
                                 z = binary(70)
                             }
                         } else {
-                            if ((op>=70) & (op<=73)) | (op==74) | (op==76) | (op==78) |
-                               ((op>=106) & (op<=108)) | ((op>=113) & (op<=115)) | (op==117) {
+                            if ((op>=70) & (op<=79)) |
+                               ((op>=106) & (op<=118)) {
                                 if sp<2 { z = fail(9) }
                                 sp = sp-1
                                 z = binary(op)

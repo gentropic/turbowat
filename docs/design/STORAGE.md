@@ -106,7 +106,7 @@ A long shared traversal can still cost linear time for one lookup.
 
 Module constants precede type declarations in the shape rows. Bytes
 160 through 223 hold hash buckets, with full span comparisons and
-collision links in column 112. The prefix overlay evaluates declaration
+collision links in column 112. The NUM overlay evaluates declaration
 expressions using the inactive operator and argument columns (76 and
 80). Array lengths are parsed outside runtime expressions. A static
 index inside an expression reads a single constant directly to avoid

@@ -132,8 +132,10 @@ fn LTransfer() -> i32 { return 268 }
 
 // Linker DS 1520..1535 plan header, 1536..1539 selected row,
 // 1540 scratch, 1542 object, 1544..1547 transfer, 1548.. file names.
-// Scratch holds raw bytes at 0, dword call offsets at 65536, and
-// eight-column rows at 0x26000 (at most floor(65535/3) near calls).
+// Scratch holds raw bytes at 0, word call offsets at 65536, and
+// eight-column rows at 0x1b000 (at most floor(65535/3) near calls).
+fn LExpand() -> i32 { return 480 }
+fn LReady() -> i32 { return 484 }
 fn linker() -> i32 {
     let z = setWord(0,1264)
     z = setWord(4,2912)
@@ -228,13 +230,29 @@ fn linker() -> i32 {
     z = op(0x29ce)
     z = imm(0x81ff,128)
     z = short(0x75,LBytes())
-    z = op(0xd1e1d1e1)
+    z = op(0xd1e1)
     z = mark(LBytes())
     z = b(0x51)
     z = imm(0x8b1e,1540)
     z = imm(0xba,264)
     z = call(LRead())
     z = b(0x59)
+    // Restore dword plan entries backwards in the same buffer.
+    z = imm(0x81ff,128)
+    z = short(0x75,LReady())
+    z = b(0x57)
+    z = op(0x89cb) // bx = packed byte count
+    z = op(0xd1e189cf) // di = cx = unpacked byte count
+    z = mark(LExpand())
+    z = imm(0x8b87,262) // ax = [bx+264-2]
+    z = imm(0x8985,260) // [di+264-4] = ax
+    z = imm(0xc785,262)
+    z = word(0)
+    z = op(0x83ef04)
+    z = op(0x83eb02)
+    z = short(0x75,LExpand())
+    z = b(0x5f)
+    z = mark(LReady())
     z = imm(0xba,264)
     z = call(LOut())
     z = short(0xeb,LMore())
@@ -329,13 +347,11 @@ fn linker() -> i32 {
     z = setWord(1546,0)
     z = op(0x4e)
     z = short(0x75,LUnit())
-    // Keep call offsets as dwords, even across a 64 KiB boundary.
+    // Near code is at most 65535 bytes. Each call offset fits a word.
     z = imm(0xff06,1532)
     z = imm(0x8b1e,1572)
     z = imm(0x8987,1584)
-    z = imm(0xc787,1586)
-    z = word(0)
-    z = op(0x83c304)
+    z = op(0x83c302)
     z = imm(0x891e,1572)
     z = imm(0x81fb,256)
     z = distant(0x75,LDone())
@@ -390,7 +406,7 @@ fn linker() -> i32 {
     z = short(0xeb,LFlush())
     z = mark(LFlushCalls())
     z = imm(0xa1,1532)
-    z = imm(0xbb,4)
+    z = imm(0xbb,2)
     z = op(0xf7e3)
     z = imm(0x2b06,1572)
     z = op(0x83da00)
@@ -405,7 +421,7 @@ fn linker() -> i32 {
     z = distant(0x75,LWrite())
     z = b(0xc3)
 
-    // Signed DOS file offset = row*32 + column + 0x26000.
+    // Signed DOS file offset = row*32 + column + 0x1b000.
     z = mark(LRow())
     z = imm(0x81fa,1024)
     z = distant(0x73,LError())
@@ -414,8 +430,8 @@ fn linker() -> i32 {
     z = op(0xd1e0d1d2)
     z = short(0xe2,LShift())
     z = op(0x01f0)
-    z = imm(0x05,0x6000)
-    z = op(0x83d202)
+    z = imm(0x05,0xb000)
+    z = op(0x83d201)
     z = distant(0x78,LError())
     z = op(0x89d189c2)
     z = mark(LScratch())

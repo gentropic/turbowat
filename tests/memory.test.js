@@ -656,6 +656,35 @@ test('nested returns, loop jumps and multi-result exits preserve scopes',()=>{
     for (const target of ['x86_64','i8086']) filter(backend(target,modules),wasm(code));
 });
 
+test('i32 arithmetic agrees in constants, defaults and runtime expressions',()=>{
+    for (const [expr,value] of [
+        ['-7 / 3',-2],['7 % -3',1],['-7 % -3',-1],['-2147483648 % -1',0],
+        ['4 + 12 / 3 * 2',12],['1 << 32 + 3',8],['-2 >>> 1',2147483647],
+        ['-2 >> 33',-1],['1 << -1',-2147483648],['-1 >>> 32',-1],
+        ['div_u(-1,2)',2147483647],['rem_u(-1,0x80000000)',2147483647],
+        ['div_u(rem_u(-1,256),wrap8(259))',85],['sign8(255)',-1],
+        ['wrap16(-1)',65535],['sign16(98304)',-32768],['lt_u(-1,1)',0],
+        ['le_u(1,-1)',1],['gt_u(-1,1)',1],['ge_u(-1,-1)',1]
+    ]) {
+        assert.equal(instantiate(program('return '+expr)).run(0),value,expr);
+        const decl = 'const X = '+expr+' fn f(x:i32=X)->i32{return x} ';
+        assert.equal(instantiate(decl+program('return f()')).run(0),value,expr);
+    }
+    assert.equal(instantiate('fn div_u(a:i32,b:i32)->i32{return a+b} '+
+                             program('return div_u(4,2)')).run(0),6);
+});
+
+test('reject invalid numeric arguments and preserve Wasm arithmetic traps',()=>{
+    for (const expr of ['1/0','-2147483648 / -1','1%0','div_u(1,0)','rem_u(1,0)']) {
+        assert.throws(()=>wasm('const X = '+expr+program('return X')),{status:4});
+        assert.throws(()=>instantiate(program('return '+expr)).run(0),WebAssembly.RuntimeError);
+    }
+    for (const expr of ['div_u(1)','sign8(1,2)','wrap16()','ge_u(1,2,3)','1 < 2 < 3']) {
+        assert.throws(()=>wasm('const X = '+expr+program('return X')),/Compiler error/,expr);
+        assert.throws(()=>wasm(program('return '+expr)),/Compiler error/,expr);
+    }
+});
+
 const weighted = 'fn weighted(x:i32,scale:i32=1,offset:i32=0)->i32 { return x*scale+offset } ';
 
 test('ordered labels and inserted defaults emit ordinary positional calls',()=>{

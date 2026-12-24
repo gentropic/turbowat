@@ -58,8 +58,8 @@ with `fn direct32 name(...)` and `fn area32 name(...)`.
 Use [`frames auto`](../design/ABI.md#automatic-private-calls) to select
 unannotated private calls by estimated code size and available storage.
 
-The core uses wrapping i32 addition, subtraction and multiplication, bitwise
-operations, arithmetic right shift, comparisons, `if`/`else` and `while`.
+The core supports [i32 arithmetic](#i32-operations), bitwise operations,
+comparisons, `if`/`else` and `while`.
 Use `load8`, `load32`, `store8` and `store32` for linear memory. A checked
 memory operation can still reach the wrong object within that memory.
 See the [current limits](../LIMITS.md) and [examples](../../examples).
@@ -200,6 +200,32 @@ Explicit imports supply the caller's declaration. Native TWMAKE tracks
 source dependencies per export. A bare Wasm signature alone permits
 positional calls only.
 
+#### i32 operations
+
+The following operations work in function bodies, module constants,
+dimensions and scalar defaults. See [byte extraction](../../examples/numbers.tw).
+All operands and results use i32 storage. Unsigned operations interpret
+the same bits as values from 0 through 4294967295.
+
+| Expression | Result |
+| --- | --- |
+| `a / b`, `a % b` | Signed quotient rounded toward zero, remainder with the dividend's sign or zero |
+| `div_u(a,b)`, `rem_u(a,b)` | Unsigned quotient and remainder |
+| `a << b`, `a >> b`, `a >>> b` | Left, sign-filling right and zero-filling right shift by `b & 31` |
+| `lt_u`, `le_u`, `gt_u`, `ge_u` | Unsigned comparisons of two arguments, yielding 0 or 1 |
+| `wrap8(x)`, `wrap16(x)` | Keep the low 8 or 16 bits and zero-extend |
+| `sign8(x)`, `sign16(x)` | Keep the low 8 or 16 bits and sign-extend |
+
+Multiplication, division and remainder bind more tightly than addition
+and subtraction. Shifts come next, then `&`, `^`, `|` and finally comparisons.
+Equal precedence groups associate left. Parenthesize nested comparisons.
+Addition, subtraction and multiplication wrap modulo 2^32.
+
+Division and remainder by zero trap. So does `-2147483648 / -1`, while
+`-2147483648 % -1` is zero. A trap in a required constant is a compile
+error. In runtime expressions a declared function takes precedence over
+a numeric intrinsic of the same name.
+
 #### Module constants and byte literals
 
 ~~~text
@@ -221,8 +247,8 @@ escapes `\n`, `\r`, `\t`, `\0`, `\\`, `\'` and two-digit `\xFF`.
 Byte literals produce i32 values. Constant expressions use parentheses,
 unary `-`, `!`, `~` and the same binary operators and precedence as
 runtime i32 expressions. Literal range checks apply before evaluation.
-Arithmetic wraps to 32 bits and right shifts are signed. Calls, local
-bindings and parameter references are excluded.
+The numeric intrinsics below also work in constant expressions. User
+function calls, local bindings and parameter references are excluded.
 
 Array dimensions accept constant expressions. The folded value must
 be positive and the layout must fit. A single module constant can

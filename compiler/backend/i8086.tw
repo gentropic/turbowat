@@ -292,6 +292,55 @@ fn frame(args:i32,slots:i32,dense:i32) -> i32 {
     return z
 }
 
+// Restoring division. DX:AX shifts the dividend out and the quotient
+// in. DI:SI holds the partial remainder. SI can be a dense return IP.
+fn divide(op:i32) -> i32 {
+    const signed = op&1
+    const rem = op>=111
+    let z = four(0x565789de) // push si,di / mov si,bx
+    z = four(0x09ce7501) // or si,cx / jnz nonzero
+    z = put(0xcc)
+    if signed {
+        // Save the dividend sign for rem, the sign difference for div.
+        if rem { z = put(0x52) }
+        else { z = four(0x89d731cf) z = put(0x57) }
+        z = four(0x09d27907)
+        z = four(0xf7daf7d8)
+        z = pair(0x83da)
+        z = put(0)
+        z = four(0x09c97907)
+        z = four(0xf7d9f7db)
+        z = pair(0x83d9)
+        z = put(0)
+    }
+    z = four(0x31f631ff) // xor si,si / xor di,di
+    z = four(0x55bd2000) // push bp / mov bp,32
+    z = four(0xd1e0d1d2) // shl ax / rcl dx
+    z = four(0xd1d6d1d7) // rcl si / rcl di
+    z = four(0x39cf720b) // compare high words
+    z = four(0x770439de) // compare low words on equality
+    z = four(0x720529de) // skip or subtract divisor
+    z = four(0x19cf404d) // sbb di,cx / inc ax / dec bp
+    z = pair(0x75e6)
+    z = put(0x5d)
+    if rem { z = four(0x89f089fa) }
+    if signed {
+        z = pair(0x5909)
+        z = put(0xc9) // pop cx / or cx,cx
+        if rem { z = pair(0x7907) }
+        else {
+            // A positive quotient with bit 31 set is INT_MIN / -1.
+            z = pair(0x7805)
+            z = four(0x09d27908)
+            z = put(0xcc)
+        }
+        z = four(0xf7daf7d8)
+        z = pair(0x83da)
+        z = put(0)
+    }
+    return pair(0x5f5e)
+}
+
 fn math(op:i32) -> i32 {
     let cc = 1
     // Right in CX:BX, left and result in DX:AX.
@@ -309,11 +358,12 @@ fn math(op:i32) -> i32 {
     if op==113 { z = four(0x21d821ca) }
     if op==114 { z = four(0x09d809ca) }
     if op==115 { z = four(0x31d831ca) }
-    if op==117 {
-        // Mask the count, then shift DX:AX through carry.
-        z = four(0x89d983e1)
-        z = four(0x1fe306d1)
-        z = four(0xfad1d8e2)
+    if (op>=109) & (op<=112) { z = divide(op) }
+    if op>=116 {
+        z = four(0x89d983e1) // mov cx,bx / and cx,31
+        z = four(0x1fe306d1) // jcxz done
+        if op==116 { z = four(0xe0d1d2e2) } // shl ax / rcl dx
+        else { z = four(0xfad1d8e2-0x10000000*(op==118)) } // sar or shr dx / rcr ax
         z = put(0xfa)
     }
     if op<106 {
@@ -324,10 +374,10 @@ fn math(op:i32) -> i32 {
             cc = op-66
         } else {
             // Reverse > and <= for JL/JGE.
-            if (op==74) | (op==76) { z = four(0x29c319d1) }
+            if (op>=74) & (op<=77) { z = four(0x29c319d1) }
             else { z = four(0x29d819ca) }
             cc = 12+(op>=76)
-            if op==73 { cc = 2 } // JB
+            if op&1 { cc = 2+(op>=76) } // JB/JAE
         }
     }
     return cc
@@ -453,7 +503,8 @@ fn isWide(op:i32) -> i32 { return (op==40) | (op==54) }
 // Dense leaf helpers save IP in SI. Later calls reuse their near offset.
 fn operation(op:i32,dense:i32) -> i32 {
     const wide = isWide(op)
-    const slot = 1051+2*(op-40)
+    // Map shr_u to unused helper 41 to preserve the DOS workspace.
+    const slot = 1051+2*(op-40)-154*(op==118)
     const base = load32(4)
     let offset = 0
     let start = 0
@@ -479,7 +530,10 @@ fn operation(op:i32,dense:i32) -> i32 {
             z = put(0x5e)
         }
         if op<70 { z = access(wide,op>=54,offset) }
-        else { z = binary(op) }
+        else {
+            if (op>=80) & (op<=100) { z = getslot(4*(op-92)) }
+            else { z = binary(op) }
+        }
         if dense {
             z = pair(0xffe6)
             span = cursor()-base-start
@@ -603,7 +657,11 @@ fn invoke(f:i32,sp:i32,fast:i32) -> i32 {
 // Delay at most get k / const 1 / add. The abstract stack has already
 // consumed these operations, so replaying a prefix only emits bytes.
 fn flush(state:i32,d:i32,dense:i32) -> i32 {
-    let z = getslot(d)
+    let z = 0
+    // Leave the leading host hook stubs in their fixed positions.
+    if dense & (cursor()-load32(4)>=69) & (d>=-48) & (d<=32) {
+        z = operation(92+(d>>2),1)
+    } else { z = getslot(d) }
     if state>=2 { z = literal(1,dense) }
     if state==3 { z = operation(106,dense) }
     return z
@@ -895,9 +953,9 @@ fn body(f:i32,mode:i32) -> i32 {
                             z = operation(70,dense)
                         } else {
                             // Wasm shifts mask the count to five bits. Match the group too.
-                            // Comparisons 70,71,72,73,74,76,78 and math 106..108,113..115,117.
-                            if (((op&-32)==64) & (0x57c0>>op)) |
-                               (((op&-32)==96) & (0x2e1c00>>op)) {
+                            // Comparisons 70..79 and math 106..118.
+                            if (((op&-32)==64) & (0xffc0>>op)) |
+                               (((op&-32)==96) & (0x7ffc00>>op)) {
                                 z = checkStack(sp<2)
                                 sp = sp-1
                                 if state==2 { state = 3 }

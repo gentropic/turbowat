@@ -140,6 +140,8 @@ Try `node tw.js run examples/abi/auto.tw 20` for [automatic private
 calls](docs/design/ABI.md#automatic-private-calls). It prints 68.
 [methods.tw](examples/methods.tw) calls `Point.new`, then chains
 `line.start.shift(dx = 2).total()`. Try `node tw.js run examples/methods.tw 20` for 42.
+[numbers.tw](examples/numbers.tw) uses [integer operations](docs/language/TurboWAT-0.8.md#i32-operations)
+to extract a byte. Try `node tw.js run examples/numbers.tw 2752512` for 42.
 [named.tw](examples/named.tw) mixes positional and named arguments and
 omits defaulted parameters. Try `node tw.js run examples/named.tw 20` for 42.
 [results.tw](examples/results.tw) returns an integer, a point and an array

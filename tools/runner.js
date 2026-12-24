@@ -7,10 +7,11 @@ if (input.length !== memory.buffer.byteLength) throw Error("page count");
 new Uint8Array(memory.buffer).set(input);
 let r;
 const explicit = process.argv[3] === "--unreachable";
+const arithmetic = process.argv[3] === "--arithmetic";
 try {
-  r = BigInt(run(Number(process.argv[explicit ? 4 : 3])) >>> 0);
+  r = BigInt(run(Number(process.argv[explicit || arithmetic ? 4 : 3])) >>> 0);
 } catch (err) {
-  const expected = explicit ? /unreachable/ : /out of bounds/;
+  const expected = arithmetic ? /divide by zero|remainder by zero|divide result unrepresentable/ : explicit ? /unreachable/ : /out of bounds/;
   if (!(err instanceof WebAssembly.RuntimeError) || !expected.test(err.message)) throw err;
   r = 1n << 32n;
 }

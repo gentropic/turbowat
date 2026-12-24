@@ -1,5 +1,6 @@
+import "NUM" "emitNumeric" fn emitNumeric(op:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
-import "PREFIX" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
+import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "CALL" "zeroArgument" fn zeroArgument(dst:i32,t:i32) -> i32
 import "CALL" "argument" fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32
 import "LEX" "binary" fn binary(c:i32,b:i32) -> i32
@@ -73,7 +74,8 @@ fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
             }
         }
     } else {
-        if (id==-255) | (id==-256) {
+        if id< -300 { ignore = emitNumeric(-id-300) }
+        else { if (id==-255) | (id==-256) {
             if (id==-256) & load8(863) { ignore = put(173) }
             ignore = put(-id-192)
             ignore = put(0)
@@ -85,7 +87,7 @@ fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
             else { ignore = put(40) }
             ignore = put(0)
             ignore = rawOffset()
-        }
+        } }
     }
     return dst
 }
@@ -282,7 +284,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         else {
                             p = need(q,end,40)
                             arity = 1
-                            if (k==26) | (k==27) { arity = 2 }
+                            if (k==26) | (k==27) | ((id< -300) & (id> -428)) { arity = 2 }
                             if id==-255 { arity = 0 }
                             area = areaCall(id)
                             if id>=0 {
@@ -405,7 +407,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         } else {
                             if c==44 {
                                 if arity<=1 { ignore = fail(17) }
-                                if id<=-257 { ignore = highWord() }
+                                if (id<=-257) & (id> -300) { ignore = highWord() }
                                 ignore = save(top-1,80,arity-1)
                             } else { if arity!=1 { ignore = fail(17) } }
                         }
@@ -424,12 +426,13 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
             } else {
                 if record { ignore = fail(24) }
                 op = binary(c,b)
+                if op==0x0575 { if peek(p+2,end)==62 { op = 0x0576 } }
                 if !op { ignore = fail(2) }
                 else {
                     top = reduce(top,op>>8)
                     if ok() { top = pushop(top,op) }
                     if ok() {
-                        p = p+1+((op==0x0575) | ((op<=0x014e) & (b==61)))
+                        p = p+1+(((op>>8)==5) | ((op<=0x014e) & (b==61)))+(op==0x0576)
                         operand = 1
                     }
                 }

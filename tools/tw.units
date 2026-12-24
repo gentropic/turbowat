@@ -1,6 +1,7 @@
 TW
 STREAM=compiler/frontend/stream.tw
 LEX=compiler/frontend/lexer.tw
+NUM=compiler/frontend/numbers.tw
 PREFIX=compiler/frontend/prefix.tw
 SHAPE=compiler/frontend/shapes.tw
 CALL=compiler/frontend/calls.tw

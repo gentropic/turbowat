@@ -22,9 +22,9 @@ completion and keeps both images, configuration and logs for inspection.
 Do not manipulate desktop focus or send keys. Use progress.log to see
 host elapsed seconds and the guest's position in the batch.
 
-START follows the memory probe and precedes copying AWC.BIN to B.
-FIRST includes that copy and compiling STREAM. FRONT finishes the other
-eight frontend units. COMPILED finishes the four backend sources.
+START follows the rename of TWSEED.OVL on B and the memory probe.
+FIRST includes compiling STREAM. FRONT finishes the other nine
+frontend units. COMPILED finishes the four backend sources.
 LINKER builds AWL. LINKED includes the link and deleting unit files.
 PACKED finishes AWC. END finishes TWE and AWX. These are cumulative
 BIOS ticks from INT 1Ah. Subtract adjacent samples and divide by

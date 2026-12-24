@@ -1,4 +1,5 @@
-import "PREFIX" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
+import "NUM" "intrinsic" fn intrinsic(p:i32,q:i32) -> i32
+import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
 import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
@@ -144,6 +145,14 @@ export fn head(p:i32,end:i32) -> i32 {
         if (peek(q,end)==46) & isAggregate(resolveType(p,q)) { q = word(q+1,end) }
         id = functionIndex(p,q)
         t = resultType(id)
+        // Unbound calls can name numeric intrinsics. Preserve ordinary
+        // identifiers for constants, locals and user-defined functions.
+        if id==-1 {
+            if peek(skip(q,end),end)==40 {
+                field = intrinsic(p,q)
+                if field { id = -300-field }
+            }
+        }
     }
     store32(772,q)
     store32(776,id)

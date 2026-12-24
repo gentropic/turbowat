@@ -1,0 +1,12 @@
+const Base = 1 << 8
+const Mask = Base - 1
+const BitsPerByte = 8
+
+fn byteAt(x:i32, n:i32 = 16 / BitsPerByte) -> i32 {
+    return (x >>> (BitsPerByte * n)) & Mask
+}
+
+export fn run(n:i32) -> i32 {
+    // The third byte from the right, e.g. 42 in 0x002a0000.
+    return byteAt(n)
+}

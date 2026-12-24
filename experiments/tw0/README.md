@@ -61,11 +61,11 @@ on-disk header. Run with just tiny, base or dense to select one.
 3. The host lowers that freshly generated bridge to TW0. It compiles
    all nine current frontend sources from tools/twc.units to Wasm.
 4. [run.py](run.py) compares every output with V8 running the original
-   Wasm and compares the nine modules with the repository checkpoints.
+   Wasm and compares the frontend modules with the repository checkpoints.
 
 Only the two trusted, import-free filters are translated and executed.
 The translator, source loading, setup, output extraction, verification
-and emulator are external. Running the nine modules together requires
+and emulator are external. Running the frontend modules together requires
 imports, shared workspace and compiler I/O hooks. The console now performs that second
 translation inside the guest after initial provisioning. Canonical
 artifacts remain Wasm. The independent C99 recovery route is unchanged.

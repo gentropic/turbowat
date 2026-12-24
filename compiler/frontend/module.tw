@@ -1,5 +1,5 @@
-import "PREFIX" "evaluate" fn evaluate(p:i32,end:i32) -> i32
-import "PREFIX" "declareConstant" fn declareConstant(p:i32,end:i32) -> i32
+import "NUM" "evaluate" fn evaluate(p:i32,end:i32) -> i32
+import "NUM" "declareConstant" fn declareConstant(p:i32,end:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
 import "LEX" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "PREFIX" "finish" fn finish(out:i32) -> i32

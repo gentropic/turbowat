@@ -12,7 +12,7 @@ const read = (dir,name)=>fs.readFileSync(path.join(dir,name));
 const files = ['IO.SYS','MSDOS.SYS','COMMAND.COM'].map(name=>({
     name,data:read(system,name),attr:name==='COMMAND.COM'?32:7
 }));
-for (const name of ['AWC.EXE','AWC.BIN','TWE.EXE','TWE.BIN','AWX.EXE','units.lst'])
+for (const name of ['AWC.EXE','TWE.EXE','TWE.BIN','AWX.EXE','units.lst'])
     files.push({name,data:read(kit,name)});
 const units = read(kit,'units.lst').toString('ascii').trim().split(/\r?\n/);
 const backends = {NEAR:'near',LOAD:'loader86',EMIT:'stream',DISK:'disk86'};
@@ -23,9 +23,12 @@ for (const id of units) {
 for (const [id,backend] of Object.entries(backends))
     files.push({name:id+'.TW',data:read('compiler/backend',backend+'.tw')});
 
-// Run manually on a fresh B drive. AWC opens its BIN in the current
+// Start with the matching work image. Rename its seed once per generation. AWC opens its BIN in the current
 // directory. Pass TWE the explicit image path A:\TWE.BIN. Keep all writes on B.
-const lines = ['ECHO OFF','IF EXIST B:*.* GOTO BUSY'];
+const lines = ['ECHO OFF','IF NOT EXIST B:TWSEED.OVL GOTO BUSY'];
+for (const ext of ['BIN','EXE','WAS','PLN','TIM','DAT','TXT'])
+    lines.push('IF EXIST B:*.'+ext+' GOTO BUSY');
+lines.push('REN B:TWSEED.OVL AWC.BIN','IF NOT EXIST B:AWC.BIN GOTO FAIL');
 if (option) lines.push('A:MEM >B:RAM.DAT','IF ERRORLEVEL 1 GOTO FAIL');
 // INT 1Ah returns BIOS ticks since midnight in CX:DX. Record DX
 // then CX on redirected stdout. Share one cluster for intermediate stamps.
@@ -33,9 +36,7 @@ function stamp(name) {
     if (option==='--timed') lines.push('A:TICK >B:'+name+'.TIM');
 }
 stamp('START');
-lines.push('B:',
-    'IF EXIST AWC.BIN GOTO BUSY',
-    'COPY /B A:AWC.BIN B:AWC.BIN','IF NOT EXIST AWC.BIN GOTO FAIL');
+lines.push('B:');
 function step(tool,input,output) {
     if (tool==='A:TWE') tool+=' A:\\TWE.BIN';
     lines.push(tool+' <'+input+' >'+output,'IF ERRORLEVEL 1 GOTO FAIL',
@@ -77,7 +78,7 @@ wrap('DISK','X');
 stamp('END');
 if (option) lines.push('ECHO OK>B:DONE.TXT');
 lines.push('ECHO Build finished. Compare all nine files.','GOTO END',
-           ':BUSY','ECHO Supply an empty work disk.','GOTO END',
+           ':BUSY','ECHO Supply a fresh matching work image.','GOTO END',
            ':FAIL');
 if (option) lines.push('ECHO FAIL>B:FAIL.TXT');
 lines.push('ECHO Build failed. Discard the work disk.',':END','');
@@ -90,7 +91,7 @@ const a = makeFloppy('360',files,{label:'TURBOWAT',boot});
 // Preserve the DOSBIOS boot record except for the formatter's geometry.
 a.copy(boot,11,11,28);
 boot.copy(a);
-const b = makeFloppy('360',[],{label:'TWWORK'});
+const b = makeFloppy('360',[{name:'TWSEED.OVL',data:read(kit,'AWC.BIN')}],{label:'TWWORK'});
 fs.mkdirSync(dest);
 fs.writeFileSync(path.join(dest,'A.img'),a,{flag:'wx'});
 fs.writeFileSync(path.join(dest,'B.img'),b,{flag:'wx'});

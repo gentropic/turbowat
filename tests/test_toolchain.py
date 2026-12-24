@@ -59,13 +59,13 @@ def compile_all(tools,tmp_path,src,status=0):
 
 
 
-def images(folder,wasm):
+def images(folder,wasm,mode='-O2'):
     def emit(target):
         return subprocess.check_output(['node','-e',"""
             const fs = require('fs'), c = require('./compiler');
             const tool = fs.readFileSync(process.argv[1]);
             fs.writeFileSync(1,c.filter(tool,fs.readFileSync(0),process.argv[2]));
-        """,folder/(target+'.wasm'),*(['-O2'] if target=='i8086' else [])],cwd=ROOT,input=wasm)
+        """,folder/(target+'.wasm'),*([mode] if target=='i8086' else [])],cwd=ROOT,input=wasm)
     return emit('i8086'),emit('x86_64')
 
 
@@ -390,6 +390,45 @@ def test_loop_jumps(tools,tmp_path):
     stream = stream_image(tools,tmp_path,(tmp_path/'OUT.WAS').read_bytes())
     for n,result in cases:
         assert xt(stream,n,ZERO)[0]==result
+
+
+@pytest.mark.parametrize('mode',['-O2','-Oz'])
+def test_numeric_operators(tools,tmp_path,mode):
+    expressions = ['n%d','div_u(n,d)','rem_u(n,d)','n<<d','n>>d','n>>>d',
+                   'wrap8(n)','wrap16(n)','sign8(n)','sign16(n)',
+                   'lt_u(n,d)','le_u(n,d)','gt_u(n,d)','ge_u(n,d)']
+    stores = ' '.join(f'store32({4*i},{expr})' for i,expr in enumerate(expressions,1))
+    src = program(f'let d=load32(0) {stores} return n/d'.encode())
+    wasm = compile_all(tools,tmp_path,src)
+    dos,linux = images(tools[0],wasm,mode)
+    stream = stream_image(tools,tmp_path,wasm)
+    for n,d in [(0,1),(1,1),(-1,32),(-257,256),(257,-3),(-257,-3),
+                (-2147483648,1),(-2147483648,-2147483648),(2147483647,-2147483648),
+                (0x1234abcd,33),(-1,-2),(1,0),(-2147483648,-1)]:
+        mem = struct.pack('<I',d & MASK)+ZERO[4:]
+        expected = host(js(tmp_path/'OUT.WAS')+['--arithmetic'],n,mem)
+        if not d or (n==-2147483648 and d==-1):
+            assert expected[0]==TRAP
+        else:
+            assert expected[0]==((-1 if n*d<0 else 1)*(abs(n)//abs(d))) & MASK
+        assert run64(linux,n,mem,limit=10000)==expected
+        assert xt(dos,n,mem)==expected
+        assert xt(stream,n,mem,dos_trap=True)==expected
+
+
+@pytest.mark.parametrize('expr',[b'n/0',b'n%0',b'div_u(n,0)',b'rem_u(n,0)'])
+def test_numeric_zero_traps(tools,tmp_path,expr):
+    wasm = compile_all(tools,tmp_path,program(b'return '+expr))
+    dos,linux = images(tools[0],wasm)
+    stream = stream_image(tools,tmp_path,wasm)
+    assert run64(linux,1,ZERO)==(TRAP,ZERO)
+    assert xt(dos,1,ZERO)==(TRAP,ZERO)
+    assert xt(stream,1,ZERO,dos_trap=True)==(TRAP,ZERO)
+
+
+def test_numeric_defaults(tools,tmp_path):
+    execute(tools,tmp_path,(ROOT/'examples/numbers.tw').read_bytes(),
+            [(0,0),(0x002a0000,42),(-1,255)])
 
 
 def test_constant_expressions(tools,tmp_path):

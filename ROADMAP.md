@@ -33,6 +33,13 @@ support ordered labels, folded i32 expressions and empty array defaults.
 [Module constants](examples/constants.tw) work in dimensions, static indices
 and function bodies. Extend evaluation to future scalar types and general
 aggregate defaults. Track source signatures when invalidating dependent builds.
+[i32 arithmetic](docs/language/TurboWAT-0.8.md#i32-operations) includes
+signed and unsigned division, remainder, comparisons, masked shifts and
+explicit bit truncation and extension. Next carry signedness through
+declarations, expressions, fields, calls and generated interfaces. Distinguish
+checked narrowing from wrapping. Test packed loads and stores, then wider
+integers and floating point against independent Wasm execution. Preserve
+the bootstrap profile and measure the DOS slot before expanding it.
 [Loop jumps](examples/loops.tw) and nested returns work across Wasm and
 native emitters. Add lexical cleanup and revisit final-return analysis.
 [Associated functions and uniform calls](examples/methods.tw) now work on
