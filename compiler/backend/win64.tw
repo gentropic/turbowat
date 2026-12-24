@@ -1,0 +1,1021 @@
+// Windows x64 compiler and native bundle linker. No CRT.
+// First pass assigns label offsets and measures the image. LINK reserves
+// the exact extent before the second pass. Labels occupy private words
+// above the LINK scratch area. Offsets are relative to the driver start.
+// op emits instruction bytes in reading order, word emits LE operands.
+memory 2 65536
+
+fn here() -> i32 { return load32(1200) }
+fn mark(label:i32) -> i32 {
+    store32(label,here())
+    return 0
+}
+fn octet(x:i32) -> i32 {
+    const base = load32(1204)
+    if base { store8(base+here(),x) }
+    store32(1200,here()+1)
+    return 0
+}
+fn op(x:i32) -> i32 {
+    let z = 0
+    if x&0xff000000 { z = octet(x>>24) }
+    if x&0xffff0000 { z = octet(x>>16) }
+    if x&0xffffff00 { z = octet(x>>8) }
+    return octet(x)
+}
+fn word(x:i32) -> i32 {
+    let z = octet(x)
+    z = octet(x>>8)
+    z = octet(x>>16)
+    return octet(x>>24)
+}
+fn operand(code:i32,x:i32) -> i32 {
+    let z = op(code)
+    return word(x)
+}
+fn jump(code:i32,label:i32) -> i32 {
+    let z = op(code)
+    return word(load32(label)-here()-4)
+}
+fn short(code:i32,label:i32) -> i32 {
+    let z = op(code)
+    const delta = load32(label)-here()-1
+    if (load32(1204)!=0) & ((delta< -128) | (delta>127)) { store32(1208,1) }
+    return octet(delta)
+}
+
+
+// R13 points to the IAT, R14 to per-process state, R15 to the commit
+// hook. RSI and R11 retain the compiler memory and trap stack.
+// State offsets: source/length/handle/cursor at 0..31, heap and row
+// at 32/40, output paths 48/56, link flag 64, tail 80, argc 88,
+// two file identities 96/160, prefix/body 224/248, 32 columns at
+// 272, diagnostic scratch 800 and two workspace pages at 1024.
+fn api(i:i32) -> i32 {
+    let z = 0
+    if i<16 {
+        z = op(0x41ff55)
+        z = octet(i*8)
+    } else { z = operand(0x41ff95,i*8) }
+    return z
+}
+fn Lcompiler_run() -> i32 { return 1220 }
+fn Llink_run() -> i32 { return 1224 }
+fn Lstart() -> i32 { return 1228 }
+fn LcheckLink() -> i32 { return 1232 }
+fn Largs() -> i32 { return 1236 }
+fn LopenInput() -> i32 { return 1240 }
+fn LlinkSpace() -> i32 { return 1244 }
+fn Lpages() -> i32 { return 1248 }
+fn LreadSource() -> i32 { return 1252 }
+fn LreadMore() -> i32 { return 1256 }
+fn Linvoke() -> i32 { return 1260 }
+fn Llinked() -> i32 { return 1264 }
+fn LrunGraph() -> i32 { return 1268 }
+fn LinvokeLink() -> i32 { return 1272 }
+fn Lcommit() -> i32 { return 1276 }
+fn Lrefill() -> i32 { return 1280 }
+fn Lwrite() -> i32 { return 1284 }
+fn LselectRow() -> i32 { return 1288 }
+fn LsaveCell() -> i32 { return 1292 }
+fn Lreread() -> i32 { return 1296 }
+fn Lflush() -> i32 { return 1300 }
+fn LpatchByte() -> i32 { return 1304 }
+fn LputByte() -> i32 { return 1308 }
+fn Lzero() -> i32 { return 1312 }
+fn Lreserve() -> i32 { return 1316 }
+fn Ltwice() -> i32 { return 1320 }
+fn Lcapacity() -> i32 { return 1324 }
+fn Lfirst() -> i32 { return 1328 }
+fn Lallocated() -> i32 { return 1332 }
+fn Lready() -> i32 { return 1336 }
+fn Lpublish() -> i32 { return 1340 }
+fn Lexisting() -> i32 { return 1344 }
+fn Ltemporary() -> i32 { return 1348 }
+fn Lstdout() -> i32 { return 1352 }
+fn LsendAll() -> i32 { return 1356 }
+fn Lsuccess() -> i32 { return 1360 }
+fn Lsend() -> i32 { return 1364 }
+fn LsendMore() -> i32 { return 1368 }
+fn Lsent() -> i32 { return 1372 }
+fn Lfailed() -> i32 { return 1376 }
+fn Lcleanup() -> i32 { return 1380 }
+fn LoutputError() -> i32 { return 1384 }
+fn Ldiagnostic() -> i32 { return 1388 }
+fn Ldecimal() -> i32 { return 1392 }
+fn Ldigit() -> i32 { return 1396 }
+fn Lusage() -> i32 { return 1400 }
+fn LtooLarge() -> i32 { return 1404 }
+fn LinputError() -> i32 { return 1408 }
+fn LlinkError() -> i32 { return 1412 }
+fn Loom() -> i32 { return 1416 }
+fn Linternal() -> i32 { return 1420 }
+fn Lexit() -> i32 { return 1424 }
+
+fn Lreport() -> i32 { return 1428 }
+
+// Emit the failure status and a RIP-relative reference to the bytes
+// immediately after the jump. WriteFile failures here must not recurse.
+fn message(status:i32,n:i32) -> i32 {
+    let z = operand(0xbd,status)
+    z = operand(0xbf,n)
+    z = operand(0x488d1d,5)
+    return jump(0xe9,Lreport())
+}
+
+fn diagnosticCode() -> i32 {
+    let z = 0
+    z = mark(Ldiagnostic())
+    z = op(0xf7d8) // neg eax
+    z = op(0x89c5) // mov ebp,eax
+    z = operand(0xb9,0xfffffff4) // mov ecx,-12
+    z = api(2) // GetStdHandle
+    z = op(0x4889c7) // mov rdi,rax
+    z = operand(0x498d9e,0x320) // lea rbx,[r14+800]
+    z = op(0x48b8) // mov rax,0x72656c69706d6f43
+    z = op(0x436f6d70)
+    z = op(0x696c6572)
+    z = op(0x488903) // mov [rbx],rax
+    z = op(0x48b8) // mov rax,0x0020726f72726520
+    z = op(0x20657272)
+    z = op(0x6f722000)
+    z = op(0x48894308) // mov [rbx+8],rax
+    z = operand(0x41bc,0xf) // mov r12d,15
+    z = jump(0xe8,Lsend()) // call send
+    z = op(0x89e8) // mov eax,ebp
+    z = jump(0xe8,Ldecimal()) // call decimal
+    z = operand(0x498d9e,0x320) // lea rbx,[r14+800]
+    z = op(0x48b8) // mov rax,0x6574796220746120
+    z = op(0x20617420)
+    z = op(0x62797465)
+    z = op(0x488903) // mov [rbx],rax
+    z = op(0xc6430820) // mov byte ptr [rbx+8],32
+    z = operand(0x41bc,0x9) // mov r12d,9
+    z = jump(0xe8,Lsend()) // call send
+    z = op(0x8b4618) // mov eax,[rsi+24]
+    z = jump(0xe8,Ldecimal()) // call decimal
+    z = operand(0x498d9e,0x320) // lea rbx,[r14+800]
+    z = op(0xc6030a) // mov byte ptr [rbx],10
+    z = operand(0x41bc,0x1) // mov r12d,1
+    z = jump(0xe8,Lsend()) // call send
+    z = op(0x89e9) // mov ecx,ebp
+    z = jump(0xe9,Lexit()) // jmp exit
+    z = mark(Ldecimal())
+    z = operand(0x498d9e,0x360) // lea rbx,[r14+864]
+    z = op(0x4531e4) // xor r12d,r12d
+    z = operand(0xb9,0xa) // mov ecx,10
+    z = mark(Ldigit())
+    z = op(0x31d2) // xor edx,edx
+    z = op(0xf7f1) // div ecx
+    z = op(0x80c230) // add dl,48
+    z = op(0x48ffcb) // dec rbx
+    z = op(0x8813) // mov [rbx],dl
+    z = op(0x41ffc4) // inc r12d
+    z = op(0x85c0) // test eax,eax
+    z = short(0x75,Ldigit()) // jnz digit
+    z = jump(0xe9,Lsend()) // jmp send
+    z = mark(Lreport())
+    z = op(0x4883e4f0) // and rsp,-16
+    z = op(0x4883ec30) // home space, overlapped, count
+    z = operand(0xb9,-12)
+    z = api(2) // GetStdHandle
+    z = op(0x4889c1)
+    z = op(0x4889da) // rdx = message
+    z = op(0x4189f8) // r8d = length
+    z = op(0x4c8d4c24)
+    z = octet(40)
+    z = op(0x31c0)
+    z = op(0x48894424)
+    z = octet(32)
+    z = api(3) // WriteFile
+    z = op(0x89e9)
+    z = mark(Lexit())
+    z = op(0x4883e4f0) // and rsp,-16
+    z = op(0x4883ec20) // sub rsp,32
+    z = api(4) // ExitProcess
+    z = mark(Lusage())
+    z = message(64,71) // Usage: twc source.tw [-o output.wasm] | twc --link bundle [-o twc.exe]
+    z = op(0x55736167)
+    z = op(0x653a2074)
+    z = op(0x77632073)
+    z = op(0x6f757263)
+    z = op(0x652e7477)
+    z = op(0x205b2d6f)
+    z = op(0x206f7574)
+    z = op(0x7075742e)
+    z = op(0x7761736d)
+    z = op(0x5d207c20)
+    z = op(0x74776320)
+    z = op(0x2d2d6c69)
+    z = op(0x6e6b2062)
+    z = op(0x756e646c)
+    z = op(0x65205b2d)
+    z = op(0x6f207477)
+    z = op(0x632e6578)
+    z = op(0x655d0a)
+    z = mark(LtooLarge())
+    z = message(65,39) // Source exceeds signed compiler offsets
+    z = op(0x536f7572)
+    z = op(0x63652065)
+    z = op(0x78636565)
+    z = op(0x64732073)
+    z = op(0x69676e65)
+    z = op(0x6420636f)
+    z = op(0x6d70696c)
+    z = op(0x6572206f)
+    z = op(0x66667365)
+    z = op(0x74730a)
+    z = mark(LinputError())
+    z = message(66,19) // Cannot read source
+    z = op(0x43616e6e)
+    z = op(0x6f742072)
+    z = op(0x65616420)
+    z = op(0x736f7572)
+    z = op(0x63650a)
+    z = mark(Linternal())
+    z = message(70,35) // Invalid compiler workspace or trap
+    z = op(0x496e7661)
+    z = op(0x6c696420)
+    z = op(0x636f6d70)
+    z = op(0x696c6572)
+    z = op(0x20776f72)
+    z = op(0x6b737061)
+    z = op(0x6365206f)
+    z = op(0x72207472)
+    z = op(0x61700a)
+    z = mark(Loom())
+    z = message(71,29) // Cannot grow compiler storage
+    z = op(0x43616e6e)
+    z = op(0x6f742067)
+    z = op(0x726f7720)
+    z = op(0x636f6d70)
+    z = op(0x696c6572)
+    z = op(0x2073746f)
+    z = op(0x72616765)
+    z = op(0x0a)
+    z = mark(LlinkError())
+    z = message(72,28) // Cannot link compiler bundle
+    z = op(0x43616e6e)
+    z = op(0x6f74206c)
+    z = op(0x696e6b20)
+    z = op(0x636f6d70)
+    z = op(0x696c6572)
+    z = op(0x2062756e)
+    z = op(0x646c650a)
+    z = mark(LoutputError())
+    z = message(74,20) // Cannot write output
+    z = op(0x43616e6e)
+    z = op(0x6f742077)
+    z = op(0x72697465)
+    z = op(0x206f7574)
+    z = op(0x7075740a)
+    return here()
+}
+
+fn sendCode() -> i32 {
+    let z = 0
+    z = mark(Lsend())
+    z = op(0x4883ec38) // sub rsp,56
+    z = mark(LsendMore())
+    z = op(0x4d85e4) // test r12,r12
+    z = short(0x74,Lsent()) // jz sent
+    z = op(0x4889f9) // mov rcx,rdi
+    z = op(0x4889da) // mov rdx,rbx
+    z = op(0x4589e0) // mov r8d,r12d
+    z = operand(0x4c,0x28244c8d) // lea r9,[rsp+40]
+    z = op(0x48) // mov qword ptr [rsp+32],0
+    z = op(0xc7442420)
+    z = word(0x0)
+    z = api(3) // WriteFile
+    z = op(0x85c0) // test eax,eax
+    z = short(0x74,Lfailed()) // jz failed
+    z = op(0x8b442428) // mov eax,[rsp+40]
+    z = op(0x85c0) // test eax,eax
+    z = short(0x74,Lfailed()) // jz failed
+    z = op(0x4801c3) // add rbx,rax
+    z = op(0x4929c4) // sub r12,rax
+    z = short(0xeb,LsendMore()) // jmp sendMore
+    z = mark(Lsent())
+    z = op(0x4883c438) // add rsp,56
+    z = op(0xc3) // ret
+    z = mark(Lfailed())
+    z = operand(0x49,0x387e83) // cmp qword ptr [r14+56],0
+    z = jump(0x0f84,LoutputError()) // je outputError
+    z = op(0x4889f9) // mov rcx,rdi
+    z = api(8) // CloseHandle
+    z = mark(Lcleanup())
+    z = op(0x498b4e38) // mov rcx,[r14+56]
+    z = api(10) // DeleteFileW
+    return diagnosticCode()
+}
+
+// Check volume and file identity before replacing an existing output.
+// Keep the source open. Create the sibling .twtmp exclusively.
+fn publishCode() -> i32 {
+    let z = 0
+    z = mark(Lpublish())
+    z = op(0x498b4e30) // mov rcx,[r14+48]
+    z = op(0x4885c9) // test rcx,rcx
+    z = jump(0x0f84,Lstdout()) // jz stdout
+    z = operand(0xba,0x80) // mov edx,128
+    z = operand(0x41b8,0x7) // mov r8d,7
+    z = op(0x4531c9) // xor r9d,r9d
+    z = op(0x48) // mov qword ptr [rsp+32],3
+    z = op(0xc7442420)
+    z = op(0x03000000)
+    z = op(0x48) // mov qword ptr [rsp+40],0x02200000
+    z = op(0xc7442428)
+    z = word(0x2200000)
+    z = op(0x48) // mov qword ptr [rsp+48],0
+    z = op(0xc7442430)
+    z = word(0x0)
+    z = api(5) // CreateFileW
+    z = op(0x4883f8ff) // cmp rax,-1
+    z = short(0x75,Lexisting()) // jne existing
+    z = api(11) // GetLastError
+    z = op(0x83f802) // cmp eax,2
+    z = jump(0x0f85,LoutputError()) // jne outputError
+    z = short(0xeb,Ltemporary()) // jmp temporary
+    z = mark(Lexisting())
+    z = op(0x4889c3) // mov rbx,rax
+    z = op(0x4889c1) // mov rcx,rax
+    z = api(16) // GetFileType
+    z = op(0x83f801) // cmp eax,1
+    z = jump(0x0f85,LoutputError()) // jne outputError
+    z = op(0x4889d9) // mov rcx,rbx
+    z = operand(0x498d96,0xa0) // lea rdx,[r14+160]
+    z = api(12) // GetFileInformationByHandle
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,LoutputError()) // jz outputError
+    z = op(0x4889d9) // mov rcx,rbx
+    z = api(8) // CloseHandle
+    z = op(0x41f786) // test dword ptr [r14+160],0x410
+    z = op(0xa0000000)
+    z = op(0x10040000)
+    z = jump(0x0f85,LoutputError()) // jnz outputError
+    z = op(0x498b4e10) // mov rcx,[r14+16]
+    z = op(0x498d5660) // lea rdx,[r14+96]
+    z = api(12) // GetFileInformationByHandle
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,LoutputError()) // jz outputError
+    z = op(0x418b467c) // mov eax,[r14+124]
+    z = operand(0x413b86,0xbc) // cmp eax,[r14+188]
+    z = short(0x75,Ltemporary()) // jne temporary
+    z = operand(0x498b86,0x8c) // mov rax,[r14+140]
+    z = operand(0x493b86,0xcc) // cmp rax,[r14+204]
+    z = jump(0x0f84,LoutputError()) // je outputError
+    z = mark(Ltemporary())
+    z = op(0x498b7e30) // mov rdi,[r14+48]
+    z = op(0x4889fb) // mov rbx,rdi
+    z = op(0x31c0) // xor eax,eax
+    z = op(0x4883c9ff) // or rcx,-1
+    z = op(0xf266af) // repne scasw
+    z = op(0x4829df) // sub rdi,rbx
+    z = op(0x498b4e20) // mov rcx,[r14+32]
+    z = op(0x31d2) // xor edx,edx
+    z = op(0x4c8d470c) // lea r8,[rdi+12]
+    z = api(14) // HeapAlloc
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f84,Loom()) // jz oom
+    z = op(0x49894638) // mov [r14+56],rax
+    z = op(0x4889f9) // mov rcx,rdi
+    z = op(0x4883e902) // sub rcx,2
+    z = op(0x4889c7) // mov rdi,rax
+    z = op(0x56) // push rsi
+    z = op(0x4889de) // mov rsi,rbx
+    z = op(0xf3a4) // rep movsb
+    z = op(0x5e) // pop rsi
+    z = op(0x48ba) // mov rdx,0x007400770074002e
+    z = op(0x2e007400)
+    z = op(0x77007400)
+    z = op(0x488917) // mov [rdi],rdx
+    z = operand(0xc74708,0x70006d) // mov dword ptr [rdi+8],0x0070006d
+    z = operand(0x66c7,0xc47) // mov word ptr [rdi+12],0
+    z = op(0x4889c1) // mov rcx,rax
+    z = operand(0xba,0x40000000) // mov edx,0x40000000
+    z = op(0x4531c0) // xor r8d,r8d
+    z = op(0x4531c9) // xor r9d,r9d
+    z = op(0x48) // mov qword ptr [rsp+32],1
+    z = op(0xc7442420)
+    z = op(0x01000000)
+    z = op(0x48) // mov qword ptr [rsp+40],128
+    z = op(0xc7442428)
+    z = op(0x80000000)
+    z = op(0x48) // mov qword ptr [rsp+48],0
+    z = op(0xc7442430)
+    z = word(0x0)
+    z = api(5) // CreateFileW
+    z = op(0x4883f8ff) // cmp rax,-1
+    z = jump(0x0f84,LoutputError()) // je outputError
+    z = short(0xeb,LsendAll()) // jmp sendAll
+    z = mark(Lstdout())
+    z = operand(0xb9,0xfffffff5) // mov ecx,-11
+    z = api(2) // GetStdHandle
+    z = mark(LsendAll())
+    z = op(0x4889c7) // mov rdi,rax
+    z = operand(0x498b9e,0xe0) // mov rbx,[r14+224]
+    z = operand(0x4d8ba6,0xf0) // mov r12,[r14+240]
+    z = jump(0xe8,Lsend()) // call send
+    z = op(0x488d5e20) // lea rbx,[rsi+32]
+    z = op(0x4d8b6650) // mov r12,[r14+80]
+    z = jump(0xe8,Lsend()) // call send
+    z = operand(0x498b9e,0xf8) // mov rbx,[r14+248]
+    z = operand(0x4d8ba6,0x108) // mov r12,[r14+264]
+    z = jump(0xe8,Lsend()) // call send
+    z = operand(0x49,0x307e83) // cmp qword ptr [r14+48],0
+    z = short(0x74,Lsuccess()) // je success
+    z = op(0x4889f9) // mov rcx,rdi
+    z = api(8) // CloseHandle
+    z = op(0x85c0) // test eax,eax
+    z = short(0x74,Lcleanup()) // jz cleanup
+    z = op(0x498b4e38) // mov rcx,[r14+56]
+    z = op(0x498b5630) // mov rdx,[r14+48]
+    z = operand(0x41b8,0x1) // mov r8d,1
+    z = api(9) // MoveFileExW
+    z = op(0x85c0) // test eax,eax
+    z = short(0x74,Lcleanup()) // jz cleanup
+    z = mark(Lsuccess())
+    z = op(0x31c9) // xor ecx,ecx
+    z = jump(0xe9,Lexit()) // jmp exit
+    return sendCode()
+}
+
+// STREAM refill and signed workspace selectors. Reserve uses the process
+// heap, doubling on demand and zeroing new columns. Preserve R11 across
+// heap calls even if entered from a deeply nested frontend frame.
+fn refillCode() -> i32 {
+    let z = 0
+    z = mark(Lrefill())
+    z = op(0x8b4c2408) // mov ecx,[rsp+8]
+    z = operand(0x81f9,0x1000) // cmp ecx,4096
+    z = jump(0x0f87,Linternal()) // ja internal
+    z = op(0x498b4618) // mov rax,[r14+24]
+    z = op(0x488d1408) // lea rdx,[rax+rcx]
+    z = op(0x493b5608) // cmp rdx,[r14+8]
+    z = jump(0x0f87,Linternal()) // ja internal
+    z = op(0x49895618) // mov [r14+24],rdx
+    z = operand(0x488dbe,0xb50) // lea rdi,[rsi+2896]
+    z = op(0x56) // push rsi
+    z = op(0x498b36) // mov rsi,[r14]
+    z = op(0x4801c6) // add rsi,rax
+    z = op(0x89c8) // mov eax,ecx
+    z = op(0xf3a4) // rep movsb
+    z = op(0x5e) // pop rsi
+    z = op(0xc20800) // ret 8
+    z = mark(Lwrite())
+    z = operand(0x44,0x1024648b) // mov r12d,[rsp+16]
+    z = op(0x8b5c2408) // mov ebx,[rsp+8]
+    z = op(0x4585e4) // test r12d,r12d
+    z = jump(0x0f8f,LpatchByte()) // jg patchByte
+    z = jump(0x0f84,Lreread()) // jz reread
+    z = op(0x4183fcff) // cmp r12d,-1
+    z = jump(0x0f84,Lflush()) // je flush
+    z = op(0x4183fcfe) // cmp r12d,-2
+    z = short(0x74,LselectRow()) // je selectRow
+    z = op(0x41f7dc) // neg r12d
+    z = op(0x4183ec04) // sub r12d,4
+    z = op(0x4183fc7d) // cmp r12d,125
+    z = jump(0x0f87,Linternal()) // ja internal
+    z = operand(0x41f7c4,0x2) // test r12d,2
+    z = jump(0x0f85,Linternal()) // jnz internal
+    z = op(0x4489e0) // mov eax,r12d
+    z = op(0xc1e802) // shr eax,2
+    z = op(0xc1e004) // shl eax,4
+    z = operand(0x498dbc06,0x110) // lea rdi,[r14+rax+272]
+    z = operand(0x41f7c4,0x1) // test r12d,1
+    z = short(0x75,LsaveCell()) // jnz saveCell
+    z = op(0x85db) // test ebx,ebx
+    z = jump(0x0f88,Linternal()) // js internal
+    z = op(0x48c1e302) // shl rbx,2
+    z = op(0x483b5f08) // cmp rbx,[rdi+8]
+    z = jump(0x0f83,Lzero()) // jae zero
+    z = op(0x488b07) // mov rax,[rdi]
+    z = op(0x8b0418) // mov eax,[rax+rbx]
+    z = op(0xc21000) // ret 16
+    z = mark(LselectRow())
+    z = op(0x85db) // test ebx,ebx
+    z = jump(0x0f88,Linternal()) // js internal
+    z = op(0x48c1e302) // shl rbx,2
+    z = op(0x49895e28) // mov [r14+40],rbx
+    z = jump(0xe9,Lzero()) // jmp zero
+    z = mark(LsaveCell())
+    z = op(0x4d8b6628) // mov r12,[r14+40]
+    z = operand(0x4d,0x424448d) // lea r8,[r12+4]
+    z = jump(0xe8,Lreserve()) // call reserve
+    z = op(0x488b07) // mov rax,[rdi]
+    z = op(0x42891c20) // mov [rax+r12],ebx
+    z = jump(0xe9,Lzero()) // jmp zero
+    z = mark(Lreread())
+    z = op(0x493b5e08) // cmp rbx,[r14+8]
+    z = jump(0x0f83,Linternal()) // jae internal
+    z = op(0x498b06) // mov rax,[r14]
+    z = op(0x0fb60418) // movzx eax,byte ptr [rax+rbx]
+    z = op(0xc21000) // ret 16
+    z = mark(Lflush())
+    z = operand(0x81fb,0x500) // cmp ebx,1280
+    z = jump(0x0f87,Linternal()) // ja internal
+    z = operand(0x498dbe,0xe0) // lea rdi,[r14+224]
+    z = op(0x4c8b6710) // mov r12,[rdi+16]
+    z = op(0x4d8d041c) // lea r8,[r12+rbx]
+    z = operand(0x4981f8,0x7fffffff) // cmp r8,0x7fffffff
+    z = jump(0x0f87,Linternal()) // ja internal
+    z = op(0x4c894710) // mov [rdi+16],r8
+    z = jump(0xe8,Lreserve()) // call reserve
+    z = op(0x488b3f) // mov rdi,[rdi]
+    z = op(0x4c01e7) // add rdi,r12
+    z = op(0x56) // push rsi
+    z = op(0x4883c620) // add rsi,32
+    z = op(0x89d9) // mov ecx,ebx
+    z = op(0xf3a4) // rep movsb
+    z = op(0x5e) // pop rsi
+    z = short(0xeb,Lzero()) // jmp zero
+    z = mark(LpatchByte())
+    z = op(0x4983ec20) // sub r12,32
+    z = operand(0x498dbe,0xf8) // lea rdi,[r14+248]
+    z = op(0x4c3b6710) // cmp r12,[rdi+16]
+    z = jump(0x0f87,Linternal()) // ja internal
+    z = short(0x72,LputByte()) // jb putByte
+    z = operand(0x4d,0x124448d) // lea r8,[r12+1]
+    z = op(0x4c894710) // mov [rdi+16],r8
+    z = jump(0xe8,Lreserve()) // call reserve
+    z = mark(LputByte())
+    z = op(0x488b07) // mov rax,[rdi]
+    z = op(0x42881c20) // mov [rax+r12],bl
+    z = mark(Lzero())
+    z = op(0x31c0) // xor eax,eax
+    z = op(0xc21000) // ret 16
+    z = mark(Lreserve())
+    z = op(0x4c3b4708) // cmp r8,[rdi+8]
+    z = short(0x76,Lready()) // jbe ready
+    z = op(0x488b4708) // mov rax,[rdi+8]
+    z = op(0x4885c0) // test rax,rax
+    z = short(0x75,Ltwice()) // jnz twice
+    z = operand(0xb8,0x1000) // mov eax,4096
+    z = short(0xeb,Lcapacity()) // jmp capacity
+    z = mark(Ltwice())
+    z = op(0x4801c0) // add rax,rax
+    z = mark(Lcapacity())
+    z = op(0x4c39c0) // cmp rax,r8
+    z = short(0x72,Ltwice()) // jb twice
+    z = op(0x48894708) // mov [rdi+8],rax
+    z = op(0x498b4e20) // mov rcx,[r14+32]
+    z = operand(0xba,0x8) // mov edx,8
+    z = op(0x4153) // push r11
+    z = op(0x55) // push rbp
+    z = op(0x4889e5) // mov rbp,rsp
+    z = op(0x4883e4f0) // and rsp,-16
+    z = op(0x4883ec20) // sub rsp,32
+    z = op(0x4c8b07) // mov r8,[rdi]
+    z = op(0x4d85c0) // test r8,r8
+    z = short(0x74,Lfirst()) // jz first
+    z = op(0x4989c1) // mov r9,rax
+    z = api(15) // HeapReAlloc
+    z = short(0xeb,Lallocated()) // jmp allocated
+    z = mark(Lfirst())
+    z = op(0x4989c0) // mov r8,rax
+    z = api(14) // HeapAlloc
+    z = mark(Lallocated())
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f84,Loom()) // jz oom
+    z = op(0x488907) // mov [rdi],rax
+    z = op(0x4889ec) // mov rsp,rbp
+    z = op(0x5d) // pop rbp
+    z = op(0x415b) // pop r11
+    z = mark(Lready())
+    z = op(0xc3) // ret
+    return publishCode()
+}
+
+// The linker reserves virtual address space, commits input pages and
+// calls R15 after memory.grow. R10 holds the live page count.
+fn runGraphCode() -> i32 {
+    let z = 0
+    z = mark(LrunGraph())
+    z = op(0x55) // push rbp
+    z = op(0x4989e3) // mov r11,rsp
+    z = op(0x41ff7608) // push qword ptr [r14+8]
+    z = operand(0x41,0x407e83) // cmp dword ptr [r14+64],0
+    z = short(0x75,LinvokeLink()) // jne invokeLink
+    z = jump(0xe8,Lcompiler_run()) // call compiler_run
+    z = op(0x5d) // pop rbp
+    z = op(0xc3) // ret
+    z = mark(LinvokeLink())
+    z = op(0x448b56fc) // mov r10d,[rsi-4]
+    z = op(0x4183c202) // add r10d,2
+    z = jump(0xe8,Llink_run()) // call link_run
+    z = op(0x5d) // pop rbp
+    z = op(0xc3) // ret
+    z = mark(Lcommit())
+    z = op(0x4153) // push r11
+    z = op(0x4152) // push r10
+    z = op(0x4889e3) // mov rbx,rsp
+    z = op(0x4883e4f0) // and rsp,-16
+    z = op(0x4883ec20) // sub rsp,32
+    z = op(0x4489d2) // mov edx,r10d
+    z = op(0x48c1e210) // shl rdx,16
+    z = op(0x4889f1) // mov rcx,rsi
+    z = operand(0x41b8,0x1000) // mov r8d,4096
+    z = operand(0x41b9,0x4) // mov r9d,4
+    z = api(1) // VirtualAlloc
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f84,Loom()) // jz oom
+    z = op(0x4889dc) // mov rsp,rbx
+    z = op(0x415a) // pop r10
+    z = op(0x415b) // pop r11
+    z = op(0xc3) // ret
+    return refillCode()
+}
+
+fn driver() -> i32 {
+    let z = mark(Lcompiler_run())
+    z = operand(0xe9,0)
+    z = mark(Llink_run())
+    z = operand(0xe9,0)
+    z = jump(0xe9,Lrefill())
+    z = jump(0xe9,Lwrite())
+    z = word(0x34365754) // TW64 identifies the PE finalizer
+    z = mark(Lstart())
+    z = op(0x4883ec58) // sub rsp, 88
+    z = jump(0x4c8d2d,Lcompiler_run()) // lea r13,[rip+compiler_run]
+    z = operand(0x4981ed,0xfc0) // sub r13,4032
+    z = op(0x31c9) // xor ecx,ecx
+    z = operand(0xba,0x20400) // mov edx,132096
+    z = operand(0x41b8,0x3000) // mov r8d,12288
+    z = operand(0x41b9,0x4) // mov r9d,4
+    z = api(1) // VirtualAlloc
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f84,Loom()) // jz oom
+    z = op(0x4989c6) // mov r14,rax
+    z = api(13) // GetProcessHeap
+    z = op(0x49894620) // mov [r14+32],rax
+    z = api(0) // GetCommandLineW
+    z = op(0x4889c1) // mov rcx,rax
+    z = op(0x498d5658) // lea rdx,[r14+88]
+    z = api(18) // CommandLineToArgvW
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f84,Loom()) // jz oom
+    z = op(0x418b5e58) // mov ebx,[r14+88]
+    z = op(0x4889c7) // mov rdi,rax
+    z = op(0x83fb03) // cmp ebx,3
+    z = short(0x74,LcheckLink()) // je checkLink
+    z = op(0x83fb05) // cmp ebx,5
+    z = short(0x75,Largs()) // jne args
+    z = mark(LcheckLink())
+    z = op(0x488b5708) // mov rdx,[rdi+8]
+    z = operand(0x813a,0x2d002d) // cmp dword ptr [rdx],0x002d002d
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = operand(0x817a04,0x69006c) // cmp dword ptr [rdx+4],0x0069006c
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = operand(0x817a08,0x6b006e) // cmp dword ptr [rdx+8],0x006b006e
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = operand(0x66,0xc7a83) // cmp word ptr [rdx+12],0
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = operand(0x41c74640,0x1) // mov dword ptr [r14+64],1
+    z = op(0x4883c708) // add rdi,8
+    z = op(0xffcb) // dec ebx
+    z = mark(Largs())
+    z = op(0x83fb02) // cmp ebx,2
+    z = short(0x74,LopenInput()) // je openInput
+    z = op(0x83fb04) // cmp ebx,4
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = op(0x488b5710) // mov rdx,[rdi+16]
+    z = operand(0x813a,0x6f002d) // cmp dword ptr [rdx],0x006f002d
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = operand(0x66,0x47a83) // cmp word ptr [rdx+4],0
+    z = jump(0x0f85,Lusage()) // jne usage
+    z = op(0x488b5718) // mov rdx,[rdi+24]
+    z = op(0x49895630) // mov [r14+48],rdx
+    z = mark(LopenInput())
+    z = op(0x488b4f08) // mov rcx,[rdi+8]
+    z = operand(0xba,0x80000000) // mov edx,0x80000000
+    z = operand(0x41b8,0x1) // mov r8d,1
+    z = op(0x4531c9) // xor r9d,r9d
+    z = op(0x48) // mov qword ptr [rsp+32],3
+    z = op(0xc7442420)
+    z = op(0x03000000)
+    z = op(0x48) // mov qword ptr [rsp+40],0
+    z = op(0xc7442428)
+    z = word(0x0)
+    z = op(0x48) // mov qword ptr [rsp+48],0
+    z = op(0xc7442430)
+    z = word(0x0)
+    z = api(5) // CreateFileW
+    z = op(0x4883f8ff) // cmp rax,-1
+    z = jump(0x0f84,LinputError()) // je inputError
+    z = op(0x49894610) // mov [r14+16],rax
+    z = op(0x4889c1) // mov rcx,rax
+    z = api(16) // GetFileType
+    z = op(0x83f801) // cmp eax,1
+    z = jump(0x0f85,LinputError()) // jne inputError
+    z = op(0x498b4e10) // mov rcx,[r14+16]
+    z = op(0x498d5608) // lea rdx,[r14+8]
+    z = api(6) // GetFileSizeEx
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,LinputError()) // jz inputError
+    z = op(0x498b5e08) // mov rbx,[r14+8]
+    z = operand(0x4881fb,0x7ffff4ae) // cmp rbx,0x7ffff4ae
+    z = jump(0x0f87,LtooLarge()) // ja tooLarge
+    z = operand(0x41,0x407e83) // cmp dword ptr [r14+64],0
+    z = short(0x75,LlinkSpace()) // jne linkSpace
+    z = operand(0x498db6,0x400) // lea rsi,[r14+1024]
+    z = operand(0xc706,0xb50) // mov dword ptr [rsi],2896
+    z = operand(0xc74604,0x20) // mov dword ptr [rsi+4],32
+    z = operand(0xc74608,0x7fffffdf) // mov dword ptr [rsi+8],0x7fffffdf
+    z = op(0xc786) // mov dword ptr [rsi+1296],4096
+    z = op(0x10050000)
+    z = word(0x1000)
+    z = op(0x498b4e20) // mov rcx,[r14+32]
+    z = op(0x31d2) // xor edx,edx
+    z = op(0x4c8d4301) // lea r8,[rbx+1]
+    z = api(14) // HeapAlloc
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f84,Loom()) // jz oom
+    z = jump(0xe9,LreadSource()) // jmp readSource
+    z = mark(LlinkSpace())
+    z = operand(0x81fb,0x7ffef000) // cmp ebx,0x7ffef000
+    z = jump(0x0f87,LtooLarge()) // ja tooLarge
+    z = op(0x31c9) // xor ecx,ecx
+    z = operand(0xba,0x80001000) // mov edx,0x80001000
+    z = operand(0x41b8,0x2000) // mov r8d,8192
+    z = operand(0x41b9,0x4) // mov r9d,4
+    z = api(1) // VirtualAlloc
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f84,Loom()) // jz oom
+    z = operand(0x488db0,0x1000) // lea rsi,[rax+4096]
+    z = operand(0x488d93,0x10fff) // lea rdx,[rbx+69631]
+    z = op(0x48c1ea10) // shr rdx,16
+    z = op(0x83fa02) // cmp edx,2
+    z = short(0x73,Lpages()) // jae pages
+    z = operand(0xba,0x2) // mov edx,2
+    z = mark(Lpages())
+    z = op(0x89d7) // mov edi,edx
+    z = op(0x48c1e210) // shl rdx,16
+    z = operand(0x4881c2,0x1000) // add rdx,4096
+    z = op(0x4889c1) // mov rcx,rax
+    z = operand(0x41b8,0x1000) // mov r8d,4096
+    z = operand(0x41b9,0x4) // mov r9d,4
+    z = api(1) // VirtualAlloc
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f84,Loom()) // jz oom
+    z = op(0x8d47fe) // lea eax,[rdi-2]
+    z = op(0x8946fc) // mov [rsi-4],eax
+    z = op(0xc786) // mov dword ptr [rsi+1080],0x6b6e696c
+    z = op(0x38040000)
+    z = op(0x6c696e6b)
+    z = operand(0x488d86,0x1000) // lea rax,[rsi+4096]
+    z = mark(LreadSource())
+    z = op(0x498906) // mov [r14],rax
+    z = op(0x4889c7) // mov rdi,rax
+    z = mark(LreadMore())
+    z = op(0x85db) // test ebx,ebx
+    z = short(0x74,Linvoke()) // jz invoke
+    z = op(0x498b4e10) // mov rcx,[r14+16]
+    z = op(0x4889fa) // mov rdx,rdi
+    z = op(0x4189d8) // mov r8d,ebx
+    z = operand(0x4c,0x40244c8d) // lea r9,[rsp+64]
+    z = op(0x48) // mov qword ptr [rsp+32],0
+    z = op(0xc7442420)
+    z = word(0x0)
+    z = api(7) // ReadFile
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,LinputError()) // jz inputError
+    z = op(0x8b442440) // mov eax,[rsp+64]
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,LinputError()) // jz inputError
+    z = op(0x4801c7) // add rdi,rax
+    z = op(0x29c3) // sub ebx,eax
+    z = short(0xeb,LreadMore()) // jmp readMore
+    z = mark(Linvoke())
+    z = jump(0x4c8d3d,Lcommit()) // lea r15,[rip+commit]
+    z = jump(0xe8,LrunGraph()) // call runGraph
+    z = op(0x4889c2) // mov rdx,rax
+    z = op(0x48c1ea20) // shr rdx,32
+    z = jump(0x0f85,Linternal()) // jnz internal
+    z = operand(0x41,0x407e83) // cmp dword ptr [r14+64],0
+    z = short(0x75,Llinked()) // jne linked
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f88,Ldiagnostic()) // js diagnostic
+    z = op(0x498b5608) // mov rdx,[r14+8]
+    z = op(0x493b5618) // cmp rdx,[r14+24]
+    z = jump(0x0f85,Linternal()) // jne internal
+    z = operand(0x492b86,0xf0) // sub rax,[r14+240]
+    z = jump(0x0f82,Linternal()) // jb internal
+    z = operand(0x492b86,0x108) // sub rax,[r14+264]
+    z = operand(0x483d,0x500) // cmp rax,1280
+    z = jump(0x0f87,Linternal()) // ja internal
+    z = op(0x49894650) // mov [r14+80],rax
+    z = jump(0xe9,Lpublish()) // jmp publish
+    z = mark(Llinked())
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f8e,LlinkError()) // jle linkError
+    z = op(0x8b5604) // mov edx,[rsi+4]
+    z = op(0x488d0c32) // lea rcx,[rdx+rsi]
+    z = operand(0x49898e,0xf8) // mov [r14+248],rcx
+    z = operand(0x498986,0x108) // mov [r14+264],rax
+    z = op(0x4801c2) // add rdx,rax
+    z = op(0x49c1e210) // shl r10,16
+    z = op(0x4c39d2) // cmp rdx,r10
+    z = jump(0x0f87,Linternal()) // ja internal
+    z = jump(0xe9,Lpublish()) // jmp publish
+    return runGraphCode()
+}
+
+fn headers(out:i32,entry:i32,n:i32) -> i32 {
+    const size = (n+511)& -512
+    const coff = out+132
+    const opt = coff+20
+    const data = opt+240
+    const text = data+40
+    store32(out,0x5a4d)
+    store32(out+60,128)
+    store32(out+128,0x4550)
+    store32(coff,0x28664) // AMD64, two sections
+    store32(coff+16,0x2200f0) // executable, large addresses
+    store32(opt,0x20b)
+    store32(opt+4,size)
+    store32(opt+8,1024)
+    store32(opt+16,8192+entry)
+    store32(opt+20,8192)
+    store32(opt+24,0x40000000)
+    store32(opt+28,1)
+    store32(opt+32,4096)
+    store32(opt+36,512)
+    store32(opt+40,6)
+    store32(opt+48,6)
+    store32(opt+56,8192+((n+4095)& -4096))
+    store32(opt+60,512)
+    store32(opt+68,0x01600003) // console, high entropy, ASLR, NX
+    store32(opt+72,8388608)
+    store32(opt+80,4096)
+    store32(opt+88,1048576)
+    store32(opt+96,4096)
+    store32(opt+108,16)
+    store32(opt+120,4096) // imports
+    store32(opt+124,60)
+    store32(opt+152,4096+992) // empty relocation block, all code is relative
+    store32(opt+156,12)
+    store32(opt+208,4096+64) // IAT
+    store32(opt+212,160)
+    store32(data,0x6164722e)
+    store32(data+4,0x6174)
+    store32(data+8,1024)
+    store32(data+12,4096)
+    store32(data+16,1024)
+    store32(data+20,512)
+    store32(data+36,0x40000040)
+    store32(text,0x7865742e)
+    store32(text+4,0x74)
+    store32(text+8,n)
+    store32(text+12,8192)
+    store32(text+16,size)
+    store32(text+20,1536)
+    store32(text+36,0x60000020)
+    return 1536+size
+}
+
+fn imports(p:i32) -> i32 {
+    store32(p,4096+224)
+    store32(p+12,4096+384)
+    store32(p+16,4096+64)
+    store32(p+20,4096+368)
+    store32(p+32,4096+400)
+    store32(p+36,4096+208)
+    let i = 0
+    while i<19 {
+        if i!=17 {
+            const name = 4096+416+28*i
+            store32(p+64+8*i,name)
+            store32(p+224+8*i,name)
+        }
+        i = i+1
+    }
+    // KERNEL32.dll
+    store32(p+384,0x4e52454b)
+    store32(p+388,0x32334c45)
+    store32(p+392,0x6c6c642e)
+    // SHELL32.dll
+    store32(p+400,0x4c454853)
+    store32(p+404,0x2e32334c)
+    store32(p+408,0x6c6c64)
+    // GetCommandLineW
+    store32(p+418,0x43746547)
+    store32(p+422,0x616d6d6f)
+    store32(p+426,0x694c646e)
+    store32(p+430,0x57656e)
+    // VirtualAlloc
+    store32(p+446,0x74726956)
+    store32(p+450,0x416c6175)
+    store32(p+454,0x636f6c6c)
+    // GetStdHandle
+    store32(p+474,0x53746547)
+    store32(p+478,0x61486474)
+    store32(p+482,0x656c646e)
+    // WriteFile
+    store32(p+502,0x74697257)
+    store32(p+506,0x6c694665)
+    store32(p+510,0x65)
+    // ExitProcess
+    store32(p+530,0x74697845)
+    store32(p+534,0x636f7250)
+    store32(p+538,0x737365)
+    // CreateFileW
+    store32(p+558,0x61657243)
+    store32(p+562,0x69466574)
+    store32(p+566,0x57656c)
+    // GetFileSizeEx
+    store32(p+586,0x46746547)
+    store32(p+590,0x53656c69)
+    store32(p+594,0x45657a69)
+    store32(p+598,0x78)
+    // ReadFile
+    store32(p+614,0x64616552)
+    store32(p+618,0x656c6946)
+    // CloseHandle
+    store32(p+642,0x736f6c43)
+    store32(p+646,0x6e614865)
+    store32(p+650,0x656c64)
+    // MoveFileExW
+    store32(p+670,0x65766f4d)
+    store32(p+674,0x656c6946)
+    store32(p+678,0x577845)
+    // DeleteFileW
+    store32(p+698,0x656c6544)
+    store32(p+702,0x69466574)
+    store32(p+706,0x57656c)
+    // GetLastError
+    store32(p+726,0x4c746547)
+    store32(p+730,0x45747361)
+    store32(p+734,0x726f7272)
+    // GetFileInformationByHandle
+    store32(p+754,0x46746547)
+    store32(p+758,0x49656c69)
+    store32(p+762,0x726f666e)
+    store32(p+766,0x6974616d)
+    store32(p+770,0x79426e6f)
+    store32(p+774,0x646e6148)
+    store32(p+778,0x656c)
+    // GetProcessHeap
+    store32(p+782,0x50746547)
+    store32(p+786,0x65636f72)
+    store32(p+790,0x65487373)
+    store32(p+794,0x7061)
+    // HeapAlloc
+    store32(p+810,0x70616548)
+    store32(p+814,0x6f6c6c41)
+    store32(p+818,0x63)
+    // HeapReAlloc
+    store32(p+838,0x70616548)
+    store32(p+842,0x6c416552)
+    store32(p+846,0x636f6c)
+    // GetFileType
+    store32(p+866,0x46746547)
+    store32(p+870,0x54656c69)
+    store32(p+874,0x657079)
+    // CommandLineToArgvW
+    store32(p+922,0x6d6d6f43)
+    store32(p+926,0x4c646e61)
+    store32(p+930,0x54656e69)
+    store32(p+934,0x6772416f)
+    store32(p+938,0x5776)
+
+    store32(p+992,8192)
+    store32(p+996,12)
+    return 0
+}
+
+// LINK compacts relative code after a 232-byte prefix. Slide it up
+// backwards in place to leave space for the PE headers and imports.
+fn finish(size:i32) -> i32 {
+    const out = load32(4)
+    const code = size-232
+    let i = code
+    while i>0 {
+        i = i-1
+        store8(out+1536+i,load8(out+232+i))
+    }
+    while i<1536 {
+        store32(out+i,0)
+        i = i+4
+    }
+    let z = imports(out+512)
+    const end = headers(out,24,code)
+    i = 1536+code
+    while i<end {
+        store8(out+i,0)
+        i = i+1
+    }
+    return end
+}
+
+export fn run(base:i32) -> i32 {
+    let size = 0
+    if base<0 { size = finish(0-base) }
+    else {
+        store32(1200,0)
+        store32(1204,base)
+        store32(1208,0)
+        size = driver()
+        if load32(1208) { size = -1 }
+    }
+    return size
+}

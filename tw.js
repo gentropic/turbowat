@@ -6,10 +6,9 @@ const {build,backend,compile,compileUnit,filter,read,units,targets} = require('.
 
 function main([command,file,...args]) {
     const modules = build();
-    if (command==='host' && file==='windows' && args.length===2 && args[0]==='-o')
-        return require('./tools/windows64')(modules,args[1]);
-    if (command==='host' && file==='linux' && args.length===2 && args[0]==='-o') {
-        const image = require('./tools/compiler64')(modules);
+    if (command==='host' && ['windows','linux'].includes(file) && args.length===2 && args[0]==='-o') {
+        const driver = backend(file==='windows'?'win64':'driver64',modules);
+        const image = require('./tools/compiler64')(modules,undefined,undefined,driver);
         return fs.writeFileSync(args[1],image,{mode:0o755});
     }
     if ((command==='build' || command==='dos') && !args.length) {

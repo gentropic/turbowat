@@ -17,7 +17,9 @@ def prepare(folder):
     for source in [*ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
-                   ROOT/'compiler/backend/driver64.tw', ROOT/'compiler/backend/link64.tw', ROOT/'tools/rebuild-linux.sh']:
+                   ROOT/'compiler/backend/driver64.tw', ROOT/'compiler/backend/link64.tw',
+                   ROOT/'compiler/backend/win64.tw', ROOT/'tools/rebuild-windows.ps1',
+                   ROOT/'tools/rebuild-linux.sh']:
         copy = folder/'kit'/source.relative_to(ROOT)
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, copy)
@@ -469,7 +471,7 @@ def verify(folder):
         print(f'{good} byte-identical modules, {len(cases)-good} matching diagnostics, file checks passed')
 
 
-def relink(folder, windows=False):
+def relink(folder):
     # Use only the native compiler's outputs for the frontend and emitter.
     # Check each against the tracked bootstrap checkpoints before execution.
     subprocess.run(['node', '-e', r"""
@@ -490,16 +492,14 @@ def relink(folder, windows=False):
         const image = require('./tools/compiler64')(modules,...tools);
         if (!image.equals(read('twc'))) throw Error('Native compiler rebuild differs');
         console.log('Identical relink from native-produced Wasm:', image.length, 'bytes');
-        if (process.argv[2]==='windows')
-            require('./tools/windows64')(modules,path.join(root,'second.exe'),...tools);
-    """, folder, 'windows' if windows else 'linux'], cwd=ROOT, check=True)
+    """, folder], cwd=ROOT, check=True)
 
 
 def check_pe(folder):
     # No installed assembler, linker, compiler frontend or runtime required.
     node = shutil.which('node')
     env = dict(os.environ, PATH='')
-    app = folder/'soma ação.exe'
+    app = folder/'soma aÃƒÂ§ÃƒÂ£o.exe'
     trap = folder/'trap.exe'
     for exe, plan in [(app, b'PARTS\nMAIN\n'), (trap, b'TRAP\n')]:
         image = subprocess.check_output([node, ROOT/'tools/link.js', 'emit.wasm', '--pe64'],
@@ -524,7 +524,8 @@ def check_pe(folder):
 def verify_windows(folder):
     """Use the Linux corpus, including its expected failures, with an empty PATH."""
     exe = folder/'twc.exe'
-    subprocess.run(['node', 'tw.js', 'host', 'windows', '-o', exe], cwd=ROOT, check=True)
+    subprocess.run([shutil.which('node'), 'tw.js', 'host', 'windows', '-o', exe],
+                   cwd=ROOT, check=True, env=dict(os.environ, PATH=''))
     image = exe.read_bytes()
     pe, = struct.unpack_from('<I', image, 60)
     assert image[:2] == b'MZ' and image[pe:pe+6] == b'PE\0\0\x64\x86'
@@ -535,7 +536,7 @@ def verify_windows(folder):
     def run(*args):
         return subprocess.run([exe, *args], cwd=folder, env=env, capture_output=True, timeout=20)
 
-    src, out = folder/'fonte aÃ§Ã£o.tw', folder/'saÃ­da final.wasm'
+    src, out = folder/'fonte aÃƒÆ’Ã‚Â§ÃƒÆ’Ã‚Â£o.tw', folder/'saÃƒÆ’Ã‚Â­da final.wasm'
     previous = b'previous'
     for i, case in enumerate(cases):
         src.write_bytes((folder/f'{i}.tw').read_bytes())
@@ -572,11 +573,41 @@ def verify_windows(folder):
     assert run(src, '-o', out).returncode == 74
     assert temp.read_bytes() == b'occupied' and out.read_bytes() == previous
 
-    # Rebuild the Linux ELF from the Windows-produced units, then repackage
-    # the PE with the same stage-zero tools. Neither needs a new Wasm seed.
-    relink(folder, windows=True)
-    assert (folder/'second.exe').read_bytes() == image
+    relink(folder)  # Linux ELF rebuilt from Windows-produced Wasm.
+    temp.unlink()
+    bad = folder/'incomplete.bundle'
+    bad.write_bytes(b'STREAM\n')
+    result = run('--link', bad, '-o', out)
+    assert result.returncode == 72 and not result.stdout
+    assert result.stderr == b'Cannot link compiler bundle\n'
+    assert out.read_bytes() == previous and not temp.exists()
 
+    # Only the installed compiler, PowerShell and source inputs are in the kit.
+    # The two PE generations must reproduce the cross-build byte for byte.
+    shell = shutil.which('pwsh') or shutil.which('powershell')
+    kit = folder/'kit'
+    def rebuild(parent, name):
+        child = kit/name
+        subprocess.run([shell, '-NoProfile', '-File', kit/'tools/rebuild-windows.ps1', parent, child],
+                       cwd=kit, env=env, timeout=60, check=True)
+        return child
+
+    second = rebuild(exe, 'second.exe')
+    parent = rebuild(second, 'third.exe')
+    assert second.read_bytes() == parent.read_bytes() == image
+    for i, case in enumerate(cases):
+        if case['name'] in ('win64','link64','x86_64','wide'):
+            assert subprocess.check_output([parent,folder/f'{i}.tw'],env=env,timeout=15) == (
+                folder/f'{i}.wasm').read_bytes()
+
+    # Change the driver emitter in the private kit. The first child contains
+    # the changed emitter and the next child must run the altered driver.
+    driver = kit/'compiler/backend/win64.tw'
+    driver.write_bytes(driver.read_bytes().replace(b'0x436f6d70', b'0x636f6d70'))
+    modified = rebuild(rebuild(parent, 'changed.exe'), 'changed-driver.exe')
+    src.write_bytes(b'')
+    error = subprocess.run([modified,src], env=env, capture_output=True, timeout=15)
+    assert error.returncode and error.stderr.startswith(b'compiler error ')
 
 
 if __name__ == '__main__':
@@ -593,6 +624,4 @@ else:
             verify(tmp_path)
             relink(tmp_path)
         elif sys.platform == 'win32' and platform.machine().lower() in ('amd64', 'x86_64'):
-            if not all(shutil.which(tool) for tool in ('clang', 'clang-cl', 'lld-link')):
-                pytest.skip('Windows compiler packaging requires LLVM')
             verify_windows(tmp_path)

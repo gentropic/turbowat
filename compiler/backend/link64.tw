@@ -206,6 +206,7 @@ fn object(r:i32,start:i32,grow:i32) -> i32 {
             store32(4,r+32)
             store32(8,cap)
             store32(12,0x4f424a)
+            if load32(1180) & grow { store32(12,0x57494e) }
             code = emit(cursor()-start)
             if code==-15 {
                 const remaining = 0x7fff0000-r-32
@@ -349,6 +350,7 @@ export fn run(n:i32) -> i32 {
     z = room(next)
     if ok() {
         if generate(out+232)!=driver { z = fail(2) }
+        store32(1180,load32(out+252)==0x34365754) // TW64
     }
     while !done & ok() {
         const p = cursor()
@@ -395,9 +397,13 @@ export fn run(n:i32) -> i32 {
             r = next
         }
     }
+    // PE moves the graph from offset 232 to 1536, then pads to
+    // 512 bytes. The driver finalizes the image in the same workspace.
+    if ok() & load32(1180) { z = room(out+size+1304+511) }
     if ok() {
         store32(4,out)
-        size = header(out,size)
+        if load32(1180) { size = generate(0-size) }
+        else { size = header(out,size) }
     } else { size = 0-load32(1100) }
     return size
 }

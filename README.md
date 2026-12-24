@@ -28,12 +28,13 @@ See [Windows applications](docs/DEVELOPMENT.md#windows-x64-applications)
 for the entry signature and memory requirements.
 
 On Windows x64, build a [standalone compiler](docs/DEVELOPMENT.md#standalone-windows-compiler)
-with Node.js 24, LLVM, the MSVC build tools and Windows SDK. Only the first
-command below needs the build tools.
+with Node.js 24 and the checkout. The resulting executable can rebuild
+itself using PowerShell and the compiler sources.
 
 ~~~powershell
 node tw.js host windows -o twc.exe
 .\twc.exe examples\points.tw -o points.wasm
+.\tools\rebuild-windows.ps1 .\twc.exe .\second.exe
 ~~~
 
 On Linux x86-64, a standalone `twc` compiles source to Wasm. For a cross-build

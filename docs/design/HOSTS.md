@@ -365,34 +365,42 @@ Windows Node measurements above used a different launch environment.
 
 ## Windows x64 compiler
 
-[Stage zero](../../tools/windows64.js) asks the existing LINK module
-to reserve its 24-byte driver interface. The Node harness discards
-the ELF header and preserves the relative entry jumps and all internal
-relocations. The [assembly gate](../../runtime/windows64.s) supplies
-the STREAM refill and write jumps. Clang and LLD package the native
-graph and [Windows services](../../runtime/windows64.c) as PE32+.
-The graph still contains the Linux linker units. Only the compiler
-entry is exposed by the Windows command line.
+The [Windows driver emitter](../../compiler/backend/win64.tw) serves as
+HOST in the same graph as the Linux compiler. The [Node cross-build](../../tools/compiler64.js)
+runs EMIT, LINK and HOST as Wasm. An installed compiler runs their native
+code. Both paths generate the driver from source. The retired C and
+LLVM reference adapter remains in commit b4d4aea.
 
-Windows passes the workspace and source length in RCX and RDX.
-The gate saves nonvolatile integer registers, sets RSI to the shared
-workspace and sets R11 to the saved frame for trap returns. Each
-callback realigns the stack, reserves 32 bytes of home space and
-restores R11. Source rereads, scratch columns and output spools use
-the same selectors as Linux. The host keeps the source open through
-publication and checks existing destination file identity, including
-hard links. File operations use wide paths and byte streams.
+The first pass measures the driver and records label positions. The
+second writes the entry jumps, STREAM services and private x64 code.
+The TW64 tag in the driver data word selects Windows object emission
+for growable units. After relocation LINK calls HOST with the negative
+image size to move the graph, write PE32+ headers, import tables and
+padding, and select the Windows entry point. The image uses relative
+code, read-only import data and no C runtime. It imports KERNEL32.dll
+and SHELL32.dll.
 
-The [native test](../../tests/test_compiler64.py) runs with an empty
-PATH, checks stdout and named outputs against Node, then uses the
-Windows-produced units to reproduce both the Linux ELF and the Windows
-PE with the stage-zero packagers. On zero-gravitas the 273,920-byte
-build imported only KERNEL32.dll. A separate comparison with the saved
-native Linux run matched 61 Wasm outputs and four diagnostics.
+R13 points to the import address table, R14 to a zeroed state block
+and R15 to the linker memory commit service. RSI holds the current
+linear memory and R11 the trap stack. Callbacks align the Windows
+stack and provide home space. STREAM uses the Linux selectors for
+source rereads, sparse scratch columns and output spools. File identity
+checks cover hard links. The compiler keeps its source open until
+publication finishes.
 
-Remaining work includes a TurboWAT PE writer, Windows driver emission,
-native bundle linking, two independent rebuilds and Windows job services
-for TWMAKE. Keep this adapter as a reference during that transition.
+The frontend still has two pages. Linking reserves a separate signed
+offset range plus a page for the growth word. VirtualAlloc commits
+the input region first. The WIN object mode calls R15 after growth,
+preserving the live page count in R10 and the result on the stack.
+The host exits with status 71 if Windows cannot commit the requested
+memory. Ordinary application and Linux objects retain the OBJ mode.
+
+The [native test](../../tests/test_compiler64.py) checks named output,
+binary stdout, invalid inputs and two byte-identical PE generations
+with an empty PATH. A separate source mutation changes one diagnostic
+in the driver emitter. The grandchild must show the edited message.
+Windows-produced Wasm also reproduces the Linux compiler with the
+reference linker. See the [rebuild commands](../DEVELOPMENT.md#standalone-windows-compiler).
 
 ## Native TWMAKE on Linux x86-64
 
@@ -609,8 +617,8 @@ expressions, including shifts of one and 31.
 ## Delivery order
 
 1. **Native compiler host.** Preserve Linux self-rebuild parity
-   including the driver. Replace external Windows packaging with a
-   TurboWAT PE writer and driver. Keep the internal stack ABI private.
+   including the driver. Preserve native Windows rebuild parity while
+   adding the application driver and Windows TWMAKE services.
 2. **Rebuild on DOS.** Preserve GNU comparisons for the 8086
    near gates and overlay images. Measure scratch traffic and
    verify the regenerated adapters on the booted two-drive layout.

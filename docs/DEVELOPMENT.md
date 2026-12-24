@@ -303,34 +303,51 @@ the program touches very little memory.
 
 The [native tests](../tests/test_compiler64.py) run the two-unit
 area32 example, signed and unsigned argument boundaries, invalid
-arguments, a trap and the methods example. The current writer handles
-this application entry convention. Packaging the compiler itself
-still uses the adapter below.
+arguments, a trap and the methods example. The application and compiler use different
+entry conventions. The compiler carries its own PE writer and driver.
 
 ## Standalone Windows compiler
 
-Run from the checkout root on Windows x64. Install Node.js 24 and
-LLVM with `clang`, `clang-cl` and `lld-link` on PATH. The build uses
-the MSVC static runtime libraries and Windows SDK from the Visual
-Studio C++ build tools. The output directory must exist.
+From the checkout root, use Node.js 24 to make the first Windows x64
+compiler on any supported build host. Skip this command if you already
+have a trusted `twc.exe` for this version.
 
 ~~~powershell
 node tw.js host windows -o twc.exe
-.\twc.exe examples\methods.tw -o methods.wasm
 ~~~
 
-The resulting console executable compiles a source file to Wasm
-with no external tools. Omit `-o` for binary stdout. Prefer `-o` in
-PowerShell to avoid text conversion by older shells. Source paths
-and output paths support Unicode. The compiler writes a sibling
-`.twtmp` file with exclusive creation before replacing a named output.
-A pre-existing temporary file blocks publication and is left alone.
+On Windows, compile a source file and rebuild two generations with
+PowerShell. The script needs the source tree, a writable temporary
+directory and an existing destination directory. Use distinct paths.
 
-Run `python -m pytest tests/test_compiler64.py` to compare the
-[Windows adapter](design/HOSTS.md#windows-x64-compiler) with the
-reference corpus. The standalone `twc.exe` currently supports compilation to Wasm only.
-The Linux commands for linking bundles and running TWMAKE below
-remain Linux-specific.
+~~~powershell
+.\twc.exe examples\methods.tw -o methods.wasm
+.\tools\rebuild-windows.ps1 .\twc.exe .\second.exe
+.\tools\rebuild-windows.ps1 .\second.exe .\third.exe
+Get-FileHash .\twc.exe, .\second.exe, .\third.exe
+~~~
+
+The three hashes should match. Only the original cross-build uses Node.
+These commands require no C compiler, LLVM, Windows SDK or installed Wasm
+runtime. This is a rebuild from an installed compiler. For recovery
+starting with source alone, see the [Linux workflow](runbooks/SEED.md).
+
+The [script](../tools/rebuild-windows.ps1) uses `tools/twc.units` with
+`compiler/backend/win64.tw` as HOST. It assembles a temporary binary
+bundle of unit names and Wasm and passes it to `twc --link bundle -o
+child.exe`. Use only trusted compiler bundles. The internal linker
+expects the compiler graph and its private ABI. Windows TWMAKE and a
+native application build command remain separate work.
+
+Omit `-o` for binary stdout. Prefer `-o` in PowerShell to avoid text
+conversion in older shells. The compiler accepts Unicode paths, stages
+named output in an exclusively created sibling `.twtmp` file and
+replaces the destination only after success. An occupied temporary
+name aborts publication without changing either file.
+
+Run `python -m pytest tests/test_compiler64.py` to check the
+[Windows driver](design/HOSTS.md#windows-x64-compiler), native rebuilds
+and agreement with the reference corpus.
 
 ## Standalone Linux compiler
 
