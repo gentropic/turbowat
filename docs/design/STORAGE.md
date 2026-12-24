@@ -115,7 +115,9 @@ Module constants precede type declarations in the shape rows. Bytes
 160 through 223 hold hash buckets, with full span comparisons and
 collision links in column 112. The NUM overlay evaluates declaration
 expressions using the inactive operator, value and type columns (76,
-80 and 108). Column 64 of a module constant holds its scalar type ID. Array lengths are parsed outside runtime expressions. A static
+80 and 108). Column 64 of a module constant holds its scalar type ID.
+Column 68 stores the low word and 72 the high word for a wide literal.
+Array lengths are parsed outside runtime expressions. A static
 index inside an expression reads a single constant directly to avoid
 disturbing suspended operators. Defaulted arrays reuse the ordinary
 empty-literal emitter and require no serialized array payload.

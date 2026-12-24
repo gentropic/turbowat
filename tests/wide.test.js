@@ -47,7 +47,7 @@ test('wide assignments, narrowing checks and layout queries',()=>{
     assert.equal(run('let a=i64(n) let b=a a=b+1 return i32(a)')(-1),0);
     for (const bad of ['return i64(n)','let a:i32=i64(n) return a',
         'let a=i64(n) if a {return 1} return 0','return wrap8(i64(n))',
-        'let a=i64(n) return wrap32(a/2)'])
+        'let a=i64(n) return a/2'])
         assert.throws(()=>compileBody(bad),/Compiler error/);
 });
 
@@ -101,7 +101,79 @@ test('wide locals survive loops, scope reuse and explicit boundary casts',()=>{
         return wrap32((sum>>32)+term)
     `);
     for (const n of values) assert.equal(f(n),(5*n+9)|0);
-    for (const body of ['let a:[2]u64=[] return 0', 'let a=1u64 return a',
+    for (const body of [ 'let a=1u64 return a',
         'const a=0i64 a=1 return 0', 'let a=1i64 let b:u32=a return b'])
         assert.throws(()=>compileBody(body),/Compiler error/);
+});
+
+for (const type of ['i64','u64']) {
+    test(type+' division and remainder agree with BigInt',()=>{
+        const norm = x=>type==='i64'?BigInt.asIntN(64,x):BigInt.asUintN(64,x);
+        const setup = `let a:${type}=(${type}(n)<<32)|u32(~n)
+                       let b:${type}=n `;
+        for (const op of ['/','%']) for (const shift of [0,32]) {
+            for (const extra of [0,32]) {
+                const f=run(setup+`return wrap32((3i64+(a ${op} (b<<${extra})))>>${shift})`);
+                for (const n of values) {
+                    if (!n) { assert.throws(()=>f(n),WebAssembly.RuntimeError); continue; }
+                    const x=norm(BigInt(n)<<32n|BigInt(~n>>>0));
+                    const y=norm(BigInt(n)<<BigInt(extra));
+                    const result=norm(3n+(op==='/'?x/y:x%y));
+                    assert.equal(f(n),low(result>>BigInt(shift)),'at '+n);
+                }
+            }
+        }
+    });
+}
+test('division traps and signed remainder at the minimum',()=>{
+    const min='let x=-9223372036854775808i64 ';
+    assert.throws(()=>run(min+'return wrap32(x/-1)')(0),WebAssembly.RuntimeError);
+    assert.equal(run(min+'return wrap32(x%-1)')(0),0);
+    assert.equal(run(min+'return wrap32(x/1>>32)')(0),-2147483648);
+    assert.equal(run('return wrap32(0xffffffffffffffffu64/0x8000000000000000u64)')(0),1);
+    assert.equal(run('return wrap32(0xffffffffffffffffu64%0x8000000000000000u64>>32)')(0),2147483647);
+});
+
+test('wide constants retain both words, reject overflow and implicit truncation',()=>{
+    const make=text=>new WebAssembly.Instance(new WebAssembly.Module(
+        compile(Buffer.from(text),modules))).exports.run;
+    const code='const M:u64=18446744073709551615u64 const N:i64=-9223372036854775808 ';
+    assert.equal(make(code+'export fn run(n:i32)->i32{return wrap32((M+N)>>32)}')(0),2147483647);
+    for (const decl of ['const X:i64=9223372036854775808','const X:u64=0x10000000000000000',
+        'const X:i64=2u64',code+'const X:i32=N'])
+        assert.throws(()=>make(decl+' export fn run(n:i32)->i32{return 0}'),/Compiler error/);
+});
+
+test('packed wide arrays cross pages and preserve both neighbors',()=>{
+    const code=`
+        struct R {pad:[65535]u8, data:[2]u64, end:u8}
+        export fn run(n:i32)->i32 {
+            let a:R=R{pad:[],data:[0,1],end:99}
+            a.pad[65534]=77
+            a.data[n]=0x0123456789abcdefu64
+            let x=a.data[n]
+            let total=0u64
+            let items=a.data
+            for v in items {total=total+v}
+            return wrap32((x>>32)+total)
+        }`;
+    const app=new WebAssembly.Instance(new WebAssembly.Module(compile(Buffer.from(code),modules))).exports;
+    assert.equal(app.run(0),low(0x1234567n+0x89abcdf0n));
+    assert.deepEqual([...new Uint8Array(app.memory.buffer,65534,18)],
+        [77,239,205,171,137,103,69,35,1,1,0,0,0,0,0,0,0,99]);
+    assert.throws(()=>app.run(2),WebAssembly.RuntimeError);
+});
+
+for (const mode of ['frames auto ','frames area32 ']) test(mode+'wide calls and result lists',()=>{
+    const compileFn=(defs,body)=>new WebAssembly.Instance(new WebAssembly.Module(
+        compile(Buffer.from(mode+defs+' export fn run(n:i32)->i32{'+body+'}'),modules))).exports.run;
+    assert.equal(compileFn('fn add(x:i64,y:i64)->i64{return x+y}',
+        'return i32(add(x=n,y=add(39,1)))')(2),42);
+    assert.equal(compileFn('fn f(x:i64)->i64{if x==0{return 1} return x*f(x-1)}',
+        'return i32(f(n))')(6),720);
+    assert.equal(compileFn('struct P{x:i64,t:u8} fn f(p:P)->(u8,i64){return p.t,p.x}',
+        'let t,x=f(P{x:1i64<<40,t:42}) return i32((x>>40)*t)')(0),42);
+    assert.equal(compileFn('fn sum(a:[2]i64)->i64{return a[0]+a[1]}',
+        'return i32(sum([1i64,41]))')(0),42);
+    assert.throws(()=>compileFn('export fn f(n:u64)->i64{return n}','return 0'),/Compiler error/);
 });

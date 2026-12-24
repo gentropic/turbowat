@@ -150,6 +150,13 @@ Try `node tw.js run examples/wide.tw 65536` for 1. [Wide locals](docs/language/T
 work on all three backends, including the 8086. Use `i64` or `u64`
 before the operation that needs the extra precision.
 
+[measure.tw](examples/measure.tw) divides a packed 64-bit value and
+returns both quotient and remainder from a private helper. Try
+`node tw.js run examples/measure.tw 40` for 42. For a Windows example
+crossing a [typed area32 boundary](docs/design/ABI.md#integer-interfaces-version-3),
+build `twmake scaled.exe DATA=examples/abi/readings.tw MAIN=examples/abi/scaled.tw`
+and run `scaled.exe 40` for 42.
+
 [fixed.tw](examples/fixed.tw) imports [libwat fixed-point math](src/libwat/fixed.tw).
 Build it on Windows with
 `twmake half.exe FIXED=src/libwat/fixed.tw MAIN=examples/fixed.tw`.

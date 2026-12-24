@@ -94,7 +94,7 @@ def check_generations(folder, cases, exe, wd):
     rebuild(second, third)
     # Relocate backward and forward. A different unit order must change
     # the code layout but still reproduce the canonical build.
-    names = ['STREAM','LEX','TYPES','NUM','PCKD','SHAPE','CALL','EXPR','VALUE','STMT','PREFIX','MODULE','x86_64','driver64','link64']
+    names = ['STREAM','LEX','WIDE','TYPES','NUM','PCKD','SHAPE','CALL','EXPR','VALUE','STMT','PREFIX','MODULE','x86_64','driver64','link64']
     labels = {'x86_64': 'EMIT', 'driver64': 'HOST', 'link64': 'LINK'}
     units = {labels.get(c['name'], c['name']): (folder/f'{i}.wasm').read_bytes()
              for i, c in enumerate(cases) if c['name'] in names}
@@ -269,6 +269,20 @@ def check_incremental(kit,tool,wd,env):
     compare([f'aux {i}' for i in range(10)]+['first unit','main'],42)
     if not windows:
         assert (cache/'u10.two').read_bytes()==subprocess.check_output([tool,lib],env=env)
+    compare([],42,[])
+    # New typed leaves must change the export key even when the
+    # physical area32 ABI and generated instructions stay identical.
+    lib.write_bytes((ROOT/'examples/abi/readings.tw').read_bytes())
+    main.write_bytes((ROOT/'examples/abi/scaled.tw').read_bytes())
+    plan[:] = [f'DATA={lib}',f'MAIN={main}']
+    compare(['DATA','MAIN'],42)
+    compare([],42,[])
+    assert b'TWI3' in (cache/'u0.two').read_bytes()
+    lib.write_text(lib.read_text().replace('step:u64','step:i64'))
+    invoke(*command,*plan,success=False)
+    main.write_text(main.read_text().replace('step:u64','step:i64'))
+    log = invoke(*command,*plan)
+    assert subprocess.check_output([out,'40'],env=env)==b'42\n'
     compare([],42,[])
     print('Native scheduling, cycles, export invalidation, SHA-256 and cache recovery verified')
 

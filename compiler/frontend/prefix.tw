@@ -7,6 +7,8 @@ import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "LEX" "bucket" fn bucket(p:i32,q:i32) -> i32
 import "TYPES" "scalarType" fn scalarType(p:i32,q:i32) -> i32
+import "NUM" "integer" fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32
+import "LEX" "digit" fn digit(c:i32) -> i32
 import "NUM" "evaluate" fn evaluate(p:i32,end:i32) -> i32
 import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
 // The Wasm prefix itself is emitted once all bodies are complete.
@@ -187,6 +189,7 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     const chain = 160+(bucket(start,q)&63)
     let z = 0
     let t = -1
+    let neg = 0
     if !letter(peek(start,end)) | keyword(start,q) { z = fail(9) }
     if constant(start,q) { z = fail(10) }
     p = skip(q,end)
@@ -195,13 +198,23 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
         if keyword(p,word(p,end))==7 { t = 0 }
         else {
             t = scalarType(p,word(p,end))
+            if keyword(p,word(p,end))>=46 { t = 38-keyword(p,word(p,end)) }
             if t==-1 { z = fail(24) }
         }
         p = word(p,end)
     }
-    p = evaluate(need(p,end,61),end)
-    if t==-1 { t = load32(952) }
-    z = checkDefault(t,load32(4))
+    p = skip(need(p,end,61),end)
+    if t< -7 {
+        neg = peek(p,end)==45
+        p = skip(p+neg,end)
+        if !digit(peek(p,end)) { z = fail(4) }
+        p = skip(integer(p,end,neg,t),end)
+        z = save(row,72,load32(952))
+    } else {
+        p = evaluate(p,end)
+        if t==-1 { t = load32(952) }
+        z = checkDefault(t,load32(4))
+    }
     z = save(row,64,t)
     z = save(row,56,start)
     z = save(row,60,q-start)

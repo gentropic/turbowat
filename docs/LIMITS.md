@@ -10,7 +10,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 | --- | --- | --- |
 | Parameters and live values | Growable descriptors and Wasm indices | [Record and array arguments](design/TYPES.md#record-parameters) default to one i32 per leaf. Generated area32 calls use two offsets and a status word. Result lists use checked aggregate storage with no fixed arity. Argument labels follow declaration order. Defaults accept constant integer expressions and zero-filled fixed arrays. View parameters remain open. The engine can reject oversized signatures or bodies. Automatic private calls use the [target hint](design/HOSTS.md#signature-policy). [Node signature probes](design/REVIEW.md#limits-and-error-quality) include hidden frame parameters. |
 | [Method calls](design/TYPES.md#associated-functions-and-receivers) | Paged call and path descriptors | Receivers start with a binding, a field or indexed path, or a named call. Bind arbitrary expressions and returned fields to locals first. |
-| Integer types | [i32 physical slots](design/TYPES.md#integer-checks) | Private calls support typed leaves and result lists. Packed parameters require area32. Public integer signatures still require i32. [Wide integers](language/TurboWAT-0.8.md#wide-integer-locals) use paired locals. Division, remainder, module constants, wide calls and aggregate leaves remain open. |
+| Integer types | [i32 physical slots](design/TYPES.md#integer-checks) | Private calls support typed leaves and result lists. Packed parameters require area32. Public direct32 requires i32 leaves. [Typed area32](design/ABI.md#integer-interfaces-version-3) supports packed and wide values. Wide module constants require literals. Wide parameter defaults remain open. |
 | Types, fields and literal depth | [Paged records](design/STORAGE.md) | Record widths and array byte sizes use checked signed i32 arithmetic. |
 | Names | Source file offsets and Wasm section sizes | Imported module and field strings retain the printable ASCII grammar. Only the near linker needs one to eight uppercase letters, digits or underscores. [System V plans](design/ABI.md#native-area32-linking) can map logical names to separate file stems. |
 | Expression and statement depth | One record per active level plus one per active area call | Generated Wasm is also subject to engine validation. |
@@ -19,7 +19,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 | Native generation | Workspace, signed offsets, target instructions and stack | The 8086 code and stack segments are each at most 64 KiB. x86-64 frame offsets and allocation immediates must fit signed 32 bits. Runtime stack space is independent. |
 | Generated Wasm per unit | Signed i32 offsets including 32 header bytes | The Node and [Linux](design/HOSTS.md#linux-x86-64-compiler) body buffers expand on demand. DOS patches the body on disk with 32-bit seeks. |
 | Application linear memory | [Target dependent](design/MEMORY.md) | wasm32 supports 0–65,536 pages. Memory64 declarations use signed i32 page counts. Growth depends on the host. |
-| DOS compiler | 23,088-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
+| DOS compiler | 23,168-byte overlay process | Includes PSP, loader, code slot, data and stack. Tests enforce the 23,504-byte process budget. |
 
 See the [binding parser](../compiler/frontend/statements.tw),
 [driver](../compiler/host.js) and [native emitters](../compiler/backend).
@@ -61,8 +61,9 @@ The Node and DOS compiler drivers default to 64-byte refills.
 The JS host holds the input and result in memory. Its process footprint
 does not measure the DOS working set.
 
-The DOS overlay image is 63,654 bytes on disk. Its 16,528-byte code slot
-holds the resident pair plus the largest overlay. The binary requires
+The DOS overlay image is 65,102 bytes on disk. Its 16,576-byte code slot
+holds the resident pair plus the largest overlay. Only 433 bytes remain
+below the 65,535-byte image limit, independently of the process budget. The binary requires
 matching gates and loader. Rebuild them together and measure both
 working storage and disk space. The compiler process budget excludes
 DOS and the memory needed to run programs it produces.

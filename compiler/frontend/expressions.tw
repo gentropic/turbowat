@@ -5,8 +5,8 @@ import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "CALL" "zeroArgument" fn zeroArgument(dst:i32,t:i32) -> i32
 import "CALL" "argument" fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32
-import "TYPES" "reduce" fn reduce(top:i32,strength:i32,t:i32) -> i32
-import "TYPES" "convert64" fn convert64(id:i32,t:i32) -> i32
+import "WIDE" "reduce" fn reduce(top:i32,strength:i32,t:i32) -> i32
+import "WIDE" "convert64" fn convert64(id:i32,t:i32) -> i32
 import "LEX" "binary" fn binary(c:i32,b:i32) -> i32
 import "LEX" "highWord" fn highWord() -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
@@ -54,7 +54,7 @@ fn pushop(top:i32, op:i32) -> i32 {
 }
 
 // Stop before the next statement, block delimiter or EOF.
-fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
+export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     let q = 0
     let kind = 0
     let id = 0
@@ -217,6 +217,7 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             else {
                                 scalar = get(id,64)
                                 ignore = small68(get(id,68))
+                                if scalar< -7 { ignore = small68(get(id,72)) }
                                 operand = 0
                                 p = q
                             }
@@ -281,7 +282,9 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 top = reduce(top,0,scalar)
                 scalar = load32(4)
                 id = get(top-1,108)
-                if (scalar< -7) & (top>0) & (id!=-1) & ((id> -432) | (c!=41)) { ignore = fail(24) }
+                if (scalar< -7) & (top>0) & (id!=-1) & ((id> -432) | (c!=41)) {
+                    if (dst<0) | ((id<0) & (id!=-2) & !isArray(~id)) { ignore = fail(24) }
+                }
                 if c==46 {
                     if (top==0) | (id<0) | (get(top-1,80)!=0) { ignore = fail(24) }
                     else {
@@ -295,9 +298,18 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 // literal boundary. Parentheses and builtins stay on stack.
                 if (dst>=0) & !record & ((id>=0) | (id==-2) | isArray(~id)) {
                     kind = 0
+                    if id>=0 {
+                        arity = get(top-1,80)
+                        if arity<0 { arity = ~arity }
+                        kind = fieldType(get(get(id,120)-arity,124))
+                        if kind>=-7 { kind = 0 }
+                    }
                     if id==-2 { kind = fieldType(get(top-1,80)) }
                     if isArray(~id) { kind = arrayElement(~id) }
+                    if kind< -7 { scalar = convert64(kind-431,scalar) }
+                    else { if scalar< -7 { ignore = fail(24) } }
                     dst = capture(dst,kind,0)
+                    scalar = 0
                 }
                 if (top>0) & isArray(~id) {
                     arity = get(top-1,80)
@@ -392,8 +404,9 @@ fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 }
             }
         } }
-        if (result!=0) & (top==0) & !operand { done = 1 }
+        if (result>0) & (top==0) & !operand { done = 1 }
     }
+    if result< -7 { delimiter = result }
     if delimiter< -7 { scalar = convert64(delimiter-431,scalar) }
     else { if (scalar< -7) & (delimiter!=-2) { ignore = fail(24) } }
     store32(4,scalar)

@@ -1,5 +1,5 @@
 // Native TWMAKE linker for trusted, freshly compiled units. JOBS
-// supplies NAME LF, Wasm, TWI1 for each source and a final empty line.
+// supplies NAME LF, Wasm, TWI2 or TWI3 for each source and a final empty line.
 // EMIT and APP64 own low scratch. 1100..1135 survive both calls.
 memory 2 65536
 import "JOBS" "run" fn jobs(n:i32) -> i32
@@ -137,15 +137,30 @@ fn name() -> i32 {
     if n<=0 { z = fail(1) }
     return take(n)
 }
-fn types(base:i32) -> i32 {
+fn version() -> i32 {
+    const magic = word()
+    let z = 0
+    if (magic!=0x32495754) & (magic!=0x33495754) { z = fail(1) }
+    return magic==0x33495754
+}
+fn children(kind:i32,n:i32,typed:i32) -> i32 {
+    let z = 0
+    if (kind<1) | (kind>3+typed) | (n<=0) { z = fail(3) }
+    if kind==4 {
+        if (n!=1) & (n!=8) & (n!=9) & (n!=16) & (n!=17) &
+           (n!=32) & (n!=64) & (n!=65) { z = fail(3) }
+        n = 0
+    }
+    if kind==1 { n = 1 }
+    return n
+}
+fn types(base:i32,typed:i32) -> i32 {
     let count = 0
     let kind = word()
     let z = 0
     while (kind!=0) & ok() {
         const start = pos()-4
-        let n = word()
-        if (kind<1) | (kind>3) | (n<1) { z = fail(3) }
-        if kind==1 { n = 1 }
+        let n = children(kind,word(),typed)
         if kind==3 { z = name() }
         while (n>0) & ok() {
             if kind==3 { z = name() }
@@ -243,7 +258,7 @@ fn parameters(n:i32) -> i32 {
 }
 fn signatures(r:i32) -> i32 {
     let z = 0
-    if word()!=0x32495754 { z = fail(1) }
+    const typed = version()
     const frame = word()
     const imports = word()
     const nf = word()
@@ -251,7 +266,7 @@ fn signatures(r:i32) -> i32 {
     store32(r+24,frame)
     store32(r+28,imports)
     const base = free()
-    const count = types(base)
+    const count = types(base,typed)
     const list = reserve(4*nf)
     store32(r+56,list)
     let i = 0
@@ -588,7 +603,7 @@ fn field() -> i32 {
     let z = name()
     return append(p,pos()-p)
 }
-fn typeKeys(base:i32) -> i32 {
+fn typeKeys(base:i32,typed:i32) -> i32 {
     let z = reserve(32)
     store32(1132,0)
     z = digest(1132,4,base)
@@ -597,10 +612,8 @@ fn typeKeys(base:i32) -> i32 {
     while (kind!=0) & ok() {
         const dst = reserve(32)
         const start = free()
-        let n = word()
-        if (kind<1) | (kind>3) | (n<=0) { z = fail(3) }
+        let n = children(kind,word(),typed)
         z = append(pos()-8,8)
-        if kind==1 { n = 1 }
         if kind==3 { z = field() }
         while (n>0) & ok() {
             if kind==3 { z = field() }
@@ -614,9 +627,9 @@ fn typeKeys(base:i32) -> i32 {
     }
     return count
 }
-fn keys(nf:i32) -> i32 {
+fn keys(nf:i32,typed:i32) -> i32 {
     const base = free()
-    const count = typeKeys(base)
+    const count = typeKeys(base,typed)
     const table = free()
     let i = 0
     let z = 0
@@ -667,12 +680,13 @@ fn manifest() -> i32 {
         z = take(n)
     }
     const end = pos()
-    if (word()!=0x32495754) | !exports { z = fail(1) }
+    const typed = version()
+    if !exports { z = fail(1) }
     z = word()
     const ni = word()
     const nf = word()
     if (ni<0) | (nf<=ni) { z = fail(1) }
-    const table = keys(nf)
+    const table = keys(nf,typed)
     if pos()!=load32(1108) { z = fail(1) }
     const start = free()
     // Bind the detached description to both parts of the object.

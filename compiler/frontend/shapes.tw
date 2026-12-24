@@ -177,10 +177,12 @@ export fn planCall(n:i32,result:i32) -> i32 {
     let t = 0
     let width = 0
     let z = 0
-    let area = 0
+    let area = result< -7
+    let extra = 0
     let dst = 0
     while (i<n) & ok() {
         t = get(i,8)
+        if t< -7 { area = 1 extra = extra+1 }
         if t>0 {
             if packed(t) { area = 1 }
             width = (layoutBytes(t)+3)>>2
@@ -193,7 +195,7 @@ export fn planCall(n:i32,result:i32) -> i32 {
     if ok() {
         area = area | preferArea(words,groups,n-groups,result)
         dst = words+(n-groups)
-        if area { dst = 2+n+2*groups }
+        if area { dst = 2+n+2*groups+extra }
         store32(12,dst)
     }
     while (i>0) & ok() {
@@ -258,10 +260,10 @@ export fn bindArea() -> i32 {
     let t = 0
     let z = 0
     let offset = 0
-    if get(load32(924)-1,32)==2 { z = checkArea(layoutBytes(load32(928))) }
+    if get(load32(924)-1,32)==2 { z = checkArea((layoutBytes(load32(928))+3)& -4) }
     if load32(12)==2 {
         z = emitLocal(0)
-        z = small68(layoutBytes(load32(928)))
+        z = small68((layoutBytes(load32(928))+3)& -4)
         z = put(106)
         z = set68(1)
     }
@@ -273,6 +275,11 @@ export fn bindArea() -> i32 {
             z = frameAddress(offset)
             z = memory69(40)
             z = set68(i)
+            if t< -7 {
+                z = frameAddress(offset+4)
+                z = memory69(40)
+                z = set68(i+1)
+            }
         }
         i = i+localSlots(t)
     }
@@ -302,9 +309,11 @@ export fn capture(dst:i32,t:i32,src:i32) -> i32 {
     if load32(856)<i+3 { store32(856,i+3) }
     if t>0 { z = transfer(i,dst,src,bytes) }
     else {
+        if t< -7 { z = set68(i+2) }
         z = set68(i)
         z = frameAddress(dst)
         z = emitLocal(i)
+        if t< -7 { z = emitLocal(i+2) }
         if t< -2 { z = writeSmall(t) } else { z = memory69(54) }
     }
     return dst+bytes
@@ -327,6 +336,7 @@ export fn endArea(f:i32,row:i32) -> i32 {
     else {
         z = frameAddress(out)
         if t<=0 { z = memory69(40) }
+        if t< -7 { z = frameAddress(out+4) z = memory69(40) }
     }
     return dst
 }
@@ -341,7 +351,7 @@ export fn finishArea(t:i32) -> i32 {
         z = set68(load32(956))
         if load32(856)<load32(12)+2 { store32(856,load32(12)+2) }
         z = transfer(0,-1,-2,layoutBytes(t))
-    } else { z = memory69(54) }
+    } else { if t< -7 { z = writeSmall(t) } else { z = memory69(54) } }
     return small68(0)
 }
 

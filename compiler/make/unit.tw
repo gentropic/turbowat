@@ -47,8 +47,21 @@ fn name(i:i32) -> i32 {
 fn id(t:i32) -> i32 {
     let v = 0
     if array(t) { v = get(2147483647-t,4) }
-    else { if t { v = get(t,0) } }
+    else { if t<0 { v = get(0-t,16) } else { if t { v = get(t,0) } } }
     return v
+}
+// Wire tags are independent of the compiler's negative type IDs.
+// Encode unsigned widths as bit counts and signed widths as count+1.
+fn scalarTag(t:i32) -> i32 {
+    let tag = 1
+    if t==-2 { tag = 32 }
+    if t==-3 { tag = 8 }
+    if t==-4 { tag = 16 }
+    if t==-5 { tag = 9 }
+    if t==-6 { tag = 17 }
+    if t==-8 { tag = 65 }
+    if t==-9 { tag = 64 }
+    return tag
 }
 fn intern(t:i32) -> i32 {
     let depth = 0
@@ -64,7 +77,7 @@ fn intern(t:i32) -> i32 {
         const j = get(d,12)
         let n = 1
         let child = 0
-        if !array(a) { n = get(a,64) }
+        if a<0 { n = 0 } else { if !array(a) { n = get(a,64) } }
         if j<n {
             if array(a) { child = element(a) }
             else { child = get(a+1+j,64) }
@@ -77,7 +90,12 @@ fn intern(t:i32) -> i32 {
         } else {
             const next = load32(808)+1
             store32(808,next)
-            if array(a) {
+            if a<0 {
+                z = save(0-a,16,next)
+                z = write(32+load32(844)+3,51) // Upgrade TWI2 to TWI3.
+                z = word(4)
+                z = word(scalarTag(a))
+            } else { if array(a) {
                 z = save(2147483647-a,4,next)
                 z = word(1)
                 z = word(count(a))
@@ -94,7 +112,7 @@ fn intern(t:i32) -> i32 {
                     z = word(id(get(a+i,64)))
                     i = i+1
                 }
-            }
+            } }
             depth = d
         }
     }
@@ -111,6 +129,11 @@ export fn run(n:i32) -> i32 {
         store32(800,32+load32(844))
         store32(808,0)
         let i = 0
+        while i<10 {
+            z = save(i,16,0)
+            i = i+1
+        }
+        i = 0
         while i<load32(932) {
             z = save(i,0,0)
             i = i+1
@@ -148,12 +171,12 @@ export fn run(n:i32) -> i32 {
                 let p = first
                 let inputs = 0
                 while p<end {
-                    inputs = inputs+width(param(p))
+                    inputs = inputs+((width(param(p))+3)& -4)
                     p = p+1
                 }
-                z = word((mode<0) | (mode==2))
+                z = word(((i<load32(1280)) & (mode!=0)) | (mode==2))
                 z = word(inputs)
-                z = word(width(result))
+                z = word((width(result)+3)& -4)
                 z = word(end-first)
                 z = word(id(result))
                 p = first

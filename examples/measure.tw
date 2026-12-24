@@ -1,0 +1,14 @@
+frames auto
+const Scale:i64 = 4294967296
+struct Sample { tag:u8, value:i64, valid:bool }
+
+fn split(s:Sample, scale:i64) -> (i64,i64) {
+    return s.value/scale, s.value%scale
+}
+
+export fn run(n:i32) -> i32 {
+    let samples:[2]Sample = []
+    samples[1] = Sample { tag:7, value:i64(n)*Scale+2, valid:true }
+    let whole,rest = split(samples[1], Scale)
+    return i32(whole+rest)
+}

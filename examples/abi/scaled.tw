@@ -1,0 +1,9 @@
+frames area32
+struct Reading { tag:u8, value:i64 }
+import "DATA" "bump" fn bump(r:Reading, step:u64) -> Reading
+import "DATA" "extract" fn extract(r:Reading) -> i64
+
+export fn run(n:i32) -> i32 {
+    let r = bump(Reading { tag:7, value:i64(n)<<32 }, 8589934592u64)
+    return i32(extract(r)>>32)
+}

@@ -1,0 +1,5 @@
+// Scale a signed value without overflowing the intermediate product.
+export fn run(n:i32) -> i32 {
+    let product = i64(n)*7
+    return i32(2+product/10)
+}

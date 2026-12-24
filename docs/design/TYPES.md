@@ -11,7 +11,7 @@ view. A view is introduced by the view binding syntax. ID 1 is reserved.
 [Integer types](../language/TurboWAT-0.8.md#implemented-integer-types)
 use IDs −2 through −7 for u32, u8, u16, i8, i16 and bool respectively.
 The missing-name sentinel remains −1. Private signatures, result lists, fields
-and arrays carry these IDs. Public ABI metadata still requires i32 leaves.
+and arrays carry these IDs. Public area32 uses [versioned scalar descriptors](ABI.md#integer-interfaces-version-3).
 Binding receives mutability separately from the initial type. Inference
 can change the type while preserving the declaration's mutability.
 LEX owns the `isAggregate` query used by binding, expressions, values,
@@ -43,7 +43,7 @@ frame presence. For example, both private functions in
 The direct entry takes n and a frame base. The area entry takes two
 offsets. Their source argument and result types agree. Future scalar
 extensions still need typed Wasm signature interning, alignment and
-lowering rules. Today's emitter assumes i32 leaves.
+lowering rules. The emitter lowers all integer types to i32 words.
 
 ## Integer checks
 
@@ -59,7 +59,7 @@ the direct or area32 layout. Defaults are checked at declaration time.
 
 ## Wide scalar lowering
 
-TYPES reduces operators for both widths. IDs −8 and −9 are i64 and
+[WIDE](../../compiler/frontend/wide.tw) reduces operators for both widths. IDs −8 and −9 are i64 and
 u64. A wide binding owns consecutive low and high i32 locals. It has
 one name. Inference reserves the second slot after the expression has
 been parsed. Numeric literals accumulate two words using 16-bit pieces
@@ -73,6 +73,11 @@ Shifts use a word mask and a separate carry so counts 0 and 32 remain
 distinct. Comparisons examine low words as unsigned when high words tie.
 The compiler emits ordinary core i32 instructions and needs no helper
 imports, linear memory or native 64-bit support for these operations.
+
+Division emits a 64-step restoring loop. Signed operands use unsigned
+magnitudes, then restore the quotient sign and the dividend's sign for
+the remainder. Nested loops preserve surrounding operands. Packed fields
+store low then high words at offsets 0 and 4 relative to the field.
 
 ## Record parameters
 
@@ -189,7 +194,7 @@ Typed aggregates take the private area32 path.
 | bool, i8, u8 | 1 | 1 |
 | i16, u16 | 1 | 2 |
 | i32, u32 | 1 | 4 |
-| i64, u64 | 2 | 8 (locals only) |
+| i64, u64 | 2 | 8 |
 | Byte view | 2 | 8 for the descriptor, excluding the referenced bytes |
 | Unframed i32 record without arrays | One per scalar leaf | Checked sum of field sizes |
 | Memory-backed record | 3 temporaries | Checked sum of field sizes |

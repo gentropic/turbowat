@@ -174,7 +174,6 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
             infer = 0
             kind = pathType()
             if (kind==-1) & (peek(p,end)!=91) { kind = scalarType(p,t) }
-            if keyword(p,t)>=46 { kind = 38-keyword(p,t) }
             if kind==-1 { z = fail(9) }
             p = t
         }
@@ -216,6 +215,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
                     if kind>0 { p = recordValue(p,end,i,kind,src) }
                     else {
                         if kind< -2 { z = readSmall(src,kind) } else { z = select68(src) }
+                        if kind< -7 { z = select68(src+1) }
                         kind = 0
                         p = parse(p,end,-1)
                     }
@@ -445,8 +445,11 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 if load32(928)>0 { p = returnValue(stop,end,load32(928)) }
                 else {
                     if area { ignore = emitLocal(0) }
-                    p = expression(stop,end)
-                    if load32(928)< -2 { ignore = checked(load32(928)) }
+                    if load32(928)< -7 { p = parse(stop,end,load32(928)) }
+                    else {
+                        p = expression(stop,end)
+                        if load32(928)< -2 { ignore = checked(load32(928)) }
+                    }
                 }
                 if area { ignore = finishArea(load32(928)) }
                 if top {

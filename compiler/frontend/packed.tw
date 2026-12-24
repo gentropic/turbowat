@@ -61,7 +61,10 @@ export fn typeName(p:i32,end:i32) -> i32 {
     }
     q = word(p,end)
     t = resolveType(p,q)
-    if t==-1 { t = scalarType(p,q) }
+    if t==-1 {
+        t = scalarType(p,q)
+        if keyword(p,q)>=46 { t = 38-keyword(p,q) }
+    }
     while (depth>0) & (t!=-1) & ok() {
         depth = depth-1
         t = arrayType(t,get(depth,92))
@@ -297,43 +300,60 @@ fn byteOp(op:i32,offset:i32) -> i32 {
 export fn readSmall(i:i32,t:i32) -> i32 {
     let z = address69(i)
     if load8(863) { z = put(173) }
-    z = byteOp(45,0)
-    if !(t&1) {
-        z = address69(i)
-        if load8(863) { z = put(173) }
-        z = byteOp(45,1)
-        z = small68(8)
-        z = put(116)
-        z = put(114)
-    }
-    if (t<=-5) & (t>=-6) {
-        z = small68(16+8*(t&1))
-        z = put(116)
-        z = small68(16+8*(t&1))
-        z = put(117)
+    // Read one word per invocation for paired locals and loop bindings.
+    if t< -7 { z = byteOp(40,0) }
+    else {
+        z = byteOp(45,0)
+        if !(t&1) {
+            z = address69(i)
+            if load8(863) { z = put(173) }
+            z = byteOp(45,1)
+            z = small68(8)
+            z = put(116)
+            z = put(114)
+        }
+        if (t<=-5) & (t>=-6) {
+            z = small68(16+8*(t&1))
+            z = put(116)
+            z = small68(16+8*(t&1))
+            z = put(117)
+        }
     }
     return z
 }
 
 // The caller leaves an i32 address below the value. Validate before
-// either store and reuse the same two temporaries for every element.
+// either store. Wide leaves need an extra temporary for the high word.
 export fn writeSmall(t:i32) -> i32 {
     const v = load32(12)+3
-    let z = set68(v)
+    let z = 0
+    if t< -7 {
+        if load32(856)<v+3 { store32(856,v+3) }
+        z = set68(v+2)
+    }
+    z = set68(v)
     if load32(856)<v+2 { store32(856,v+2) }
     z = set68(v+1)
-    z = checkSlot(t,v)
+    if t>=-7 { z = checkSlot(t,v) }
     z = emitLocal(v+1)
     if load8(863) { z = put(173) }
     z = emitLocal(v)
-    z = byteOp(58,0)
-    if !(t&1) {
+    if t< -7 {
+        z = byteOp(54,0)
         z = emitLocal(v+1)
         if load8(863) { z = put(173) }
-        z = emitLocal(v)
-        z = small68(8)
-        z = put(118)
-        z = byteOp(58,1)
+        z = emitLocal(v+2)
+        z = byteOp(54,4)
+    } else {
+        z = byteOp(58,0)
+        if !(t&1) {
+            z = emitLocal(v+1)
+            if load8(863) { z = put(173) }
+            z = emitLocal(v)
+            z = small68(8)
+            z = put(118)
+            z = byteOp(58,1)
+        }
     }
     return z
 }

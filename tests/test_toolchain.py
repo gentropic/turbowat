@@ -426,6 +426,26 @@ def test_numeric_zero_traps(tools,tmp_path,expr):
     assert xt(stream,1,ZERO,dos_trap=True)==(TRAP,ZERO)
 
 
+def test_wide_storage_and_calls(tools,tmp_path):
+    execute(tools,tmp_path,(ROOT/'examples/measure.tw').read_bytes(),[(40,42),(0,2),(1,3)])
+
+
+def test_wide_condition(tools,tmp_path):
+    execute(tools,tmp_path,program(b'let x:i64=n while x/2>1 {x=x-1} return i32(x)'),
+            [(7,3),(2,2)])
+
+
+def test_wide_division(tools,tmp_path):
+    execute(tools,tmp_path,(ROOT/'examples/ratio.tw').read_bytes(),
+            [(58,42),(-58,(-38)&MASK),(2147483647,1503238554),(-2147483648,(-1503238551)&MASK)])
+    (tmp_path/'rem').mkdir()
+    execute(tools,tmp_path/'rem',program(b'return wrap32(-9223372036854775808i64%n)'),
+            [(-1,0),(0,TRAP),(3,MASK-1)])
+    (tmp_path/'overflow').mkdir()
+    execute(tools,tmp_path/'overflow',program(b'return wrap32(-9223372036854775808i64/n)'),
+            [(-1,TRAP),(0,TRAP),(1,0)])
+
+
 def test_wide_locals(tools,tmp_path):
     values = [0,1,-1,31,32,33,63,-2147483648,2147483647]
     src = (ROOT/'examples/wide.tw').read_bytes()
@@ -1073,6 +1093,23 @@ def compare_area(tools,tmp_path,sources,cases):
         assert value==expected
         assert run64(gnu,n,bytes((size+4095)&~4095),limit=80000000)==(value,memory)
         assert b''.join(memory[i+8:i+stride] for i in range(0,size,stride))==ref[8:]
+
+
+def test_area_integer_interfaces(tools,tmp_path):
+    abi = ROOT/'examples/abi'
+    sources = {'DATA':(abi/'readings.tw').read_text(),'MAIN':(abi/'scaled.tw').read_text()}
+    compare_area(tools,tmp_path,sources,[(40,42),(-3,MASK)])
+    sources['DATA'] = sources['DATA'].replace('step:u64','step:i64')
+    result = area_image(tools,tmp_path,sources)
+    assert result.returncode and not result.stdout
+    assert b'expected u64, got i64' in result.stderr
+
+
+def test_area_division(tools,tmp_path):
+    sources = {'DATA':'frames area32 export area32 fn ratio(a:i64,b:i64)->i64{return 2+a/b}',
+               'MAIN':'frames area32 import "DATA" "ratio" fn ratio(a:i64,b:i64)->i64 '
+                      'export fn run(n:i32)->i32{return i32(ratio(i64(n)*7,10))}'}
+    compare_area(tools,tmp_path,sources,[(58,42),(-58,(-38)&MASK)])
 
 
 def test_native_area_logical_names(tools,tmp_path):

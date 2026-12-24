@@ -812,9 +812,9 @@ test('packed return forwarding and cross-unit ABI boundaries',()=>{
             program('let p,k=forward(n) return p.x+p.y+k');
         assert.equal(instantiate(code).run(35),42);
     }
-    for (const fn of ['export area32 fn api(p:P)->i32{return p.x}',
-        'export area32 fn api(n:i32)->(i32,u8){return n,1}',
-        'export area32 fn api(n:i32)->[3]u8{return []}',
+    for (const fn of ['export fn api(p:P)->i32{return p.x}',
+        'export fn api(n:i32)->(i32,u8){return n,1}',
+        'export fn api(n:i32)->[3]u8{return []}',
         'fn direct32 api(p:P)->i32{return p.x}'])
         assert.throws(()=>wasm((fn.startsWith('export')?'frames area32 ':'frames auto ')+record+fn),{status:30});
 });
@@ -1094,4 +1094,26 @@ test('constant bindings retain immutability across inference and slot reuse',()=
         assert.equal(instantiate(text).run(42),42);
         assert.throws(()=>wasm(text.replace('return p.x','p.x=1 return p.x')),{status:12});
     }
+});
+
+test('integer interfaces preserve signedness and exact packed record strides',()=>{
+    const caller=read('../examples/abi/scaled.tw').toString();
+    const provider=read('../examples/abi/readings.tw').toString();
+    const MAIN=unit('MAIN',caller), DATA=unit('DATA',provider);
+    assert.equal(DATA.interface.format,'tw.interface/3.0');
+    assert.equal(link({MAIN,DATA}).MAIN.run(40),42);
+    for (const [before,after] of [['step:u64','step:i64'],['tag:u8','tag:bool'],
+        ['value:i64','value:u64'],['-> i64','-> u64']]) {
+        assert.throws(()=>link({MAIN,DATA:unit('DATA',provider.replace(before,after))}),/expected/);
+    }
+    DATA.interface.format='tw.interface/2.1';
+    assert.throws(()=>link({MAIN,DATA}),/invalid type/);
+});
+
+test('mixed-width result lists and odd arrays align each component separately',()=>{
+    const shared='frames area32 ';
+    const lib=unit('lib',shared+'export area32 fn f(a:[3]u8,b:i64)->(u8,i64,[3]u8){return a[1],b,a}');
+    const app=unit('app',shared+'import "lib" "f" fn f(a:[3]u8,b:i64)->(u8,i64,[3]u8) '+
+        program('let k,x,a=f([1,2,3],i64(n)<<32) return i32((x>>32)+k+a[2])'));
+    assert.equal(link({app,lib}).app.run(37),42);
 });

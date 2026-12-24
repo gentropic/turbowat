@@ -19,7 +19,9 @@ import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 
-fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
+// Mode 1 emits a runtime literal. Mode 0 is the i32 evaluator.
+// A negative mode supplies the type of a wide module constant.
+export fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
     const start = p
     const hex = (sourceByte(p)==48) & (peek(p+1,end)==120)
     const base = 10+6*hex
@@ -60,12 +62,20 @@ fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
         if !runtime | (t> -8) { ignore = fail(4) }
         p = d
     }
+    if runtime<0 {
+        if (t!=0) & (t!=runtime) { ignore = fail(4) }
+        t = runtime
+    }
     if !t {
         if y | (!hex & (x<0) & (!negative | (x!=0x80000000))) { ignore = fail(4) }
     } else {
         if !hex & (t==-8) & (y<0) & (!negative | (y!=0x80000000) | (x!=0)) { ignore = fail(4) }
     }
-    if runtime {
+    if runtime<0 {
+        if negative { x = 0-x y = 0-y-(x!=0) }
+        store32(952,y)
+    }
+    if runtime==1 {
         ignore = small68(x)
         if t { ignore = small68(y) }
         x = t
@@ -280,7 +290,7 @@ export fn evaluate(p:i32,end:i32) -> i32 {
                         row = 1
                     } else {
                     row = constant(p,q)
-                    if row { value = get(row,68) t = get(row,64) p = q }
+                    if row { value = get(row,68) t = get(row,64) p = q if t< -7 { z = fail(24) } }
                     else {
                         op = intrinsic(p,q)
                         if !op | (op==141) { z = fail(4) }

@@ -519,7 +519,7 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
     }
     if (op==2) | (op==4) {
         z = reserve(load32(172),level+1+(op==2))
-        if (tag>2) & !exit { z = fail(10) }
+        // A loop test may contain a division loop or a checked conversion.
         if (op==4) & (sp!=1) { z = fail(9) }
         z = expect(64)
         if op==2 {

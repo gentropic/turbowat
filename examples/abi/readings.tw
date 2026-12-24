@@ -1,0 +1,10 @@
+frames area32
+struct Reading { tag:u8, value:i64 }
+
+export area32 fn bump(r:Reading, step:u64) -> Reading {
+    return Reading { tag:r.tag, value:r.value+i64(step) }
+}
+
+export area32 fn extract(r:Reading) -> i64 {
+    return r.value
+}

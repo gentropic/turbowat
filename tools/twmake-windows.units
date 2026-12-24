@@ -1,6 +1,7 @@
 MK
 STREAM=compiler/frontend/stream.tw
 LEX=compiler/frontend/lexer.tw
+WIDE=compiler/frontend/wide.tw
 TYPES=compiler/frontend/types.tw
 NUM=compiler/frontend/numbers.tw
 PREFIX=compiler/frontend/prefix.tw

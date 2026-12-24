@@ -39,16 +39,17 @@ explicit bit truncation and extension. [Typed integers](examples/integers.tw)
 carry signedness through constants, bindings and private calls. Checked
 narrowing and explicit truncation are separate. [Packed fields and arrays](examples/packed.tw)
 now use exact byte widths. Private calls support typed result lists.
-Keep i32 layouts stable. [Wide locals](examples/wide.tw) cover i64 and
-u64 literals, arithmetic through multiplication, shifts, comparisons and
-checked conversions. Next implement signed and unsigned division and
-remainder, including divide-by-zero and signed minimum overflow tests.
-Keep generated code compact in nested expressions. Extend constant
-evaluation, packed storage, private calls and multiple results. Carry
-integer leaf widths and signedness through [versioned generated interfaces](docs/design/ABI.md#proposed-integer-interfaces)
-and reject incompatible units before linking. Compare Wasm and both native
-targets. Define size aliases for memory64 separately.
-Measure DOS recovery with each change.
+[Wide integers](examples/measure.tw) cover signed and unsigned division,
+remainder, packed storage, private calls and multiple results.
+[Versioned public area32 interfaces](docs/design/ABI.md#integer-interfaces-version-3)
+preserve widths and signedness. Keep i32 layouts stable.
+
+Next lift the DOS near image ceiling. The 65,102-byte image leaves
+433 bytes before the file offset limit. Measure partitioning the code
+across volumes or widening file offsets independently of the resident
+slot. Preserve two-generation recovery on 48 KiB. Extend wide module
+constants beyond literals, add typed defaults and measure nested division
+code size. Define size aliases for memory64 separately.
 
 **STAR93** joins TWBox and GSLIB as a full application port goal. The first
 [libwat fixed-point routines](src/libwat/fixed.tw) cover Q16.16 and

@@ -1,10 +1,8 @@
-import "TYPES" "scalarType" fn scalarType(p:i32,q:i32) -> i32
 import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32) -> i32
 import "TYPES" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
 import "NUM" "evaluate" fn evaluate(p:i32,end:i32) -> i32
 import "PREFIX" "declareConstant" fn declareConstant(p:i32,end:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
-import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "PREFIX" "finish" fn finish(out:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
@@ -58,7 +56,7 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
             p = need(p+1,end,93)
             z = save(row,68,0)
         } else {
-            if t>0 { z = fail(24) }
+            if (t>0) | (t< -7) { z = fail(24) }
             p = evaluate(p+1,end)
             if t< -2 { z = checkDefault(t,load32(4)) }
             z = save(row,68,load32(4))
@@ -71,17 +69,10 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
     return p
 }
 
-// A simple named type needs no shape parser. Arrays and result
-// lists still share the full parser with local declarations.
 fn signatureType(p:i32,end:i32,result:i32) -> i32 {
     let q = 0
     if result & (peek(p,end)==40) { q = resultName(p,end) }
-    else { if peek(p,end)==91 { q = typeName(p,end) }
-    else {
-        q = word(p,end)
-        store32(952,resolveType(p,q))
-        if load32(952)==-1 { store32(952,scalarType(p,q)) }
-    } }
+    else { q = typeName(p,end) }
     return q
 }
 
@@ -214,15 +205,15 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         p = signatureType(slot,end,0)
         t = pathType()
         if t==-1 { ignore = fail(9) }
-        if (t< -1) & (pub!=0) { ignore = fail(30) }
-        if (t>0) & ((pub!=0) | !(automatic | area)) {
+        if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = fail(30) }
+        if (t>0) & !(automatic | area) {
             if packed(t) { ignore = fail(30) }
         }
         if ok() {
             // Keep one binding per source parameter until the result
             // type is known. Wide inputs need no speculative flat slots.
             if t>0 { aggregate = 1 }
-            if t< -2 { narrow = 1 }
+            if (t< -2) & (t>=-7) { narrow = 1 }
             width = 1
             if !automatic {
                 width = layoutBytes(t)>>2
@@ -253,8 +244,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             p = signatureType(skip(p+1,end),end,1)
             t = pathType()
             if t==-1 { ignore = fail(9) }
-            if (t< -1) & (pub!=0) { ignore = fail(30) }
-            if (t>0) & (pub!=0) { if packed(t) { ignore = fail(30) } }
+            if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = fail(30) }
             if (pub!=0) & !area & (t!=0) { ignore = fail(30) }
             if pub!=2 { ignore = save(f,36,t) }
             else { if area {
@@ -300,7 +290,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
                 while (slot<load32(12)) & ok() {
                     if get(slot,0) {
                         t = get(slot,8)
-                        if t< -2 { ignore = checkSlot(t,slot) }
+                        if (t< -2) & (t>=-7) { ignore = checkSlot(t,slot) }
                     }
                     slot = slot+1
                 }

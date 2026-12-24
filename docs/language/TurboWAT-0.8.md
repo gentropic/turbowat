@@ -130,7 +130,7 @@ Diagnose unsupported requirements before publishing a native image.
 
 Use `i32`, `u32`, `i8`, `u8`, `i16` and `u16` in module constants, local
 bindings, private parameters, defaults, fields, arrays and private result
-lists. A scalar uses one Wasm i32. Public signatures still use i32 leaves.
+lists. Each scalar up to 32 bits uses one Wasm i32. Public direct32 requires i32 leaves.
 `bool` checks for 0 or 1 and accepts `false` and `true`. Comparisons still
 produce i32. The current `isize` and `usize` aliases mean i32 and u32.
 Do not infer a memory64 pointer width from these aliases.
@@ -172,7 +172,7 @@ export fn run(n:i32) -> i32 {
 expressions. [Unsigned square](../../examples/wide.tw) and [fixed-point
 multiplication](../../src/libwat/fixed.tw) use the same lowering on Wasm,
 8086 and x86-64. A wide value takes two i32 locals. Both `sizeof` and
-`alignof` report eight. The current public ABI still uses i32 leaves.
+`alignof` report eight. Public [area32](../design/ABI.md#integer-interfaces-version-3) preserves both words.
 
 ~~~text
 let a:i64 = n
@@ -198,9 +198,16 @@ let hi = wrap32(b>>32)
 * `i32(x)` and `u32(x)` trap if a wide value is outside the destination
   range. `wrap32(x)` takes the low word as i32. For further narrowing,
   convert to a 32-bit value first.
-* Wide division and remainder, module constants, parameters, return
-  values, record fields and array elements are pending. Use explicit
-  words at a function boundary. Memory64 selects address width independently.
+* Division truncates toward zero. Remainder follows the dividend's sign.
+  Both trap on zero divisors. Signed minimum divided by −1 traps, while
+  the corresponding remainder is zero.
+* A wide module constant takes a decimal or hexadecimal literal with an
+  optional minus sign. Declare its type explicitly, as in
+  `const Scale:i64 = 4294967296`. A suffix must agree with that type.
+  Wide constant expressions at module scope and wide defaults remain pending.
+* [Measure](../../examples/measure.tw) combines packed records, arrays,
+  private calls and multiple results. Use `frames auto` or `frames area32`
+  for wide calls. Memory64 selects address width independently.
 
 ### Packed storage
 
@@ -210,7 +217,7 @@ In [Sample](../../examples/packed.tw), the fields start at offsets 0, 1,
 Use a local to query an array. `sizeof(samples)` is 14 for two samples.
 
 Store bool and 8-bit integers in one byte, 16-bit integers in two and
-32-bit integers in four, little endian. Fields follow declaration order
+32-bit integers in four and 64-bit integers in eight, little endian. Fields follow declaration order
 without padding. Arrays use the element size as their stride. Scalar
 alignment equals width. Records with typed leaves other than i32 have
 byte alignment. Frame reservations and argument slots round up separately

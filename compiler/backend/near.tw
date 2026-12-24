@@ -594,8 +594,15 @@ fn materialize(cc:i32) -> i32 {
 }
 
 fn binary(op:i32) -> i32 {
-    let z = four(0x5b59585a)
-    z = materialize(math(op))
+    let z = 0
+    if op==101 {
+        // Dense eqz. Pop DX:AX and test both halves with OR.
+        z = four(0x585a09d0)
+        z = materialize(4)
+    } else {
+        z = four(0x5b59585a)
+        z = materialize(math(op))
+    }
     return pair(0x5250)
 }
 
@@ -686,10 +693,11 @@ fn operation(op:i32,dense:i32) -> i32 {
         else {
             if (op>=80) & (op<=100) { z = getslot(4*(op-92)) }
             else {
-                if op>=194 { z = literal(op-194,1) }
+                if (op>=102) & (op<=105) { z = literal(101-op,1) }
+                else { if op>=194 { z = literal(op-194,1) }
                 else {
                     if op>=128 { z = setslot(4*(op-152-33*(op>=161)),op<161,op>=161) }
-                    else { z = binary(op) }
+                    else { z = binary(op) } }
                 }
             }
         }
@@ -746,8 +754,8 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
         exit = write(-16,p)
     }
     if (op==2) | (op==4) {
-        z = check((tag>2) & !exit,10)
-        z = checkStack(sp!=(op==4))
+        // A loop test may contain a division loop or a checked conversion.
+        z = checkStack((op==4) & (sp!=1))
         z = expect(64)
         if op==2 {
             z = expect(3)
@@ -755,6 +763,9 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
         }
         if ok() {
             if op==2 {
+                // Preserve operands suspended below an expression loop.
+                z = save(level,8,sp)
+                level = level+1
                 z = save(level,8,load32(20))
                 z = save(level,12,0)
             } else {
@@ -924,6 +935,10 @@ fn body(f:i32,mode:i32) -> i32 {
                         } else {
                             level = control(op,level,sp,hot)
                             sp = 0
+                            if (op==12) & ok() {
+                                level = level-1
+                                sp = write(-12,level)
+                            }
                         }
                         hot = 0
                         pending = -1
@@ -963,14 +978,31 @@ fn body(f:i32,mode:i32) -> i32 {
                         sp = sp+1
                         if state { state = 2 }
                         else {
-                            if (value>=0) & (value<=32) { z = operation(194+value,1) }
-                            else { z = literal(value,dense) }
+                            // Fold 0, constant, sub into one literal. If the
+                            // subtraction is absent replay both constants.
+                            if dense & !value & (load32(20)-load32(4)>=69) {
+                                pending = read()
+                                if pending==65 {
+                                    value = leb(1)
+                                    pending = read()
+                                    if pending==107 { value = 0-value pending = -1 }
+                                    else { z = operation(194,1) sp = sp+1 }
+                                }
+                            }
+                            if dense & (value<0) & (value>=-4) { z = operation(101-value,1) }
+                            else {
+                                if (value>=0) & (value<=32) { z = operation(194+value,1) }
+                                else { z = literal(value,dense) }
+                            }
                         }
                     } else {
                         if op==69 {
                             z = checkStack(!sp)
-                            z = operation(194,1)
-                            z = operation(70,dense)
+                            if dense { z = operation(101,1) }
+                            else {
+                                z = operation(194,1)
+                                z = operation(70,0)
+                            }
                         } else {
                             // Wasm shifts mask the count to five bits. Match the group too.
                             // Comparisons 70..79 and math 106..118.

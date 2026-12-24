@@ -2,6 +2,7 @@
 const {createHash} = require('node:crypto');
 const {compile} = require('./host');
 const {nativeMemory,validateOutput} = require('./memory');
+const scalarBytes = new Map(Object.entries({bool:1,i8:1,u8:1,i16:2,u16:2,u32:4,i64:8,u64:8}));
 const digest = wasm=>createHash('sha256').update(wasm).digest('hex');
 
 // Read the TurboWAT subset after WebAssembly.Module has validated it.
@@ -71,7 +72,8 @@ function describe(unit,wasm,info) {
             if (ids.has(t)) continue;
             let desc;
             const shape = info.shape(t);
-            if (shape.kind==='record') {
+            if (scalarBytes.has(shape.kind)) desc = shape.kind;
+            else if (shape.kind==='record') {
                 const fields = shape.fields;
                 const missing = fields.filter(([,child])=>!ids.has(child));
                 if (missing.length) {
@@ -119,7 +121,9 @@ function describe(unit,wasm,info) {
         ({unit,...signature(index,fn,arity)}));
     const exports = Array.from(physical.exports,([fn,arity])=>
         signature(physical.indices.get(fn),fn,arity));
-    const abi = mixed ? {format:multiple ? 'tw.interface/2.1' : 'tw.interface/2.0',frameBytes:info.frames} :
+    const typed = types.some(t=>scalarBytes.has(t));
+    const format = typed ? 'tw.interface/3.0' : multiple ? 'tw.interface/2.1' : 'tw.interface/2.0';
+    const abi = mixed ? {format,frameBytes:info.frames} :
         {format:'tw.interface/1.0',form:'direct32'};
     return {...abi,unit,wasmSHA256:digest(wasm),
         memory:nativeMemory(wasm),types,imports,exports};
@@ -139,7 +143,8 @@ function checkUnit(name,{wasm,interface:m}) {
         if (!condition) throw Error(name+': '+message);
     }
     requireMatch(m && m.unit===name,'missing or misnamed interface');
-    const mixed = m.format==='tw.interface/2.0' || m.format==='tw.interface/2.1';
+    const typed = m.format==='tw.interface/3.0';
+    const mixed = typed || m.format==='tw.interface/2.0' || m.format==='tw.interface/2.1';
     requireMatch(mixed ? m.form===undefined :
         m.format==='tw.interface/1.0' && m.form==='direct32','unsupported interface version or form');
     requireMatch(m.wasmSHA256===digest(wasm),'stale interface for this Wasm');
@@ -151,17 +156,22 @@ function checkUnit(name,{wasm,interface:m}) {
     requireMatch(m.memory?.min===min && m.memory?.max===max,'memory declaration mismatch');
     const physical = inspect(wasm);
     requireMatch(Array.isArray(m.types) && m.types[0]==='i32','expected type zero to be i32');
-    const words = [1], names = new Set();
+    const bytes = [4], packed = [false], names = new Set();
     function width(id) {
-        requireMatch(Number.isInteger(id) && id>=0 && id<words.length,'invalid or cyclic type reference');
-        return words[id];
+        requireMatch(Number.isInteger(id) && id>=0 && id<bytes.length,'invalid or cyclic type reference');
+        return bytes[id];
     }
     const identifier = s=>typeof s==='string' && /^[a-zA-Z_]\w*$/.test(s);
     for (const t of m.types.slice(1)) {
-        let size = 0;
+        if (typed && scalarBytes.has(t)) {
+            bytes.push(scalarBytes.get(t));
+            packed.push(true);
+            continue;
+        }
+        let size = 0, hasTypedLeaf = false;
         requireMatch(t && typeof t==='object' && Object.keys(t).length===2,'invalid type entry');
         if (Object.hasOwn(t,'record')) {
-            requireMatch(identifier(t.record) && t.record!=='i32' && !names.has(t.record) &&
+            requireMatch(identifier(t.record) && t.record!=='i32' && !scalarBytes.has(t.record) && !names.has(t.record) &&
                 Array.isArray(t.fields) && t.fields.length,'invalid or duplicate record');
             names.add(t.record);
             const seen = new Set();
@@ -170,31 +180,38 @@ function checkUnit(name,{wasm,interface:m}) {
                     !seen.has(field[0]),'invalid field in '+t.record);
                 seen.add(field[0]);
                 size += width(field[1]);
+                hasTypedLeaf ||= packed[field[1]];
             }
         } else {
             requireMatch(Number.isSafeInteger(t.count) && t.count>0,'invalid array count');
             size = t.count*width(t.element);
+            hasTypedLeaf = packed[t.element];
         }
-        requireMatch(size<=Math.floor(0x7fffffff/4),'type exceeds signed byte layout');
-        words.push(size);
+        requireMatch(size<=0x7fffffff,'type exceeds signed byte layout');
+        bytes.push(size);
+        packed.push(hasTypedLeaf);
     }
+    // Components are word-aligned independently. Field offsets and
+    // array strides inside each component are exact byte counts.
+    const slots = id=>Math.ceil(width(id)/4);
     function verify(sig,index,fn,arity) {
         const message = 'incompatible physical signature for '+fn;
         requireMatch(sig?.fn===fn && sig.index===index && sig.arity===arity &&
             Array.isArray(sig.params),message);
-        const inputs = sig.params.reduce((n,id)=>n+width(id),0);
+        const inputs = sig.params.reduce((n,id)=>n+slots(id),0);
         if (mixed && sig.form==='area32') {
             const list = Object.hasOwn(sig,'results');
-            if (list) requireMatch(m.format==='tw.interface/2.1' && Array.isArray(sig.results) &&
+            if (list) requireMatch((typed || m.format==='tw.interface/2.1') && Array.isArray(sig.results) &&
                 sig.results.length>=2 && !Object.hasOwn(sig,'result'),message);
             const results = list ? sig.results : [sig.result];
-            const output = results.reduce((n,id)=>n+width(id),0);
+            const output = results.reduce((n,id)=>n+slots(id),0);
             requireMatch(arity===2,message);
             requireMatch((inputs+output)*4<=frameBytes,'insufficient frame storage for '+fn);
             return {...sig,results,inputBytes:inputs*4,outputBytes:output*4};
         }
         requireMatch((mixed ? sig.form==='direct32' && index>=physical.imports.length :
-            sig.form===undefined) && !Object.hasOwn(sig,'results') && sig.result===0 && inputs===arity,message);
+            sig.form===undefined) && !Object.hasOwn(sig,'results') && sig.result===0 &&
+            !sig.params.some(id=>packed[id]) && inputs===arity,message);
         return {...sig,results:[sig.result],form:'direct32'};
     }
     requireMatch(Array.isArray(m.imports) && m.imports.length===physical.imports.length &&
@@ -220,7 +237,7 @@ function checkCall(from,expected,to,label) {
     if (expected.params.length!==actual.params.length) throw Error(label+': parameter count mismatch');
     if (expected.results.length!==actual.results.length) throw Error(label+': result count mismatch');
     const seen = new Set();
-    const kind = t=>t==='i32' ? t : t.record ?? '['+t.count+']';
+    const kind = t=>typeof t==='string' ? t : t.record ?? '['+t.count+']';
     for (let i=0;i<expected.params.length+expected.results.length;i++) {
         const j = i-expected.params.length;
         const pending = j>=0 ? [[expected.results[j],actual.results[j],
@@ -233,7 +250,7 @@ function checkCall(from,expected,to,label) {
             const x = from.types[a], y = to.types[b];
             const fail = (l,r)=>{ throw Error(label+' '+path+': expected '+l+', got '+r); };
             if (kind(x)!==kind(y)) fail(kind(x),kind(y));
-            if (x==='i32') continue;
+            if (typeof x==='string') continue;
             if (x.record) {
                 if (x.fields.length!==y.fields.length) fail(x.fields.length+' fields',y.fields.length+' fields');
                 for (let j=0;j<x.fields.length;j++)

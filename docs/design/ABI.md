@@ -270,31 +270,32 @@ Direct-only units retain version 1. Typed native links use these same
 checks before emission. A raw near link without sidecars cannot supply
 a cross-memory bridge.
 
-### Proposed integer interfaces
+### Integer interfaces (version 3)
 
-[Wide locals](../language/TurboWAT-0.8.md#wide-integer-locals) use two
-physical i32 words. Keep that implementation detail out of source type
-identity. The current compiler rejects wide signatures and public packed
-leaves. The following is a plan for lifting those restrictions.
+Use `frames area32` and `export area32 fn` for public typed values.
+Public direct32 signatures still require i32 leaves. A unit exposing
+only i32 leaves keeps its previous encoding. A typed public graph
+selects `tw.interface/3.0` in the Node sidecar and `TWI3` in native
+TWMAKE. Private declarations alone do not change the interface version.
 
-1. Preserve the existing encodings for public i32 graphs. Introduce a
-   versioned scalar descriptor for bool and the signed and unsigned
-   widths. Decode into the same logical graph in the Node sidecar reader
-   and the native TWMAKE reader. Never serialize negative compiler IDs.
-2. Check the logical graph first. A pair of i32 results, one i64 and one
-   u64 have the same byte count and three different contracts. A byte
-   array and a bool array also differ. Reject mismatches before emitting
-   a bridge and include the descriptors in export dependency keys.
-3. Derive payload size and physical placement separately. Preserve exact
-   field offsets and array strides inside packed aggregates. Specify
-   inter-argument padding and require the same convention at both ends.
-   For a portable wide call, test low then high i32 on input and a
-   little-endian eight-byte area result. Keep native Wasm i64 signatures
-   distinguishable if added later.
-4. Compare generated callers and providers on independent memories in
-   Wasm, near 8086 and both x86-64 hosts. Cover odd-sized adjacent
-   arguments, page crossings, traps, stale cached providers and old
-   readers encountering a new required descriptor.
+Type ID zero still means i32. A sidecar scalar entry is its source name.
+The native type entry contains word 4 followed by the scalar tag.
+
+| Type | bool | u8 | i8 | u16 | i16 | u32 | u64 | i64 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Tag | 1 | 8 | 9 | 16 | 17 | 32 | 64 | 65 |
+
+Match the complete logical graph, including signedness, before linking.
+Include scalar identity in export dependency keys. Changing u64 to i64
+invalidates a caller even when the generated machine code is identical.
+
+Fields and array elements use exact byte sizes. Round each top-level
+argument and each result up to a four-byte boundary independently.
+Wide integers occupy eight little-endian bytes, low word first.
+In [readings.tw](../../examples/abi/readings.tw), the i64 field starts
+at byte 1. The nine-byte record takes twelve bytes in the argument
+area, so the u64 step starts at byte 12. [scaled.tw](../../examples/abi/scaled.tw)
+calls both exports from a separate unit.
 
 ## Native area32 linking
 
