@@ -24,7 +24,7 @@ function measure(dir) {
         const built = performance.now();
         const specs = {WATIO,MAIN};
         const live = prune(specs,{streams:true});
-        const {dos,linux,windows} = images(specs,tools,modules,live);
+        const {dos,linux,windows,dosLayout} = images(specs,tools,modules,live);
         const end = performance.now();
         const plan = require('./area64').makePlan(checkUnits(specs,{streams:true}),specs,tools.x64,'elf',modules);
         const units = [...live.values()];
@@ -34,7 +34,7 @@ function measure(dir) {
         results[name] = {
             wasm:units.reduce((n,u)=>n+u.wasm.length,0),
             dos:dos.length,elf:linux.length,pe:windows.length,
-            dosPages:(dos.readUInt16LE(10)-256)/4096,x64Pages:pages,
+            dosLayout,dosBytes:(dos.readUInt16LE(10)-256)*16,x64Pages:pages,
             services,compileMs:built-begin,linkMs:end-built
         };
         if (dir) {

@@ -57,7 +57,7 @@ function checkedInputs() {
         const link = process.argv.includes('--gnu-reference') ? require('../tests/area64-gnu') : require('./area64');
         return link(checked,selected,fs.readFileSync(process.argv[2]),pe ? 'pe' : elf ? 'elf' : 'raw');
     }
-    if (dos) bridge = require('./area86')(checked,true);
+    if (dos) bridge = require('./area86')(checked,true,input);
     else if (Array.from(checked.values()).some(unit=>unit.frameBytes)) {
         for (const name of input.keys()) {
             const {min,max} = specs[name].interface.memory;

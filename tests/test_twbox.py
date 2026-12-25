@@ -53,7 +53,7 @@ def test_assembled_adapters(compact, tmp_path):
         assert elf[232:240]==ref[232:240] and elf[244:]==ref[244:len(elf)]
 
 
-def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, usage=None):
+def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, usage=None, layout=None):
     image = path.read_bytes()
     h = struct.unpack_from('<14H', image)
     assert h[0] == 0x5a4d and h[3] == 0 and h[4] == 2
@@ -65,6 +65,8 @@ def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, us
     stack = base+h[7]*16
     m.mem_map(base-4096, 4096+((stack+h[8]-base+4095)//4096)*4096)
     m.mem_write(base, image[32:])
+    # A DOS allocation need not start clean.
+    m.mem_write(base+len(image)-32, b'\xa5'*(stack-base-len(image)+32))
     m.mem_write(base-128, bytes([len(tail)])+tail+b'\r')
     for r, value in [(reg.UC_X86_REG_CS, base//16), (reg.UC_X86_REG_SS, stack//16),
                      (reg.UC_X86_REG_SP, h[8]), (reg.UC_X86_REG_DS, base//16-16),
@@ -78,15 +80,21 @@ def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, us
     # Start after the loader's zero fill. Track the highest addressed
     # byte per guest page, plus the stack depth observed on guest access.
     first = base+len(image)-32
+    if layout is None:
+        metadata = path.with_suffix('.layout.json')
+        layout = json.loads(metadata.read_text()) if metadata.exists() else [65536]*((stack-first)//65536)
+    assert sum(layout)==stack-first
+    starts = [first+sum(layout[:i]) for i in range(len(layout))]
     if usage is not None:
-        usage.update(pageEnds=[0]*((stack-first)//65536), stack=0)
+        usage.update(pageEnds=[0]*len(layout), stack=0)
         def access(cpu, kind, addr, size, value, user):
             depth = h[8]-cpu.reg_read(reg.UC_X86_REG_SP)
             usage['stack'] = max(usage['stack'], depth)
             if usage['stack'] and first <= addr < stack and size:
                 last = addr+size-1
-                i = (last-first)//65536
-                usage['pageEnds'][i] = max(usage['pageEnds'][i], (last-first)%65536+1)
+                i = max(j for j,start in enumerate(starts) if addr>=start)
+                assert last < starts[i]+layout[i]
+                usage['pageEnds'][i] = max(usage['pageEnds'][i], last-starts[i]+1)
         m.hook_add(uc.UC_HOOK_MEM_READ | uc.UC_HOOK_MEM_WRITE, access)
 
     def interrupt(cpu, number, unused):
@@ -101,11 +109,10 @@ def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, us
         fd = cpu.reg_read(reg.UC_X86_REG_BX)
         size = cpu.reg_read(reg.UC_X86_REG_CX)
         if op != 0x3e:
-            # WATIO starts right after the image. The client may use
-            # a single frame page, so count page pairs from the bottom.
-            raw_end = first+((addr-first)//131072+1)*131072
-            assert first <= raw_end-131072 and raw_end<=stack
-            assert raw_end-65536 <= addr < addr+size <= raw_end
+            # In these fixtures each service provider has a frame/raw pair.
+            raw = cpu.reg_read(reg.UC_X86_REG_DS)*16
+            index = starts.index(raw)
+            assert index%2 and raw <= addr < addr+size <= raw+layout[index]
         n = min(size, chunk)
         flags = cpu.reg_read(reg.UC_X86_REG_EFLAGS) & ~1
         if op == 0x3d:
@@ -372,12 +379,14 @@ def test_dos_stream_graph(tmp_path):
         ['node',ROOT/'tools/link.js','near.wasm','17','--dos-streams'],
         cwd=tmp_path,env=env,input=b'PRINT\r\nMAIN\r\n')
     app.write_bytes(image)
-    assert struct.unpack_from('<H',image,10)[0] == 2*8192+256
-    assert dos(app,b' first "second word"')==(0,b'second word\nfirst\n',b'')
-    assert dos(app,b' first')==(2,b'',b'')
+    layout = [65536,65536,16,65536]
+    assert struct.unpack_from('<H',image,10)[0] == sum(layout)//16+256
+    assert dos(app,b' first "second word"',layout=layout)==(0,b'second word\nfirst\n',b'')
+    assert dos(app,b' first',layout=layout)==(2,b'',b'')
 
 
-def test_resource_profiles(tmp_path):
+@pytest.mark.parametrize('target',['dos','native'])
+def test_resource_profiles(tmp_path,target):
     report = json.loads(subprocess.check_output(['node',ROOT/'tools/resources.js',tmp_path],cwd=ROOT))
     rows = report['results']
     assert rows['newline']['services']==['write']
@@ -389,19 +398,25 @@ def test_resource_profiles(tmp_path):
         ('twbox', b' wc -c', b'x'*8193, b'8193\n')
     ]:
         row = rows[name]
-        assert row['dosPages']==row['x64Pages']==3
+        assert row['x64Pages']==3
+        assert row['dosBytes']==sum(row['dosLayout'])
+        assert row['dosLayout']==dict(newline=[32,16,16], double=[48,65536,32],
+                                      twbox=[65536]*3)[name]
         folder = tmp_path/name
+        if target=='native':
+            if sys.platform not in ('win32','linux') or platform.machine().lower() not in ('amd64','x86_64'):
+                pytest.skip('requires a native x64 host')
+            exe = folder/('windows.exe' if sys.platform=='win32' else 'linux')
+            assert subprocess.check_output([exe,*tail.decode().split()],input=data)==expected
+            continue
         usage = {}
-        assert dos(folder/'dos.exe', tail, data, usage=usage)==(0,expected,b'')
+        assert dos(folder/'dos.exe', tail, data, usage=usage, layout=row["dosLayout"])==(0,expected,b'')
         assert 0<usage['stack']<4096
         assert 0<usage['pageEnds'][1]<=4096
         assert all(usage['pageEnds'])
         print(name,row,usage)
         command = [folder/'WATIO.WAS',folder/'MAIN.WAS','--',*tail.decode().split()]
         assert subprocess.check_output(['node',ROOT/'runtime/streams.js','--units',*command],input=data)==expected
-        if sys.platform in ('win32','linux') and platform.machine().lower() in ('amd64','x86_64'):
-            exe = folder/('windows.exe' if sys.platform=='win32' else 'linux')
-            assert subprocess.check_output([exe,*tail.decode().split()],input=data)==expected
 
 
 def test_dos_one_page_bounds(tmp_path):
@@ -424,3 +439,19 @@ def test_dos_one_page_bounds(tmp_path):
         else:
             with pytest.raises(AssertionError,match='unexpected interrupt 3'):
                 dos(app,b'')
+
+
+def test_dos_packed_boundary(tmp_path):
+    subprocess.run(['node',ROOT/'tw.js','build',tmp_path],check=True)
+    src = tmp_path/'main.tw'
+    src.write_text("""memory 2 2 export fn run(n:i32)->i32 {
+        let old = load32(65535)
+        store32(65535,38)
+        return old+load32(65535)+memsize()+memgrow(0)
+    }""")
+    subprocess.run(['node',ROOT/'tw.js','compile',src,'-o',tmp_path/'MAIN.WAS','--unit','MAIN'],check=True)
+    image = subprocess.check_output(['node',ROOT/'tools/link.js','near.wasm','17','--dos-streams'],
+                                    cwd=tmp_path,input=b'MAIN\n')
+    app = tmp_path/'packed.exe'
+    app.write_bytes(image)
+    assert dos(app,b'',layout=[65536,16])==(42,b'',b'')

@@ -127,22 +127,35 @@ fn providers(count:i32) -> i32 {
 
 // For mixed layouts the high bits of parameter 12 identify one-page
 // units. Clear exactly the declared pages and leave DS:ES on the root.
+// Packed links prefix the input with one paragraph count per logical
+// page. The directory pass consumes exactly the same table as the image.
+fn extent(page:i32) -> i32 {
+    if load32(12)&0x800000 { return load32(load32(0)+4*page) }
+    return 4096
+}
+
+fn clearPage(page:i32) -> i32 {
+    const size = extent(page)
+    let z = op(0x8ec2)
+    if page { if load32(12)&0x800000 { z = op(0x31ff) } }
+    z = imm(0xb9,size*8)
+    z = op(0xf3ab)
+    return imm(0x81c2,size)
+}
+
 fn mixed(count:i32,mask:i32) -> i32 {
     let z = op(0x8cd2) // mov dx,ss
     z = imm(0x81ea,load32(208))
     z = op(0x31c031ff)
     let i = 0
+    let page = 0
     while i<count {
         z = op(0x8eda) // mov ds,dx
-        z = op(0x8ec2)
-        z = imm(0xb9,32768)
-        z = op(0xf3ab)
-        z = imm(0x81c2,4096)
+        z = clearPage(page)
+        page = page+1
         if !(mask&1) {
-            z = op(0x8ec2)
-            z = imm(0xb9,32768)
-            z = op(0xf3ab)
-            z = imm(0x81c2,4096)
+            z = clearPage(page)
+            page = page+1
         }
         if i+1<count {
             z = imm(0x368c1e,6*i)
@@ -161,7 +174,7 @@ fn adapter() -> i32 {
     let z = 0
     z = mark(Sstart())
     z = op(0xfc) // cld
-    if load32(12)&0x7fff00 { z = mixed(load32(12)&255,(load32(12)>>8)&32767) }
+    if load32(12)&0xffff00 { z = mixed(load32(12)&255,(load32(12)>>8)&32767) }
     else {
         if (load32(12)&255)>1 { z = providers(load32(12)&255) }
         z = op(0x8cd0) // mov ax,ss
@@ -446,7 +459,7 @@ export fn run(n:i32) -> i32 {
     store32(16,0)
     store32(20,0)
     store32(24,0)
-    store32(28,32*(n!=0))
+
     // Word 12 is the graph unit count, zero for a standalone unit.
     let count = load32(12)&255
     if !count { count = 1 }
@@ -459,8 +472,23 @@ export fn run(n:i32) -> i32 {
         mask = mask>>1
         i = i+1
     }
-    if mask | (pages>15) { z = fail(2) }
-    const paragraphs = pages*4096
+    let skip = 0
+    let paragraphs = pages*4096
+    if load32(12)&0x800000 {
+        skip = pages*4
+        if (n<skip) | (count>15) | !(load32(12)&255) { return -2 }
+        n = n-skip
+        paragraphs = 0
+        i = 0
+        while i<pages {
+            const size = extent(i)
+            if (size<1) | (size>4096) { return -2 }
+            paragraphs = paragraphs+size
+            i = i+1
+        }
+    }
+    if mask | (paragraphs>65535) { return -2 }
+    store32(28,32*(n!=0))
     store32(208,paragraphs)
     if ok() { z = adapter() }
     if !n { z = directory() }
@@ -478,7 +506,7 @@ export fn run(n:i32) -> i32 {
         else {
             i = 0
             while i<n {
-                z = b(load8(load32(0)+i))
+                z = b(load8(load32(0)+skip+i))
                 i = i+1
             }
             while pos()<body { z = b(0) }

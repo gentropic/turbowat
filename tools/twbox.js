@@ -28,10 +28,10 @@ function images(specs,tools,modules,live) {
     const link = require('./area64');
     const linux = link(graph,specs,tools.x64,'elf',modules);
     const windows = link(graph,specs,tools.x64,'pe',modules);
-    const bridge = require('./area86')(require('../compiler/interface').checkUnits(live,{streams:true}),true);
+    const bridge = require('./area86')(require('../compiler/interface').checkUnits(live,{streams:true}),true,live);
     const plan = Buffer.from([...live.keys()].join('\n')+'\n');
     const dos = require('./near')(tools.near,plan,{checked:Object.fromEntries(live),bridge,capacity:65536});
-    return {linux,windows,dos};
+    return {linux,windows,dos,dosLayout:bridge.sizes};
 }
 
 module.exports = {source,commands,images};
@@ -69,8 +69,9 @@ if (require.main===module) {
             for (const [id,spec] of live) save(path.join(folder,id),spec);
         } else fs.writeFileSync(stem+'.wasm',unit.wasm);
         if (tools) {
-            const {dos,linux,windows} = linked ? images({WATIO,MAIN:unit},tools,modules,live) :
+            const {dos,linux,windows,dosLayout} = linked ? images({WATIO,MAIN:unit},tools,modules,live) :
                 require('./stream-images')(unit,tools,opts.includes('--reference'));
+            if (linked) fs.writeFileSync(stem+'.layout.json',JSON.stringify(dosLayout));
             fs.writeFileSync(stem+'.exe',dos);
             fs.writeFileSync(stem,linux,{mode:0o755});
             fs.writeFileSync(path.join(dir,'windows',name+'.exe'),windows);

@@ -46,7 +46,7 @@ function reader(bytes) {
     return {byte,number,take,blob,vector,pos:()=>p,more:()=>p<bytes.length};
 }
 
-function calls(body,visit) {
+function calls(body,visit,assign=()=>{}) {
     const r = reader(body);
     for (let n=r.number();n;n--) { r.number(); r.byte(); }
     while (r.more()) {
@@ -55,7 +55,8 @@ function calls(body,visit) {
             const start = r.pos();
             const index = r.number();
             visit(index,start,r.pos());
-        } else if ([2,3,4,12,13,32,33,34,63,64,65].includes(op)) r.number();
+        } else if (op===33 || op===34) assign(r.number());
+        else if ([2,3,4,12,13,32,63,64,65].includes(op)) r.number();
         else if (op>=40 && op<=62) { r.number(); r.number(); }
         else if (![0,1,5,11,15,26,27].includes(op) &&
                  !(op>=69 && op<=79) && !(op>=103 && op<=120))
@@ -137,7 +138,7 @@ function parse(spec) {
             imports:m.imports.filter(sig=>live.has(sig.index)).map(reindex),
             exports:m.exports.filter(sig=>visible.has(sig.fn)).map(reindex)}};
     }
-    return {trace,emit,live,visible};
+    return {trace,emit,live,visible,bodies,signatures,types};
 }
 
 module.exports = function prune(specs,{streams=false}={}) {
@@ -170,3 +171,5 @@ module.exports = function prune(specs,{streams=false}={}) {
     checkUnits(out,{streams});
     return out;
 };
+
+module.exports.decode = {parse,reader,calls};

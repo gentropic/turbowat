@@ -89,8 +89,11 @@ function records(bytes,table,unit,jumps) {
     });
 }
 
-function dosAdapter(tool,count) {
-    const template = filter(tool,Buffer.alloc(0),{parameter:count});
+function dosAdapter(tool,count,sizes=[]) {
+    const table = Buffer.alloc(4*sizes.length);
+    sizes.forEach((bytes,i)=>table.writeUInt32LE(bytes/16,4*i));
+    const parameter = sizes.length ? (count | 0x800000)>>>0 : count;
+    const template = filter(tool,table,{parameter});
     const end = template.length-2;
     const services = new Map();
     for (let p=template.readUInt16LE(end); p<end; p+=11)
@@ -102,7 +105,7 @@ function dosAdapter(tool,count) {
             if (offset===undefined) throw Error('Unbound DOS service');
             return (offset<<16)|2;
         },
-        finish(body){ return filter(tool,body,{parameter:count}); }
+        finish(body){ return filter(tool,Buffer.concat([table,body]),{parameter}); }
     };
 }
 function dosImage(unit,tools,names) {

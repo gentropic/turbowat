@@ -2,7 +2,7 @@
 // numeric records. APP86 owns gate layout, code emission and relocation.
 const {filter,backend,build} = require('../compiler');
 
-module.exports = function area86(graph,streams=false) {
+module.exports = function area86(graph,streams=false,specs) {
     const units = [...graph.values()], root = units.at(-1);
     const run = root.exports.get('run');
     if (run?.form!=='direct32' || run.arity!==1)
@@ -37,13 +37,16 @@ module.exports = function area86(graph,streams=false) {
         }
         layout = (layout | (omitted<<24))>>>0;
     }
-    const adapter = streams && require('./stream-images').dosAdapter(backend('streams86',modules),layout);
+    const sizes = streams && require('../compiler/footprint')(graph,specs);
+    const adapter = streams && require('./stream-images').dosAdapter(
+        backend('streams86',modules),layout,sizes.some(n=>n<65536) ? sizes : []);
     if (streams && (run.params.length!==1 || run.params[0]!==0 || run.result!==0))
         throw Error('Stream entry must be run(i32) -> i32');
     const hosted = sig=>adapter && sig.unit==='platform' && !graph.has(sig.unit);
     let index = 0, current, site;
     const refs = new Map(), sites = [];
     return {
+        sizes,
         begin() { current = units[index++]; },
         site(p) { site = p; },
         arity(i) {

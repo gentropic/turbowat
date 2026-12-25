@@ -109,3 +109,36 @@ test('pruned Wasm reindexes calls past 127 and checks dead imports',()=>{
     const bad=unit('MAIN','import "MISSING" "f" fn f()->i32 '+src);
     assert.throws(()=>prune({MAIN:bad}),/missing provider/);
 });
+
+function dosLayout(source) {
+    const live = require('../compiler/prune')({MAIN:unit('MAIN',source)},{streams:true});
+    return require('../compiler/footprint')(checkUnits(live,{streams:true}),live);
+}
+
+test('DOS backing includes word tails, independent pages and every caller',()=>{
+    const layout = body=>dosLayout('memory 2 2 export fn run(n:i32)->i32 { '+body+' }');
+    assert.deepEqual(layout('return load32(13)'),[32,16]);
+    assert.deepEqual(layout('return load32(65536+29)'),[16,48]);
+    assert.deepEqual(layout('return load32(65535)'),[65536,16]);
+    assert.deepEqual(layout('return load32(n)'),[65536,65536]);
+    assert.deepEqual(layout('let p=0 if n { p=512 } return load8(p)'),[65536,65536]);
+    assert.deepEqual(layout('let p=0 while p<n { p=p+1 } return load8(p)'),[65536,65536]);
+    const helper = 'memory 1 1 fn at(p:i32)->i32 { return load8(p) } ';
+    assert.deepEqual(dosLayout(helper+'export fn run(n:i32)->i32{return at(32)}'),[48]);
+    assert.deepEqual(dosLayout(helper+'export fn run(n:i32)->i32{return at(32)+at(n)}'),[65536]);
+});
+
+test('DOS services include path terminators and unknown buffer lengths',()=>{
+    const source = 'frames area32 auto import "platform" "open" fn file(p:i32,n:i32)->i32 ';
+    const layout = n=>dosLayout(source+'export fn run(n:i32)->i32 { return file(1,'+n+') }');
+    assert.deepEqual(layout('15'),[16,32]);
+    assert.deepEqual(layout('n'),[16,65536]);
+});
+
+test('DOS packed directory rejects truncated and invalid paragraph counts',()=>{
+    const tool = c.backend('streams86',modules);
+    const directory = table=>c.filter(tool,table,{parameter:0x800101});
+    for (const table of [Buffer.alloc(3),Buffer.alloc(4),Buffer.of(1,16,0,0),Buffer.alloc(4,255)])
+        assert.throws(()=>directory(table));
+    assert.ok(directory(Buffer.of(1,0,0,0)).length);
+});
