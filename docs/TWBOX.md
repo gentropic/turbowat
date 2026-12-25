@@ -44,12 +44,14 @@ node tools/twbox.js build/linked --linked --all
 node runtime/streams.js --units build/linked/WATIO.WAS build/linked/MAIN.WAS -- echo Hello
 ~~~
 
-Linked TWBox uses 5,199 bytes of library Wasm and 10,557 of client
-Wasm. Its DOS, Linux and Windows images are 33,520, 63,072 and 65,536
-bytes respectively. Two units reserve four pages (256 KiB) total,
-plus host overhead. The x64 linkers [prune unused library functions](LIBWAT.md#cost-and-scope).
-For example, linked standalone echo is 9,909 bytes on Linux and 12,288
-on Windows. The DOS cross-linker supports both units.
+The builder keeps the 5,199-byte library and 10,557-byte client Wasm
+objects and writes closed Wasm graphs under `linked/<command>/`. Load
+the remaining units in dependency order, MAIN last. The pruned dispatcher
+uses 15,589 bytes of Wasm. Its DOS, Linux and Windows images are 33,504,
+63,072 and 65,536 bytes respectively. The two units reserve three pages
+(192 KiB) plus host overhead. The [resource report](LIBWAT.md#cost-and-scope)
+covers other clients. Linked standalone echo takes 5,696 bytes on DOS,
+9,806 bytes on Linux and 11,776 on Windows. The DOS cross-linker supports both units.
 The offline DOS kit still uses the single-unit build below.
 
 ### Single-unit builds
@@ -212,14 +214,16 @@ shorter PSP command tail. These commands use no scratch files.
 
 The [Wasm](../runtime/streams.js), [Linux](../compiler/backend/app64.tw),
 [Windows](../compiler/backend/win64.tw) and
-[DOS](../compiler/backend/streams86.tw) adapters target two 64 KiB pages.
-The DOS executable also reserves a 4 KiB stack. Including the PSP and
-excluding its 32-byte MZ header, TWBOX.EXE reserves 156,672 bytes.
+[DOS](../compiler/backend/streams86.tw) adapters use two 64 KiB pages
+for the unit that calls platform services. The linked client adds one
+frame page. Including the PSP and 4 KiB stack and excluding its 32-byte
+MZ header, TWBOX.EXE reserves 168,208 bytes in the single-unit build
+and 234,432 bytes in the linked build.
 This is an allocation budget. Peak live frame usage and Linux process
 RSS are separate measurements. Running these applications on the 48 KiB
 recovery PC needs a smaller application memory model.
 
-The Windows adapter allocates 262,208 bytes for two guest pages,
+The single-unit Windows adapter allocates 262,208 bytes for two guest pages,
 a 65,536-unit UTF-16 scratch buffer and 64 bytes of state. Its single
 owned file handle stays in native memory. The guest uses token zero.
 The executable imports only KERNEL32 and SHELL32. [WIN](../compiler/backend/win64.tw)

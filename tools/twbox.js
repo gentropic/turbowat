@@ -9,7 +9,8 @@ function source(command='twbox',linked=false) {
     const parts = [];
     const include = name => parts.push(c.read('../src/'+name+'.tw').toString());
     const io = !['true','false'].includes(command);
-    if (linked || !io) parts.push('frames area32 auto');
+    if (linked) parts.push('memory 1 1 frames area32 auto');
+    else if (!io) parts.push('frames area32 auto');
     if (io) include(linked ? 'libwat/stdio-imports' : 'libwat/stdio');
     if (all) {
         c.read('../src/twbox/sources.txt').toString().trim().split(/\r?\n/).forEach(include);
@@ -22,17 +23,18 @@ function source(command='twbox',linked=false) {
     return Buffer.from(parts.join('\n')+'\n');
 }
 
-function images(specs,tools,modules) {
+function images(specs,tools,modules,live) {
     const graph = require('../compiler/interface').checkUnits(new Map(Object.entries(specs)),{streams:true});
     const link = require('./area64');
     const linux = link(graph,specs,tools.x64,'elf',modules);
     const windows = link(graph,specs,tools.x64,'pe',modules);
-    const bridge = require('./area86')(graph,true);
-    const dos = require('./near')(tools.near,Buffer.from('WATIO\nMAIN\n'),{checked:specs,bridge,capacity:65536});
+    const bridge = require('./area86')(require('../compiler/interface').checkUnits(live,{streams:true}),true);
+    const plan = Buffer.from([...live.keys()].join('\n')+'\n');
+    const dos = require('./near')(tools.near,plan,{checked:Object.fromEntries(live),bridge,capacity:65536});
     return {linux,windows,dos};
 }
 
-module.exports = {source,commands};
+module.exports = {source,commands,images};
 
 if (require.main===module) {
     const [dir,...opts] = process.argv.slice(2);
@@ -58,10 +60,16 @@ if (require.main===module) {
         const unit = c.compileUnit(linked?'MAIN':'BOX',input,modules);
         const stem = path.join(dir,name);
         fs.writeFileSync(stem+'.tw',input);
-        if (linked) save(name==='twbox'?'MAIN':name,unit);
-        else fs.writeFileSync(stem+'.wasm',unit.wasm);
+        let live;
+        if (linked) {
+            save(name==='twbox'?'MAIN':name,unit);
+            live = require('../compiler/prune')({WATIO,MAIN:unit},{streams:true});
+            const folder = path.join('linked',name);
+            fs.mkdirSync(path.join(dir,folder),{recursive:true});
+            for (const [id,spec] of live) save(path.join(folder,id),spec);
+        } else fs.writeFileSync(stem+'.wasm',unit.wasm);
         if (tools) {
-            const {dos,linux,windows} = linked ? images({WATIO,MAIN:unit},tools,modules) :
+            const {dos,linux,windows} = linked ? images({WATIO,MAIN:unit},tools,modules,live) :
                 require('./stream-images')(unit,tools,opts.includes('--reference'));
             fs.writeFileSync(stem+'.exe',dos);
             fs.writeFileSync(stem,linux,{mode:0o755});

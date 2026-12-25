@@ -1126,3 +1126,37 @@ test('mixed-width result lists and odd arrays align each component separately',(
         program('let k,x,a=f([1,2,3],i64(n)<<32) return i32((x>>32)+k+a[2])'));
     assert.equal(link({app,lib}).app.run(37),42);
 });
+
+test('optional heap splits, merges, grows and isolates caller-owned arenas',()=>{
+    const src = 'memory 1 3\n'+read('../src/libwat/arena.tw')+read('../src/libwat/heap.tw')+`
+        export fn init(a:i32,end:i32)->i32{return heapInit(a,end,0)}
+        export fn alloc(a:i32,n:i32)->i32{return heapAlloc(a,n)}
+        export fn free(a:i32,p:i32)->i32{return heapFree(a,p)}
+        export fn live(a:i32)->i32{return heapLive(a)}
+        export fn peak(a:i32)->i32{return heapPeak(a)}
+        export fn run(n:i32)->i32{return arenaMark(n)}`;
+    const h=instantiate(src);
+    assert.equal(h.init(0,128),1);
+    assert.equal(h.init(128,300000),1);
+    const blocks=[1,2,3,4].map(()=>h.alloc(0,12));
+    assert.deepEqual(blocks,[28,44,60,76]);
+    assert.equal(h.free(0,28),1);
+    assert.equal(h.free(0,60),1);
+    assert.equal(h.free(0,44),1);
+    for (const ptr of [44,28,80,-1]) assert.equal(h.free(0,ptr),0);
+    assert.equal(h.alloc(0,32),28);
+    assert.equal(h.alloc(0,8),64);
+    assert.equal(h.live(0),64);
+    for (const n of [0,-1,-8,37]) assert.equal(h.alloc(0,n),-1);
+    assert.equal(h.peak(0),64);
+    assert.equal(h.alloc(128,70000),156);
+    assert.equal(h.memory.buffer.byteLength,2*65536);
+    assert.equal(h.alloc(128,130000),-1);
+    assert.equal(h.live(128),70004);
+    for (const ptr of [76,28,64]) assert.equal(h.free(0,ptr),1);
+    assert.equal(h.run(0),24);
+    assert.equal(h.live(0),0);
+    assert.equal(h.peak(0),64);
+    assert.equal(h.free(128,156),1);
+    assert.equal(h.run(128),152);
+});

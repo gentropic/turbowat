@@ -11,7 +11,7 @@ append() {
 }
 
 case "$*" in
-    --linked) printf 'frames area32 auto\n'; append libwat/stdio-imports ;;
+    --linked) printf 'memory 1 1 frames area32 auto\n'; append libwat/stdio-imports ;;
     '') append libwat/stdio ;;
     *) echo "usage: $0 [--linked]" >&2; exit 2 ;;
 esac

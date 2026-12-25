@@ -125,85 +125,136 @@ fn providers(count:i32) -> i32 {
     return short(0x72,Sprovider())
 }
 
+// For mixed layouts the high bits of parameter 12 identify one-page
+// units. Clear exactly the declared pages and leave DS:ES on the root.
+fn mixed(count:i32,mask:i32) -> i32 {
+    let z = op(0x8cd2) // mov dx,ss
+    z = imm(0x81ea,load32(208))
+    z = op(0x31c031ff)
+    let i = 0
+    while i<count {
+        z = op(0x8eda) // mov ds,dx
+        z = op(0x8ec2)
+        z = imm(0xb9,32768)
+        z = op(0xf3ab)
+        z = imm(0x81c2,4096)
+        if !(mask&1) {
+            z = op(0x8ec2)
+            z = imm(0xb9,32768)
+            z = op(0xf3ab)
+            z = imm(0x81c2,4096)
+        }
+        if i+1<count {
+            z = imm(0x368c1e,6*i)
+            z = imm(0x368c06,6*i+2)
+        }
+        mask = mask>>1
+        i = i+1
+    }
+    return z
+}
+
+fn services() -> i32 { return (~(load32(12)>>24))&255 }
+
 fn adapter() -> i32 {
+    const mask = services()
     let z = 0
     z = mark(Sstart())
     z = op(0xfc) // cld
-    if load32(12)>1 { z = providers(load32(12)) }
-    z = op(0x8cd0) // mov ax,ss
-    z = op(0x2d0020) // sub ax,0x2000
-    z = op(0x8ed8) // mov ds,ax
-    z = op(0x8ec0) // mov es,ax
-    z = op(0x31c0) // xor ax,ax
-    z = op(0x31ff) // xor di,di
-    z = op(0xb90080) // mov cx,0x8000
-    z = op(0xf3ab) // rep stos WORD PTR es:[di],ax
-    z = op(0x8cd8) // mov ax,ds
-    z = op(0x050010) // add ax,0x1000
-    z = op(0x8ec0) // mov es,ax
-    z = op(0x31c0) // xor ax,ax
-    z = op(0xb90080) // mov cx,0x8000
-    z = op(0xf3ab) // rep stos WORD PTR es:[di],ax
+    if load32(12)&0x7fff00 { z = mixed(load32(12)&255,(load32(12)>>8)&32767) }
+    else {
+        if (load32(12)&255)>1 { z = providers(load32(12)&255) }
+        z = op(0x8cd0) // mov ax,ss
+        z = op(0x2d0020) // sub ax,0x2000
+        z = op(0x8ed8) // mov ds,ax
+        z = op(0x8ec0) // mov es,ax
+        z = op(0x31c0) // xor ax,ax
+        z = op(0x31ff) // xor di,di
+        z = op(0xb90080) // mov cx,0x8000
+        z = op(0xf3ab) // rep stos WORD PTR es:[di],ax
+        z = op(0x8cd8) // mov ax,ds
+        z = op(0x050010) // add ax,0x1000
+        z = op(0x8ec0) // mov es,ax
+        z = op(0x31c0) // xor ax,ax
+        z = op(0xb90080) // mov cx,0x8000
+        z = op(0xf3ab) // rep stos WORD PTR es:[di],ax
+    }
     z = op(0x31d2) // xor dx,dx
     z = call(Simage())
     z = op(0xb44c) // mov ah,0x4c
     z = op(0xcd21) // int 0x21
-    z = mark(Shost_more())
-    z = op(0x55) // push bp
-    z = op(0x89e5) // mov bp,sp
-    z = op(0x1e) // push ds
-    z = op(0x06) // push es
-    z = op(0x8cc8) // mov ax,cs
-    z = op(0x83e810) // sub ax,0x10
-    z = op(0x8ed8) // mov ds,ax
-    z = op(0x31db) // xor bx,bx
-    z = op(0x8a1e8000) // mov bl,BYTE PTR ds:0x80
-    z = op(0x81c38100) // add bx,0x81
-    z = imm(0x2e8b36,load32(Scursor())) // mov si,WORD PTR cs:0x196 43:
-    z = mark(Speek_arg())
-    z = op(0x31c0) // xor ax,ax
-    z = op(0x39de) // cmp si,bx
-    z = short(0x72,Speek_byte()) // jb
-    z = jump(Sfinish())
-    z = mark(Speek_byte())
-    z = op(0xac) // lods al,BYTE PTR ds:[si]
-    z = op(0x3c20) // cmp al,0x20
-    z = short(0x74,Speek_arg()) // je
-    z = op(0x3c09) // cmp al,0x9
-    z = short(0x74,Speek_arg()) // je
-    z = op(0xb80100) // mov ax,0x1
-    z = jump(Sfinish())
-    z = mark(Shost_close())
-    z = op(0x55) // push bp
-    z = op(0x89e5) // mov bp,sp
-    z = op(0x1e) // push ds
-    z = op(0x06) // push es
-    z = op(0x8b7604) // mov si,WORD PTR [bp+0x4]
-    z = op(0x8b1c) // mov bx,WORD PTR [si]
-    z = op(0xb43e) // mov ah,0x3e
-    z = op(0xcd21) // int 0x21
-    z = short(0x73,Sclosed()) // jae
-    z = jump(Sfailed())
-    z = mark(Sclosed())
-    z = op(0x31c0) // xor ax,ax
-    z = jump(Sfinish())
-    z = mark(Shost_open())
-    z = op(0xbb0400) // mov bx,0x4
-    z = short(0xeb,Stransfer()) // jmp
-    z = mark(Shost_readFile())
-    z = op(0xbb0500) // mov bx,0x5
-    z = short(0xeb,Stransfer()) // jmp
-    z = mark(Shost_read())
-    z = op(0x31db) // xor bx,bx
-    z = short(0xeb,Stransfer()) // jmp
-    z = mark(Shost_write())
-    z = op(0xbb0100) // mov bx,0x1
-    z = short(0xeb,Stransfer()) // jmp
-    z = mark(Shost_error())
-    z = op(0xbb0200) // mov bx,0x2
-    z = short(0xeb,Stransfer()) // jmp
-    z = mark(Shost_arg())
-    z = op(0xbb0300) // mov bx,0x3
+    if mask&1 {
+        z = mark(Shost_more())
+        z = op(0x55) // push bp
+        z = op(0x89e5) // mov bp,sp
+        z = op(0x1e) // push ds
+        z = op(0x06) // push es
+        z = op(0x8cc8) // mov ax,cs
+        z = op(0x83e810) // sub ax,0x10
+        z = op(0x8ed8) // mov ds,ax
+        z = op(0x31db) // xor bx,bx
+        z = op(0x8a1e8000) // mov bl,BYTE PTR ds:0x80
+        z = op(0x81c38100) // add bx,0x81
+        z = imm(0x2e8b36,load32(Scursor())) // mov si,WORD PTR cs:0x196 43:
+        z = mark(Speek_arg())
+        z = op(0x31c0) // xor ax,ax
+        z = op(0x39de) // cmp si,bx
+        z = short(0x72,Speek_byte()) // jb
+        z = jump(Sfinish())
+        z = mark(Speek_byte())
+        z = op(0xac) // lods al,BYTE PTR ds:[si]
+        z = op(0x3c20) // cmp al,0x20
+        z = short(0x74,Speek_arg()) // je
+        z = op(0x3c09) // cmp al,0x9
+        z = short(0x74,Speek_arg()) // je
+        z = op(0xb80100) // mov ax,0x1
+        z = jump(Sfinish())
+    }
+    if mask&2 {
+        z = mark(Shost_close())
+        z = op(0x55) // push bp
+        z = op(0x89e5) // mov bp,sp
+        z = op(0x1e) // push ds
+        z = op(0x06) // push es
+        z = op(0x8b7604) // mov si,WORD PTR [bp+0x4]
+        z = op(0x8b1c) // mov bx,WORD PTR [si]
+        z = op(0xb43e) // mov ah,0x3e
+        z = op(0xcd21) // int 0x21
+        z = short(0x73,Sclosed()) // jae
+        z = jump(Sfailed())
+        z = mark(Sclosed())
+        z = op(0x31c0) // xor ax,ax
+        z = jump(Sfinish())
+    }
+    if mask&4 {
+        z = mark(Shost_open())
+        z = op(0xbb0400) // mov bx,0x4
+        z = short(0xeb,Stransfer()) // jmp
+    }
+    if mask&8 {
+        z = mark(Shost_readFile())
+        z = op(0xbb0500) // mov bx,0x5
+        z = short(0xeb,Stransfer()) // jmp
+    }
+    if mask&16 {
+        z = mark(Shost_read())
+        z = op(0x31db) // xor bx,bx
+        z = short(0xeb,Stransfer()) // jmp
+    }
+    if mask&32 {
+        z = mark(Shost_write())
+        z = op(0xbb0100) // mov bx,0x1
+        z = short(0xeb,Stransfer()) // jmp
+    }
+    if mask&64 {
+        z = mark(Shost_error())
+        z = op(0xbb0200) // mov bx,0x2
+        z = short(0xeb,Stransfer()) // jmp
+    }
+    if mask&128 {
+        z = mark(Shost_arg())
+        z = op(0xbb0300) // mov bx,0x3
+    }
     z = mark(Stransfer())
     z = op(0x55) // push bp
     z = op(0x89e5) // mov bp,sp
@@ -233,28 +284,36 @@ fn adapter() -> i32 {
     z = short(0x75,Sinvalid()) // jne
     z = op(0x49) // dec cx
     z = mark(Svalid())
-    z = op(0x83fb03) // cmp bx,0x3
-    z = short(0x74,Sargument()) // je
+    if mask&128 {
+        z = op(0x83fb03) // cmp bx,0x3
+        z = short(0x74,Sargument()) // je
+    }
     z = short(0xe3,Sinvalid()) // jcxz
-    z = op(0x83fb04) // cmp bx,0x4
-    z = short(0x74,Sopen_path()) // je
+    if mask&4 {
+        z = op(0x83fb04) // cmp bx,0x4
+        z = short(0x74,Sopen_path()) // je
+    }
     z = op(0xb43f) // mov ah,0x3f
-    z = op(0x83fb05) // cmp bx,0x5
-    z = short(0x75,Sstandard()) // jne
-    z = op(0x8b5c08) // mov bx,WORD PTR [si+0x8]
-    z = short(0xeb,Suse_raw()) // jmp
+    if mask&8 {
+        z = op(0x83fb05) // cmp bx,0x5
+        z = short(0x75,Sstandard()) // jne
+        z = op(0x8b5c08) // mov bx,WORD PTR [si+0x8]
+        z = short(0xeb,Suse_raw()) // jmp
+    }
     z = mark(Sstandard())
     z = op(0x09db) // or bx,bx
     z = short(0x74,Suse_raw()) // je
     z = op(0xfec4) // inc ah
     z = short(0xeb,Suse_raw()) // jmp
-    z = mark(Sopen_path())
-    z = op(0x89d7) // mov di,dx
-    z = op(0x01cf) // add di,cx
-    z = short(0x72,Sinvalid()) // jb
-    z = op(0x26803d00) // cmp BYTE PTR es:[di],0x0
-    z = short(0x75,Sinvalid()) // jne
-    z = op(0xb8003d) // mov ax,0x3d00
+    if mask&4 {
+        z = mark(Sopen_path())
+        z = op(0x89d7) // mov di,dx
+        z = op(0x01cf) // add di,cx
+        z = short(0x72,Sinvalid()) // jb
+        z = op(0x26803d00) // cmp BYTE PTR es:[di],0x0
+        z = short(0x75,Sinvalid()) // jne
+        z = op(0xb8003d) // mov ax,0x3d00
+    }
     z = mark(Suse_raw())
     z = op(0x06) // push es
     z = op(0x1f) // pop ds
@@ -277,78 +336,84 @@ fn adapter() -> i32 {
     z = op(0x31d2) // xor dx,dx
     z = op(0x5d) // pop bp
     z = op(0xc20800) // ret 0x8
-    z = mark(Sargument())
-    z = op(0x8cc8) // mov ax,cs
-    z = op(0x83e810) // sub ax,0x10
-    z = op(0x8ed8) // mov ds,ax
-    z = op(0x31db) // xor bx,bx
-    z = op(0x8a1e8000) // mov bl,BYTE PTR ds:0x80
-    z = op(0x80fb7f) // cmp bl,0x7f
-    z = short(0x77,Sinvalid()) // ja
-    z = op(0x81c38100) // add bx,0x81
-    z = imm(0x2e8b36,load32(Scursor())) // mov si,WORD PTR cs:0x196 12f:
-    z = op(0x0e) // push cs
-    z = op(0x07) // pop es
-    z = imm(0xbf,load32(Stoken())) // mov di,0x198 134:
-    z = op(0x31d2) // xor dx,dx
-    z = mark(Sskip())
-    z = op(0x39de) // cmp si,bx
-    z = short(0x73,Sfailed()) // jae
-    z = op(0xac) // lods al,BYTE PTR ds:[si]
-    z = op(0x3c20) // cmp al,0x20
-    z = short(0x74,Sskip()) // je
-    z = op(0x3c09) // cmp al,0x9
-    z = short(0x74,Sskip()) // je
-    z = short(0xeb,Sbyte_in()) // jmp
-    z = mark(Smore())
-    z = op(0x39de) // cmp si,bx
-    z = short(0x73,Sscanned()) // jae
-    z = op(0xac) // lods al,BYTE PTR ds:[si]
-    z = mark(Sbyte_in())
-    z = op(0x3c22) // cmp al,0x22
-    z = short(0x75,Sliteral()) // jne
-    z = op(0x80f201) // xor dl,0x1
-    z = short(0xeb,Smore()) // jmp
-    z = mark(Sliteral())
-    z = op(0x84d2) // test dl,dl
-    z = short(0x75,Sappend()) // jne
-    z = op(0x3c20) // cmp al,0x20
-    z = short(0x74,Sscanned()) // je
-    z = op(0x3c09) // cmp al,0x9
-    z = short(0x74,Sscanned()) // je
-    z = mark(Sappend())
-    z = op(0xaa) // stos BYTE PTR es:[di],al
-    z = short(0xeb,Smore()) // jmp
-    z = mark(Sscanned())
-    z = op(0x84d2) // test dl,dl
-    z = short(0x74,Sbalanced()) // je
-    z = jump(Sinvalid())
-    z = mark(Sbalanced())
-    z = imm(0x81ef,load32(Stoken())) // sub di,0x198 16d:
-    z = op(0xb8feff) // mov ax,0xfffe
-    z = op(0x39cf) // cmp di,cx
-    z = short(0x76,Scopy()) // jbe
-    z = short(0xeb,Sfinish()) // jmp
-    z = mark(Scopy())
-    z = imm(0x2e8936,load32(Scursor())) // mov WORD PTR cs:0x196,si 17b:
-    z = op(0x89f9) // mov cx,di
-    z = op(0x89c8) // mov ax,cx
-    z = op(0x8e46fc) // mov es,WORD PTR [bp-0x4]
-    z = op(0x8e5efe) // mov ds,WORD PTR [bp-0x2]
-    z = op(0x8b7604) // mov si,WORD PTR [bp+0x4]
-    z = op(0x8b3c) // mov di,WORD PTR [si]
-    z = op(0x0e) // push cs
-    z = op(0x1f) // pop ds
-    z = imm(0xbe,load32(Stoken())) // mov si,0x198 18f:
-    z = op(0xf3a4) // rep movs BYTE PTR es:[di],BYTE PTR ds:[si]
-    z = jump(Sfinish())
-    z = mark(Scursor())
-    z = word(0x81)
-    z = mark(Stoken())
-    let i = 0
-    while i<127 {
-        z = b(0)
-        i = i+1
+    if mask&128 {
+        z = mark(Sargument())
+        z = op(0x8cc8) // mov ax,cs
+        z = op(0x83e810) // sub ax,0x10
+        z = op(0x8ed8) // mov ds,ax
+        z = op(0x31db) // xor bx,bx
+        z = op(0x8a1e8000) // mov bl,BYTE PTR ds:0x80
+        z = op(0x80fb7f) // cmp bl,0x7f
+        z = short(0x77,Sinvalid()) // ja
+        z = op(0x81c38100) // add bx,0x81
+        z = imm(0x2e8b36,load32(Scursor())) // mov si,WORD PTR cs:0x196 12f:
+        z = op(0x0e) // push cs
+        z = op(0x07) // pop es
+        z = imm(0xbf,load32(Stoken())) // mov di,0x198 134:
+        z = op(0x31d2) // xor dx,dx
+        z = mark(Sskip())
+        z = op(0x39de) // cmp si,bx
+        z = short(0x73,Sfailed()) // jae
+        z = op(0xac) // lods al,BYTE PTR ds:[si]
+        z = op(0x3c20) // cmp al,0x20
+        z = short(0x74,Sskip()) // je
+        z = op(0x3c09) // cmp al,0x9
+        z = short(0x74,Sskip()) // je
+        z = short(0xeb,Sbyte_in()) // jmp
+        z = mark(Smore())
+        z = op(0x39de) // cmp si,bx
+        z = short(0x73,Sscanned()) // jae
+        z = op(0xac) // lods al,BYTE PTR ds:[si]
+        z = mark(Sbyte_in())
+        z = op(0x3c22) // cmp al,0x22
+        z = short(0x75,Sliteral()) // jne
+        z = op(0x80f201) // xor dl,0x1
+        z = short(0xeb,Smore()) // jmp
+        z = mark(Sliteral())
+        z = op(0x84d2) // test dl,dl
+        z = short(0x75,Sappend()) // jne
+        z = op(0x3c20) // cmp al,0x20
+        z = short(0x74,Sscanned()) // je
+        z = op(0x3c09) // cmp al,0x9
+        z = short(0x74,Sscanned()) // je
+        z = mark(Sappend())
+        z = op(0xaa) // stos BYTE PTR es:[di],al
+        z = short(0xeb,Smore()) // jmp
+        z = mark(Sscanned())
+        z = op(0x84d2) // test dl,dl
+        z = short(0x74,Sbalanced()) // je
+        z = jump(Sinvalid())
+        z = mark(Sbalanced())
+        z = imm(0x81ef,load32(Stoken())) // sub di,0x198 16d:
+        z = op(0xb8feff) // mov ax,0xfffe
+        z = op(0x39cf) // cmp di,cx
+        z = short(0x76,Scopy()) // jbe
+        z = short(0xeb,Sfinish()) // jmp
+        z = mark(Scopy())
+        z = imm(0x2e8936,load32(Scursor())) // mov WORD PTR cs:0x196,si 17b:
+        z = op(0x89f9) // mov cx,di
+        z = op(0x89c8) // mov ax,cx
+        z = op(0x8e46fc) // mov es,WORD PTR [bp-0x4]
+        z = op(0x8e5efe) // mov ds,WORD PTR [bp-0x2]
+        z = op(0x8b7604) // mov si,WORD PTR [bp+0x4]
+        z = op(0x8b3c) // mov di,WORD PTR [si]
+        z = op(0x0e) // push cs
+        z = op(0x1f) // pop ds
+        z = imm(0xbe,load32(Stoken())) // mov si,0x198 18f:
+        z = op(0xf3a4) // rep movs BYTE PTR es:[di],BYTE PTR ds:[si]
+        z = jump(Sfinish())
+    }
+    if mask&129 {
+        z = mark(Scursor())
+        z = word(0x81)
+    }
+    if mask&128 {
+        z = mark(Stoken())
+        let i = 0
+        while i<127 {
+            z = b(0)
+            i = i+1
+        }
     }
     return mark(Simage())
 }
@@ -365,14 +430,14 @@ fn service(n:i32,lo:i32,hi:i32,label:i32) -> i32 {
 }
 fn directory() -> i32 {
     let z = 0
-    z = service(4,0x65726f6d,0x0,Shost_more())
-    z = service(5,0x736f6c63,0x65,Shost_close())
-    z = service(4,0x6e65706f,0x0,Shost_open())
-    z = service(8,0x64616572,0x656c6946,Shost_readFile())
-    z = service(4,0x64616572,0x0,Shost_read())
-    z = service(5,0x74697277,0x65,Shost_write())
-    z = service(5,0x6f727265,0x72,Shost_error())
-    z = service(3,0x677261,0x0,Shost_arg())
+    if services()&1 { z = service(4,0x65726f6d,0x0,Shost_more()) }
+    if services()&2 { z = service(5,0x736f6c63,0x65,Shost_close()) }
+    if services()&4 { z = service(4,0x6e65706f,0x0,Shost_open()) }
+    if services()&8 { z = service(8,0x64616572,0x656c6946,Shost_readFile()) }
+    if services()&16 { z = service(4,0x64616572,0x0,Shost_read()) }
+    if services()&32 { z = service(5,0x74697277,0x65,Shost_write()) }
+    if services()&64 { z = service(5,0x6f727265,0x72,Shost_error()) }
+    if services()&128 { z = service(3,0x677261,0x0,Shost_arg()) }
     return word(load32(Simage()))
 }
 
@@ -383,17 +448,27 @@ export fn run(n:i32) -> i32 {
     store32(24,0)
     store32(28,32*(n!=0))
     // Word 12 is the graph unit count, zero for a standalone unit.
-    let count = load32(12)
+    let count = load32(12)&255
     if !count { count = 1 }
     let z = 0
-    if (count<1) | (count>((65535-256)/8192)) { z = fail(2) }
+    let pages = 2*count
+    let mask = (load32(12)>>8)&32767
+    let i = 0
+    while i<count {
+        pages = pages-(mask&1)
+        mask = mask>>1
+        i = i+1
+    }
+    if mask | (pages>15) { z = fail(2) }
+    const paragraphs = pages*4096
+    store32(208,paragraphs)
     if ok() { z = adapter() }
     if !n { z = directory() }
     const body = (pos()+n+15)& -16
     let size = body+32
     if !n { size = pos() }
     if (n<0) | (n>65536) | (body>65536) { z = fail(2) }
-    if (body>>4)+8192*count+256>65535 { z = fail(2) }
+    if (body>>4)+paragraphs+256>65535 { z = fail(2) }
     if size>load32(8) { z = fail(15) }
     if ok() {
         store32(20,0)
@@ -401,7 +476,7 @@ export fn run(n:i32) -> i32 {
         z = adapter()
         if !n { z = directory() }
         else {
-            let i = 0
+            i = 0
             while i<n {
                 z = b(load8(load32(0)+i))
                 i = i+1
@@ -411,9 +486,9 @@ export fn run(n:i32) -> i32 {
             z = put(out+2,size&511)
             store32(out+4,(size+511)>>9)
             z = put(out+8,2)
-            z = put(out+10,8192*count+256)
-            z = put(out+12,8192*count+256)
-            z = put(out+14,(body>>4)+8192*count)
+            z = put(out+10,paragraphs+256)
+            z = put(out+12,paragraphs+256)
+            z = put(out+14,(body>>4)+paragraphs)
             store32(out+16,4096)
             store32(out+20,0)
             store32(out+24,28)

@@ -311,7 +311,7 @@ fn find(p:i32,n:i32) -> i32 {
     }
     return hit
 }
-// TWN2 stores unrelocated EMIT bytes and its function table. Jump
+// TWN3 stores unrelocated EMIT bytes and its function table. Jump
 // slots stay private to the final link. Recheck the Wasm binding and
 // all table extents before allowing ABI checks to consume this object.
 fn cached(r:i32) -> i32 {
@@ -332,7 +332,7 @@ fn cached(r:i32) -> i32 {
         z = digest(start,pos()-start,1140)
         const code = load32(obj+4)
         const count = load32(obj+8)
-        if (load32(obj)!=0x324e5754) | (code<28) | (code>size-52) |
+        if (load32(obj)!=0x334e5754) | (code<28) | (code>size-52) |
            (count<=0) | (count>((size-52)>>3)) | (8*count!=size-52-code) |
            !same(obj+20,1140,32) { z = fail(3) }
         if ok() {
@@ -498,13 +498,14 @@ fn edges(r:i32) -> i32 {
     return z
 }
 
-// Prune linked stream programs. Numeric and single-unit formats keep
+// Prune multi-unit programs. Single-unit formats keep
 // their existing layout. Reuse the dead input workspace below the plan
 // when possible, and keep the compact plan intact across output retries.
 fn prepareImage(plan:i32,count:i32,out:i32) -> i32 {
     let bytes = free()-plan
     let z = 0
-    if load32(plan+8)==3 {
+    if count>1 {
+        const format = load32(plan+8)
         let dst = out
         if bytes>plan-out { dst = reserve(bytes) }
         if ok() {
@@ -514,7 +515,10 @@ fn prepareImage(plan:i32,count:i32,out:i32) -> i32 {
             store32(8,bytes)
             bytes = pack(bytes)
             if bytes<=0 { z = fail(4) }
-            else { if dst!=out { z = copy(out,dst,bytes) } }
+            else {
+                if dst!=out { z = copy(out,dst,bytes) }
+                store32(out+8,format)
+            }
         }
     } else {
         let u = plan+12
@@ -836,7 +840,7 @@ fn native() -> i32 {
         const count = load32(r+44)
         const min = load32(r+16)
         const max = load32(r+20)
-        store32(r+8,0x324e5754)
+        store32(r+8,0x334e5754)
         store32(r+12,code)
         store32(r+16,count)
         store32(r+20,min)

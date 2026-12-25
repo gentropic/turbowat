@@ -5,6 +5,26 @@ const path = require('node:path');
 const {build,backend,compile,compileUnit,filter,read,units,targets} = require('./compiler');
 
 function main([command,file,...args]) {
+    if (command==='prune' && file && args.length) {
+        const input = new Map();
+        for (const name of args) {
+            const info = JSON.parse(fs.readFileSync(name+'.twi','utf8'));
+            if (input.has(info.unit)) throw Error('Duplicate unit '+info.unit);
+            input.set(info.unit,{interface:info,wasm:fs.readFileSync(name)});
+        }
+        const program = require('./compiler/prune')(input,{streams:true});
+        // Use a new directory and numeric filenames. Interface names
+        // remain data and cannot overwrite the input library objects.
+        fs.mkdirSync(file);
+        let i = 0;
+        for (const {wasm,interface:info} of program.values()) {
+            const out = path.join(file,'u'+(i++)+'.WAS');
+            fs.writeFileSync(out,wasm);
+            fs.writeFileSync(out+'.twi',JSON.stringify(info)+'\n');
+            console.log(out,info.unit,wasm.length);
+        }
+        return;
+    }
     const modules = build();
     if (command==='host' && ['windows','linux'].includes(file) && args.length===2 && args[0]==='-o') {
         const driver = backend(file==='windows'?'win64':'driver64',modules);
@@ -83,7 +103,7 @@ function main([command,file,...args]) {
         console.log(new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run(n));
         return;
     }
-    throw Error('Usage: node tw.js build [dir] | build windows source -o program.exe | dos [dir] | host (linux|windows) -o twc | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-O0|-Os|-Oz|-O2]');
+    throw Error('Usage: node tw.js prune new-dir [library.WAS ...] main.WAS | build [dir] | build windows source -o program.exe | dos [dir] | host (linux|windows) -o twc | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-O0|-Os|-Oz|-O2]');
 }
 
 try { main(process.argv.slice(2)); }

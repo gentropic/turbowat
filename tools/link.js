@@ -1,6 +1,7 @@
 // Native graph linker. Map records go to stderr and binary code to stdout.
 const fs = require('node:fs');
-const plan = fs.readFileSync(0), width = Number(process.argv[3]);
+let plan = fs.readFileSync(0);
+const width = Number(process.argv[3]);
 // Keep the bootstrap's raw streaming path. Typed builds validate the
 // whole graph before emission and feed the linker exactly those bytes.
 const elf = process.argv.includes('--elf64');
@@ -11,6 +12,8 @@ const x64 = elf || pe || process.argv.includes('--x86-64');
 // The DOS kit always links freshly built raw units. Collect the near
 // emitter's numeric events directly instead of reparsing diagnostics.
 const kit = process.argv.includes('--dos-kit');
+const prune = process.argv.includes('--prune');
+if (prune && (kit || elf || pe)) throw Error('--prune selects a closed raw graph');
 let bridge;
 function checkedInputs() {
     const names = plan.toString('latin1').split(/\r?\n/);
@@ -18,7 +21,7 @@ function checkedInputs() {
     const paths = names.map(line=>line.replace(/^=/,''));
     if (dos && (x64 || process.argv.includes('--gnu-reference')))
         throw Error('Choose one DOS stream or native graph target');
-    const typed = dos || x64 || process.argv.includes('--typed');
+    const typed = dos || prune || x64 || process.argv.includes('--typed');
     // Only the near linker consumes DOS filenames. An x64 line can
     // explicitly bind a logical import name to a local artifact stem.
     const entries = paths.map(line=>{
@@ -42,22 +45,28 @@ function checkedInputs() {
         const file = stem+'.WAS';
         specs[name] = {wasm:fs.readFileSync(file),interface:JSON.parse(fs.readFileSync(file+'.twi','utf8'))};
     }
-    const checked = require('../compiler/interface').checkUnits(
-        new Map(entries.map(([name])=>[name,specs[name]])),{streams:elf || pe || dos});
+    let input = new Map(entries.map(([name])=>[name,specs[name]]));
+    if (dos || prune) {
+        input = require('../compiler/prune')(input,{streams:dos});
+        if (!x64) plan = Buffer.from([...input.keys()].join('\n')+'\n');
+    }
+    const checked = require('../compiler/interface').checkUnits(input,{streams:elf || pe || dos});
+    const selected = Object.fromEntries(input);
     if (x64) {
         if ((elf || pe) && process.argv.includes('--gnu-reference')) throw Error('GNU reference supports raw code only');
         const link = process.argv.includes('--gnu-reference') ? require('../tests/area64-gnu') : require('./area64');
-        return link(checked,specs,fs.readFileSync(process.argv[2]),pe ? 'pe' : elf ? 'elf' : 'raw');
+        return link(checked,selected,fs.readFileSync(process.argv[2]),pe ? 'pe' : elf ? 'elf' : 'raw');
     }
-    if (dos || Array.from(checked.values()).some(unit=>unit.frameBytes)) {
-        for (const name of paths) {
+    if (dos) bridge = require('./area86')(checked,true);
+    else if (Array.from(checked.values()).some(unit=>unit.frameBytes)) {
+        for (const name of input.keys()) {
             const {min,max} = specs[name].interface.memory;
             if (min!==2 || max!==2) throw Error(name+': 8086 near linking requires two fixed pages');
         }
         const link = process.argv.includes('--gnu-reference') ? require('../tests/area86-gnu') : require('./area86');
         bridge = link(checked,dos);
     }
-    return specs;
+    return selected;
 }
 const checked = kit ? undefined : checkedInputs();
 if (x64) return fs.writeFileSync(1,checked);

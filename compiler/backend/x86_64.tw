@@ -575,7 +575,7 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
 fn invoke(f:i32,sp:i32) -> i32 {
     // The current entry is recorded before decoding its body.
     const callee = bounded(f)
-    const args = load32(load32(168)+8*callee)
+    const args = load32(load32(168)+8*callee)&0x7fffffff
     const p = load32(168)+8*callee+4
     let z = 0
     if sp<args { z = fail(9) }
@@ -739,11 +739,13 @@ fn body(f:i32) -> i32 {
                     wr = (op==54) | (op==58)
                     if sp<1+wr { z = fail(9) }
                     sp = sp-2*wr
+                    store32(188,1)
                     z = access(op,wr)
                 } else {
                     if (op==63) | (op==64) {
                         if op==63 { sp = sp+1 }
                         else { if !sp { z = fail(9) } }
+                        store32(188,1)
                         z = pageOp(op==64)
                     } else { if op==65 {
                         sp = sp+1
@@ -795,9 +797,15 @@ fn finishObject(count:i32) -> i32 {
     let i = 0
     while (i<=count) & !load32(16) {
         let off = size
-        if i<count { off = load32(load32(168)+8*i+4) }
+        let usesMemory = 0
+        if i<count {
+            const slot = load32(168)+8*i
+            off = load32(slot+4)
+            usesMemory = load32(slot)<0
+            store32(slot,load32(slot)&0x7fffffff)
+        }
         z = immediate(off)
-        z = immediate(0)
+        z = immediate(usesMemory)
         z = immediate(0)
         z = immediate(0)
         z = immediate(0)
@@ -866,7 +874,13 @@ export fn run(n:i32) -> i32 {
     }
     while (f<count) & !load32(16) {
         if !load32(176) & (f==count-1) { z = patch(call,load32(20)) }
+        store32(188,0)
         z = body(f)
+        // Borrow the high bit of the checked arity until finishObject.
+        if (load32(176)==5) & load32(188) {
+            const slot = load32(168)+8*f
+            store32(slot,load32(slot)|0x80000000)
+        }
         f = f+1
     }
     z = leave(end)

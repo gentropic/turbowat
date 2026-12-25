@@ -15,7 +15,29 @@ module.exports = function area86(graph,streams=false) {
             if (graph.get(sig.unit)===u) throw Error('Value imports require distinct unit memories');
     }
     const modules = build();
-    const adapter = streams && require('./stream-images').dosAdapter(backend('streams86',modules),units.length);
+    let layout = units.length;
+    if (streams) {
+        if (units.length>15) throw Error('DOS image exceeds the 8086 address space');
+        units.forEach(({memory:{min,max}},i)=>{
+            if (min!==max || (min!==1 && min!==2)) throw Error('DOS streams need one or two fixed pages');
+            if (min===1) layout |= 256<<i;
+        });
+    }
+    // The upper byte disables unused services. Unset bits keep the
+    // single-unit recovery adapter's full dictionary compatible.
+    if (streams && units.length) {
+        const names = ['more','close','open','readFile','read','write','error','arg'];
+        let omitted = 255;
+        for (const u of units) for (const sig of u.imports) {
+            if (sig.unit==='platform' && !graph.has('platform')) {
+                const index = names.indexOf(sig.fn);
+                if (index<0) throw Error('Unbound DOS service '+sig.fn);
+                omitted &= ~(1<<index);
+            }
+        }
+        layout = (layout | (omitted<<24))>>>0;
+    }
+    const adapter = streams && require('./stream-images').dosAdapter(backend('streams86',modules),layout);
     if (streams && (run.params.length!==1 || run.params[0]!==0 || run.result!==0))
         throw Error('Stream entry must be run(i32) -> i32');
     const hosted = sig=>adapter && sig.unit==='platform' && !graph.has(sig.unit);

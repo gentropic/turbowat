@@ -416,7 +416,11 @@ node tw.js compile examples/streams/main.tw -o build/reverse/MAIN.WAS --unit MAI
 (cd build/reverse && printf 'PRINT\nMAIN\n' | node ../../tools/link.js near.wasm 256 --dos-streams > REV.EXE)
 ~~~
 
-The DOS stream image allocates two pages per unit and a shared stack.
+The DOS stream cross-linker prunes from `run` and allocates one or two
+fixed pages per surviving unit and a shared stack. Platform imports
+require two pages. A client with only frame storage can use one.
+Use `--prune` with `tools/link.js` for a closed typed raw graph when
+the caller does not depend on a stable unit layout.
 Both the linked code and the adapter must fit one 64 KiB code segment.
 The standalone DOS AWS linker still consumes one raw Wasm unit.
 

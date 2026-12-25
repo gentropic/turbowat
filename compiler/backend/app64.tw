@@ -350,6 +350,8 @@ fn Sfailed() -> i32 { return load32(4)+92 }
 fn Sfinish() -> i32 { return load32(4)+96 }
 
 fn streamCode(graph:i32) -> i32 {
+    let mask = 255
+    if graph { mask = load32(48) }
     let z = 0
     z = mark(S_start())
     z = b(0x4c) // lea r15,[rsp+0x10]
@@ -379,44 +381,60 @@ fn streamCode(graph:i32) -> i32 {
     z = imm(0)
     z = b(0x5d) // pop rbp
     z = b(0xc3) // ret
-    z = mark(Shost_more())
-    z = w(0x31c0) // xor eax,eax
-    z = d(0x49833f00) // cmp QWORD PTR [r15],0x0
-    z = t(0x0f95c0) // setne al
-    z = b(0xe9) // jmp finish
-    z = imm(load32(Sfinish())-pos()-4)
-    z = mark(Shost_close())
-    z = d(0x8b4c2408) // mov ecx,DWORD PTR [rsp+0x8]
-    z = t(0x8b3c0e) // mov edi,DWORD PTR [rsi+rcx*1]
-    z = b(0xb8) // mov eax,0x3
-    z = imm(0x3)
-    z = w(0x4153) // push r11
-    z = w(0x0f05) // syscall
-    z = w(0x415b) // pop r11
-    z = b(0xe9) // jmp finish
-    z = imm(load32(Sfinish())-pos()-4)
-    z = mark(Shost_open())
-    z = b(0xbf) // mov edi,0x4
-    z = imm(0x4)
-    z = short(0xeb,Stransfer()) // jmp
-    z = mark(Shost_readFile())
-    z = b(0xbf) // mov edi,0x5
-    z = imm(0x5)
-    z = short(0xeb,Stransfer()) // jmp
-    z = mark(Shost_read())
-    z = w(0x31ff) // xor edi,edi
-    z = short(0xeb,Stransfer()) // jmp
-    z = mark(Shost_write())
-    z = b(0xbf) // mov edi,0x1
-    z = imm(0x1)
-    z = short(0xeb,Stransfer()) // jmp
-    z = mark(Shost_error())
-    z = b(0xbf) // mov edi,0x2
-    z = imm(0x2)
-    z = short(0xeb,Stransfer()) // jmp
-    z = mark(Shost_arg())
-    z = b(0xbf) // mov edi,0x3
-    z = imm(0x3)
+    if mask&1 {
+        z = mark(Shost_more())
+        z = w(0x31c0) // xor eax,eax
+        z = d(0x49833f00) // cmp QWORD PTR [r15],0x0
+        z = t(0x0f95c0) // setne al
+        z = b(0xe9) // jmp finish
+        z = imm(load32(Sfinish())-pos()-4)
+    }
+    if mask&2 {
+        z = mark(Shost_close())
+        z = d(0x8b4c2408) // mov ecx,DWORD PTR [rsp+0x8]
+        z = t(0x8b3c0e) // mov edi,DWORD PTR [rsi+rcx*1]
+        z = b(0xb8) // mov eax,0x3
+        z = imm(0x3)
+        z = w(0x4153) // push r11
+        z = w(0x0f05) // syscall
+        z = w(0x415b) // pop r11
+        z = b(0xe9) // jmp finish
+        z = imm(load32(Sfinish())-pos()-4)
+    }
+    if mask&4 {
+        z = mark(Shost_open())
+        z = b(0xbf) // mov edi,0x4
+        z = imm(0x4)
+        z = short(0xeb,Stransfer()) // jmp
+    }
+    if mask&8 {
+        z = mark(Shost_readFile())
+        z = b(0xbf) // mov edi,0x5
+        z = imm(0x5)
+        z = short(0xeb,Stransfer()) // jmp
+    }
+    if mask&16 {
+        z = mark(Shost_read())
+        z = w(0x31ff) // xor edi,edi
+        z = short(0xeb,Stransfer()) // jmp
+    }
+    if mask&32 {
+        z = mark(Shost_write())
+        z = b(0xbf) // mov edi,0x1
+        z = imm(0x1)
+        z = short(0xeb,Stransfer()) // jmp
+    }
+    if mask&64 {
+        z = mark(Shost_error())
+        z = b(0xbf) // mov edi,0x2
+        z = imm(0x2)
+        z = short(0xeb,Stransfer()) // jmp
+    }
+    if mask&128 {
+        z = mark(Shost_arg())
+        z = b(0xbf) // mov edi,0x3
+        z = imm(0x3)
+    }
     z = mark(Stransfer())
     z = d(0x8b4c2408) // mov ecx,DWORD PTR [rsp+0x8]
     z = d(0x8b540e04) // mov edx,DWORD PTR [rsi+rcx*1+0x4]
@@ -429,16 +447,22 @@ fn streamCode(graph:i32) -> i32 {
     z = w(0x39c2) // cmp edx,eax
     z = w(0x0f87) // ja invalid
     z = imm(load32(Sinvalid())-pos()-4)
-    z = t(0x83ff03) // cmp edi,0x3
-    z = short(0x74,Sargument()) // je
-    z = t(0x83ff04) // cmp edi,0x4
-    z = short(0x74,Sopen_path()) // je
+    if mask&128 {
+        z = t(0x83ff03) // cmp edi,0x3
+        z = short(0x74,Sargument()) // je
+    }
+    if mask&4 {
+        z = t(0x83ff04) // cmp edi,0x4
+        z = short(0x74,Sopen_path()) // je
+    }
     z = w(0x31c0) // xor eax,eax
-    z = t(0x83ff05) // cmp edi,0x5
-    z = short(0x75,Sstandard()) // jne
-    z = d(0x8b7c2408) // mov edi,DWORD PTR [rsp+0x8]
-    z = d(0x8b7c3e08) // mov edi,DWORD PTR [rsi+rdi*1+0x8]
-    z = short(0xeb,Sbuffer()) // jmp
+    if mask&8 {
+        z = t(0x83ff05) // cmp edi,0x5
+        z = short(0x75,Sstandard()) // jne
+        z = d(0x8b7c2408) // mov edi,DWORD PTR [rsp+0x8]
+        z = d(0x8b7c3e08) // mov edi,DWORD PTR [rsi+rdi*1+0x8]
+        z = short(0xeb,Sbuffer()) // jmp
+    }
     z = mark(Sstandard())
     z = w(0x85ff) // test edi,edi
     z = t(0x0f95c0) // setne al
@@ -448,18 +472,20 @@ fn streamCode(graph:i32) -> i32 {
     z = d(0x488db40e) // lea rsi,[rsi+rcx*1+0x10000]
     z = imm(0x10000)
     z = short(0xeb,Stransfer_syscall()) // jmp
-    z = mark(Sopen_path())
-    z = w(0x39c2) // cmp edx,eax
-    z = short(0x73,Sinvalid()) // jae
-    z = d(0x488dbc0e) // lea rdi,[rsi+rcx*1+0x10000]
-    z = imm(0x10000)
-    z = d(0x803c1700) // cmp BYTE PTR [rdi+rdx*1],0x0
-    z = short(0x75,Sinvalid()) // jne
-    z = w(0x4153) // push r11
-    z = b(0x56) // push rsi
-    z = w(0x31f6) // xor esi,esi
-    z = b(0xb8) // mov eax,0x2
-    z = imm(0x2)
+    if mask&4 {
+        z = mark(Sopen_path())
+        z = w(0x39c2) // cmp edx,eax
+        z = short(0x73,Sinvalid()) // jae
+        z = d(0x488dbc0e) // lea rdi,[rsi+rcx*1+0x10000]
+        z = imm(0x10000)
+        z = d(0x803c1700) // cmp BYTE PTR [rdi+rdx*1],0x0
+        z = short(0x75,Sinvalid()) // jne
+        z = w(0x4153) // push r11
+        z = b(0x56) // push rsi
+        z = w(0x31f6) // xor esi,esi
+        z = b(0xb8) // mov eax,0x2
+        z = imm(0x2)
+    }
     z = mark(Stransfer_syscall())
     z = t(0x4189c0) // mov r8d,eax
     z = mark(Sretry())
@@ -472,33 +498,35 @@ fn streamCode(graph:i32) -> i32 {
     z = w(0x85c0) // test eax,eax
     z = short(0x79,Sfinish()) // jns
     z = short(0xeb,Sfailed()) // jmp
-    z = mark(Sargument())
-    z = t(0x498b3f) // mov rdi,QWORD PTR [r15]
-    z = t(0x4885ff) // test rdi,rdi
-    z = short(0x74,Sfailed()) // je
-    z = w(0x31c0) // xor eax,eax
-    z = mark(Sscan())
-    z = d(0x803c0700) // cmp BYTE PTR [rdi+rax*1],0x0
-    z = short(0x74,Scopy()) // je
-    z = w(0x39d0) // cmp eax,edx
-    z = short(0x73,Soversized()) // jae
-    z = w(0xffc0) // inc eax
-    z = short(0xeb,Sscan()) // jmp
-    z = mark(Scopy())
-    z = d(0x4983c708) // add r15,0x8
-    z = b(0x56) // push rsi
-    z = d(0x488d940e) // lea rdx,[rsi+rcx*1+0x10000]
-    z = imm(0x10000)
-    z = t(0x4889fe) // mov rsi,rdi
-    z = t(0x4889d7) // mov rdi,rdx
-    z = w(0x89c1) // mov ecx,eax
-    z = w(0xf3a4) // rep movs BYTE PTR [rdi],BYTE PTR [rsi]
-    z = b(0x5e) // pop rsi
-    z = short(0xeb,Sfinish()) // jmp
-    z = mark(Soversized())
-    z = b(0xb8) // mov eax,0xfffffffe
-    z = imm(0xfffffffe)
-    z = short(0xeb,Sfinish()) // jmp
+    if mask&128 {
+        z = mark(Sargument())
+        z = t(0x498b3f) // mov rdi,QWORD PTR [r15]
+        z = t(0x4885ff) // test rdi,rdi
+        z = short(0x74,Sfailed()) // je
+        z = w(0x31c0) // xor eax,eax
+        z = mark(Sscan())
+        z = d(0x803c0700) // cmp BYTE PTR [rdi+rax*1],0x0
+        z = short(0x74,Scopy()) // je
+        z = w(0x39d0) // cmp eax,edx
+        z = short(0x73,Soversized()) // jae
+        z = w(0xffc0) // inc eax
+        z = short(0xeb,Sscan()) // jmp
+        z = mark(Scopy())
+        z = d(0x4983c708) // add r15,0x8
+        z = b(0x56) // push rsi
+        z = d(0x488d940e) // lea rdx,[rsi+rcx*1+0x10000]
+        z = imm(0x10000)
+        z = t(0x4889fe) // mov rsi,rdi
+        z = t(0x4889d7) // mov rdi,rdx
+        z = w(0x89c1) // mov ecx,eax
+        z = w(0xf3a4) // rep movs BYTE PTR [rdi],BYTE PTR [rsi]
+        z = b(0x5e) // pop rsi
+        z = short(0xeb,Sfinish()) // jmp
+        z = mark(Soversized())
+        z = b(0xb8) // mov eax,0xfffffffe
+        z = imm(0xfffffffe)
+        z = short(0xeb,Sfinish()) // jmp
+    }
     z = mark(Sinvalid())
     z = b(0xb8) // mov eax,0xfffffffd
     z = imm(0xfffffffd)
@@ -514,25 +542,58 @@ fn streamCode(graph:i32) -> i32 {
     return z
 }
 
-fn service(p:i32) -> i32 {
+fn serviceSlot(p:i32) -> i32 {
     const a = load32(p)
     const tail = load32(p+4)
     let n = load32(p+8)
     if n<0 { n = 0-n }
     const args = load32(p+12)
     let target = -1
-    if (n==4) & (args==0) & (a==0x65726f6d) & (tail==0x0) { target = load32(Shost_more()) }
-    if (n==3) & (args==2) & (a==0x677261) & (tail==0x0) { target = load32(Shost_arg()) }
-    if (n==4) & (args==2) & (a==0x6e65706f) & (tail==0x0) { target = load32(Shost_open()) }
-    if (n==5) & (args==1) & (a==0x736f6c63) & (tail==0x65) { target = load32(Shost_close()) }
-    if (n==8) & (args==3) & (a==0x64616572) & (tail==0x656c6946) { target = load32(Shost_readFile()) }
-    if (n==4) & (args==2) & (a==0x64616572) & (tail==0x0) { target = load32(Shost_read()) }
-    if (n==5) & (args==2) & (a==0x74697277) & (tail==0x65) { target = load32(Shost_write()) }
-    if (n==5) & (args==2) & (a==0x6f727265) & (tail==0x72) { target = load32(Shost_error()) }
+    if (n==4) & (args==0) & (a==0x65726f6d) & (tail==0x0) { target = Shost_more() }
+    if (n==3) & (args==2) & (a==0x677261) & (tail==0x0) { target = Shost_arg() }
+    if (n==4) & (args==2) & (a==0x6e65706f) & (tail==0x0) { target = Shost_open() }
+    if (n==5) & (args==1) & (a==0x736f6c63) & (tail==0x65) { target = Shost_close() }
+    if (n==8) & (args==3) & (a==0x64616572) & (tail==0x656c6946) { target = Shost_readFile() }
+    if (n==4) & (args==2) & (a==0x64616572) & (tail==0x0) { target = Shost_read() }
+    if (n==5) & (args==2) & (a==0x74697277) & (tail==0x65) { target = Shost_write() }
+    if (n==5) & (args==2) & (a==0x6f727265) & (tail==0x72) { target = Shost_error() }
     return target
 }
 
-// Format 5 is a private pre-link pass for multi-unit stream applications.
+fn service(p:i32) -> i32 {
+    let slot = serviceSlot(p)
+    if slot>=0 { slot = load32(slot) }
+    return slot
+}
+
+// One bit per host entry in label order, shared with the PE writer.
+// Inspect the compact edges on every retry before reusing plan scratch.
+fn services(first:i32,last:i32,end:i32) -> i32 {
+    let p = last
+    let mask = 0
+    let z = 0
+    while (first<last) & !load32(16) {
+        const count = load32(first+4)
+        const size = load32(first)
+        if (count<0) | (count>((end-p)>>4)) | (size<0) | (size>end-p-16*count) { z = fail(1) }
+        let i = 0
+        while (i<count) & !load32(16) {
+            if load32(p+8)<0 {
+                const slot = serviceSlot(p)
+                if slot<0 { z = fail(1) }
+                else { mask = mask|(1<<((slot-Shost_more())>>2)) }
+            }
+            p = p+16
+            i = i+1
+        }
+        p = p+size
+        first = first+40
+    }
+    store32(48,mask)
+    return z
+}
+
+// Format 5 is a private pre-link pass for closed applications.
 // GCO metadata stays in the cached object. Only this plan copy is mutable.
 // Unit scratch: code, first row, sentinel, new index, retained byte count.
 // Row: old offset, calls cursor, owner, worklist link (-1 at end), new offset.
@@ -559,6 +620,7 @@ fn indexObject(u:i32,p:i32,end:i32) -> i32 {
             let r = rows
             let cursor = rows
             while (r<=stop) & !load32(16) {
+                store32(r+16,load32(r+4)) // memory use until layout
                 store32(r+4,cursor)
                 store32(r+8,u)
                 store32(r+12,0)
@@ -622,7 +684,7 @@ fn bindRows(first:i32,count:i32) -> i32 {
         let e = load32(u+20)-16*load32(u+4)
         while (e<load32(u+20)) & !load32(16) {
             if load32(e+8)<0 {
-                if service(e)<0 { z = fail(1) }
+                if serviceSlot(e)<0 { z = fail(1) }
             } else {
                 const k = load32(e)
                 if (k<0) | (k>=count) | (k==i) { z = fail(1) }
@@ -722,9 +784,6 @@ fn prune(src:i32,n:i32,out:i32) -> i32 {
     }
     if p!=src+n { z = fail(1) }
     if !load32(16) {
-        // service() reads its label slots from the as-yet unused header.
-        let j = 0
-        while j<128 { store32(out+j,0) j = j+4 }
         z = bindRows(first,count)
     }
     let root = 0
@@ -735,13 +794,21 @@ fn prune(src:i32,n:i32,out:i32) -> i32 {
         u = first
         while u<last {
             let size = 0
+            let memoryUsed = load32(u+16)!=0
             let r = load32(u+24)
             while r<load32(u+28) {
                 if load32(r+12)!=0 {
+                    memoryUsed = memoryUsed|load32(r+16)
                     store32(r+16,size)
                     size = size+(load32(r+20)-load32(r))
                 }
                 r = r+20
+            }
+            // Direct-only units without live memory instructions cannot
+            // observe linear memory. Leave the per-unit growth header.
+            if !memoryUsed {
+                store32(u+8,0)
+                store32(u+12,0)
             }
             store32(u+32,live)
             store32(u+36,size)
@@ -825,6 +892,7 @@ fn link(src:i32,end:i32,out:i32) -> i32 {
         if load32(24)-out<232 { z = fail(15) }
         else { store32(20,out+232) }
     }
+    if (format>=3) & !load32(16) { z = services(first,last,end) }
     if format==3 {
         let pass = 0
         while (pass<2) & !load32(16) {

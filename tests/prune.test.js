@@ -62,3 +62,50 @@ test('GCO retries without changing code, records calls and rejects broken metada
         assert.throws(()=>c.filter(app,bad),/Filter error 1 /);
     }
 });
+
+test('numeric plans omit memory only for frameless code with no reachable access',()=>{
+    const client = unit('MAIN','import "LIB" "f" fn f(n:i32)->i32 export fn run(n:i32)->i32{return f(n)}');
+    for (const [expr,pages] of [['n+1',0],['load8(n)',8],['memsize()',8],['memgrow(n)',8]]) {
+        const LIB = unit('LIB','memory 1 8 fn dead(n:i32)->i32{return load8(n)} '+
+            'fn helper(n:i32)->i32{return '+expr+'} export fn f(n:i32)->i32{return helper(n)}');
+        const p = plan({LIB,MAIN:client});
+        assert.equal(p.readUInt32LE(8),1);
+        assert.equal(p.readUInt32LE(24),pages,expr);
+        assert.equal(p.readUInt32LE(64),0);
+    }
+});
+
+const prune = require('../compiler/prune');
+test('pruned Wasm runs on an actual stdout-only host, independently of WATIO cache',()=>{
+    const live = prune({WATIO,MAIN},{streams:true});
+    const library = live.get('WATIO');
+    const mod = new WebAssembly.Module(library.wasm);
+    assert.deepEqual(WebAssembly.Module.imports(mod),[{module:'platform',name:'write',kind:'function'}]);
+    assert.equal(WATIO.interface.imports.length,8);
+    const output = [];
+    const client = require('../compiler/link').link(Object.fromEntries(live),(name,memory)=>{
+        assert.equal(name,'write');
+        return (result,input)=>{
+            const view = new DataView(memory().buffer);
+            const offset = view.getUint32(input,true);
+            assert.equal(view.getUint32(input+4,true),1);
+            output.push(view.getUint8(65536+offset));
+            view.setInt32(result,1,true);
+            return 0;
+        };
+    });
+    assert.equal(client.MAIN.run(0),0);
+    assert.deepEqual(output,[10]);
+    assert.deepEqual(prune(live,{streams:true}),live);
+});
+
+test('pruned Wasm reindexes calls past 127 and checks dead imports',()=>{
+    const dead=Array.from({length:130},(_,i)=>'fn unused'+i+'(n:i32)->i32{return n}').join('\n');
+    const src=dead+' fn add(n:i32)->i32{return n+16} export fn run(n:i32)->i32{return add(n)}';
+    const app=unit('MAIN',src);
+    const reduced=prune({MAIN:app}).get('MAIN');
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(reduced.wasm)).exports.run(26),42);
+    assert.ok(reduced.wasm.length<app.wasm.length/5);
+    const bad=unit('MAIN','import "MISSING" "f" fn f()->i32 '+src);
+    assert.throws(()=>prune({MAIN:bad}),/missing provider/);
+});

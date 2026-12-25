@@ -230,7 +230,7 @@ def check_incremental(kit,tool,wd,env):
     # A cached native object is independent of the validated frontend.
     native = cache/'u0.twn'
     binary = native.read_bytes()
-    assert binary[:4]==b'TWN2'
+    assert binary[:4]==b'TWN3'
     assert binary[20:52].hex()==manifest.read_text().splitlines()[0][2:]
     for broken in [binary[:-1],binary[:52]+bytes([binary[52]^1])+binary[53:],
                    (cache/'u1.twn').read_bytes()]:

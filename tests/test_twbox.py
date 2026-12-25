@@ -1,6 +1,7 @@
 """Run the generated MZ image with only DOS handle I/O and exit services."""
 from pathlib import Path
 import os
+import json
 import shutil
 import platform
 import struct
@@ -52,7 +53,7 @@ def test_assembled_adapters(compact, tmp_path):
         assert elf[232:240]==ref[232:240] and elf[244:]==ref[244:len(elf)]
 
 
-def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None):
+def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, usage=None):
     image = path.read_bytes()
     h = struct.unpack_from('<14H', image)
     assert h[0] == 0x5a4d and h[3] == 0 and h[4] == 2
@@ -74,9 +75,23 @@ def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None):
     status = None
     outputs = {1: bytearray(), 2: bytearray()}
 
+    # Start after the loader's zero fill. Track the highest addressed
+    # byte per guest page, plus the stack depth observed on guest access.
+    first = base+len(image)-32
+    if usage is not None:
+        usage.update(pageEnds=[0]*((stack-first)//65536), stack=0)
+        def access(cpu, kind, addr, size, value, user):
+            depth = h[8]-cpu.reg_read(reg.UC_X86_REG_SP)
+            usage['stack'] = max(usage['stack'], depth)
+            if usage['stack'] and first <= addr < stack and size:
+                last = addr+size-1
+                i = (last-first)//65536
+                usage['pageEnds'][i] = max(usage['pageEnds'][i], (last-first)%65536+1)
+        m.hook_add(uc.UC_HOOK_MEM_READ | uc.UC_HOOK_MEM_WRITE, access)
+
     def interrupt(cpu, number, unused):
         nonlocal status
-        assert number == 0x21
+        assert number == 0x21, f"unexpected interrupt {number}"
         op = cpu.reg_read(reg.UC_X86_REG_AH)
         if op == 0x4c:
             status = cpu.reg_read(reg.UC_X86_REG_AL)
@@ -86,8 +101,10 @@ def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None):
         fd = cpu.reg_read(reg.UC_X86_REG_BX)
         size = cpu.reg_read(reg.UC_X86_REG_CX)
         if op != 0x3e:
-            raw_end = stack-((stack-addr-1)//131072)*131072
-            assert base+len(image)-32 <= raw_end-131072 and raw_end<=stack
+            # WATIO starts right after the image. The client may use
+            # a single frame page, so count page pairs from the bottom.
+            raw_end = first+((addr-first)//131072+1)*131072
+            assert first <= raw_end-131072 and raw_end<=stack
             assert raw_end-65536 <= addr < addr+size <= raw_end
         n = min(size, chunk)
         flags = cpu.reg_read(reg.UC_X86_REG_EFLAGS) & ~1
@@ -125,6 +142,8 @@ def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None):
             else:
                 flags |= 1
                 n = 5
+        if usage is not None and op in (0x3f,0x40) and not (flags&1):
+            access(cpu, None, addr, n, None, None)
         cpu.reg_write(reg.UC_X86_REG_EFLAGS, flags)
         cpu.reg_write(reg.UC_X86_REG_AX, n)
 
@@ -356,3 +375,52 @@ def test_dos_stream_graph(tmp_path):
     assert struct.unpack_from('<H',image,10)[0] == 2*8192+256
     assert dos(app,b' first "second word"')==(0,b'second word\nfirst\n',b'')
     assert dos(app,b' first')==(2,b'',b'')
+
+
+def test_resource_profiles(tmp_path):
+    report = json.loads(subprocess.check_output(['node',ROOT/'tools/resources.js',tmp_path],cwd=ROOT))
+    rows = report['results']
+    assert rows['newline']['services']==['write']
+    for key in ['wasm','dos','elf','pe']:
+        assert rows['newline'][key]<rows['double'][key]<rows['twbox'][key]
+    for name,tail,data,expected in [
+        ('newline', b'', b'', b'\n'),
+        ('double', b' 2147483647', b'', b'4294967294\n'),
+        ('twbox', b' wc -c', b'x'*8193, b'8193\n')
+    ]:
+        row = rows[name]
+        assert row['dosPages']==row['x64Pages']==3
+        folder = tmp_path/name
+        usage = {}
+        assert dos(folder/'dos.exe', tail, data, usage=usage)==(0,expected,b'')
+        assert 0<usage['stack']<4096
+        assert 0<usage['pageEnds'][1]<=4096
+        assert all(usage['pageEnds'])
+        print(name,row,usage)
+        command = [folder/'WATIO.WAS',folder/'MAIN.WAS','--',*tail.decode().split()]
+        assert subprocess.check_output(['node',ROOT/'runtime/streams.js','--units',*command],input=data)==expected
+        if sys.platform in ('win32','linux') and platform.machine().lower() in ('amd64','x86_64'):
+            exe = folder/('windows.exe' if sys.platform=='win32' else 'linux')
+            assert subprocess.check_output([exe,*tail.decode().split()],input=data)==expected
+
+
+def test_dos_one_page_bounds(tmp_path):
+    subprocess.run(['node',ROOT/'tw.js','build',tmp_path],check=True)
+    for off in (65532,65533,65536):
+        src = tmp_path/'main.tw'
+        src.write_text(f"""memory 1 1 export fn run(n:i32)->i32 {{
+            let p = n+{off}
+            store32(p,40)
+            return load32(p)+memsize()+memgrow(0)
+        }}""")
+        subprocess.run(['node',ROOT/'tw.js','compile',src,'-o',tmp_path/'MAIN.WAS','--unit','MAIN'],check=True)
+        image = subprocess.check_output(['node',ROOT/'tools/link.js','near.wasm','17','--dos-streams'],
+                                        cwd=tmp_path,input=b'MAIN\n')
+        assert struct.unpack_from('<H',image,10)[0]==4096+256
+        app = tmp_path/'one.exe'
+        app.write_bytes(image)
+        if off==65532:
+            assert dos(app,b'')==(42,b'',b'')
+        else:
+            with pytest.raises(AssertionError,match='unexpected interrupt 3'):
+                dos(app,b'')

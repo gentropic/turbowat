@@ -662,8 +662,13 @@ calls and subsequent switches. The file token and argument cursor
 belong to the process.
 
 The typed DOS cross-linker uses the same service dictionary as AWS.
-STREAMS86 clears two pages per unit and initializes the provider
-segment pairs in SS. APP86 includes the startup prefix in absolute CS
+STREAMS86 clears one or two fixed pages per unit and initializes the
+provider segment pairs in SS. The low byte of parameter 12 counts units.
+Bits 8 through 22 select one-page units. The high byte lists omitted
+services in APP64 label order. The zero parameter preserves the full
+offline adapter. NEAR uses separate access helpers for each page count.
+A one-page access must have a zero high word and a four-byte access
+must start at or below 65532. APP86 includes the startup prefix in absolute CS
 addresses for gate metadata and callee entries. Relative calls retain
 their offsets. A service runs with the importing unit's DS and ES.
 The shared PSP cursor and argument staging buffer live in CS.
@@ -831,7 +836,7 @@ records while reusing space for larger snapshots. Each dependency key
 is the SHA-256 of the ordered imported export fingerprints. Keep these private formats local to one version of TWMAKE.
 
 Cached link input starts with byte 1. Each name and LF is followed by
-NUL-terminated paths to the .two and .twn files. TWN2 contains four
+NUL-terminated paths to the .two and .twn files. TWN3 contains four
 magic bytes, object length, function count, minimum and maximum pages,
 32 bytes of Wasm SHA-256, a GCO object and one arity/offset pair per
 function. Integers are little-endian 32-bit words. The linker checks
@@ -843,14 +848,19 @@ direct calls from the far end of its output buffer as it emits code.
 After the code come descending pairs of call opcode offset and target
 function index, then a 20-byte row per function plus a sentinel, followed
 by function count and code length. Each row starts with the original
-offset and has four scratch words. The sentinel offset is the code length.
+offset, a memory-use flag and three scratch words. The sentinel offset is the code length.
 
-For multi-unit stream links, APP64 plan format 5 checks the rows, call
+For multi-unit numeric and stream links, APP64 plan format 5 checks the rows, call
 sites and declared services before tracing from the entry point. A row
 holds the cursor into the calls, its unit, a worklist link and its new
 offset. Marking a row at enqueue time handles cycles without recursion.
-The pass emits an ordinary format 3 plan in original order, relocating
-retained calls and edges. Branches within a function remain unchanged.
+The pass emits a compact plan in original order, relocating retained
+calls and edges. The driver restores the numeric or stream format.
+A frameless unit can drop its page reservation if no live body accesses
+memory or queries or grows its size. The growth header remains. APP64
+writes a mask of reachable services at byte 48 for the graph adapters.
+Bits in ascending order represent more, close, open, readFile, read,
+write, error and arg. Both the Linux and Windows code writers consult it. Branches within a function remain unchanged.
 This depends on the current direct-call subset. Indirect calls would
 require additional roots. The pass reuses dead input space where
 possible and otherwise reserves a second plan-sized buffer.

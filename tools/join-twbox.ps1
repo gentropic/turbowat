@@ -3,7 +3,7 @@ param([Parameter(Mandatory, Position=0)][string] $Destination, [switch] $Linked)
 $ErrorActionPreference = 'Stop'
 $src = Join-Path (Split-Path -Parent $PSScriptRoot) 'src'
 $prefix = if ($Linked) {
-    'frames area32 auto'
+    'memory 1 1 frames area32 auto'
     [IO.File]::ReadAllText("$src/libwat/stdio-imports.tw")
 } else {
     [IO.File]::ReadAllText("$src/libwat/stdio.tw")

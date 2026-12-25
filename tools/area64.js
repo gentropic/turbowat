@@ -35,8 +35,7 @@ function makePlan(graph,specs,emitter,format,modules) {
     const run = root.exports.get('run');
     if (run?.form!=='direct32' || run.arity!==1)
         throw Error('Final unit needs a direct run(i32) entry');
-    const prune = units.length>1 && !graph.has('platform') && format!=='raw' &&
-        units.some(u=>u.imports.some(sig=>sig.unit==='platform'));
+    const prune = units.length>1 && format!=='raw';
     const indices = new Map(), objects = [];
     for (const [name] of graph) {
         indices.set(name,objects.length);
@@ -79,10 +78,13 @@ function makePlan(graph,specs,emitter,format,modules) {
         if (run.params.length!==1 || run.params[0]!==0 || run.result!==0)
             throw Error('Stream entry must be run(i32) -> i32');
         plan.writeUInt32LE(units.length===1 ? 2 : 3,8);
-        if (prune) {
-            plan.writeUInt32LE(5,8);
-            return filter(backend('app64',modules),Buffer.concat(chunks));
-        }
+    }
+    if (prune) {
+        const kind = plan.readUInt32LE(8);
+        plan.writeUInt32LE(5,8);
+        const compact = filter(backend('app64',modules),Buffer.concat(chunks));
+        compact.writeUInt32LE(kind,8);
+        return compact;
     }
     return Buffer.concat(chunks);
 }

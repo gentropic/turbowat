@@ -69,46 +69,90 @@ share its workspace and argument cursor.
 | `scanWords(n,inside)` | Return LF count, word starts and outgoing word state. Start with zero and carry the state across blocks. Invalid length gives LF count -1. |
 | `repeatPrefix(n,target)` | Extend a nonempty prefix with whole copies up to target. Always retain the original. Return length or -1 on invalid input. |
 
+## Closed programs
+
+Keep the complete objects for reuse. The cross-builder can also write a
+closed program that exports only the entry point and the functions its
+other units need. Supply a fresh destination directory and pass the entry
+unit last. For the double example above, run
+
+~~~sh
+node tw.js prune small WATIO.WAS MAIN.WAS
+node runtime/streams.js --units small/u0.WAS small/u1.WAS -- 21
+~~~
+
+The [Wasm pass](../compiler/prune.js) checks every declared import first.
+It follows direct calls from `run`, drops unused units, imports, functions
+and Wasm signatures, rewrites indices and body lengths, and validates
+the new interfaces and binaries. It rejects unsupported sections and
+instructions. This pass targets TurboWAT output. Keep the original modules
+when callers need other exports or depend on the original memory layout.
+
+The typed DOS stream cross-linker uses the reduced Wasm graph. Native
+TWMAKE and the cross-builder independently prune multi-unit numeric and
+stream applications on x64 using relocatable native objects. This keeps
+the native kit independent of Node. A constant argument still keeps all
+branches in the callee. For instance, `writeAll` references stdout and
+stderr, while `writeByte` needs only stdout. Graph adapters omit unused
+handlers. Windows retains its standard import table and UTF-16 scratch.
+Single-unit recovery builds still use the complete original objects.
+
 ## Cost and scope
 
-WATIO currently uses two fixed Wasm pages, one each for frames and raw
-bytes. A framed TWBox client uses another two. Scanning and repeated
-output stay in the library to avoid a cross-unit call per payload byte.
-Short strings and flags still use byte accessors. Clients that only
-need frames can request `memory 1 1 frames area32 auto`, as in
-[newline.tw](../examples/streams/newline.tw) and double.tw.
+Run `node tools/resources.js` for sizes, page counts, service names and
+timings in milliseconds. An optional output directory saves the images.
+Timings cover warm compilation and cross-linking separately, excluding
+kit construction and disk writes. Sizes are bytes, excluding Wasm
+interface sidecars. Each program reserves three guest pages (192 KiB).
+WATIO owns one frame page and one raw page. The clients use
+`memory 1 1 frames area32 auto` and borrow no raw pointers.
 
-Native TWMAKE and the cross-builder prune multi-unit x64 stream programs.
-Starting at `run`, they keep reachable functions and their import stubs.
-An unused unit takes no guest pages. The full library stays available
-in the build cache. A call with a constant argument still keeps all
-branches in the callee. For instance, `writeAll` references stdout and
-stderr, while `writeByte` needs only stdout.
-
-Sizes in bytes for the linked x64 builds with the same library source.
-The WATIO column counts retained machine code including jump slots,
-before bridge and platform code. Host calls count WATIO service edges.
-Guest reservations exclude the host, stack and build workspace.
-
-| Client | WATIO | Host calls | Guest reservation | Linux ELF | Windows PE |
+| Client | Host services | Wasm | DOS MZ | Linux ELF | Windows PE |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| newline | 959 | 1 | 192 KiB | 2,098 | 4,608 |
-| double | 8,361 | 3 | 192 KiB | 11,878 | 14,336 |
-| TWBox | 19,109 | 8 | 256 KiB | 63,072 | 65,536 |
+| [newline](../examples/streams/newline.tw) | 1 | 394 | 1,616 | 1,921 | 3,584 |
+| double | 3 | 2,845 | 7,472 | 11,775 | 13,824 |
+| TWBox | 8 | 15,589 | 33,504 | 63,072 | 65,536 |
 
-With the previous linker and identical inputs, newline took 20,248 bytes
-on Linux and 22,528 on Windows. [Native tests](../tests/test_compiler64.py)
-insert an unused file routine and require an identical executable.
-[Link tests](../tests/prune.test.js) also check that an unreachable
-eight-page unit leaves the plan unchanged.
+The [DOS resource test](../tests/test_twbox.py) records the highest
+exclusive offset touched in each page after startup zeroing, and stack
+depth sampled on memory accesses. Run `pytest -s tests/test_twbox.py::test_resource_profiles`.
+These numbers describe specific inputs. They exclude code, host state,
+loader zeroing, compiler workspace and the stack segment's unit table.
+They cannot establish safe memory limits for other inputs.
 
-The platform adapters still ship their own service implementations.
-Wasm retains the complete module and imports. DOS, numeric links and
-single-unit builds also retain complete objects. The reservations above
-do not measure peak physical RAM or linker workspace.
+| Workload | Library frames | Raw buffer | Client frames | Sampled stack |
+| --- | ---: | ---: | ---: | ---: |
+| newline | 20 | 1 | 8 | 120 |
+| double 2147483647 | 40 | 11 | 20 | 284 |
+| twbox wc -c over 8,193 bytes | 40 | 4,096 | 92 | 568 |
+
+[Native tests](../tests/test_compiler64.py) insert an unused file routine
+and require an identical executable. [Link tests](../tests/prune.test.js)
+check that an unreachable eight-page unit leaves the plan unchanged and
+that the newline graph runs with stdout as its only host capability.
+
+## Caller-owned allocation
 
 [Byte slices](../src/libwat/bytes.tw), [arenas](../src/libwat/arena.tw)
-and [raw argument helpers](../src/libwat/args.tw) remain source helpers
-for code operating on its own memory. A borrowed slice cannot cross
-private memories as an offset. Future work includes block transfers,
-smaller service adapters and extending pruning to other link formats.
+and [raw argument helpers](../src/libwat/args.tw) are source helpers for
+a unit's own memory. For an optional first-fit heap, include arena.tw
+then [heap.tw](../src/libwat/heap.tw) in the same unit. No automatic
+allocator is installed.
+
+* `heapInit(a,end,bias)` takes an unused, four-byte-aligned raw interval
+  [a,end) and the frame partition size, zero for unframed programs.
+  It returns one on success. Reserve 24 bytes for bookkeeping.
+* `heapAlloc(a,n)` returns a four-byte-aligned payload offset or -1.
+  Blocks carry a four-byte header. The heap reuses free spans before
+  growing its private arena. Growth uses the declared Wasm memory limit.
+* `heapFree(a,p)` returns one for an exact live block start. It joins
+  adjacent free spans and releases a free tail for reuse. Wasm pages
+  remain allocated. `heapLive(a)` and `heapPeak(a)` count block bytes,
+  including padding and headers.
+* Keep metadata private and do not mix arena operations with a live heap.
+  Reused payloads can contain old bytes. A stale offset cannot detect
+  reuse. Use an epoch-checked arena for bulk lifetime checks.
+
+Allocation and release each take linear time in the worst case.
+[Tests](../tests/memory.test.js) cover independent heaps, coalescing,
+growth failure, overflow, invalid frees and reuse.

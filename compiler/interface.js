@@ -225,7 +225,7 @@ function checkUnit(name,{wasm,interface:m}) {
         const sig = m.exports[exports.size];
         exports.set(fn,verify(sig,physical.indices.get(fn),fn,arity));
     }
-    return {types:m.types,imports,exports,frameBytes};
+    return {types:m.types,imports,exports,frameBytes,memory:m.memory};
 }
 
 // Compare IDs only within one unit. Across an edge, record names are

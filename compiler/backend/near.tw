@@ -3,12 +3,20 @@ fn write(p:i32,b:i32) -> i32 { return -1 }
 
 // E32. Wasm to 8086. Modes 0..2 match back.c. Mode 3 optimizes for speed.
 // Standalone E07 reader: first error wins, subranges cannot cross their parent.
+// Keep the common reader and writer cursors out of repeated literal
+// loads in the 48 KiB recovery image.
+fn pos() -> i32 { return load32(20) }
+fn cursor() -> i32 { return load32(12) }
+fn readLimit() -> i32 { return load32(24) }
+fn directoryEnd() -> i32 { return load32(1228) }
+fn hostMode() -> i32 { return load32(1248) }
+fn pagesInUnit() -> i32 { return load32(1252) }
 fn ok() -> i32 { return !load32(16) }
 
 fn fail(code:i32) -> i32 {
     if ok() {
         store32(16,code)
-        store32(28,load32(12)-load32(0))
+        store32(28,cursor()-load32(0))
     }
     return 0
 }
@@ -17,25 +25,23 @@ fn fail(code:i32) -> i32 {
 // The cursor and region ends stay in logical coordinates (src + file offset).
 // 1212 capacity, 1216 window start, 1220 window end, 1224 file end.
 fn read() -> i32 {
-    const p = load32(12)
+    const p = cursor()
     let x = 0
-    let want = 0
     let got = 0
-    if !load32(16) {
+    if ok() {
         // Never consume another section to satisfy a truncated operand.
-        if p>=load32(24) { x = fail(2) }
+        if p>=readLimit() { x = fail(2) }
         else {
             if p==load32(1220) {
-                want = 256
-                got = refill(want)
+                got = refill(256)
                 if got==0 { x = fail(15) }
-                if (got<0) | (got>want) { x = fail(16) }
-                if !load32(16) {
+                if (got<0) | (got>256) { x = fail(16) }
+                if ok() {
                     store32(1216,p)
                     store32(1220,p+got)
                 }
             }
-            if !load32(16) {
+            if ok() {
                 x = load8(load32(0)+(p-load32(1216)))
                 store32(12,p+1)
             }
@@ -90,14 +96,14 @@ fn bounded(limit:i32) -> i32 {
 // Enter a subrange only after validating it against its parent.
 fn region() -> i32 {
     const size = leb(0)
-    const p = load32(12)
-    let z = check((size<0) | (size>load32(24)-p),6)
+    const p = cursor()
+    let z = check((size<0) | (size>readLimit()-p),6)
     if ok() { store32(24,p+size) }
     return z
 }
 
 fn leave(parent:i32) -> i32 {
-    let z = check(load32(12)!=load32(24),6)
+    let z = check(cursor()!=readLimit(),6)
     store32(24,parent)
     return z
 }
@@ -244,7 +250,7 @@ fn resolve(limit:i32) -> i32 {
         z = save(1,20,117)
         z = save(2,20,110)
     }
-    else { z = name(bounded(load32(24)-load32(12))) }
+    else { z = name(bounded(readLimit()-cursor())) }
     if ok() {
         p = find(p+2+dir(p+1),dir(p),0)
         z = check(!p,22)
@@ -260,7 +266,7 @@ fn exports(count:i32,imports:i32,base:i32) -> i32 {
     let k = 0
     let z = 0
     while (n>0) & ok() {
-        z = name(bounded(load32(24)-load32(12)))
+        z = name(bounded(readLimit()-cursor()))
         if (load32(1232)==0x6d656d06) & ((load32(1236)&0xffffff)==0x79726f) {
             z = check(seen,23)
             z = expect(2)
@@ -312,7 +318,7 @@ fn header(end:i32,base:i32) -> i32 {
     z = expectFour(1) // version
     z = expect(1)
     z = region()
-    types = bounded(load32(24)-load32(12))
+    types = bounded(readLimit()-cursor())
     z = check(!types,7)
     while (i<types) & ok() {
         z = expect(96)
@@ -333,16 +339,16 @@ fn header(end:i32,base:i32) -> i32 {
     j = 0
     if a==2 {
         z = region()
-        j = bounded(load32(24)-load32(12))
+        j = bounded(readLimit()-cursor())
         while (i<j) & ok() {
             a = name(bounded(8))
-            if load32(1248) {
-                if load32(1248)==3 {
+            if hostMode() {
+                if hostMode()==3 {
                     z = check((a!=8) | (load32(1233)!=0x74616c70) | (load32(1237)!=0x6d726f66),21)
                 }
                 // A verified graph may contain callbacks to later units.
                 // The host resolves the exact checked import at relocation.
-                z = name(bounded(load32(24)-load32(12)))
+                z = name(bounded(readLimit()-cursor()))
                 // AWS additionally returns the adapter-relative offset
                 // in the upper word. Typed graph hosts return only arity.
                 a = write(-32,i)
@@ -375,7 +381,7 @@ fn header(end:i32,base:i32) -> i32 {
                 a = a+64832
                 argc = 2
             } else {
-                a = resolve(load32(1228))
+                a = resolve(directoryEnd())
                 argc = dir(a+2+dir(a+1))
                 a = dir(a)
             } }
@@ -391,7 +397,7 @@ fn header(end:i32,base:i32) -> i32 {
     seen = 0
     z = check(a!=3,3)
     z = region()
-    count = bounded(load32(24)-load32(12))+j
+    count = bounded(readLimit()-cursor())+j
     z = check(count==j,7)
     while (i<count) & ok() {
         z = save(i,4,write(-28,bounded(types-1)))
@@ -400,18 +406,20 @@ fn header(end:i32,base:i32) -> i32 {
     z = nextSection(5,end)
     z = requireCount(1)
     z = expect(1)
-    z = requireCount(2)
-    z = requireCount(2)
+    const pages = bounded(2)
+    z = check(!pages | ((pages==1) & (hostMode()!=1)),7)
+    z = requireCount(pages)
+    store32(1252,pages)
     z = nextSection(7,end)
-    if ok() { z = save(load32(1228),16,exports(count,j,base)) }
+    if ok() { z = save(directoryEnd(),16,exports(count,j,base)) }
     z = nextSection(10,end)
-    z = check(bounded(load32(24)-load32(12))!=count-j,7)
+    z = check(bounded(readLimit()-cursor())!=count-j,7)
     store32(36,j)
     return count
 }
 
 fn put(b:i32) -> i32 {
-    const p = load32(20)
+    const p = pos()
     let z = 0
     if ok() & (p<load32(4)+load32(8)) {
         z = write(p,b)
@@ -485,7 +493,7 @@ fn setslot(d:i32,dense:i32,hot:i32) -> i32 {
     return z
 }
 
-fn frame(args:i32,slots:i32,dense:i32) -> i32 {
+fn frame(args:i32,slots:i32) -> i32 {
     let z = pair(0x5589)
     let i = 0
     z = put(0xe5)
@@ -643,17 +651,20 @@ fn access(wide:i32,wr:i32,offset:i32) -> i32 {
     if wr { z = pair(0x5859) }
     z = pair(0x5b5a)
     z = addOffset(offset)
-    // Save DS. Page 1 ends at FFFC for a four-byte access.
+    // Save DS. Only two-page units can cross from DS into ES.
     z = four(0x1e09d274)
-    z = put(8+7*wide)
-    z = four(0x83fa0174)
-    z = pair(0x01cc)
+    if pagesInUnit()==1 { z = pair(0x01cc) }
+    else {
+        z = put(8+7*wide)
+        z = four(0x83fa0174)
+        z = pair(0x01cc)
+    }
     if wide {
         z = four(0x81fbfcff)
         z = pair(0x7601)
         z = put(0xcc)
     }
-    z = pair(0x061f)
+    if pagesInUnit()==2 { z = pair(0x061f) }
     if !wr { z = four(0x31c031c9) }
     z = put(mov)
     z = put(7)
@@ -671,14 +682,15 @@ fn access(wide:i32,wr:i32,offset:i32) -> i32 {
 fn callSite(entry:i32) -> i32 {
     let z = 0
     if entry>65535 { z = write(-35,entry>>16) }
-    return write(-1,load32(20))
+    return write(-1,pos())
 }
 
 fn operation(op:i32,dense:i32) -> i32 {
     const wide = (op==40) | (op==54)
     // Private helper IDs. Two banks of 33 BP slots, then literals 0..32.
     // IDs 40..226 occupy bytes 64..811. Every host keeps full offsets.
-    const slot = 64+4*(op-40)
+    // Adjacent unused opcode slots separate one-page access helpers.
+    const slot = 64+4*(op-40+((op<70) & (pagesInUnit()==1)))
     const base = load32(4)
     let offset = 0
     let start = 0
@@ -689,17 +701,17 @@ fn operation(op:i32,dense:i32) -> i32 {
         offset = bounded(131071-3*wide)
     }
     // Preserve both host hook stubs at their original offsets.
-    dense = dense & !offset & ((op<194) | (load32(20)-base>=69))
+    dense = dense & !offset & ((op<194) | (pos()-base>=69))
     if dense {
         start = load32(slot)
-        z = callSite(start+(load32(20)-base+5)*!start)
+        z = callSite(start+(pos()-base+5)*!start)
         z = put(0xe8)
     }
-    if start { z = word(base+start-load32(20)-2) }
+    if start { z = word(base+start-pos()-2) }
     else {
         if dense {
             z = four(0x0200eb00)
-            start = load32(20)-base
+            start = pos()-base
             store32(slot,start)
             z = put(0x5e)
         }
@@ -717,7 +729,7 @@ fn operation(op:i32,dense:i32) -> i32 {
         }
         if dense {
             z = pair(0xffe6)
-            span = load32(20)-base-start
+            span = pos()-base-start
             z = check(span>127,14)
             if ok() { z = write(base+start-1,span) }
         }
@@ -739,7 +751,7 @@ fn branch(test:i32) -> i32 {
     }
     z = put(0xe9)
     z = word(0)
-    return load32(20)-2
+    return pos()-2
 }
 
 fn patch(p:i32,target:i32) -> i32 {
@@ -780,7 +792,7 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
                 // Preserve operands suspended below an expression loop.
                 z = save(level,8,sp)
                 level = level+1
-                z = save(level,8,load32(20))
+                z = save(level,8,pos())
                 z = save(level,12,0)
             } else {
                 z = save(level,8,1)
@@ -803,7 +815,7 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
                 else {
                     z = save(p,8,2)
                     z = save(p,12,branch(-1))
-                    z = patch(exit,load32(20))
+                    z = patch(exit,pos())
                 }
             } else {
                 if op==12 {
@@ -814,7 +826,7 @@ fn control(op:i32,level:i32,sp:i32,hot:i32) -> i32 {
                 } else {
                     z = check(!tag | (tag>2),10) // end
                 }
-                z = patch(exit,load32(20))
+                z = patch(exit,pos())
                 level = level-1
             }
         }
@@ -831,9 +843,9 @@ fn invoke(f:i32,sp:i32,fast:i32) -> i32 {
     let z = checkStack(sp<args)
     if ok() {
         z = callSite(entry)
-        if load32(1248) & (callee<load32(36)) { z = write(-34,callee) }
+        if hostMode() & (callee<load32(36)) { z = write(-34,callee) }
         z = put(0xe8)
-        z = word(load32(4)+entry-load32(20)-2)
+        z = word(load32(4)+entry-pos()-2)
     }
     return sp-args+1
 }
@@ -878,7 +890,7 @@ fn loopJump(level:i32,depth:i32) -> i32 {
             else {
                 if depth!=level-i { z = fail(10) }
                 else {
-                    z = patch(exit,load32(20))
+                    z = patch(exit,pos())
                     z = save(i,12,branch(-1))
                 }
             }
@@ -890,11 +902,11 @@ fn loopJump(level:i32,depth:i32) -> i32 {
 fn body(f:i32,mode:i32) -> i32 {
     const dense = mode==2
     const fast = mode==3
-    const parent = load32(24)
+    const parent = readLimit()
     const args = write(-8,f)
-    const entry = load32(20)-load32(4)
+    const entry = pos()-load32(4)
     let z = region()
-    let groups = bounded(parent-load32(12))
+    let groups = bounded(parent-cursor())
     let slots = args
     let sp = 0
     let op = 0
@@ -913,8 +925,8 @@ fn body(f:i32,mode:i32) -> i32 {
         groups = groups-1
     }
     z = save(f,0,entry)
-    if load32(1248) { z = write(-33,f) }
-    z = frame(args,slots,mode>=2)
+    if hostMode() { z = write(-33,f) }
+    z = frame(args,slots)
     while (level>=0) & ok() {
         op = pending
         if op<0 { op = read() }
@@ -929,7 +941,7 @@ fn body(f:i32,mode:i32) -> i32 {
             d = -4*(d+(d>=0))
         }
         if op==65 { value = leb(1) }
-        if op==63 { z = expect(0) value = 2 op = 65 }
+        if op==63 { z = expect(0) value = pagesInUnit() op = 65 }
         if state {
             if !(((state==1) & (op==65) & (value==1)) |
                  ((state==2) & (op==106)) |
@@ -940,12 +952,12 @@ fn body(f:i32,mode:i32) -> i32 {
         }
         if op==69 { pending = read() }
         if op==64 {
-            // Fixed two-page memories only. Growth by zero succeeds.
+            // Fixed memories only. Growth by zero succeeds.
             z = expect(0)
             z = checkStack(!sp)
             z = four(0x585a09d0)
             z = put(0xb8)
-            z = word(2)
+            z = word(pagesInUnit())
             z = four(0xba000074)
             z = put(4)
             z = four(0xb8ffff99)
@@ -1029,7 +1041,7 @@ fn body(f:i32,mode:i32) -> i32 {
                         else {
                             // Fold 0, constant, sub into one literal. If the
                             // subtraction is absent replay both constants.
-                            if dense & !value & (load32(20)-load32(4)>=69) {
+                            if dense & !value & (pos()-load32(4)>=69) {
                                 pending = read()
                                 if pending==65 {
                                     value = leb(1)
@@ -1113,11 +1125,11 @@ export fn run(n:i32) -> i32 {
     if ok() { n = nextObject() }
     z = check(!n,19)
     while (n!=0) & ok() {
-        z = write(-2,load32(20))
+        z = write(-2,pos())
         z = name(n)
         z = expect(10)
-        z = check(find(1,load32(1228),1),18)
-        count = header(end,append(load32(1228),0))
+        z = check(find(1,directoryEnd(),1),18)
+        count = header(end,append(directoryEnd(),0))
         f = load32(36)
         while (f<count) & ok() {
             z = body(f,mode)
@@ -1125,21 +1137,21 @@ export fn run(n:i32) -> i32 {
         }
         z = leave(end)
         if ok() {
-            z = check((load32(12)!=load32(1220)) | (refill(1)!=0),6)
+            z = check((cursor()!=load32(1220)) | (refill(1)!=0),6)
             z = check(refill(-2)!=0,20)
-            if ok() { entry = publish(load32(1228)) }
+            if ok() { entry = publish(directoryEnd()) }
             if ok() { n = nextObject() }
         }
     }
     z = check(!entry,25)
     if ok() {
         z = patch(out+3,out+entry)
-        if load32(20)-out>65535 { z = write(-36,entry>>16) }
+        if pos()-out>65535 { z = write(-36,entry>>16) }
     }
 
     if ok() {
         store32(28,n)
-        z = load32(20)-out
+        z = pos()-out
     } else { z = -load32(16) }
     return z
 }

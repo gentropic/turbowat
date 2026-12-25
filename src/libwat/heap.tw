@@ -1,0 +1,80 @@
+// Optional first-fit heap over a private arena. Include arena.tw first.
+// The caller owns [a,end) and supplies the frame bias in bytes.
+// Keep the arena and block headers private. Use heapFree only on exact
+// live payload starts. Raw offsets cannot detect reuse after a free.
+fn heapInit(a:i32,end:i32,bias:i32)->i32 {
+    let ok = arenaInit(a,end,bias)
+    if ok {
+        ok = arenaAlloc(a,8,4)!=-1
+        if ok {
+            store32(a+16,0)
+            store32(a+20,0)
+        }
+    }
+    return ok
+}
+
+// Live and peak block bytes include padding and the four-byte header.
+fn heapLive(a:i32)->i32 { return load32(a+16) }
+fn heapPeak(a:i32)->i32 { return load32(a+20) }
+
+fn heapAlloc(a:i32,n:i32)->i32 {
+    let size = (n+7)& -4
+    let result = -1
+    if (n!=0) & below(n,size) {
+        let p = a+24
+        const stop = arenaMark(a)
+        while p!=stop {
+            const tag = load32(p)
+            if !(tag&1) & !below(tag,size) {
+                if tag-size==4 { size = tag }
+                if tag!=size { store32(p+size,tag-size) }
+                break
+            }
+            p = p+(tag& -4)
+        }
+        if p==stop { p = arenaAlloc(a,size,4) }
+        if p!=-1 {
+            store32(p,size|1)
+            const live = heapLive(a)+size
+            store32(a+16,live)
+            if below(heapPeak(a),live) { store32(a+20,live) }
+            result = p+4
+        }
+    }
+    return result
+}
+
+// Coalesce both neighbors. Return a free tail to the arena immediately.
+// The underlying Wasm memory may grow, but never shrinks.
+fn heapFree(a:i32,ptr:i32)->i32 {
+    let p = a+24
+    let previous = 0
+    let ok = 0
+    const stop = arenaMark(a)
+    while p!=stop {
+        const tag = load32(p)
+        let size = tag& -4
+        if ptr==p+4 {
+            if !(tag&1) { break }
+            store32(a+16,heapLive(a)-size)
+            const next = p+size
+            if next!=stop {
+                const right = load32(next)
+                if !(right&1) { size = size+right }
+            }
+            if previous {
+                size = size+previous
+                p = p-previous
+            }
+            if p+size==stop { store32(a,p) }
+            else { store32(p,size) }
+            ok = 1
+            break
+        }
+        previous = 0
+        if !(tag&1) { previous = size }
+        p = p+size
+    }
+    return ok
+}

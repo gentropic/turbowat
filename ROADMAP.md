@@ -270,12 +270,18 @@ I/O. Let a full installation carry the catalog while recovery disks
 carry just the dependencies needed to rebuild offline.
 
 [The first size tests](docs/LIBWAT.md#cost-and-scope) compare newline,
-double and TWBox. Multi-unit x64 stream links now prune unreachable
-code and whole unused units. Adding a file routine leaves the newline
-executable unchanged and its graph uses only stdout. Next measure peak
-working memory, shrink the remaining frame and buffer reservations,
-prune platform adapters and extend reachability to Wasm and DOS.
-Verify a genuinely stdout-only host with the reduced Wasm imports.
+double and TWBox. The Wasm cross-builder and typed DOS stream linker
+prune closed graphs. Native x64 application links trace numeric and
+stream graphs across units. The newline Wasm test uses only stdout.
+Clients can use one frame page, and [the optional heap](src/libwat/heap.tw)
+tracks live and peak block storage. Keep comparing resource reports.
+
+Next derive frame sizes from call paths, handle recursion explicitly,
+and investigate sub-page native reservations without weakening bounds
+checks. Measure compiler scratch and peak physical RAM separately.
+Extend pruning to offline single-unit tools, integrate host allocator
+callbacks and evaluate disk-backed scratch for constrained applications.
+Preserve the full reusable Wasm and independent recovery tests.
 
 ## Workstation direction
 
@@ -327,7 +333,7 @@ memory needed to run it.
 
 Plan a [four-disk 1.44 MB edition and three printed books](docs/design/WORKSTATION.md). Preserve the 360 KiB recovery path. Test the distribution with a USB floppy drive and verify the documented procedures offline. Start with LuaLaTeX and evaluate ConTeXt for the print edition.
 
-## TWMAKE · Build from local and published Wasm
+## TWMAKE Â· Build from local and published Wasm
 
 The [native TWMAKE driver](compiler/make/jobs.tw) builds local source graphs
 on Linux x86-64 and [Windows x64](compiler/make/winjobs.tw). It checks
@@ -425,7 +431,7 @@ and bringing up a new machine. Keep canonical Wasm as the interchange format.
   guest memory, stack, scratch I/O and elapsed time separately. Investigate
   whether the combined workspace can serve the 48 KiB recovery path.
 
-## Long-term goal · Compile prebuilt WASI programs to native code
+## Long-term goal Â· Compile prebuilt WASI programs to native code
 
 Use Wasm as a distribution format. Given a supported precompiled module,
 produce a standalone native executable without needing the original source
