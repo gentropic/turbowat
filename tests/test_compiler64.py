@@ -807,6 +807,14 @@ def check_project(kit,tool,out,env):
         main.write_text('edition 0.9\nimport other\nexport fn run(n:i32)->i32{return other.forward(n)}')
         err = json.loads(invoke('--diagnostics=json',*args,success=False))
         assert 'requires import geometry.point' in err['message'],err
+        main.write_text('edition 0.9\nimport other\nexport fn run(n:i32)->i32{return other.Answer}')
+        other.write_text('edition 0.9\nexport const Answer=42\n')
+        invoke(*args)
+        assert answer('0')==b'42\n'
+        other.write_text('edition 0.9\nexport const Answer=42\nconst broken=\n')
+        err = invoke(*args,success=False)
+        assert b'other.tw' in err and b'TWI9' not in err,err
+        assert answer('0')==b'42\n'
         other.write_text('edition 0.9\nexport struct Point{x:i32,y:i32}\n')
         bad = entry.replace('import geometry','import other\nimport geometry')
         main.write_text(bad.replace('let p:vec.Point=vec.Point','let p=other.Point'))

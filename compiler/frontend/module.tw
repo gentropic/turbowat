@@ -649,8 +649,8 @@ export fn run(n:i32) -> i32 {
         store32(1236,start+get(1,52))
     }
     if ok() & (end<start+n) { ignore = sourceByte(start+n-1) }
-    if ok() { ignore = finish(out) }
     store32(1396,identity)
+    if ok() { ignore = finish(out) }
     if load32(16) { store32(1396,(end+1-start)*(identity!=0)) }
     if (load32(16)==19) | (load32(16)==20) { p = load32(1304) }
     if load32(1236) { p = load32(1236) }

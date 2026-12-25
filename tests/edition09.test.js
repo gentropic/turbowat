@@ -10,6 +10,20 @@ function run(s,n=0) {
     return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(n);
 }
 
+test('x86-64 does not read an absent control frame at the memory boundary',()=>{
+    const emitter = require('../compiler').backend('x86_64',compiler);
+    const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(emitter)).exports;
+    const bytes = translate('edition 0.9\nexport fn run(n:i32)->i32{return n}');
+    const room = memory.buffer.byteLength;
+    const src = 4096, out = src+bytes.length;
+    // One function record takes the final eight bytes of the last page.
+    new Uint32Array(memory.buffer,0,3).set([src,out,room-out-8]);
+    new Uint8Array(memory.buffer,src,bytes.length).set(bytes);
+    assert.ok(run(bytes.length)>0);
+    assert.equal(new DataView(memory.buffer).getUint32(172,true),room);
+    assert.equal(memory.buffer.byteLength,room);
+});
+
 test('edition selection has no legacy retry',()=>{
     const legacy = 'export fn run(n:i32)->i32 {let x=n return x}';
     assert.deepEqual(translate(legacy),translate('edition 0.8\n'+legacy));

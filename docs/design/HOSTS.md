@@ -1054,6 +1054,9 @@ aliases. The project cache fingerprints the actual worker input. Changing
 a selected default changes the caller key. Changing only a function body
 leaves that key alone. Every exported data declaration currently enters
 the key, so an unrelated data edit can also invalidate callers.
+Providers exporting only data are checked in an independent worker on
+every invocation, including cache hits. Their output is discarded before
+native linking because they provide no executable exports.
 
 ### Private interface and limits
 

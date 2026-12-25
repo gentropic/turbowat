@@ -2178,6 +2178,7 @@ fn project(n:i32) -> i32 {
     let kit = 0
     let json = 0
     let z = 0
+    store32(1648,0)
     store32(1632,0)
     store32(1600,0)
     store32(1612,0)
@@ -2210,6 +2211,7 @@ fn project(n:i32) -> i32 {
             store32(1624,0x4e49414d)
             let r = projectNode(1624,4,last,0)
             let tail = 1612
+            let dataTail = 1648
             let rank = 0
             while (r!=0) & ok() {
                 const dep = scanProject(r)
@@ -2241,11 +2243,16 @@ fn project(n:i32) -> i32 {
                             store32(slot,e)
                             e = nextEdge
                         }
+                        // Data-only providers need validation, but contribute
+                        // no executable functions to the native object list.
                         if !load32(r+88) | load32(r+40) | !load32(r+28) {
                             store32(tail,r)
                             tail = r+52
-                            z = contracts(r)
+                        } else {
+                            store32(dataTail,r)
+                            dataTail = r+52
                         }
+                        z = contracts(r)
                         r = load32(r+28)
                     }
                 }

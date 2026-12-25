@@ -841,6 +841,16 @@ fn closeArm(level:i32,remaining:i32) -> i32 {
     return level
 }
 
+// The table can start exactly at the memory boundary. With no live
+// control frame there is no first entry to inspect (bitwise & is eager).
+fn closesJoin(op:i32,level:i32) -> i32 {
+    let found = 0
+    if (op==11) & (level==1) {
+        found = (load32(load32(172))==4) & (load32(load32(172)+4)>=0)
+    }
+    return found
+}
+
 fn body(f:i32) -> i32 {
     const parent = load32(24)
     const args = load32(load32(168)+8*f)
@@ -910,7 +920,7 @@ fn body(f:i32) -> i32 {
             } else {
                 if op==16 { sp = invoke(f,sp) }
                 else {
-                    if (op==11) & (level==1) & (load32(load32(172))==4) & (load32(load32(172)+4)>=0) {
+                    if closesJoin(op,level) {
                         z = closeJoin(sp)
                         level = 0
                     } else { if (op==11) & !level { done = 1 }

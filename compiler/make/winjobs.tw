@@ -361,24 +361,26 @@ fn filter(mode:i32,path:i32,dest:i32) -> i32 {
     store32(864,start)
     return z
 }
-fn compileUnit(r:i32,dest:i32) -> i32 {
-    const node = load32(r+32)
+fn compileSource(node:i32,path:i32,dest:i32) -> i32 {
     const start = alloc(0)
     let z = 0
     if node {
         if load32(node+44) {
             // Snapshot sets the worker's diagnostic filename.
-            z = readFile(load32(r+8))
+            z = readFile(path)
             store32(864,start)
             z = append(load32(node+44),load32(node+48))
             z = job(0,start,start)
-        } else { z = fileJob(0,load32(r+8)) }
-    } else { z = fileJob(0,load32(r+8)) }
+        } else { z = fileJob(0,path) }
+    } else { z = fileJob(0,path) }
     if dest {
         z = publish(dest,start,alloc(0)-start)
         store32(864,start)
     }
     return z
+}
+fn compileUnit(r:i32,dest:i32) -> i32 {
+    return compileSource(load32(r+32),load32(r+8),dest)
 }
 fn build() -> i32 {
     const start = alloc(0)
@@ -525,6 +527,13 @@ export fn run(n:i32) -> i32 {
 
     z = alloc(1) // sentinel for lookahead at the end of argv
     z = parse(4096+n)
+    let data = load32(1648)
+    while data {
+        const mark = alloc(0)
+        z = compileSource(data,load32(data+12),0)
+        store32(864,mark)
+        data = load32(data+52)
+    }
     if load32(876) { z = incremental() }
     else { z = build() }
     return z

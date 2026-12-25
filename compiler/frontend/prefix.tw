@@ -111,7 +111,7 @@ export fn finish(out:i32) -> i32 {
         }
         i = i+1
     }
-    if !ne { z = fail(18) }
+    if !ne & !load32(1396) { z = fail(18) }
     if ok() {
         store32(out,0x6d736100)
         store32(out+4,1)
@@ -404,6 +404,7 @@ fn report(code:i32,offset:i32,line:i32,col:i32,msg:i32) -> i32 {
     let more = 1
     let z = 0
     let end = load32(1308)-load32(0)
+    if load32(1396) { end = load32(1396)-1 }
     if (code==8) | (code==19) | (code==20) { end = offset }
     if (load32(1240)==0) & (load32(1244)>0) {
         n = load32(1244)

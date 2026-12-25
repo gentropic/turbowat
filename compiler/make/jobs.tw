@@ -435,11 +435,10 @@ fn parse(end:i32) -> i32 {
     return count
 }
 
-fn compileUnit(r:i32,dest:i32,out:i32) -> i32 {
-    const node = load32(r+32)
+fn compileSource(node:i32,path:i32,dest:i32,out:i32) -> i32 {
     let z = 0
     let input = 0
-    let arg = load32(r+8)
+    let arg = path
     if node {
         if load32(node+44) {
             input = spool()
@@ -451,6 +450,9 @@ fn compileUnit(r:i32,dest:i32,out:i32) -> i32 {
     z = job(arg,dest,input,out)
     if input { z = close(input) }
     return z
+}
+fn compileUnit(r:i32,dest:i32,out:i32) -> i32 {
+    return compileSource(load32(r+32),load32(r+8),dest,out)
 }
 fn build() -> i32 {
     const fd = spool()
@@ -616,6 +618,13 @@ export fn run(n:i32) -> i32 {
     store32(1724,0x302f64)
     z = alloc(1) // sentinel for lookahead at the end of argv
     z = parse(4096+n)
+    let data = load32(1648)
+    while data {
+        const sink = spool()
+        z = compileSource(data,load32(data+12),0,sink)
+        z = close(sink)
+        data = load32(data+52)
+    }
     if load32(876) { z = incremental() }
     else { z = build() }
     return z
