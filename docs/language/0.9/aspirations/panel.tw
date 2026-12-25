@@ -1,0 +1,25 @@
+// Driver for a simulated display with eight shadow rows and a latch.
+import "panel" "status" fn status() -> u8
+import "panel" "row" fn writeRow(index:u8, pixels:u8)
+import "panel" "latch" fn latch()
+
+export enum Fault { Offline, Timeout }
+
+fn waitReady(polls:u32) -> Result[void,Fault] {
+    for attempt in 0..polls {
+        let flags = status()
+        if (flags & 0x80) != 0 { return Err(Offline) }
+        if (flags & 1) != 0 { return Ok }
+    }
+    return Err(Timeout)
+}
+
+export fn display(rows:[8]u8, *, polls:u32) -> Result[void,Fault] {
+    for i,row in rows {
+        try waitReady(polls)
+        writeRow(u8(i),row)
+    }
+    try waitReady(polls)
+    latch()
+    return Ok
+}

@@ -20,6 +20,9 @@ A whole-program example marked **Baseline** is an input for the existing compile
 
 The design review covers all 22 chapters. The exact representation syntax, extension contracts and [generic extensions](15-generics.md) remain provisional. The grammar records concrete candidates so that incompatible choices can be tested before implementation.
 
+Read the [five aspirational programs](aspirations/README.md) for a design
+walkthrough. They explore syntax and APIs beyond this edition's grammar.
+
 ## High-impact differences from today
 
 | Existing practice | Candidate rule | Review example |

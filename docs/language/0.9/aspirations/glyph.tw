@@ -1,0 +1,41 @@
+// Draw an 8 by 8 character. Only the saved bytes go to stdout.
+import screen
+
+fn edit(view:&mut screen.Session) -> Result[?[8]u8,screen.Error] {
+    let rows:[8]u8 = []
+    let x:u8 = 0
+    let y:u8 = 0
+
+    while true {
+        screen.label(view,"hjkl move   Space ink   c clear   Enter save   Esc quit")
+        for r,row in rows {
+            for c in 0..8 {
+                let lit = (row & (0x80u8 >> c)) != 0
+                let cursor = usize(x) == usize(c) && usize(y) == r
+                screen.cell(view,u8(c),u8(r),lit,cursor)
+            }
+        }
+        try screen.present(view)
+        let key = try screen.key(view)
+        if key == 27 { return Ok(None) }
+        if key == 13 { return Ok(Some(rows)) }
+        if key == ' ' { rows[y] ^= 0x80u8 >> x }
+        if key == 'c' { rows = [] }
+        if key == 'h' && x > 0 { x -= 1 }
+        if key == 'l' && x < 7 { x += 1 }
+        if key == 'k' && y > 0 { y -= 1 }
+        if key == 'j' && y < 7 { y += 1 }
+    }
+}
+
+fn draw() -> Result[?[8]u8,screen.Error] {
+    let view = try screen.open()
+    defer { screen.restore(view) }
+    return edit(&mut view)
+}
+
+export fn main() -> Result[void,screen.Error] {
+    let saved = try draw()
+    let rows = saved orelse return Ok
+    return screen.writeAll(rows)
+}

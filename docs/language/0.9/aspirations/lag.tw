@@ -1,0 +1,32 @@
+// Experimental semivariance in a single distance band.
+import linear
+
+export struct Sample { x:i32, y:i32, grade:i32 }
+export struct Estimate { pairs:u64, gamma:f64 }
+export enum Failure { InvalidBand, TooManyPairs }
+
+export fn lag(samples:[]Sample, *, lower:u32 = 0, upper:u32) -> Result[?Estimate,Failure] {
+    if lower >= upper { return Err(InvalidBand) }
+
+    let near = f64(lower) * f64(lower)
+    let far = f64(upper) * f64(upper)
+    let pairs:u64 = 0
+    let sum = 0.0
+
+    for i,a in samples {
+        for b in samples[i+1:] {
+            let dx = f64(b.x) - f64(a.x)
+            let dy = f64(b.y) - f64(a.y)
+            let delta = linear.vec2(dx,dy)
+            let distance2 = delta @ delta
+            if distance2 < near || distance2 >= far { continue }
+
+            pairs = checkedAdd(pairs,1u64) orelse return Err(TooManyPairs)
+            let diff = f64(b.grade) - f64(a.grade)
+            sum += diff * diff
+        }
+    }
+
+    if pairs == 0 { return Ok(None) }
+    return Ok(Some(Estimate{pairs:pairs, gamma:sum / (2.0 * f64(pairs))}))
+}

@@ -67,6 +67,10 @@ and a compiler routine. For each, compare the source, diagnostics for a
 plausible mistake, and how much unrelated code a correction touches.
 Keep runnable examples and machine-readable diagnostics in sync.
 
+Use the [five aspirational programs](docs/language/0.9/aspirations/README.md)
+as design clients. Keep experimental syntax and proposed APIs distinguishable
+from examples that build with the current compiler.
+
 These are design experiments. The [language draft](docs/language/0.9/README.md)
 defines the current proposals.
 
@@ -433,6 +437,36 @@ For full-screen text programs, explore individual key events, cursor positioning
 Explore pixel graphics separately. Start with drawing lines, rectangles, text and small bitmaps. Measure display memory and redraw costs on each target before requiring a framebuffer.
 
 The first planned handheld is a **ClockworkPi PicoCalc upgraded to a Pico 2 (RP2350)**. The **RP2350-PiZero** is a possible desktop counterpart. Defer board-specific implementation until hardware is available. Start with a shared text editor and shell design that can adapt to different screen sizes, keyboard drivers and storage. Keep optional external RAM out of the minimum requirements. Validate the real peripherals and memory budget on each board before claiming support.
+
+### Self-contained browser workstation
+
+Edit, check, compile and run a small project locally in a browser, including
+VS Code for the Web. Share the same TurboWAT services with desktop editors,
+an independent playground and the [command line](#code-navigation-for-people-and-agents).
+No remote build service or native tool installation should be required.
+
+1. Package a TurboWAT-written language server as Wasm. Run it in a worker.
+   Limit the extension glue to editor integration, message transport and
+   host services. Feed it unsaved buffers and workspace URIs through
+   `vscode.workspace.fs`. Snapshot inputs before synchronous compiler reads.
+   Check diagnostics and navigation across two modules, including edits
+   during an outstanding query. Drop stale responses and support cancellation.
+2. Bundle the compiler, build driver, formatter, libwat sources and offline
+   help. Give workers bounded scratch and explicit workspace permissions.
+   Rebuild a modified dependency locally. Compare the Wasm with a desktop
+   build using the same revision, edition, input bytes and target.
+3. Run guest Wasm only on request in a separate, terminable worker with
+   explicit imports, resource budgets and captured standard streams.
+   Test denial of workspace and network access. Cross-compile a native
+   artifact for download and verify it separately on its target.
+4. Test desktop VS Code, vscode.dev and github.dev separately. Package a
+   standalone playground for offline use after provisioning. Measure bundle
+   size, cold start, edit latency, scratch space and peak memory. Verify a
+   disconnected edit/build/run cycle independently of hosted editor access.
+
+Start with the [bitmap editor and simulated display](docs/language/0.9/aspirations/README.md#an-eight-byte-integration-test)
+as a portable input/output test. Keep the [independent recovery route](docs/runbooks/SEED.md)
+available without a browser.
 
 ## TWBOX
 
