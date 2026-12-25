@@ -219,3 +219,29 @@ test('small WATIO leaves room for a private arena and heap in the same unit',()=
     const app = c.compileUnit('BOX',src,modules,1,workspace(61)).wasm;
     assert.deepEqual(run([], 'x'.repeat(100), {app}),ok('x'.repeat(61)));
 });
+
+test('cat reports close failure and preserves an earlier transfer error',()=>{
+    for (const stage of ['read','write','close']) {
+        const events=[];
+        const open=()=>{
+            let left=1;
+            return {
+                read(buf) {
+                    if (stage==='read') return -1;
+                    if (!left) return 0;
+                    left=0;
+                    buf[0]=65;
+                    return 1;
+                },
+                close() {
+                    events.push('closed');
+                    throw Object.assign(Error('close'),{code:'EIO'});
+                }
+            };
+        };
+        const result=run(['cat','input'],'',{open,limit:stage==='write'?0:Infinity});
+        assert.deepEqual(result,[1,Buffer.from(stage==='close'?'A':''),
+            stage==='write'?'twbox: I/O error\n':'twbox: input: input error\n']);
+        assert.deepEqual(events,['closed']);
+    }
+});

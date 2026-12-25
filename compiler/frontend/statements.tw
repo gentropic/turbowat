@@ -1,3 +1,6 @@
+import "SHAPE" "reserveFrame" fn reserveFrame(t:i32) -> i32
+import "TYPES" "storage" fn storage(t:i32) -> i32
+import "LEX" "guard54" fn guard54() -> i32
 import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "LEX" "tree" fn tree(p:i32,q:i32,t:i32,change:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
@@ -21,6 +24,7 @@ import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
 import "LEX" "highWord" fn highWord() -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "LEX" "syncNames" fn syncNames(stop:i32) -> i32
+import "CALL" "afterCall" fn afterCall(p:i32,end:i32) -> i32
 import "CALL" "head" fn head(p:i32,end:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
@@ -558,6 +562,185 @@ fn matchBinding(p:i32,end:i32,base:i32,t:i32,fixed:i32) -> i32 {
     return p
 }
 
+// Wrapper identity is structural. These two names are compiler-owned.
+fn family(t:i32) -> i32 {
+    let kind = 0
+    if sumType(t) {
+        if get(t,56)==1400 { kind = 1 }
+        if get(t,56)==1408 { kind = 2 }
+    }
+    return kind
+}
+
+// A registration occupies a hidden local row. Its source range is
+// re-read at each static exit, in the lexical environment at registration.
+fn registerCleanup(p:i32,end:i32,depth:i32,failed:i32) -> i32 {
+    const i = load32(12)
+    const start = skip(p,end)
+    const cursor = load32(20)
+    const frame = load32(920)
+    let q = skip(word(start,end),end)
+    let z = 0
+    let stop = 0
+    if failed & !family(load32(928)) { z = issue(39,start,0,0,0) }
+    if (peek(q,end)!=40) | (head(start,end)<0) { z = issue(38,start,0,0,0) }
+    if pathType()!=0 { z = issue(38,start,0,0,0) }
+    if ok() {
+        stop = afterCall(q,end)
+        store32(20,0)
+        p = expression(start,stop)
+        store32(20,cursor)
+        store32(920,frame)
+        if p!=stop { z = issue(38,start,0,0,0) }
+        z = save(i,0,0)
+        z = save(i,4,start)
+        z = save(i,8,stop)
+        z = save(i,12,load32(1352))
+        z = save(i,16,2*depth+failed)
+        store32(1352,i+1)
+        store32(12,i+1)
+        store32(940,-1)
+    }
+    return p
+}
+
+// mode 0 = normal block exit, 1 = published return, 2 = propagation.
+// A transfer through several blocks visits every enclosing registration
+// it leaves. Only closing a lexical block retires the registrations.
+fn cleanups(depth:i32,mode:i32,retire:i32) -> i32 {
+    let link = load32(1352)
+    let i = 0
+    let flag = 0
+    let z = 0
+    let p = 0
+    const frame = load32(920)
+    const temp = load32(12)
+    while (link>0) & ok() {
+        i = link-1
+        flag = get(i,16)
+        if flag<2*depth { link = 0 }
+        else {
+            flag = flag&1
+            if !flag | (mode!=0) {
+                if flag & (mode==1) {
+                    if load32(1360) { z = emitLocal(0) }
+                    else { z = emitLocal(load32(1352)-1) }
+                    z = memory69(40)
+                    z = small68(family(load32(928))-1)
+                    z = put(70)
+                    z = put(4)
+                    z = put(64)
+                }
+                store32(1356,i+1)
+                store32(940,-1)
+                p = expression(get(i,4),get(i,8))
+                store32(1356,0)
+                z = set68(temp)
+                if load32(856)<=temp { store32(856,temp+1) }
+                store32(920,frame)
+                if flag & (mode==1) { z = put(11) }
+            }
+            link = get(i,12)
+            if retire { store32(1352,link) }
+        }
+    }
+    store32(940,-1)
+    return z
+}
+
+// Only the error payload crosses the failure edge. The success type can
+// change in size, so rebuild the caller's representation in its out area.
+fn propagate(i:i32,src:i32,out:i32,kind:i32) -> i32 {
+    const tag = kind-1
+    const offset = arrayBase(i)
+    let dst = 0
+    let z = frameAddress(offset)
+    z = memory69(40)
+    z = set68(i)
+    z = emitLocal(i)
+    z = small68(2)
+    z = guard54()
+    z = emitLocal(i)
+    z = small68(tag)
+    z = put(70)
+    z = put(4)
+    z = put(64)
+    if load32(1360) { z = emitLocal(0) }
+    else { dst = reserveFrame(out) z = frameAddress(dst) }
+    z = set68(i)
+    z = transfer(i,-1,-1,layoutBytes(out))
+    if tag {
+        z = emitLocal(i)
+        if load8(863) { z = put(173) }
+        z = small68(1)
+        z = memory69(54)
+        z = emitLocal(i)
+        z = small68(4)
+        z = put(106)
+        z = set68(i)
+        z = transfer(i,-1,offset+4,storage(get(src+2,64)))
+    }
+    z = cleanups(0,2,0)
+    if load32(1360) { z = small68(0) }
+    else { z = frameAddress(dst) }
+    z = put(15)
+    return put(11)
+}
+
+fn tryValue(p:i32,end:i32,expected:i32,fixed:i32,discard:i32) -> i32 {
+    const i = load32(12)
+    const out = load32(928)
+    const frame = load32(920)
+    let src = 0
+    let kind = 0
+    let value = 0
+    let n = 0
+    let j = 0
+    let z = 0
+    p = skip(p+3,end)
+    z = head(p,end)
+    src = pathType()
+    if (z<0) & (lookup(p,word(p,end))<0) { src = initialType(p,word(p,end),end) }
+    kind = family(src)
+    if !kind | (kind!=family(out)) { z = issue(37,p,0,0,0) }
+    if (kind==2) & ok() {
+        if get(src+2,64)!=get(out+2,64) { z = issue(24,p,2,get(out+2,64),get(src+2,64)) }
+    }
+    if ok() {
+        value = get(src+3-kind,64)
+        if (expected!= -1) & (expected!=value) { z = issue(24,p,2,expected,value) }
+        z = allocateArray(i,src)
+        if ok() { p = memoryValue(p,end,i,src,-1) }
+        if load32(856)<i+3 { store32(856,i+3) }
+        if ok() { z = propagate(i,src,out,kind) }
+        store32(920,frame)
+        if !discard & ok() {
+            n = localSlots(value)
+            z = bindType(i,value)
+            z = save(i,16,fixed)
+            if memoryType(value) {
+                z = allocateArray(i,value)
+                z = transfer(i,frame,frame+4,storage(value))
+            } else {
+                while j<n {
+                    if j { z = save(i+j,0,0) }
+                    z = frameAddress(frame+4+4*j)
+                    if (value< -2) & (value>= -7) {
+                        z = set68(i+1)
+                        store32(956,i+1)
+                        z = readSmall(0,value)
+                        store32(956,0)
+                    } else { z = memory69(40) }
+                    z = set68(i+j)
+                    j = j+1
+                }
+            }
+            store32(12,i+n)
+        }
+    }
+    return p
+}
+
 fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
     const i = load32(12)
     let stop = 0
@@ -613,10 +796,13 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
     if single & ok() {
         if !get(i,0) { z = symbol(get(i,4),end,i) }
         p = skip(need(p,end,61),end)
-        if (kind!=2) & matchWord(p,end) {
+        if (kind!=2) & (keyword(p,word(p,end))==49) {
+            p = tryValue(p,end,kind-infer,immutable,0)
+            single = 0
+        } else { if (kind!=2) & matchWord(p,end) {
             p = matchBinding(p,end,base,kind-infer,immutable)
             single = 0
-        }
+        } }
     }
     if single & ok() {
         if infer & (peek(p,end)==91) {
@@ -751,6 +937,7 @@ fn loopJump(top:i32,exit:i32,p:i32) -> i32 {
     }
     if (kind!=4) & (kind!=6) { z = issue(13,p,0,0,0) }
     else {
+        z = cleanups(i+1,0,0)
         if exit | (top>i+1) {
             if !exit & (kind==6) { z = advanceFor(get(2*i+1,84)) }
             z = put(12)
@@ -772,6 +959,11 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
     let stop = 0
     let k = 0
     let ignore = 0
+    let terminal = 0
+    let spill = 0
+    store32(1360,area)
+    store32(1352,0)
+    store32(1356,0)
     store32(856,0)
     store32(940,-1)
     while !done & ok() {
@@ -790,7 +982,10 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
         }
         scanLoop = k==17
         if scanLoop { k = 4 }
-        if (k==1) | (k==2) | (k==16) {
+        if (k>=49) & (k<=51) {
+            if k==49 { p = tryValue(p,end,-1,0,1) }
+            else { p = registerCleanup(stop,end,top,k==51) }
+        } else { if (k==1) | (k==2) | (k==16) {
             p = binding(stop,end,k==2,2*(k==16),2*top)
         } else {
             if k==0 {
@@ -842,6 +1037,26 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 }
                 }
                 if area { ignore = finishArea(load32(928)) }
+                if load32(1352) {
+                    spill = load32(1352)-1
+                    if !area & (load32(928)>0) {
+                        // A direct call may return a pointer into scratch
+                        // reused by the next call. Pin its bytes first.
+                        jumpPos = load32(12)
+                        ignore = set68(jumpPos+1)
+                        store32(956,jumpPos+1)
+                        store32(948,0)
+                        stop = reserveFrame(load32(928))
+                        ignore = transfer(jumpPos,stop,-2,layoutBytes(load32(928)))
+                        store32(956,0)
+                        if load32(856)<jumpPos+3 { store32(856,jumpPos+3) }
+                        ignore = frameAddress(stop)
+                    }
+                    ignore = set68(spill)
+                    ignore = cleanups(0,1,0)
+                    ignore = emitLocal(spill)
+                }
+                terminal = 1
                 if top {
                     // Return must finish its arm. Leave the closing brace
                     // to the usual scope and pending-else handling.
@@ -859,6 +1074,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 p = skip(stop,end)
                 if peek(p,end)!=125 { ignore = issue(13,p,0,0,0) }
                 ignore = loopJump(top,k==33,jumpPos)
+                terminal = 1
                 k = 0
             }
             if (k==12) | (k==13) | (k==28) | (k==29) {
@@ -874,6 +1090,12 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
             if k<0 {
                 if (c!=125) | (top==0) { ignore = issue(13,p,0,0,0) }
                 else {
+                    if terminal {
+                        while (load32(1352)>0) & (get(load32(1352)-1,16)>=2*top) & ok() {
+                            store32(1352,get(load32(1352)-1,12))
+                        }
+                    } else { ignore = cleanups(top,0,1) }
+                    terminal = 0
                     top = top-1
                     store32(940,-1)
                     k = get(2*top,84)
@@ -893,7 +1115,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                     p = p+1
                 }
             }
-        }
+        } }
     }
     return p
 }

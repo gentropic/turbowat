@@ -2,6 +2,8 @@ frames area32 auto
 // Build-time workspace contract. Offsets are relative to the raw page.
 // The compiler can bind a smaller value without editing this source.
 const BufferBytes = 65536
+enum IOError { OpenFailed, ReadFailed, WriteFailed, CloseFailed }
+
 
 // area32 services. Only the application owns handles returned by openRead.
 // Paths carry their byte length plus a trailing NUL for native hosts.
@@ -127,6 +129,31 @@ export area32 fn endInput(handle:i32)->i32 {
     let failed = 0
     if handle>=0 { failed = closeFile(handle)!=0 }
     return failed
+}
+
+// The owner must release an opened input exactly once. A successful
+// read carries either a positive byte count or explicit end of file.
+export area32 fn openInput(n:i32)->Result(i32,IOError) {
+    let handle = beginInput(n)
+    if handle== -2 { return Err(IOError.OpenFailed) }
+    return Ok(handle)
+}
+
+export area32 fn readChunk(handle:i32,n:i32)->Result(?i32,IOError) {
+    let got = readInput(handle,n)
+    if got<0 { return Err(IOError.ReadFailed) }
+    if !got { return Ok(None) }
+    return Ok(Some(got))
+}
+
+export area32 fn writeChunk(n:i32)->Result(i32,IOError) {
+    if writeAll(0,n) { return Err(IOError.WriteFailed) }
+    return Ok(n)
+}
+
+export area32 fn closeInput(handle:i32)->Result(i32,IOError) {
+    if endInput(handle) { return Err(IOError.CloseFailed) }
+    return Ok(0)
 }
 
 // Decimal from an argument in the raw buffer. Reject empty input and overflow.

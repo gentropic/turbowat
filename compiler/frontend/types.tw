@@ -238,6 +238,16 @@ export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
 export fn resetTypes() -> i32 {
     let i = 32
     while i<768 { store32(i,0) i = i+4 }
+    store32(1344,0)
+    store32(1348,0)
+    store32(1400,0x74704f24)
+    store32(1404,0x6e6f69)
+    store32(1408,0x73655224)
+    store32(1412,0x746c75)
+    store32(1416,0x656e6f4e)
+    store32(1420,0x656d6f53)
+    store32(1424,0x6b4f)
+    store32(1428,0x727245)
     store32(932,3)
     store32(936,0)
     return 0
@@ -348,21 +358,16 @@ export fn spelling(row:i32) -> i32 {
     let n = get(row,60)
     let z = 0
     while (n>0) & (load32(1252)<768) {
-        z = chunk(write(0,p))
+        if p<0 { z = chunk(load8(p+load32(0))) }
+        else { z = chunk(write(0,p)) }
         p = p+1
         n = n-1
     }
     return z
 }
 
-export fn typeText(t:i32) -> i32 {
+fn leafText(t:i32) -> i32 {
     let z = 0
-    while (t>2147483647-load32(936)) & (load32(1252)<768) {
-        z = chunk(91)
-        if get(2*(2147483647-t)+1,96) { z = decimal(get(2*(2147483647-t)+1,96)) }
-        z = chunk(93)
-        t = get(2*(2147483647-t),96)
-    }
     if load32(1252)<768 {
         if t>=3 {
             if get(t,56)==-1 {
@@ -382,6 +387,46 @@ export fn typeText(t:i32) -> i32 {
         if t==-8 { z = chunk(0x343669) } // i64
         if t==-9 { z = chunk(0x343675) } // u64
 
+    }
+    return z
+}
+
+// During diagnostics the initializer stack is idle. Save a pending
+// error type or a closing parenthesis for each nested Result.
+export fn typeText(t:i32) -> i32 {
+    let top = 0
+    let done = 0
+    let z = 0
+    let name = 0
+    while !done & (load32(1252)<768) {
+        name = 0
+        if (t>=3) & (t<load32(932)) { name = get(t,56) }
+        if t>2147483647-load32(936) {
+            z = chunk(91)
+            if get(2*(2147483647-t)+1,96) { z = decimal(get(2*(2147483647-t)+1,96)) }
+            z = chunk(93)
+            t = get(2*(2147483647-t),96)
+        } else { if name==1400 {
+            z = chunk(63)
+            t = get(t+2,64)
+        } else { if name==1408 {
+            z = chunk(0x75736552)
+            z = chunk(0x28746c)
+            z = save(top,92,get(t+2,64))
+            top = top+1
+            t = get(t+1,64)
+        } else {
+            z = leafText(t)
+            while (top>0) & (get(top-1,92)== -1) {
+                z = chunk(41)
+                top = top-1
+            }
+            if top {
+                z = chunk(44)
+                t = get(top-1,92)
+                z = save(top-1,92,-1)
+            } else { done = 1 }
+        } } }
     }
     return z
 }

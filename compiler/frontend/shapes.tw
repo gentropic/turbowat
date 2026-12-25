@@ -348,7 +348,14 @@ export fn finishArea(t:i32) -> i32 {
         store32(948,0)
         z = set68(load32(956))
         if load32(856)<load32(12)+2 { store32(856,load32(12)+2) }
-        z = transfer(0,-1,-2,layoutBytes(t))
+        // A deferred call may still read parameter slot 2. Keep the
+        // transfer cursor above all live locals until cleanup finishes.
+        if load32(1352) {
+            z = emitLocal(0)
+            z = set68(load32(12))
+            if load32(856)<load32(12)+3 { store32(856,load32(12)+3) }
+            z = transfer(load32(12),-1,-2,layoutBytes(t))
+        } else { z = transfer(0,-1,-2,layoutBytes(t)) }
     } else { if t< -7 { z = writeSmall(t) } else { z = memory69(54) } }
     return small68(0)
 }

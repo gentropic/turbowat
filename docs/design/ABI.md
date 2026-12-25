@@ -286,6 +286,16 @@ variant names and order, presence and transitive payload types. Reordering
 variants changes the ABI even when the maximum payload size stays fixed.
 Native export fingerprints include those distinctions.
 
+### Structural options and results
+
+Both use the tagged enum layout and travel by value through area32. The
+reserved interface name `$Option` has `None` at tag 0 and `Some(T)` at
+tag 1. The name `$Result` has `Ok(T)` at tag 0 and `Err(E)` at tag 1.
+The dollar sign is outside the user identifier alphabet. Several instances
+may share a reserved name. Match their full ordered payload graphs across
+units. Existing named enums retain nominal identity. Neither propagation
+nor cleanup adds an exception channel or changes the Wasm function type.
+
 ### Integer interfaces (version 3)
 
 Use `frames area32` and `export area32 fn` for public typed values.

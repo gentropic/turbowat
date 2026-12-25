@@ -1,3 +1,22 @@
+// On failure preserve the first error and release the handle. On
+// success transfer it to catFile so a failed close can be reported.
+fn copyInput(n:i32)->Result(i32,IOError) {
+    let handle = try openInput(n)
+    errdefer endInput(handle)
+    while 1 {
+        let chunk = try readChunk(handle,n)
+        let got = match chunk { None=>0, Some(count)=>count }
+        if !got { break }
+        try writeChunk(got)
+    }
+    return Ok(handle)
+}
+
+fn catFile(n:i32)->Result(i32,IOError) {
+    let handle = try copyInput(n)
+    return closeInput(handle)
+}
+
 fn cat()->i32 {
     let status = 0
     let n = nextArg(0,65536)
@@ -5,17 +24,13 @@ fn cat()->i32 {
     else { if option(n) { status = usageError() } }
     while status!=2 {
         if badOperand(n) { status = usageError() break }
-        let handle = beginInput(n)
-        let failed = handle==-2
-        let broken = 0
-        while !failed {
-            let got = readInput(handle,n)
-            if !got { break }
-            if got<0 { failed = 1 break }
-            if writeAll(0,got) { broken = 1 break }
+        let failed = match catFile(n) {
+            Ok(_) => 0,
+            Err(error) => match error {
+                OpenFailed => 1, ReadFailed => 1, CloseFailed => 1, WriteFailed => 2
+            }
         }
-        if endInput(handle) { failed = 1 }
-        if broken { status = ioError() break }
+        if failed==2 { status = ioError() break }
         if failed { status = inputError(n) }
         n = nextArg(0,65536)
         if n==-1 { break }

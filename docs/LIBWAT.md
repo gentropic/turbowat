@@ -42,6 +42,15 @@ node runtime/streams.js --units WATIO.WAS MAIN.WAS -- 21
 
 ## WATIO contract
 
+For typed input use the [WATIO imports](../src/libwat/stdio-imports.tw).
+`openInput(n)`, `writeChunk(n)` and `closeInput(handle)` return
+`Result(i32,IOError)`. Success carries a handle, the count written or
+zero respectively. `readChunk(handle,n)` returns `Result(?i32,IOError)`
+with `Ok(None)` at EOF. The second argument preserves the path length
+across reads. Match `OpenFailed`, `ReadFailed`, `WriteFailed` and
+`CloseFailed` to distinguish failure sites. [TWBox cat](../src/twbox/cat.tw)
+shows how to preserve a transfer error if closing the same handle fails.
+
 Use `frames area32 auto` and declare the imports you call. The
 [declarations](../src/libwat/stdio-imports.tw) show all signatures.
 Defaults are supplied by the caller. The linker checks typed edges.
@@ -188,6 +197,26 @@ allocator is installed.
 * Keep metadata private and do not mix arena operations with a live heap.
   Reused payloads can contain old bytes. A stale offset cannot detect
   reuse. Use an epoch-checked arena for bulk lifetime checks.
+
+In framed programs, append [alloc.tw](../src/libwat/alloc.tw) after
+the arena and heap helpers to use `arenaRequest(a,n,align)` and
+`heapRequest(a,n)`. Both return `?i32`. Invalid requests, capacity
+exhaustion and failed growth all yield `None`. The caller still owns
+successful allocations. For example, this helper frees its first block
+even if the second allocation fails.
+
+```tw
+fn reservePair(a:i32,n:i32)->?i32 {
+    let first = try heapRequest(a,32)
+    defer heapFree(a,first)
+    let second = try heapRequest(a,n)
+    defer heapFree(a,second)
+    return Some(heapLive(a))
+}
+```
+
+The return value records live bytes before either free.
+[Cleanup tests](../tests/cleanup.test.js) exercise both exit paths.
 
 Allocation and release each take linear time in the worst case.
 [Tests](../tests/memory.test.js) cover independent heaps, coalescing,

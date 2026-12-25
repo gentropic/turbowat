@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare(folder, *, language_only=False):
     folder.mkdir(parents=True, exist_ok=True)
-    for source in [ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw',
+    for source in [ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'src/libwat/stdio.tw',
                    *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
@@ -58,6 +58,7 @@ def prepare(folder, *, language_only=False):
                 cases.push({name,status:e.status,error:diagnostic('text'),json:diagnostic('json').trimEnd().split('\n').map(JSON.parse)});
             }
         }
+        fs.writeFileSync(path.join(root,'kit/cat.tw'),require('./tools/twbox').source('cat',true));
         for (const [id,file] of Object.entries(c.units))
             add(id,c.read('frontend/'+file+'.tw'),modules[id]);
         const targets = process.argv[2]==='language' ? ['x86_64','driver64','win64','link64'] : c.targets;
@@ -85,6 +86,11 @@ def prepare(folder, *, language_only=False):
         for (const [name,arms] of [['variant','C=>0'],['repeated','A=>0,A=>1'],['coverage','A=>0'],
                                    ['payload','B=>0']])
             add('bad-enum-'+name,Buffer.from(choice+arms+'}}'));
+        for (const [name,body] of [
+            ['propagation','try n'],['cleanup','defer n'],['failure-only','errdefer close(n)'],
+            ['error-type','let x:Result(?i32,u8)=Err(1) let y:Result(?i32,i32)=x'],
+        ]) add('bad-'+name,Buffer.from('frames auto fn close(f:i32)->i32{return f} '+
+            'export fn run(n:i32)->i32{'+body+' return n}'));
         add('bad-subject',Buffer.from('export fn run(n:i32)->i32{match n {A=>1}}'));
         add('bad-empty-array',Buffer.from('const Missing=[]'));
         const pair='fn pair()->(i32,u8){return 1,2} export fn run(n:i32)->i32{';
@@ -641,6 +647,11 @@ def check_link_diagnostics(kit, tool, out, wd, env):
     imp = 'import "DATA" "pick" fn local'
     exp = 'export area32 fn pick'
     entry = ' export fn run(n:i32)->i32{return n}'
+    result = 'Result(?i32,u8)'
+    mismatch(area+imp+'(x:'+result+')->i32'+entry,
+             area+exp+'(x:Result(?i32,i8))->i32{return 0}',
+             'argument 1 x.Err: expected u8, got i8',cached=True,
+             tokens=(result,'Result(?i32,i8)'))
     choice = area+'enum Choice { Empty, Value(i32) } '
     consumer = choice+imp+'(x:Choice)->i32'+entry
     producer = choice+exp+'(x:Choice)->i32{return 1}'
@@ -726,6 +737,16 @@ def check_twmake(folder,cases,exe,wd, *, language_only=False):
     build(f'MAIN={dispatch}')
     for n,tag in enumerate((0,64,129)):
         answer(n,n+4*tag-10)
+    build('MAIN=examples/cleanup.tw')
+    answer(0,4221)
+    answer(1,231)
+    build('WATIO=src/libwat/stdio.tw','MAIN=cat.tw')
+    payload = bytes(range(256))*300
+    (wd/'data').write_bytes(payload)
+    for args, status in [(['data'],0), (['missing','data'],1)]:
+        proc = subprocess.run([out,*args],cwd=wd,env=env,capture_output=True,timeout=10)
+        assert proc.returncode==status and proc.stdout==payload, (proc.returncode,proc.stderr,len(proc.stdout))
+        assert proc.stderr==(b'twbox: missing: input error\n' if status else b''), proc.stderr
     build('MAIN=examples/enums.tw')
     for n,value in enumerate((42,-2,0)):
         answer(n,value)

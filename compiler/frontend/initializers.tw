@@ -56,6 +56,8 @@ export fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32 {
     let field = 0
     let z = 0
     store32(1340,0)
+    if get(t,56)==1400 { pattern = 1 }
+    if get(t,56)==1408 { pattern = 1 }
     if !pattern | (peek(q,end)==46) {
         if resolveType(p,q)!=t { z = issue(24,p,2,t,resolveType(p,q)) }
         p = need(q,end,46)
@@ -270,7 +272,7 @@ fn constantArray(p:i32,end:i32) -> i32 {
 }
 
 export fn declareConstant(p:i32,end:i32) -> i32 {
-    const row = load32(932)
+    let row = 0
     const start = skip(p,end)
     const q = word(start,end)
     const chain = 160+(bucket(start,q)&63)
@@ -292,6 +294,7 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
         z = initialType(p,word(p,end),end)
         if z>0 { t = z }
     }
+    row = load32(932)
     store32(932,row+1)
     if ok() { p = initialize(p,end,row,t) }
     if (load32(1232)<0) & ok() { z = configure(row,start,q) }

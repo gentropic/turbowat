@@ -44,6 +44,29 @@ constant time in the number of variants. The table takes four bytes per
 variant. Payload construction, copying and the arm itself have separate
 costs. See the [benchmark instructions](../DEVELOPMENT.md).
 
+## Structural sums and cleanup
+
+The type parser stacks pending array dimensions and wrapper arguments in
+column 92. Intern a pair of payload IDs as three enum rows. Word 1344
+heads their chain. When the first new wrapper appears within a field or
+result list, use the saved list start at 1348 to reserve enough contiguous
+rows before interning it. Synthetic names occupy bytes 1400–1431 below
+the source window. See the [interface encoding](ABI.md#structural-options-and-results).
+
+A deferred call consumes one hidden local row. Word 1352 points one past
+the latest row. Its source bounds, preceding link, depth and failure flag
+let each exit emit the applicable calls in reverse order. Word 1356
+restricts name lookup during replay. This trades repeated source reads
+and code at each exit for a static runtime layout with no cleanup stack
+or unwinder. Registration count is bounded by compiler and target resources.
+
+Word 1360 records the return convention. On a direct aggregate return,
+pin the result before cleanup can reuse call scratch. For area32, publish
+the result first and keep the transfer cursor above the live arguments.
+Propagation checks the tag and copies only the error payload into a
+zeroed destination of the enclosing return type. These operations use
+ordinary Wasm control flow, frame slots and checked memory operations.
+
 ## Implemented queries
 
 Each unit starts with `resetTypes`. ID 0 means i32 and 2 means a byte

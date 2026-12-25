@@ -1,0 +1,13 @@
+// Optional framed adapters. Include after arena.tw and heap.tw.
+// None covers invalid requests, exhausted capacity and failed growth.
+fn arenaRequest(a:i32,n:i32,align:i32)->?i32 {
+    let p = arenaAlloc(a,n,align)
+    if p== -1 { return None }
+    return Some(p)
+}
+
+fn heapRequest(a:i32,n:i32)->?i32 {
+    let p = heapAlloc(a,n)
+    if p== -1 { return None }
+    return Some(p)
+}

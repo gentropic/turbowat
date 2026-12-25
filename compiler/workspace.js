@@ -70,6 +70,7 @@ function metadata(bytes,get,input,base) {
     const arrays = bytes.readUInt32LE(936);
     function name(row,col) {
         const start = get(row,col)-base, length = get(row,col+4);
+        if (start+base>=1400 && start+base<1432) return bytes.toString('ascii',start+base,start+base+length);
         if (start<0 || length<=0 || start+length>input.length) throw Error('Invalid name span');
         return input.toString('ascii',start,start+length);
     }

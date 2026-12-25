@@ -94,9 +94,10 @@ claims through reproducible tests.
    framed calls and [libwat byte comparisons](src/libwat/bytes.tw).
    [TWBox](docs/TWBOX.md) uses borrowed command names and buffered I/O.
    [Tagged enums and exhaustive matching](examples/enums.tw) now carry
-   values across independently built units. Use them for optional and
-   error results in a real file utility. Follow with propagation, scoped
-   cleanup, text, namespaces and visibility. [Match dispatch](docs/design/TYPES.md#tagged-enum-storage-and-dispatch)
+   values across independently built units. [Options, results, propagation
+   and cleanup](examples/cleanup.tw) are implemented. [TWBox cat](src/twbox/cat.tw)
+   uses them with separately compiled libwat. Extend typed errors to more
+   utilities, then work on text, namespaces and visibility. [Match dispatch](docs/design/TYPES.md#tagged-enum-storage-and-dispatch)
    uses jump tables for larger enums. Consider match operands in general
    expressions and extending the table shape to additional backends.
 3. **Memory safety.** Keep read-only slices scoped to their owner.

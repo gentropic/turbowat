@@ -131,6 +131,7 @@ node tw.js dos
 node tw.js run examples/sum.tw 12
 node tw.js run examples/points.tw 0
 node tw.js run examples/enums.tw 1
+node tw.js run examples/cleanup.tw 0
 node tw.js run examples/frames.tw 5
 node tw.js run examples/arguments.tw 1
 node tw.js run examples/polygons.tw 7

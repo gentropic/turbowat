@@ -1,0 +1,27 @@
+frames auto
+
+// Record cleanup order in decimal digits.
+fn mark(digit:i32)->i32 {
+    store32(0,10*load32(0)+digit)
+    return 0
+}
+
+fn acquire(n:i32)->Result(i32,i32) {
+    if !n { return Err(42) }
+    return Ok(n)
+}
+
+fn work(n:i32)->Result(i32,i32) {
+    defer mark(1)
+    errdefer mark(2)
+    let value = try acquire(n)
+    defer mark(3)
+    return Ok(value+1)
+}
+
+export fn run(n:i32)->i32 {
+    store32(0,0)
+    let outcome = work(n)
+    let value = match outcome { Ok(x)=>x, Err(e)=>e }
+    return 100*value+load32(0)
+}

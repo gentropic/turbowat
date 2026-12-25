@@ -173,9 +173,13 @@ function checkUnit(name,{wasm,interface:m}) {
         let size = 0, hasTypedLeaf = false;
         requireMatch(t && typeof t==='object' && Object.keys(t).length===2,'invalid type entry');
         if (enums && Object.hasOwn(t,'enum')) {
-            requireMatch(identifier(t.enum) && t.enum!=='i32' && !scalarBytes.has(t.enum) && !names.has(t.enum) &&
+            requireMatch((identifier(t.enum) || t.enum==='$Option' || t.enum==='$Result') && t.enum!=='i32' && !scalarBytes.has(t.enum) && !names.has(t.enum) &&
                 Array.isArray(t.variants) && t.variants.length,'invalid or duplicate enum');
-            names.add(t.enum);
+            if (t.enum.startsWith('$')) {
+                const expected=t.enum==='$Option'?['None','Some']:['Ok','Err'];
+                requireMatch(t.variants.length===2 && t.variants.every((v,i)=>v?.[0]===expected[i] &&
+                    (v[1]===null)===(expected[i]==='None')),'invalid structural sum');
+            } else names.add(t.enum);
             const seen = new Set();
             for (const variant of t.variants) {
                 requireMatch(Array.isArray(variant) && variant.length===2 && identifier(variant[0]) &&

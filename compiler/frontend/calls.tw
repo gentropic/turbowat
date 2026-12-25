@@ -106,7 +106,7 @@ fn method(t:i32,p:i32,q:i32) -> i32 {
 // Match delimiters once per outer call. Column 104 is unused until
 // module finalization. A pending close links back to the enclosing pair,
 // then becomes the end offset. Nested lookups binary search the opens.
-fn afterCall(p:i32,end:i32) -> i32 {
+export fn afterCall(p:i32,end:i32) -> i32 {
     let lo = 0
     let hi = load32(784)
     let mid = 0

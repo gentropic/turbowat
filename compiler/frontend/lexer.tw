@@ -206,6 +206,7 @@ export fn keyword(p:i32,stop:i32) -> i32 {
         }
         if !hi {
             if (load32(916)==-2) & (lo==0x6f747561) { k = 32 } // auto
+            if lo==0x797274 { k = 49 } // try
             if lo==0x6d756e65 { k = 48 } // enum
             if lo==0x726f66 { k = 19 } // for
             if lo==0x6e69 { k = 20 } // in
@@ -226,6 +227,8 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             if lo==0x65757274 { k = 41 } // true
             if (lo==0x6e66) { k = 8 } // fn
         } else {
+            if (lo==0x65666564) & (hi==114) { k = 50 } // defer
+            if (lo==0x64727265) & (hi==0x72656665) { k = 51 } // errdefer
             if (lo==0x75727473) & (hi==0x7463) { k = 18 } // struct
             if (lo==0x736c6166) & (hi==101) { k = 42 } // false
             if (lo==0x657a6973) & (hi==0x666f) { k = 43 } // sizeof
@@ -337,7 +340,10 @@ export fn syncNames(stop:i32) -> i32 {
 }
 
 export fn lookup(p:i32,q:i32) -> i32 {
-    let z = syncNames(load32(12))
+    let limit = load32(1356)
+    let z = 0
+    if !limit { limit = load32(12) }
+    z = syncNames(limit)
     return tree(p,q,0,0)
 }
 

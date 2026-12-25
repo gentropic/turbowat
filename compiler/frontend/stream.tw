@@ -63,7 +63,10 @@ export fn sourceByte(p:i32) -> i32 {
             store32(1304,stop)
         }
     }
-    if (p<start-32) & ok() { x = write(0,p-base) }
+    if (p<start-32) & ok() {
+        if (p>=1400) & (p<1432) { x = load8(p) }
+        else { x = write(0,p-base) }
+    }
     if (p>=start-32) & (p<stop) { x = load8(base+(p-start)) }
     return x
 }

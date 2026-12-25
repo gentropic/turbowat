@@ -89,7 +89,7 @@ experiments below record first demonstrations.
 | 5. Calls | [Named arguments, defaults, receiver calls and result lists](../../tests/memory.test.js). Private methods can receive nested values. | Positional arguments come first. The caller supplies defaults. Multiple source results use storage and one physical Wasm result. |
 | 6. Iteration | [Byte strings, checked subslices and indexed loops](../../tests/slices.test.js), plus [private borrowed inputs](../../tests/borrow.test.js). | Borrow a named owner. Mutable, stored, returned and cross-unit slice descriptors remain open. |
 | 7. Storage | Scoped frames, fallible growth, [arenas and an optional heap](../LIBWAT.md#caller-owned-allocation). | Arena epochs are library checks. The compiler does not prove that a reset has no live borrowers. Raw operations require programmer care. |
-| 8. Errors and numerics | [TWBox](../../src/twbox) uses status values and explicit handle cleanup. [Fixed-point tests](../../tests/fixed.test.js) exercise integer math. | Scoped cleanup, error propagation syntax and floating-point semantics remain open. |
+| 8. Errors and numerics | [TWBox cat](../../src/twbox/cat.tw) uses typed errors, `try` and `errdefer`. [Fixed-point tests](../../tests/fixed.test.js) exercise integer math. | General expression propagation and floating-point semantics remain open. |
 | 9 and 10. Tooling | [Diagnostics](#compiler-diagnostics), typed interfaces, [native builds](../DEVELOPMENT.md) and reproducible compiler checks. | The Node host uses `.twi` sidecars. Embedding development metadata in Wasm and structured editor diagnostics remain proposals. |
 
 ### Experimentally demonstrated
@@ -687,12 +687,57 @@ two views into the same array. Price each rule on both execution targets.
 
 ## 8. Errors, cleanup and scientific work
 
-### Proposed
+### Optional values, results and propagation
 
-Add lexical `defer`. On normal scope exit or early return,
-run registered cleanup in reverse order, once per registration. Compute
-return values first. Never return a view invalidated by cleanup. Model
-shared cleanup blocks and count live exit fixups before adoption.
+`?T` has variants `None` and `Some(T)`. `Result(T,E)` has variants
+`Ok(T)` and `Err(E)`. Supply the type through an annotation, a parameter,
+a field or a return type. For example, `let x:?i32 = Some(42)` and
+`let y:Result(?i32,u8) = Ok(None)` are complete bindings. Payloads are
+owned values. Compose wrappers with records, arrays and other wrappers.
+Use `match` to handle every case explicitly.
+
+```tw
+frames auto
+
+fn acquire(n:i32)->Result(i32,i32) {
+    if !n { return Err(42) }
+    return Ok(n)
+}
+
+fn increment(n:i32)->Result(i32,i32) {
+    let value = try acquire(n)
+    return Ok(value+1)
+}
+```
+
+`try` evaluates an optional or result value once. In a single local
+`let` or `const` binding it unwraps the success payload. As a standalone
+statement it discards that payload. On failure it immediately returns
+`None` or `Err(e)` from the enclosing function. The wrapper families
+must agree and both error types must be identical. The success type may
+change. To translate an error or handle absence locally, use `match`.
+Nested arithmetic and call arguments require a separate binding.
+
+### Scoped cleanup
+
+`defer f(args)` registers a named call returning i32. Its arguments are
+evaluated at scope exit using the then-current values of the bindings in
+scope at registration. The return value is discarded. Check a fallible
+close explicitly on the success path if its status matters.
+
+Registrations run once in reverse order on ordinary scope exit, return,
+propagation, break and continue. A loop iteration has its own scope.
+Compute the return value first. `errdefer` participates in the same
+ordering only when leaving the scope by returning an error or absence.
+It requires a function returning an optional or result. A registration
+in a block that already exited has expired. A trap aborts execution
+without unwinding. Host resources still need a host-side recovery policy.
+
+See [cleanup.tw](../../examples/cleanup.tw) for observable ordering and
+[cat.tw](../../src/twbox/cat.tw) for a handle passed to the caller on
+success and closed on transfer failure.
+
+### Proposed
 
 Extend constant evaluation to additional types and report resource exhaustion.
 For scientific work, specify literal conversion, rounding, NaNs, signed
@@ -702,9 +747,8 @@ reproducibility and numerical reproducibility as separate tests.
 
 ### Open for discussion
 
-Compare explicit result types and `?` propagation with a value and status
-pair. Specify cleanup on failure and behaviour on traps before promising
-resource recovery. Explore bounded generic specialization, multidimensional
+Measure shared cleanup blocks for programs with many exit paths.
+Explore bounded generic specialization, multidimensional
 arrays, sections, reductions and element-wise operations. Explain any
 temporary storage before adding array syntax.
 

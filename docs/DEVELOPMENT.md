@@ -107,7 +107,7 @@ For ordinary language work, run the focused suite below and the
 frontend and platform checks, so select the relevant cases explicitly.
 
 ~~~sh
-node --test --test-skip-pattern='8086|nested returns, loop jumps|DOS|extended overlays|resident filter packaging|wide function indices|rebuild (dos|near|[a-z]+86$)' tests/compiler.test.js tests/initializers.test.js tests/memory.test.js tests/borrow.test.js tests/wide.test.js tests/slices.test.js tests/fixed.test.js
+node --test --test-skip-pattern='8086|nested returns, loop jumps|DOS|extended overlays|resident filter packaging|wide function indices|rebuild (dos|near|[a-z]+86$)' tests/compiler.test.js tests/initializers.test.js tests/memory.test.js tests/borrow.test.js tests/wide.test.js tests/slices.test.js tests/fixed.test.js tests/enums.test.js tests/cleanup.test.js tests/prune.test.js tests/twbox.test.js
 ~~~
 
 Keep DOS recovery testing for work specifically targeting that platform.

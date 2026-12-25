@@ -226,6 +226,14 @@ releases the handle. Negative results indicate errors. The
 [input helpers](../src/libwat/stdio.tw) close each owned input even
 on early completion and output failure. They never close borrowed stdin.
 
+[cat](../src/twbox/cat.tw) calls the typed WATIO wrappers. `openInput`
+returns a handle or an open error. `readChunk` returns an optional byte
+count so EOF remains distinct from a failed read. `writeChunk` delegates
+short writes to `writeAll`. After acquisition, `errdefer` releases the
+handle on a transfer failure while preserving the original error. On
+success the caller runs `closeInput` explicitly to report close failures.
+A failed output stops the command. An input error allows the next operand.
+
 The Node CLI allows read access to paths supplied as arguments. Embedded
 callers get no file access by default. To opt in, supply `io.open(path)`
 alongside the stream callbacks. It receives a Buffer and returns a file

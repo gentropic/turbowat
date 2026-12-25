@@ -202,6 +202,9 @@ fn reason(code:i32) -> i32 {
     if code==28 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x6c6c6163) z = chunk(0x20676e69) z = chunk(0x766e6f63) z = chunk(0x69746e65) z = chunk(0x6e6f) } // invalid calling convention
     if code==29 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x6f6d656d) z = chunk(0x6f207972) z = chunk(0x72662072) z = chunk(0x656d61) } // invalid memory or frame
     if code==30 { z = chunk(0x75736e75) z = chunk(0x726f7070) z = chunk(0x20646574) z = chunk(0x20494241) z = chunk(0x65707974) } // unsupported ABI type
+    if code==37 { z = chunk(0x20797274) z = chunk(0x75716572) z = chunk(0x73657269) z = chunk(0x74616d20) z = chunk(0x6e696863) z = chunk(0x706f2067) z = chunk(0x6e6f6974) z = chunk(0x6f206c61) z = chunk(0x65722072) z = chunk(0x746c7573) z = chunk(0x70797420) z = chunk(0x7365) } // try requires matching optional or result types
+    if code==38 { z = chunk(0x61656c63) z = chunk(0x2070756e) z = chunk(0x75716572) z = chunk(0x73657269) z = chunk(0x206e6120) z = chunk(0x20323369) z = chunk(0x6c6c6163) } // cleanup requires an i32 call
+    if code==39 { z = chunk(0x64727265) z = chunk(0x72656665) z = chunk(0x71657220) z = chunk(0x65726975) z = chunk(0x6e612073) z = chunk(0x74706f20) z = chunk(0x616e6f69) z = chunk(0x726f206c) z = chunk(0x73657220) z = chunk(0x20746c75) z = chunk(0x75746572) z = chunk(0x6e72) } // errdefer requires an optional or result return
     if code==32 { z = chunk(0x6e6b6e75) z = chunk(0x206e776f) z = chunk(0x69726176) z = chunk(0x746e61) } // unknown variant
     if code==33 { z = chunk(0x6c707564) z = chunk(0x74616369) z = chunk(0x616d2065) z = chunk(0x20686374) z = chunk(0x6d7261) } // duplicate match arm
     if code==34 { z = chunk(0x7373696d) z = chunk(0x20676e69) z = chunk(0x6374616d) z = chunk(0x72612068) z = chunk(0x6d) } // missing match arm
