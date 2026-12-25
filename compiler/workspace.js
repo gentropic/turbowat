@@ -94,7 +94,8 @@ function metadata(bytes,get,input,base) {
                 const t = get(row,64), v = get(row,68);
                 if (t>0 && v) {
                     const index = 0x7fffffff-t;
-                    const count = index<arrays ? get(2*index+1,96) : get(t,64);
+                    const count = index<arrays ? get(2*index+1,96) :
+                        get(t,72)===7 ? 1+Number(get(t+1+get(v,68),64)!==-1) : get(t,64);
                     words.push(count);
                     if (row+1<end) pending.push([row+1,end]);
                     row = v;
@@ -123,7 +124,7 @@ function metadata(bytes,get,input,base) {
         if (get(id,56)===-1) return {kind:'results',items:Array.from({length:count},(_,i)=>get(id+1+i,64))};
         const fields = [];
         for (let i=id+1;i<=id+count;i++) fields.push([name(i,56),get(i,64)]);
-        return {kind:'record',name:name(id,56),fields};
+        return {kind:get(id,72)===7?'enum':'record',name:name(id,56),fields};
     }
     return {frames,functions,signature,parameter,shape};
 }

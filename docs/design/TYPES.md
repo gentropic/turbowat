@@ -5,6 +5,24 @@ field accessors. [TYPES](../../compiler/frontend/types.tw) initializes the
 tables and handles name resolution and checked layout queries. Frame ownership is opt-in.
 Storage and emission still share code with path resolution.
 
+## Tagged enum storage and dispatch
+
+An enum header has flags 7 in column 72. Its name tree indexes variants
+in declaration order. Each variant stores its payload type (−1 for none)
+and negative owner ID in columns 64 and 68. Only constructors and patterns
+can use these entries. Ordinary field lookup and constant projection
+reject them. The [ABI](ABI.md#tagged-enum-interfaces) fixes the layout.
+
+The statement parser extends its control stack in column 84 with a parent
+link, local and frame cursors, enum ID, snapshot offset and one coverage
+mark per variant. This costs space proportional to the open matches.
+The compiler checks coverage on the closing brace and reports the first
+missing name. Nested matches share result locals. The generated code
+copies each subject once, tests tags in arm order and traps on an invalid
+tag. Dispatch takes linear time in the worst case. Aggregate bindings
+can use the snapshot until the arm ends. A result that outlives it is
+copied into the destination before the space is reused.
+
 ## Implemented queries
 
 Each unit starts with `resetTypes`. ID 0 means i32 and 2 means a byte

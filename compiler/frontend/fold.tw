@@ -1,3 +1,4 @@
+import "LEX" "sumType" fn sumType(t:i32) -> i32
 import "LEX" "digit" fn digit(c: i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
@@ -308,6 +309,7 @@ export fn project(row:i32,p:i32,end:i32) -> i32 {
             if (t<3) | (peek(p,end)!=46) { z = issue(24,p,0,0,0) }
             else {
                 q = word(p+1,end)
+                if sumType(t) { z = issue(24,p+1,8,t,0) }
                 child = tree(p+1,q,t,0)
                 if child<0 { z = issue(24,p+1,8,t,0) }
                 else {

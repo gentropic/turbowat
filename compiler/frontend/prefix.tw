@@ -202,6 +202,11 @@ fn reason(code:i32) -> i32 {
     if code==28 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x6c6c6163) z = chunk(0x20676e69) z = chunk(0x766e6f63) z = chunk(0x69746e65) z = chunk(0x6e6f) } // invalid calling convention
     if code==29 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x6f6d656d) z = chunk(0x6f207972) z = chunk(0x72662072) z = chunk(0x656d61) } // invalid memory or frame
     if code==30 { z = chunk(0x75736e75) z = chunk(0x726f7070) z = chunk(0x20646574) z = chunk(0x20494241) z = chunk(0x65707974) } // unsupported ABI type
+    if code==32 { z = chunk(0x6e6b6e75) z = chunk(0x206e776f) z = chunk(0x69726176) z = chunk(0x746e61) } // unknown variant
+    if code==33 { z = chunk(0x6c707564) z = chunk(0x74616369) z = chunk(0x616d2065) z = chunk(0x20686374) z = chunk(0x6d7261) } // duplicate match arm
+    if code==34 { z = chunk(0x7373696d) z = chunk(0x20676e69) z = chunk(0x6374616d) z = chunk(0x72612068) z = chunk(0x6d) } // missing match arm
+    if code==35 { z = chunk(0x65707865) z = chunk(0x64657463) z = chunk(0x206e6120) z = chunk(0x6d756e65) z = chunk(0x6c617620) z = chunk(0x6575) } // expected an enum value
+    if code==36 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x69726176) z = chunk(0x20746e61) z = chunk(0x6c796170) z = chunk(0x64616f) } // invalid variant payload
     if code==31 { z = chunk(0x63696c73) z = chunk(0x61632065) z = chunk(0x746f6e6e) z = chunk(0x63736520) z = chunk(0x20657061) z = chunk(0x6820726f) z = chunk(0x20657661) z = chunk(0x65642061) z = chunk(0x6c756166) z = chunk(0x74) } // slice cannot escape or have a default
 
     return z
@@ -512,6 +517,7 @@ fn detail(code:i32,offset:i32) -> i32 {
         z = typeText(want)
         z = chunk(0x6e617220) z = chunk(0x6567) // range
     }
+    if (code==34) & (kind==0) { z = chunk(32) z = spelling(got) }
     if kind==5 {
         if code==24 { z = reason(3) } else { z = reason(code) }
     }

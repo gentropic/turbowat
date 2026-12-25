@@ -73,15 +73,16 @@ function describe(unit,wasm,info) {
             let desc;
             const shape = info.shape(t);
             if (scalarBytes.has(shape.kind)) desc = shape.kind;
-            else if (shape.kind==='record') {
+            else if (shape.kind==='record' || shape.kind==='enum') {
                 const fields = shape.fields;
-                const missing = fields.filter(([,child])=>!ids.has(child));
+                const missing = fields.filter(([,child])=>child!==-1 && !ids.has(child));
                 if (missing.length) {
                     stack.push(t);
                     for (const [,child] of missing) stack.push(child);
                     continue;
                 }
-                desc = {record:shape.name,fields:fields.map(([key,child])=>[key,ids.get(child)])};
+                const members = fields.map(([key,child])=>[key,child===-1?null:ids.get(child)]);
+                desc = shape.kind==='enum' ? {enum:shape.name,variants:members} : {record:shape.name,fields:members};
             } else {
                 if (shape.kind!=='array') throw Error('Unsupported interface type '+shape.kind);
                 const child = shape.element;
@@ -122,7 +123,7 @@ function describe(unit,wasm,info) {
     const exports = Array.from(physical.exports,([fn,arity])=>
         signature(physical.indices.get(fn),fn,arity));
     const typed = types.some(t=>scalarBytes.has(t));
-    const format = typed ? 'tw.interface/3.0' : multiple ? 'tw.interface/2.1' : 'tw.interface/2.0';
+    const format = types.some(t=>t.enum) ? 'tw.interface/3.1' : typed ? 'tw.interface/3.0' : multiple ? 'tw.interface/2.1' : 'tw.interface/2.0';
     const abi = mixed ? {format,frameBytes:info.frames} :
         {format:'tw.interface/1.0',form:'direct32'};
     return {...abi,unit,wasmSHA256:digest(wasm),
@@ -143,7 +144,8 @@ function checkUnit(name,{wasm,interface:m}) {
         if (!condition) throw Error(name+': '+message);
     }
     requireMatch(m && m.unit===name,'missing or misnamed interface');
-    const typed = m.format==='tw.interface/3.0';
+    const enums = m.format==='tw.interface/3.1';
+    const typed = enums || m.format==='tw.interface/3.0';
     const mixed = typed || m.format==='tw.interface/2.0' || m.format==='tw.interface/2.1';
     requireMatch(mixed ? m.form===undefined :
         m.format==='tw.interface/1.0' && m.form==='direct32','unsupported interface version or form');
@@ -170,7 +172,20 @@ function checkUnit(name,{wasm,interface:m}) {
         }
         let size = 0, hasTypedLeaf = false;
         requireMatch(t && typeof t==='object' && Object.keys(t).length===2,'invalid type entry');
-        if (Object.hasOwn(t,'record')) {
+        if (enums && Object.hasOwn(t,'enum')) {
+            requireMatch(identifier(t.enum) && t.enum!=='i32' && !scalarBytes.has(t.enum) && !names.has(t.enum) &&
+                Array.isArray(t.variants) && t.variants.length,'invalid or duplicate enum');
+            names.add(t.enum);
+            const seen = new Set();
+            for (const variant of t.variants) {
+                requireMatch(Array.isArray(variant) && variant.length===2 && identifier(variant[0]) &&
+                    !seen.has(variant[0]),'invalid variant in '+t.enum);
+                seen.add(variant[0]);
+                if (variant[1]!==null) size = Math.max(size,width(variant[1]));
+            }
+            size = 4+4*Math.ceil(size/4);
+            hasTypedLeaf = true;
+        } else if (Object.hasOwn(t,'record')) {
             requireMatch(identifier(t.record) && t.record!=='i32' && !scalarBytes.has(t.record) && !names.has(t.record) &&
                 Array.isArray(t.fields) && t.fields.length,'invalid or duplicate record');
             names.add(t.record);
@@ -237,7 +252,7 @@ function checkCall(from,expected,to,label) {
     if (expected.params.length!==actual.params.length) throw Error(label+': parameter count mismatch');
     if (expected.results.length!==actual.results.length) throw Error(label+': result count mismatch');
     const seen = new Set();
-    const kind = t=>typeof t==='string' ? t : t.record ?? '['+t.count+']';
+    const kind = t=>typeof t==='string' ? t : t.enum ? 'enum '+t.enum : t.record ?? '['+t.count+']';
     for (let i=0;i<expected.params.length+expected.results.length;i++) {
         const j = i-expected.params.length;
         const pending = j>=0 ? [[expected.results[j],actual.results[j],
@@ -249,9 +264,20 @@ function checkCall(from,expected,to,label) {
             seen.add(key);
             const x = from.types[a], y = to.types[b];
             const fail = (l,r)=>{ throw Error(label+' '+path+': expected '+l+', got '+r); };
+            if (a===null || b===null) {
+                if (a!==b) fail(a===null?'no payload':kind(x),b===null?'no payload':kind(y));
+                continue;
+            }
             if (kind(x)!==kind(y)) fail(kind(x),kind(y));
             if (typeof x==='string') continue;
-            if (x.record) {
+            if (x.enum) {
+                if (x.variants.length!==y.variants.length) fail(x.variants.length+' variants',y.variants.length+' variants');
+                for (let j=x.variants.length-1;j>=0;j--) {
+                    const [name,child] = x.variants[j];
+                    if (name!==y.variants[j][0]) fail(name,y.variants[j][0]);
+                    pending.push([child,y.variants[j][1],path+'.'+name]);
+                }
+            } else if (x.record) {
                 if (x.fields.length!==y.fields.length) fail(x.fields.length+' fields',y.fields.length+' fields');
                 for (let j=0;j<x.fields.length;j++)
                     if (x.fields[j][0]!==y.fields[j][0]) fail(x.fields[j][0],y.fields[j][0]);

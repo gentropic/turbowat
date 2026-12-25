@@ -1,3 +1,6 @@
+import "TYPES" "storage" fn storage(t:i32) -> i32
+import "LEX" "tree" fn tree(p:i32,q:i32,t:i32,change:i32) -> i32
+import "LEX" "sumType" fn sumType(t:i32) -> i32
 import "PCKD" "literalShape" fn literalShape(p:i32,end:i32) -> i32
 import "PCKD" "dimensions" fn dimensions(depth:i32,t:i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
@@ -44,6 +47,49 @@ export fn initialType(p:i32,q:i32,end:i32) -> i32 {
         if row { t = get(project(row,q,end),64) }
     }
     return t
+}
+
+// Constructor syntax is qualified. A pattern may omit its owner
+// because the subject supplies the nominal enum type.
+export fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32 {
+    let q = word(p,end)
+    let field = 0
+    let z = 0
+    store32(1340,0)
+    if !pattern | (peek(q,end)==46) {
+        if resolveType(p,q)!=t { z = issue(24,p,2,t,resolveType(p,q)) }
+        p = need(q,end,46)
+        q = word(p,end)
+    }
+    if ok() {
+        field = tree(p,q,t,0)
+        if field<0 { z = issue(32,p,5,0,0) }
+        else {
+            store32(1340,field)
+            q = skip(q,end)
+            if (get(field,64)!=-1)!=(peek(q,end)==40) { z = issue(36,p,5,0,0) }
+            if get(field,64)!=-1 { q = skip(q+1,end) }
+        }
+    }
+    return q
+}
+
+// Clear all inactive bytes before writing the discriminant. A nested
+// payload begins after the tag and its parent resumes at the union end.
+export fn tagValue(dst:i32,t:i32,field:i32) -> i32 {
+    let z = 0
+    if dst<0 { z = issue(30,load32(1336),0,0,0) }
+    if ok() {
+        z = capture(dst,t,-1)
+        z = small68(field-t-1)
+        z = capture(dst,0,0)
+    }
+    return dst+4
+}
+
+export fn afterPayload(dst:i32,field:i32) -> i32 {
+    const t = 0-get(field,68)
+    return dst+get(t,68)-4-storage(get(field,64))
 }
 
 // All record contexts share the same type check and field order.
@@ -97,7 +143,22 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
                 z = save(row,68,get(ref,68))
             } else {
                 next = 1
-                if isArray(t) {
+                if sumType(t) {
+                    p = variant(p,end,t,0)
+                    if ok() {
+                        first = load32(932)
+                        next = get(load32(1340),64)!= -1
+                        store32(932,first+1+next)
+                        z = save(row,68,first)
+                        z = save(first,64,0)
+                        z = save(first,68,load32(1340)-t-1)
+                        if next {
+                            z = save(depth,92,row)
+                            z = save(depth+1,92,1)
+                            depth = depth+2
+                        }
+                    }
+                } else { if isArray(t) {
                     p = skip(need(p,end,91),end)
                     if peek(p,end)==93 {
                         z = save(row,68,0)
@@ -107,7 +168,8 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
                 } else {
                     p = recordStart(p,q,end,t)
                 }
-                if next & ok() {
+                }
+                if next & ok() & !sumType(t) {
                     first = load32(932)
                     n = count(t)
                     if n>2147483647-first { z = fail(11) }
@@ -135,10 +197,11 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
         while (depth>0) & !next & ok() {
             parent = get(depth-2,92)
             t = get(parent,64)
-            if get(depth-1,92)==count(t) {
+            if sumType(t) { p = need(p,end,41) depth = depth-2 }
+            else { if get(depth-1,92)==count(t) {
                 p = need(p,end,125-32*isArray(t))
                 depth = depth-2
-            } else { p = need(p,end,44) next = 1 }
+            } else { p = need(p,end,44) next = 1 } }
         }
         done = depth==0
         if next & ok() {
@@ -147,10 +210,11 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
             child = get(depth-1,92)
             row = get(parent,68)+child
             z = save(depth-1,92,child+1)
-            if isArray(t) { t = arrayElement(t) }
+            if sumType(t) { t = get(t+1+get(row-1,68),64) }
+            else { if isArray(t) { t = arrayElement(t) }
             else {
                 p = fieldStart(p,end,t+child+1)
-                t = get(t+child+1,64)
+                t = get(t+child+1,64) }
             }
         }
     }
@@ -268,21 +332,37 @@ export fn emitInit(row:i32,dst:i32) -> i32 {
         row = row+1
         if t>0 {
             if first {
+                if sumType(t) {
+                    z = t+1+get(first,68)
+                    dst = tagValue(dst,t,z)
+                    if get(z,64)== -1 { dst = dst+get(t,68)-4 }
+                    else {
+                        z = save(top,56,row)
+                        z = save(top,60,stop)
+                        z = save(top,64,dst+get(t,68)-4)
+                        top = top+1
+                        row = first+1
+                        stop = row+1
+                    }
+                } else {
                 if row<stop {
+                    z = save(top,64,0)
                     z = save(top,56,row)
                     z = save(top,60,stop)
                     top = top+1
                 }
                 row = first
                 stop = first+count(t)
+                }
             } else { dst = zeroArgument(dst,t) }
         } else {
             z = small68(first)
             if t< -7 { z = small68(get(row-1,72)) }
             if dst>=0 { dst = capture(dst,t,0) }
         }
-        if (row==stop) & (top>base) {
+        while (row==stop) & (top>base) {
             top = top-1
+            if get(top,64) { dst = get(top,64) }
             row = get(top,56)
             stop = get(top,60)
         }

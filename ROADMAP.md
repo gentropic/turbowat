@@ -93,9 +93,11 @@ claims through reproducible tests.
    work today. [Borrowed inputs](examples/borrow.tw) support private
    framed calls and [libwat byte comparisons](src/libwat/bytes.tw).
    [TWBox](docs/TWBOX.md) uses borrowed command names and buffered I/O.
-   Follow with text, namespaces and
-   visibility, enums, tagged unions, matching, optional and error
-   results, propagation and scoped cleanup. Exercise a real file utility.
+   [Tagged enums and exhaustive matching](examples/enums.tw) now carry
+   values across independently built units. Use them for optional and
+   error results in a real file utility. Follow with propagation, scoped
+   cleanup, text, namespaces and visibility. Consider match operands in
+   general expressions and faster dispatch for large enums.
 3. **Memory safety.** Keep read-only slices scoped to their owner.
    Specify cross-unit contracts and exclusive access before adding
    imported, returned or mutable borrows. Test arena resets, ownership transfer,

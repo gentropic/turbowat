@@ -1,3 +1,6 @@
+import "INIT" "tagValue" fn tagValue(dst:i32,t:i32,field:i32) -> i32
+import "INIT" "variant" fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32
+import "LEX" "sumType" fn sumType(t:i32) -> i32
 import "PCKD" "literalShape" fn literalShape(p:i32,end:i32) -> i32
 import "PCKD" "dimensions" fn dimensions(depth:i32,t:i32) -> i32
 import "LEX" "letter" fn letter(c:i32) -> i32
@@ -282,11 +285,24 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                         dst = dst+size
                         p = p+1
                     } else { next = 1 }
+                } else { if sumType(t) {
+                    if dst<0 { stage = reserveFrame(t) dst = stage }
+                    p = variant(p,end,t,0)
+                    child = load32(1340)
+                    z = tagValue(dst,t,child)
+                    if fieldType(child)==-1 { dst = dst+size }
+                    else {
+                        z = save(top,92,0-child)
+                        z = save(top+1,92,dst+size)
+                        top = top+2
+                        dst = dst+4
+                        next = 1
+                    }
                 } else {
                     p = recordStart(p,q,end,t)
                     next = 1
-                }
-                if next & ok() {
+                } }
+                if next & ok() & !sumType(t) {
                     if dst<0 { stage = reserveFrame(t) dst = stage }
                     z = save(top,92,t)
                     z = save(top+1,92,0)
@@ -309,6 +325,7 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
             if stop==44 { p = need(p,end,44) next = 1 }
             else {
                 p = need(p,end,stop)
+                if get(top-2,92)<0 { dst = get(top-1,92) }
                 top = top-2
                 if top {
                     t = get(top-2,92)
@@ -316,13 +333,15 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                     stop = 44
                     if isArray(t) {
                         if child==arrayCount(t) { stop = 93 }
-                    } else { if lastField(t+child) { stop = 125 } }
+                    } else { if t<0 { stop = 41 } else { if lastField(t+child) { stop = 125 } } }
                 }
             }
         }
         done = top==0
         if next & ok() {
             t = get(top-2,92)
+            if t<0 { stop = 41 t = fieldType(0-t) }
+            else {
             child = get(top-1,92)+1
             z = save(top-1,92,child)
             stop = 44
@@ -335,6 +354,7 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                 if lastField(child) { stop = 125 }
                 p = skip(fieldStart(p,end,child),end)
                 t = fieldType(child)
+            }
             }
         }
     }
@@ -461,7 +481,7 @@ fn returnList(p:i32,end:i32,t:i32) -> i32 {
             } else {
                 z = frameAddress(base+get(field,68))
                 if (kind>=-7) & load8(863) { z = put(173) }
-                p = parseValue(p,end,44+81*(j==n),kind)
+                p = parseValue(p,end,44-48*(j==n),kind)
                 if kind< -7 { z = writeSmall(kind) }
                 else {
                     if kind< -2 { z = checked(kind) }

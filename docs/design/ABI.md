@@ -270,11 +270,27 @@ Direct-only units retain version 1. Typed native links use these same
 checks before emission. A raw near link without sidecars cannot supply
 a cross-memory bridge.
 
+### Tagged enum interfaces
+
+Use area32 for public enum parameters and results, including nested uses.
+A little-endian 32-bit tag at byte zero is the zero-based declaration index.
+All payloads begin at byte four. Total size is four plus the maximum payload
+size rounded up to a multiple of four. A payload-free enum occupies four
+bytes. Constructors clear inactive bytes. Packed containers can place
+an enum at an unaligned offset. Matching an unknown tag traps.
+
+The Node sidecar uses `tw.interface/3.1` for graphs containing enums.
+For example, `{"enum":"Choice","variants":[["Empty",null],["Value",0]]}`
+distinguishes absence from an i32 payload. Both linkers compare enum name,
+variant names and order, presence and transitive payload types. Reordering
+variants changes the ABI even when the maximum payload size stays fixed.
+Native export fingerprints include those distinctions.
+
 ### Integer interfaces (version 3)
 
 Use `frames area32` and `export area32 fn` for public typed values.
 Public direct32 signatures still require i32 leaves. A unit exposing
-only i32 leaves keeps its previous encoding. A typed public graph
+only i32 leaves outside enums keeps its previous encoding. A typed public graph without enums
 selects `tw.interface/3.0` in the Node sidecar. Native TWMAKE writes
 [TWI4](HOSTS.md#private-interface-and-limits) for all public signatures.
 It retains TWI3 scalar tags and adds declaration locations outside the ABI.

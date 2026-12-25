@@ -1,0 +1,24 @@
+frames auto
+
+enum FileError { NotFound, PermissionDenied, InvalidPath }
+struct Span { first:i32, last:i32 }
+enum ReadResult { Success(Span), Failure(FileError), EndOfFile }
+
+fn describe(result:ReadResult) -> i32 {
+    match result {
+        Success(span) => span.last-span.first,
+        Failure(err) => match err {
+            NotFound => -1,
+            PermissionDenied => -2,
+            InvalidPath => -3,
+        },
+        EndOfFile => 0,
+    }
+}
+
+export fn run(n:i32) -> i32 {
+    let results = [ReadResult.Success(Span{first:2,last:44}),
+                   ReadResult.Failure(FileError.PermissionDenied),
+                   ReadResult.EndOfFile]
+    return describe(results[n])
+}

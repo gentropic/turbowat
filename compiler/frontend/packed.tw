@@ -128,7 +128,7 @@ export fn typeName(p:i32,end:i32) -> i32 {
     t = resolveType(p,q)
     if t==-1 {
         t = scalarType(p,q)
-        if keyword(p,q)>=46 { t = 38-keyword(p,q) }
+        if (keyword(p,q)>=46) & (keyword(p,q)<=47) { t = 38-keyword(p,q) }
     }
     t = dimensions(depth,t)
     store32(952,t)
@@ -231,11 +231,13 @@ export fn resultName(p:i32,end:i32,pub:i32) -> i32 {
     return p
 }
 
-export fn declareType(p:i32,end:i32) -> i32 {
+export fn declareType(p:i32,end:i32,variants:i32) -> i32 {
     const t = load32(932)
     let i = t
     let chain = 0
-    let bytes = 0
+    let size = 0
+    let present = 0
+    let bytes = 4*variants
     let kind = 0
     let q = 0
     let z = 0
@@ -254,7 +256,31 @@ export fn declareType(p:i32,end:i32) -> i32 {
                 chain = 32+(bucket(p,q)&127)
                 p = need(q,end,123)
                 z = save(t,64,0)
-                z = save(t,72,0)
+                z = save(t,72,7*variants)
+            } else { if variants {
+                z = save(t,64,i-t)
+                p = skip(q,end)
+                present = peek(p,end)==40
+                kind = -1
+                if present {
+                    p = skip(p+1,end)
+                    q = typeName(p,end)
+                    kind = load32(952)
+                    if kind==-1 { z = issue(9,p,6,0,0) }
+                    if ok() {
+                        size = storage(kind)
+                        if size>2147483640 { z = issue(11,p,0,0,0) }
+                        if size>bytes-4 { bytes = 4+((size+3)& -4) }
+                    }
+                    p = skip(need(q,end,41),end)
+                }
+                z = save(i,64,kind)
+                z = save(i,68,0-t)
+                z = save(i,72,0)
+                if peek(p,end)==44 {
+                    p = skip(p+1,end)
+                    done = peek(p,end)==125
+                } else { done = 1 }
             } else {
                 z = save(t,64,i-t)
                 p = skip(need(q,end,58),end)
@@ -271,7 +297,7 @@ export fn declareType(p:i32,end:i32) -> i32 {
                 z = save(i,64,kind)
                 z = save(i,72,0-done)
                 if !done { p = p+1 }
-            }
+            } }
             i = i+1
         }
     }

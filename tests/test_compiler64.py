@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare(folder, *, language_only=False):
     folder.mkdir(parents=True, exist_ok=True)
-    for source in [ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw',
+    for source in [ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw',
                    *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
@@ -81,6 +81,11 @@ def prepare(folder, *, language_only=False):
         add('bad-many',Buffer.from(Array.from({length:420},(_,i)=>
             'fn bad'+i+'()->i32{return missing'+i+'}\n').join('')));
         add('bad-empty',Buffer.alloc(0));
+        const choice='enum Choice{A,B(i32)} export fn run(n:i32)->i32{match Choice.A {';
+        for (const [name,arms] of [['variant','C=>0'],['repeated','A=>0,A=>1'],['coverage','A=>0'],
+                                   ['payload','B=>0']])
+            add('bad-enum-'+name,Buffer.from(choice+arms+'}}'));
+        add('bad-subject',Buffer.from('export fn run(n:i32)->i32{match n {A=>1}}'));
         add('bad-empty-array',Buffer.from('const Missing=[]'));
         const pair='fn pair()->(i32,u8){return 1,2} export fn run(n:i32)->i32{';
         add('bad-count',Buffer.from(pair+'let a,b,c=pair() return n}'));
@@ -636,6 +641,13 @@ def check_link_diagnostics(kit, tool, out, wd, env):
     imp = 'import "DATA" "pick" fn local'
     exp = 'export area32 fn pick'
     entry = ' export fn run(n:i32)->i32{return n}'
+    choice = area+'enum Choice { Empty, Value(i32) } '
+    consumer = choice+imp+'(x:Choice)->i32'+entry
+    producer = choice+exp+'(x:Choice)->i32{return 1}'
+    for payload in ('', '(u32)'):
+        mismatch(consumer,producer.replace('Value(i32)','Value'+payload),
+                 'argument 1 x.Value: expected i32, got '+('u32' if payload else 'no payload'),
+                 cached=True,tokens=('Choice','Choice'))
     header = area+'struct Item { tag:u8, value:i64 } struct Box { items:[3]Item } '
     caller = header+imp+'(n:i32,box:Box)->i32'+entry
     provider = header+exp+'(n:i32,b:Box)->i32{return n}'
@@ -701,6 +713,23 @@ def check_twmake(folder,cases,exe,wd, *, language_only=False):
     build('MAIN=examples/unpack.tw')
     for n in [-20, 0, 20]:
         answer(n, 11*n+20)
+    build('MAIN=examples/enums.tw')
+    for n,value in enumerate((42,-2,0)):
+        answer(n,value)
+    choice = 'frames area32 enum Choice { Empty, Value(i32) } '
+    main, lib = wd/'enum-main.tw', wd/'enum-data.tw'
+    (wd/'enum-cache').mkdir()
+    specs = ('--cache',wd/'enum-cache',f'DATA={lib}',f'MAIN={main}')
+    main.write_text(choice+'import "DATA" "pick" fn pick(x:Choice)->Choice '
+                    'export fn run(n:i32)->i32 { match pick(Choice.Value(n)) { Empty=>0, Value(x)=>x } }')
+    lib.write_text(choice+'export area32 fn pick(x:Choice)->Choice { return x }')
+    for _ in range(2):
+        subprocess.run([tool,'--make',*specs[:2],out,*specs[2:]],cwd=kit,env=env,check=True,timeout=15)
+        answer(42,42)
+    previous = out.read_bytes()
+    lib.write_text(lib.read_text().replace('Empty, Value(i32)','Value(i32), Empty'))
+    bad = subprocess.run([tool,'--make',*specs[:2],out,*specs[2:]],cwd=kit,env=env,capture_output=True,timeout=15)
+    assert bad.returncode==72 and out.read_bytes()==previous, bad
     check_link_diagnostics(kit,tool,out,wd,env)
     if language_only:
         print('Native TWMAKE ran inferred arrays, records, reordered calls and result lists')

@@ -204,6 +204,7 @@ export fn keyword(p:i32,stop:i32) -> i32 {
         }
         if !hi {
             if (load32(916)==-2) & (lo==0x6f747561) { k = 32 } // auto
+            if lo==0x6d756e65 { k = 48 } // enum
             if lo==0x726f66 { k = 19 } // for
             if lo==0x6e69 { k = 20 } // in
             if lo==0x77656976 { k = 16 } // view
@@ -369,6 +370,13 @@ export fn resultType(f:i32) -> i32 {
 // Aggregate identity is independent of addressability and ABI form.
 export fn isAggregate(t:i32) -> i32 { return t>=3 }
 export fn isArray(t:i32) -> i32 { return t>2147483647-load32(936) }
+// Enum headers set memory, packed and variant bits. Variant rows
+// store the negative owner in column 68 and -1 for no payload.
+export fn sumType(t:i32) -> i32 {
+    let yes = 0
+    if (t>=3) & !isArray(t) { yes = get(t,72)==7 }
+    return yes
+}
 export fn arrayElement(t:i32) -> i32 { return get(2*(2147483647-t),96) }
 export fn arrayCount(t:i32) -> i32 { return get(2*(2147483647-t)+1,96) }
 

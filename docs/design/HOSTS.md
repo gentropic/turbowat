@@ -1050,14 +1050,17 @@ before using its cache commands.
   starting at one. Kind 1 carries array length and element ID. Kind 2
   carries a result count and ordered IDs. Kind 3 carries field count,
   nominal name and ordered name/ID pairs. Names are length-prefixed.
-  Kind 4 carries a [scalar tag](ABI.md). Kind zero ends the table.
+  Kind 4 carries a [scalar tag](ABI.md). Kind 5 carries a variant count,
+  enum name and ordered variant name/ID pairs. A payload-free variant
+  uses −1 in place of the ID. Kind zero ends the table.
 * In Wasm function order, -1 marks a private function. Otherwise a
   signature holds form (0 direct, 1 area), input bytes, result bytes,
   parameter count, result ID and ordered parameter IDs. Each parameter
   then carries a name, a word count and that many default words.
   Zero means absent. A one-word scalar retains its earlier encoding.
   Wide values use low then high words. Aggregates start with their
-  child count followed by the children in declaration order. A zero
+  child count followed by the children in declaration order. An enum
+  default has one child for its tag and a second when it carries data. A zero
   child count encodes a zero-filled subtree. This stream participates
   only in source dependencies. Node uses `{words:[...]}` for wide and
   nonempty aggregate defaults, retaining numbers and `[]` for the

@@ -81,7 +81,10 @@ fn intern(t:i32) -> i32 {
         if a<0 { n = 0 } else { if !array(a) { n = get(a,64) } }
         if j<n {
             if array(a) { child = element(a) }
-            else { child = get(a+1+j,64) }
+            else {
+                child = get(a+1+j,64)
+                if (child== -1) & (get(a,72)==7) { child = 0 }
+            }
             z = save(d,12,j+1)
             if (child!=0) & !id(child) {
                 z = save(depth,8,child)
@@ -103,13 +106,14 @@ fn intern(t:i32) -> i32 {
             } else {
                 z = save(a,0,next)
                 const record = get(a,56)!=-1
-                z = word(2+record)
+                z = word(2+record+2*(get(a,72)==7))
                 z = word(n)
                 if record { z = name(a) }
                 let i = 1
                 while i<=n {
                     if record { z = name(a+i) }
-                    z = word(id(get(a+i,64)))
+                    if get(a+i,64)== -1 { z = word(-1) }
+                    else { z = word(id(get(a+i,64))) }
                     i = i+1
                 }
             } }
@@ -133,7 +137,10 @@ fn defaultWords(root:i32) -> i32 {
         if t>0 {
             let n = 0
             if value {
-                if array(t) { n = count(t) } else { n = get(t,64) }
+                if array(t) { n = count(t) } else {
+                    n = get(t,64)
+                    if get(t,72)==7 { n = 1+(get(t+1+get(value,68),64)!= -1) }
+                }
                 if row<end {
                     z = save(depth,8,row)
                     z = save(depth,12,end)

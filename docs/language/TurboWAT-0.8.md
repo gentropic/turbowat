@@ -272,7 +272,46 @@ visible. Check narrowing before truncation.
 | `[N]T` | Implemented. Fixed array of N elements. Index from zero. |
 | `[]T` | Implemented for local slices and private framed inputs. A wasm32 base and count take two words. |
 | `str`, `rune` | Proposed. Immutable validated UTF-8 view and Unicode scalar. Byte lengths, scalar counts and display widths are distinct. |
-| `struct`, `enum` | Records implemented. Enum variants proposed. Publish layout before sharing storage across independently compiled units. |
+| `struct`, `enum` | Implemented. Records and tagged enums have nominal identity and checked layouts. |
+
+### Tagged enums and exhaustive matching
+
+```tw
+enum FileError { NotFound, PermissionDenied, InvalidPath }
+enum ReadResult { Success(i32), Failure(FileError), EndOfFile }
+
+fn describe(result:ReadResult) -> i32 {
+    match result {
+        Success(n) => n,
+        Failure(err) => match err {
+            NotFound => -1, PermissionDenied => -2, InvalidPath => -3
+        },
+        EndOfFile => 0,
+    }
+}
+```
+
+Declare at least one variant. Give each a unique name and optionally
+one owned payload of an already known type. Use a record to group
+several fields. Construct values with `ReadResult.Success(42)`,
+`ReadResult.Failure(FileError.NotFound)` or `ReadResult.EndOfFile`.
+Constructors work in constants and parameter defaults too. Use framed
+functions for aggregate signatures and area32 for public enum values.
+
+A match can finish a function or control arm, follow `return`, initialize
+a single `let` or `const` local, or supply another match arm. It evaluates
+its subject once. Each variant must occur exactly once, in any order.
+Qualifying a pattern with the enum name is optional. A payload binding
+is immutable and scoped to its arm. Write `Success(_)` to discard it.
+Only the selected expression runs. The return type or local annotation
+supplies the result type. An inferred binding uses the first result to
+choose its representation. Use a local for a match inside arithmetic or
+a call argument. Wildcard arms and pattern guards are outside this syntax.
+
+See the [runnable example](../../examples/enums.tw) and
+[wire layout](../design/ABI.md#tagged-enum-interfaces).
+
+### Value copies
 
 Copying an array of integers produces an independent value. Copying a
 read-only view shares the underlying storage and retains its lifetime.

@@ -1,3 +1,11 @@
+import "LEX" "borrowed" fn borrowed(t:i32) -> i32
+import "SHAPE" "transfer" fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32
+import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
+import "INIT" "variant" fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32
+import "EXPR" "parseValue" fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32
+import "LEX" "memory69" fn memory69(op:i32) -> i32
+import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
+import "LEX" "sumType" fn sumType(t:i32) -> i32
 import "SLICE" "bindSlice" fn bindSlice(p:i32,end:i32,i:i32) -> i32
 import "SLICE" "beginFor" fn beginFor(p:i32,end:i32,top:i32) -> i32
 import "TYPES" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
@@ -109,6 +117,189 @@ fn resultName(p:i32,end:i32,i:i32) -> i32 {
     return q
 }
 
+fn matchWord(p:i32,end:i32) -> i32 {
+    let yes = 0
+    if word(p,end)==p+5 {
+        if (peek(p,end)==109) & (peek(p+1,end)==97) & (peek(p+2,end)==116) & (peek(p+3,end)==99) & (peek(p+4,end)==104) {
+            yes = letter(peek(skip(p+5,end),end))
+        }
+    }
+    return yes
+}
+
+// Snapshot the subject once. A memory payload borrows this private copy
+// for the arm, while scalar and flat values use ordinary immutable locals.
+fn pattern(p:i32,end:i32,f:i32) -> i32 {
+    const owner = get(f+3,84)
+    const offset = get(f+4,84)
+    const slot = load32(12)
+    const at = p
+    let field = 0
+    let tag = 0
+    let t = 0
+    let n = 0
+    let j = 0
+    let z = 0
+    p = variant(p,end,owner,1)
+    if ok() {
+        field = load32(1340)
+        tag = field-owner-1
+        if get(f+5+tag,84) { z = issue(33,at,5,0,0) }
+        z = save(f+5+tag,84,1)
+        z = frameAddress(offset)
+        z = memory69(40)
+        z = small68(tag)
+        z = put(70)
+        z = put(4)
+        z = put(64)
+        t = get(field,64)
+        if t!=-1 {
+            p = resultName(skip(p,end),end,slot)
+            p = need(p,end,41)
+            z = bindType(slot,t)
+            z = save(slot,16,1)
+            n = localSlots(t)
+            if memoryType(t) { z = save(slot,12,offset+4) }
+            while j<n {
+                if j { z = save(slot+j,0,0) }
+                if !memoryType(t) {
+                    z = frameAddress(offset+4+4*j)
+                    if (t< -2) & (t>= -7) {
+                        z = set68(slot)
+                        store32(956,slot)
+                        z = readSmall(0,t)
+                        store32(956,0)
+                    } else { z = memory69(40) }
+                    z = set68(slot+j)
+                }
+                j = j+1
+            }
+            store32(12,slot+n)
+        }
+        p = skip(need(need(p,end,61),end,62),end)
+    }
+    return p
+}
+
+// Column 84 extends the statement stack with a parent link, local and
+// frame cursors, type, subject offset and a coverage mark per variant.
+// Nested matches share result slots. Chained if/else keeps the operand
+// stack empty across branches, as required by the native code generator.
+fn matchValue(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
+    const result = load32(12)
+    let f = base
+    let state = 0
+    let done = 0
+    let i = 0
+    let owner = 0
+    let cached = 0
+    let j = 0
+    let z = save(result,0,0)
+    z = save(result+1,0,0)
+    store32(12,result+2)
+    while !done & ok() {
+        if !state {
+            p = skip(p+5,end)
+            i = load32(12)
+            z = head(p,end)
+            owner = pathType()
+            if (z<0) & (lookup(p,word(p,end))<0) { owner = initialType(p,word(p,end),end) }
+            if !sumType(owner) { z = issue(35,p,0,0,0) }
+            if ok() {
+                z = save(f+1,84,i)
+                z = save(f+2,84,load32(920))
+                z = save(f+3,84,owner)
+                store32(1336,p)
+                z = allocateArray(i,owner)
+                z = save(i,0,0)
+                z = save(f+4,84,arrayBase(i))
+                j = 0
+                while j<get(owner,64) {
+                    z = save(f+5+j,84,0)
+                    j = j+1
+                }
+                p = memoryValue(p,end,i,owner,-1)
+                store32(12,i+3)
+                p = skip(need(p,end,123),end)
+                state = 1
+            }
+        } else {
+            i = get(f+1,84)
+            owner = get(f+3,84)
+            if load32(12)>load32(856) { store32(856,load32(12)) }
+            if state==2 {
+                z = put(5)
+                z = releaseScope(i+3)
+                store32(920,get(f+4,84)+get(owner,68))
+                p = skip(p,end)
+                if peek(p,end)!=125 { p = skip(need(p,end,44),end) }
+                state = 1
+            } else { if peek(p,end)==125 {
+                j = 0
+                while (j<get(owner,64)) & ok() {
+                    if !get(f+5+j,84) { z = issue(34,p,0,0,owner+1+j) }
+                    j = j+1
+                }
+                z = put(0)
+                while j { z = put(11) j = j-1 }
+                z = releaseScope(i)
+                store32(920,get(f+2,84))
+                p = skip(p+1,end)
+                if f==base { done = 1 }
+                else { f = get(f,84) state = 2 }
+            } else {
+                p = pattern(p,end,f)
+                if ok() {
+                    if matchWord(p,end) {
+                        j = f+5+get(owner,64)
+                        z = save(j,84,f)
+                        f = j
+                        state = 0
+                    } else {
+                        cached = 0
+                        if (t== -1) & (peek(p,end)==91) {
+                            // inferArray evaluates the first scalar exactly once.
+                            j = load32(12)
+                            cached = inferArray(p,end,j)
+                            t = pathType()
+                            z = allocateArray(j,t)
+                            if ok() { p = memoryValue(p,end,j,t,cached) }
+                            if load32(856)<j+3 { store32(856,j+3) }
+                            z = frameAddress(arrayBase(j))
+                        }
+                        if t== -1 {
+                            j = head(p,end)
+                            if (j<0) & (lookup(p,word(p,end))<0) { j = initialType(p,word(p,end),end) }
+                            else { j = pathType() }
+                            if borrowed(j) { z = issue(31,p,0,0,0) }
+                            if resultCount(j) { z = issue(24,p,14,1,resultCount(j)) }
+                            if isAggregate(j) { t = j }
+                        }
+                        if t>0 { if !cached & ok() { p = returnValue(p,end,t) } }
+                        else {
+                            p = parseValue(p,end,-4-(t== -1),t)
+                            if t== -1 {
+                                t = 0
+                                if load32(4)< -7 { t = load32(4) }
+                            }
+                            if (t< -2) & (t>= -7) { z = checked(t) }
+                            if t< -7 { z = set68(result+1) }
+                        }
+                        z = set68(result)
+                        state = 2
+                    }
+                }
+            } }
+        }
+    }
+    z = releaseScope(result)
+    if area & (t<=0) { z = emitLocal(0) }
+    z = emitLocal(result)
+    if t< -7 { z = emitLocal(result+1) }
+    store32(4,t)
+    return p
+}
+
 // Check new names together, then hide them during argument evaluation.
 // Type annotations also use column 92, so finish them before copying
 // the spans and expected types out of the provisional local rows.
@@ -201,7 +392,51 @@ fn localValue(p:i32,end:i32,i:i32,kind:i32) -> i32 {
     return p
 }
 
-fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
+// The result address is live until the next frame allocation writes.
+// Copy forward into the released space below the snapshot.
+fn matchBinding(p:i32,end:i32,base:i32,t:i32,fixed:i32) -> i32 {
+    const i = load32(12)
+    const name = get(i,0)
+    const length = get(i,4)
+    let j = 0
+    let z = 0
+    let n = 0
+    p = matchValue(p,end,base,t,0)
+    t = load32(4)
+    if ok() {
+        n = localSlots(t)
+        if t>0 {
+            z = set68(i+1)
+            store32(956,i+1)
+            store32(948,0)
+            if memoryType(t) {
+                z = allocateArray(i,t)
+                z = transfer(i,arrayBase(i),-2,layoutBytes(t))
+            } else {
+                j = n
+                while j {
+                    j = j-1
+                    if j!=1 { z = select68(j) z = set68(i+j) }
+                }
+                if n>1 { z = select68(1) z = set68(i+1) }
+            }
+            store32(956,0)
+        } else {
+            if t< -7 { z = set68(i+1) }
+            z = set68(i)
+        }
+        j = 1
+        while j<n { z = save(i+j,0,0) j = j+1 }
+        z = save(i,0,name)
+        z = save(i,4,length)
+        z = bindType(i,t)
+        z = save(i,16,fixed)
+        store32(12,i+n)
+    }
+    return p
+}
+
+fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
     const i = load32(12)
     let stop = 0
     let z = 0
@@ -256,6 +491,12 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
     if single & ok() {
         if !get(i,0) { z = symbol(get(i,4),end,i) }
         p = skip(need(p,end,61),end)
+        if (kind!=2) & matchWord(p,end) {
+            p = matchBinding(p,end,base,kind-infer,immutable)
+            single = 0
+        }
+    }
+    if single & ok() {
         if infer & (peek(p,end)==91) {
             src = inferArray(p,end,i)
             kind = pathType()
@@ -420,6 +661,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
             stop = word(p,end)
             k = keyword(p,stop)
         }
+        if k==0 { if matchWord(p,end) { k = 6 stop = p } }
         if pending & (k!=5) {
             ignore = put(11)
             pending = 0
@@ -427,7 +669,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
         scanLoop = k==17
         if scanLoop { k = 4 }
         if (k==1) | (k==2) | (k==16) {
-            p = binding(stop,end,k==2,2*(k==16))
+            p = binding(stop,end,k==2,2*(k==16),2*top)
         } else {
             if k==0 {
                 if peek(skip(stop,end),end)==44 { p = assignNames(p,end) }
@@ -464,7 +706,10 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 }
             }
             if k==6 {
-                if load32(928)>0 { p = returnValue(stop,end,load32(928)) }
+                stop = skip(stop,end)
+                if matchWord(stop,end) {
+                    p = matchValue(stop,end,2*top,load32(928),area)
+                } else { if load32(928)>0 { p = returnValue(stop,end,load32(928)) }
                 else {
                     if area { ignore = emitLocal(0) }
                     if load32(928)< -7 { p = parse(stop,end,load32(928)) }
@@ -472,6 +717,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                         p = expression(stop,end)
                         if load32(928)< -2 { ignore = checked(load32(928)) }
                     }
+                }
                 }
                 if area { ignore = finishArea(load32(928)) }
                 if top {
