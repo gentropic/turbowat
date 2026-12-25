@@ -128,9 +128,32 @@ Keep [Unladen WAT](docs/UNLADEN.md) running across all features. Track
 [resource limits](docs/LIMITS.md), spill strategies and actionable errors.
 Run the same language cases through both host paths. Measure bootstrap
 size, compilation cost and output size on the modern workstation.
-Keep 48 KiB recovery as an independent goal with disk-backed passes.
+Track 48 KiB recovery separately. Keep the known working kit reproducible
+and report its memory budget independently of general language acceptance.
+The current recovery packager still enforces its 23,504-byte ceiling.
 
 ## Toolchain and recovery
+
+### Remaining cross-build work
+
+Use the [host inventory](docs/design/HOSTS.md#what-still-depends-on-the-host)
+and [native parity procedure](docs/DEVELOPMENT.md#independent-checks).
+Track each missing path independently.
+
+- [ ] Expose named build settings in installed tools. INIT binds declared
+  i32 constants today. Only the Node adapter supplies settings. Test a
+  non-default WATIO size and an unknown setting, including cache invalidation.
+- [ ] Read and prune closed Wasm graphs in TurboWAT. Compare the surviving
+  imports, exports, calls, traps and effects with the JavaScript reference.
+  Native x64 object pruning already works independently.
+- [ ] Move the DOS graph planner and memory analysis into TurboWAT. Build
+  linked TWBox from sources with no Node and compare its layout, bounds,
+  short reads, bad arguments and file handling with the cross-build.
+- [ ] Separate DOS loader capacity from the recovery image budget. Keep
+  a reproducible small kit and exercise a larger tool on a larger host.
+  Do not change a size assertion without checking the emitted loader.
+
+### Build and recovery milestones
 
 Follow the [compiler host review](docs/design/HOSTS.md). Measure fresh
 and warm builds separately. Keep the Node and GNU paths as references

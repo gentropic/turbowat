@@ -43,7 +43,7 @@ only. Boot media, host tools, scratch space and built outputs are separate.
 
 ## Signature policy
 
-Word 1232 in the initial shared workspace carries the target's preferred
+The low 31 bits of word 1232 carry the target's preferred
 maximum direct parameter count. Zero selects the portable default of
 1,000. The Node compile adapter accepts `{directLimit}` as its sixth
 argument. SHAPE includes the trailing frame base in the comparison.
@@ -220,13 +220,49 @@ not physical floppy revolutions or elapsed time.
 
 ## What still depends on the host
 
-| Job today | Replacement and verification |
+Dependencies belong to individual build paths. A native target format
+alone says nothing about what built it.
+
+| Path | Required machinery and remaining gaps |
 | --- | --- |
-| [tw.js](../../tw.js) rebuilds from the seed on every invocation. [host.js](../../compiler/host.js) binds hooks, shares memory, pages records, patches output and validates Wasm. | Install the verified frontend once. Supply native file and record services. Compare output, diagnostics, short reads, failed writes and workspace reuse against the Wasm implementation. |
-| [interface.js](../../compiler/interface.js) serializes source metadata and verifies typed graphs. [link.js](../../compiler/link.js) executes independent Wasm instances. | Implement graph checks and interface reading and writing in TurboWAT. Retain source names and defaults for rebuilds, and preserve digest checks, nominal type comparison, calling forms and ordered results. Keep the Wasm engine as a reference. |
-| [Native link driver](../../tools/link.js) plans relocations. [APP86](../../compiler/backend/app86.tw) and [APP64](../../compiler/backend/app64.tw) emit the gates and apply call fixups. [assemble.js](../../tools/assemble.js) supplies GNU reference images for tests. | Move the 8086 plan writer and typed interface checks to the small host. Preserve byte comparisons and test results and memory against Wasm. |
-| [LOADER86](../../compiler/backend/loader86.tw) partitions overlays, patches calls and emits loaders and MZ headers. [dos.js](../../tools/dos.js) supplies host files. | Regenerate the [DOS tools](#disk-backed-dos-tools) on the small host. Keep the Python and GNU implementation as a test oracle. |
-| Tests and benchmarks use Node, Python, Unicorn and other host tools. | Keep independent oracles. A release build and a recovery drill must succeed with those tools absent. |
+| Installed Linux and Windows x64 | Native tools compile source, track typed interfaces and link multi-unit programs. APP64 prunes native objects. No Node, Python or external assembler is needed for ordinary compilation. Native kit rebuilds use the installed tools and unit manifests. |
+| Cold Linux recovery | [Both routes](../runbooks/SEED.md) require C99 and its system toolchain for `seed/recover.c`. Starting from source also uses `seed/front.c`. The resulting compiler and TWMAKE reproduce without C. Python packages and tests the archive. |
+| Cross-build and Wasm execution | Node runs the seed and compiler modules, hosts I/O and supplies a Wasm engine. [interface.js](../../compiler/interface.js) and [link.js](../../compiler/link.js) handle JSON interfaces and execution. [prune.js](../../compiler/prune.js) rewrites closed Wasm binaries. Native object pruning does not produce these reduced Wasm files. |
+| Typed DOS streams | Node validates the graph, orders units, plans call records, [estimates backing](../../compiler/footprint.js) and supplies the WATIO size. NEAR emits native bodies, APP86 emits gates and STREAMS86 packages MZ. Only this cross-build currently produces the compact linked DOS workspace. |
+| Offline DOS | AWC and AWS compile and package one trusted stream unit without Node. Do not infer multi-unit support from that test. The standard kit is staged by the cross-builder. Disk-based recovery has its own [milestones](../../ROADMAP.md#build-and-recovery-milestones). |
+| References and measurements | Python, Unicorn, GNU binutils, browser engines and PC emulators serve specific tests. Shell and PowerShell scripts join intact files and coordinate rebuilds. A benchmark harness is separate from the measured process. |
+
+### Named build settings
+
+The cross-host compiler API accepts `{constants:{BufferBytes:512}}`.
+[INIT](../../compiler/frontend/initializers.tw) checks each module
+constant's original initializer, binds an exact i32 match, and makes the
+value available to later declarations and defaults. Missing declarations
+fail before function parsing. Other types fail with diagnostic 24.
+The [tests](../../tests/initializers.test.js) compare against an explicit
+source value and preserve the original error offset. There is no installed
+driver flag yet. Keep the option out of cached builds until it is included
+in the cache key.
+
+Bit 31 of workspace word 1232 indicates pending settings. The low 31
+bits retain the signature hint. Before locals are allocated, record column
+zero holds the count followed by entries of name length, i32 value and
+one word per identifier byte, ending in a zero length. INIT clears the
+flag on the last match. A host without settings uses the existing ABI.
+The table costs one record per word and is scanned per declaration until
+all settings match. No additional resident table or source rewrite is needed.
+
+### Native comparison baseline
+
+Using the [three-phase test](../DEVELOPMENT.md#independent-checks) and
+`tools/bench_compiler64.py` under Ubuntu WSL on zero-gravitas, Linux x64
+reproduced 93 Wasm modules and eight diagnostics. The native compiler
+was 205,945 bytes and TWMAKE was 280,190 bytes. Median native rebuild
+times were 73.435 ms and 88.700 ms respectively. The linker reported
+520 KiB resident high water at the blocked output sample. This sample
+excludes the Python harness and does not bound other workloads. The
+benchmark reads the same `tools/twc.units` manifest as the rebuild.
+Report a new sample with its environment when comparing changes.
 
 The ordinary native emitters and the [DOS](../../compiler/backend/pack86.tw)
 and [Linux](../../compiler/backend/pack64.tw) filter packagers already

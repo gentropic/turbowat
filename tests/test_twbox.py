@@ -489,6 +489,12 @@ def test_dos_small_machine(linked_box):
     data = b'ab ' * 2048 + b'c\n'
     assert dos(box/'twbox.exe', b' cat '+path, files={path:data}, machine=65536)==(0,data,b'')
     assert dos(box/'twbox.exe', b' wc -w', data, machine=65536)==(0,b'2049\n',b'')
+
+
+@pytest.mark.recovery48
+def test_dos_recovery_applets(linked_box):
+    box = linked_box
+    data = b'ab ' * 2048 + b'c\n'
     for command,args,status,out in [('true',b'',0,b''), ('false',b'',1,b''),
                                     ('echo',b' hello',0,b'hello\n'),
                                     ('cat',b'',0,data), ('head',b' -n 1',0,data)]:

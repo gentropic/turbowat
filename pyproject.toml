@@ -15,6 +15,7 @@ markers = [
     "wasm: Node bootstrap and Wasm checks",
     "backend: decoder and native code checks",
     "dos: DOSBox integration",
+    "recovery48: dedicated 48 KiB DOS recovery and application placement checks",
     "browser: offline HTML applications",
     "linux: Linux x86-64 host integration",
     "binutils: DOS adapter rebuild with GNU ELF tools",

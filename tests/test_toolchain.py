@@ -425,6 +425,7 @@ def test_nominal_record_argument(tools,tmp_path):
     compile_all(tools,tmp_path,src,24)
 
 
+@pytest.mark.recovery48
 @pytest.mark.parametrize('backend',['near','loader86','disk86'])
 def test_rebuild_link_tools_under_dos2(tools,tmp_path,backend):
     folder,bounds,slot = tools
@@ -436,6 +437,7 @@ def test_rebuild_link_tools_under_dos2(tools,tmp_path,backend):
     assert out.read_bytes()==(folder/(backend+'.wasm')).read_bytes()
 
 
+@pytest.mark.recovery48
 def test_rebuild_overlay_units(tools,tmp_path):
     folder,bounds,slot = tools
     d = folder

@@ -4,6 +4,11 @@ Name work after the behavior it changes. Start with a small valid program,
 a diagnostic or trap case and an observable result. Keep each change
 reviewable. Update limits, design decisions and measurements with the code.
 
+Implement parsing, language semantics, optimization and link decisions
+in TurboWAT first. Use other languages for host I/O, bootstrap adapters,
+independent references and tests. Identify any proposed cross-only
+exception and its native acceptance test before implementation.
+
 A feature is complete on a supported host when the self-hosted tools can
 build and exercise it there. Test the installed tools with an empty PATH
 and compare with an independent implementation where practical. Keep
@@ -89,6 +94,28 @@ the two kits, runs the example, and verifies rejection of a truncated
 seed and a mismatch between seed and source. Use trusted archives only.
 
 ## Verification
+
+For each compiler change, name the host, tool and artifact under test.
+Compare one working case and one failure against an independent path.
+Use the [native parity procedure](#independent-checks) for x64 claims.
+Record unavailable hosts explicitly. A successful cross-build establishes
+image generation only. A matching default build cannot establish support
+for a new option.
+
+Run the language suite and the relevant installed-tool tests during normal
+development. Run the dedicated DOS recovery checks separately when changing
+overlays, recovery media or compiler workspace. Both groups remain in an
+unfiltered pytest run.
+
+~~~sh
+python -m pytest -m "not recovery48"
+python -m pytest -m recovery48 tests/test_toolchain.py tests/test_twbox.py
+~~~
+
+The marker separates the DOS 2 rebuild and 48 KiB applet placements.
+Tests of existing DOS tools still enforce their actual loader constraints.
+The [host inventory](design/HOSTS.md#what-still-depends-on-the-host)
+distinguishes those requirements from language support.
 
 The [compiler review](design/REVIEW.md) covers architecture, measured
 scaling, generated code and readiness for language changes. Run
@@ -646,13 +673,15 @@ On zero-gravitas prefix the middle command with
 transfer the prepared directory to the lab and bring it back after
 verification. The final command checks the rebuilt Wasm against
 tracked checkpoints before executing the rebuilt emitter and linker and comparing
-the entire ELF. Pytest runs all three phases on Linux x86-64 and
+the entire ELF. It also supplies a build setting to the native-produced
+frontend modules and checks their output against an explicitly declared
+value compiled by the installed driver. Pytest runs all three phases on Linux x86-64 and
 the cross-build and ELF checks elsewhere.
 
 For timings and a Linux /proc snapshot during linking, run
 `python3 tools/bench_compiler64.py build/native-reference` on Linux
 after prepare. This measures fresh processes using cached input files.
 
-The installed command handles source-to-Wasm compilation and compiler rebuilds.
-Use the existing tools for .twi generation, graph links, packaging
-and external Wasm validation. See the [host contract](design/HOSTS.md#linux-x86-64-compiler).
+Installed `twc` compiles source to Wasm and rebuilds the compiler.
+Use installed `twmake` for typed native application links. The Node path
+still supplies JSON `.twi` sidecars and standalone Wasm pruning. See the [host contract](design/HOSTS.md#linux-x86-64-compiler).

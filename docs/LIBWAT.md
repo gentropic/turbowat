@@ -50,7 +50,7 @@ WATIO imports eight platform services. Applications such as
 
 A WATIO instance owns **one reusable buffer** at the start of its raw
 page. The build-time constant `BufferBytes` defaults to 65,536. The
-linked DOS builder uses 512 by default. Implicit stdin can use every
+linked DOS builder uses 512 by default through a [compiler setting](design/HOSTS.md#named-build-settings). Implicit stdin can use every
 byte. A named file keeps its NUL-terminated path at the top while
 reads and formatted output reuse the space below.
 Every offset below addresses that buffer. A caller's own `load8(0)`

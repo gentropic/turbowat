@@ -83,10 +83,13 @@ def benchmark(folder, wd):
     # the mappings alive for /proc without sampling the shell or parent.
     bundle = wd/'bundle'
     with bundle.open('wb') as stream:
-        for name in ['STREAM','LEX','WIDE','TYPES','FOLD','NUM','PCKD','SHAPE','INIT','CALL','EXPR','VALUE','SLICE','STMT','PREFIX','MODULE','x86_64','driver64','link64']:
-            label = {'x86_64':'EMIT', 'driver64':'HOST', 'link64':'LINK'}.get(name,name)
+        # Build exactly the manifest used by the native rebuild. Link
+        # order affects addresses even when every module is identical.
+        for line in (kit/'tools/twc.units').read_text().splitlines():
+            label, source = line.split('=',1)
             stream.write(label.encode()+b'\n')
-            stream.write((folder/f'{inputs[name]}.wasm').read_bytes())
+            stream.flush()
+            subprocess.run([exe,source],stdout=stream,check=True,**options)
         stream.write(b'END\n')
     with bundle.open('rb') as data, subprocess.Popen(
         [exe,'--link'], stdin=data, stdout=subprocess.PIPE, pipesize=4096, **options
@@ -98,7 +101,7 @@ def benchmark(folder, wd):
         memory = {line.split(':')[0]:int(line.split()[1]) for line in status
                   if line.startswith(('VmSize:', 'VmRSS:', 'VmHWM:', 'RssAnon:'))}
         assert child.stdout.read() == exe.read_bytes() and child.wait() == 0
-    return dict(median_ms=report, twmake_bytes=tool.stat().st_size, link_kib=memory, bundle_bytes=bundle.stat().st_size)
+    return dict(median_ms=report, twc_bytes=exe.stat().st_size, twmake_bytes=tool.stat().st_size, link_kib=memory, bundle_bytes=bundle.stat().st_size)
 
 
 if __name__ == '__main__':
