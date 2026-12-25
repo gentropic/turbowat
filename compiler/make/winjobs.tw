@@ -296,6 +296,13 @@ fn parse(end:i32) -> i32 {
         p = manifest(p)
         end = alloc(0)
     }
+    if load32(1100) { z = error(72,472) }
+    let node = load32(1612)
+    if node {
+        if (p>=end) | (p+length(p)+1!=end) { z = error(64,344) }
+        p = load32(1616)
+        end = load32(1620)
+    }
     let tail = 884
     let count = 0
     let id = 862
@@ -311,7 +318,9 @@ fn parse(end:i32) -> i32 {
         store8(p,0)
         const src = p+1
         if !validPath(src) | sameFile(src,out) { z = error(64,344) }
-        const r = alloc(32)
+        const r = alloc(36)
+        store32(r+32,node)
+        if node { node = load32(node+52) }
         store32(tail,r)
         tail = r
         store32(r+4,name)
@@ -352,6 +361,25 @@ fn filter(mode:i32,path:i32,dest:i32) -> i32 {
     store32(864,start)
     return z
 }
+fn compileUnit(r:i32,dest:i32) -> i32 {
+    const node = load32(r+32)
+    const start = alloc(0)
+    let z = 0
+    if node {
+        if load32(node+44) {
+            // Snapshot sets the worker's diagnostic filename.
+            z = readFile(load32(r+8))
+            store32(864,start)
+            z = append(load32(node+44),load32(node+48))
+            z = job(0,start,start)
+        } else { z = fileJob(0,load32(r+8)) }
+    } else { z = fileJob(0,load32(r+8)) }
+    if dest {
+        z = publish(dest,start,alloc(0)-start)
+        store32(864,start)
+    }
+    return z
+}
 fn build() -> i32 {
     const start = alloc(0)
     const cached = load32(876)
@@ -371,7 +399,7 @@ fn build() -> i32 {
         if cached {
             z = field(load32(r+12))
             z = field(load32(r+20))
-        } else { z = fileJob(0-kit,load32(r+8)) }
+        } else { if kit { z = fileJob(-1,load32(r+8)) } else { z = compileUnit(r,0) } }
         r = load32(r)
     }
     if kit {
@@ -390,7 +418,7 @@ fn report(phase:i32,base:i32) -> i32 {
     const start = alloc(0)
     const out = load32(872)
     const ready = (host(4,out,560,0)==0) & !(load32(560)&16)
-    store8(888,48+phase+4*(load32(1088)==4))
+    store8(888,48+phase+8*(load32(1612)!=0)+4*(load32(1088)==4))
     store8(889,48+ready)
     let z = append(888,2)
     z = field(load32(868))
@@ -401,6 +429,10 @@ fn report(phase:i32,base:i32) -> i32 {
         z = field(load32(r+4))
         if phase { z = append(load32(r+28),193) }
         z = field(496)
+        if load32(1612) {
+            const node = load32(r+32)
+            z = append(node+56,32)
+        }
         let p = r+8
         while p<=r+24 {
             z = field(load32(p))
@@ -455,7 +487,7 @@ fn incremental() -> i32 {
                 if p+195>load32(864) { z = error(72,472) }
                 if (action==67) | (action==68) | (action==66) {
                     z = log(272,name)
-                    z = filter(0,load32(r+8),unit)
+                    z = compileUnit(r,unit)
                     z = filter(0x73706564,unit,load32(r+16))
                 } else { if (action!=45) & (action!=69) { z = error(72,472) } }
                 if (action==69) | (action==66) {
@@ -484,7 +516,13 @@ fn incremental() -> i32 {
 
 export fn run(n:i32) -> i32 {
     let z = init()
+    if load32(1632) {
+        z = host(3,load32(1632),load32(1636),0)
+        z = host(6,load32(1100),0,0)
+    }
     store32(864,4096+n)
+    if load32(1620) { store32(864,load32(1620)) }
+
     z = alloc(1) // sentinel for lookahead at the end of argv
     z = parse(4096+n)
     if load32(876) { z = incremental() }

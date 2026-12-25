@@ -502,6 +502,21 @@ memory needed to run it.
 
 Plan a [four-disk 1.44 MB edition and three printed books](docs/design/WORKSTATION.md). Preserve the 360 KiB recovery path. Test the distribution with a USB floppy drive and verify the documented procedures offline. Start with LuaLaTeX and evaluate ConTeXt for the print edition.
 
+## Multi-target builds
+
+- [ ] Let one TWMAKE invocation request several targets. Partition frontend
+  work by address width, layout, compile-time settings, capabilities and
+  imports. Share canonical Wasm and interfaces only within compatible groups.
+  Include edition, input and dependency digests, tool revisions and the
+  relevant target contract in cache keys. Isolate packaging changes.
+- [ ] Compare Linux x86-64 and Windows x64 outputs against their separate
+  clean builds. Repeat after body and interface edits. Measure shared work,
+  time, peak memory, temporary space and failures per target. Preserve
+  successful artifacts without declaring a partial release complete.
+  Support sequential hosts and bounded parallelism on larger ones.
+- [ ] Explore retained portable artifacts and trusted home-lab workers once
+  reproducible local builds establish the interface and capability checks.
+
 ## TWMAKE Â· Build from local and published Wasm
 
 The [native TWMAKE driver](compiler/make/jobs.tw) builds local source graphs

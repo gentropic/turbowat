@@ -25,7 +25,7 @@ import "LEX" "small68" fn small68(n:i32) -> i32
 
 // Mode 1 emits a runtime literal. Mode 0 infers the literal type.
 // A negative mode supplies the type of a wide module constant.
-fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
+fn integer(p:i32,end:i32,negative:i32,runtime:i32,conversion:i32) -> i32 {
     const start = p
     const hex = (sourceByte(p)==48) & (peek(p+1,end)==120)
     const modern = load32(1392)
@@ -85,6 +85,11 @@ fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
         } else { if (t> -8) | (t< -9) { ignore = issue(4,start,0,d-start,0) } }
         p = d
     }
+    // Keep both limbs until an explicit conversion consumes a direct
+    // literal. A surrounding cast must not widen a binary expression.
+    if modern & !suffix & conversion & ((y!=0) | (x<0)) {
+        if peek(skip(p,end),end)==41 { t = -9 }
+    }
     if runtime<0 {
         if (t!=0) & (t!=runtime) { ignore = issue(4,start,0,0,0) }
         t = runtime
@@ -103,8 +108,8 @@ fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
     } else {
         if (!hex | modern) & (t==-8) & (y<0) & (!negative | (y!=0x80000000) | (x!=0)) { ignore = issue(4,start,0,0,0) }
     } }
-    if modern & !suffix & !runtime { t = 2 }
-    if modern & !suffix & (runtime==1) { t = 2 store32(1432,x) }
+    if modern & !suffix & !t & !runtime { t = 2 }
+    if modern & !suffix & !t & (runtime==1) { t = 2 store32(1432,x) }
     if runtime!=1 {
         store32(948,y)
         store32(952,t)
@@ -118,8 +123,8 @@ fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
     return p
 }
 
-export fn literal(p:i32,end:i32,negative:i32) -> i32 {
-    return integer(p,end,negative,1)
+export fn literal(p:i32,end:i32,negative:i32,conversion:i32) -> i32 {
+    return integer(p,end,negative,1,conversion)
 }
 
 fn nibble(c:i32,start:i32) -> i32 {
@@ -276,7 +281,9 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
                         b = 0
                         if top { b = get(top-1,76)==0x086b }
                         if ok() {
-                            p = integer(p,end,b,wide)
+                            q = 0
+                            if top>b { q = get(top-b-1,76) }
+                            p = integer(p,end,b,wide,(q>=132) & (q<=141))
                             high = load32(948)
                             t = load32(952)
                         }

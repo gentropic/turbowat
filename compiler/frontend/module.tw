@@ -1,3 +1,4 @@
+import "STREAM" "write" fn write(p:i32,b:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "LEX" "boundary" fn boundary(p:i32,end:i32) -> i32
 import "PCKD" "declareNamespace" fn declareNamespace(p:i32,end:i32) -> i32
@@ -464,11 +465,76 @@ fn functions(p:i32,end:i32) -> i32 {
     return p
 }
 
+fn declarations(p:i32,end:i32) -> i32 {
+    let k = 0
+    let q = 0
+    let more = 1
+    while more & ok() {
+        q = p
+        k = convention(p,end)
+        if load32(1392) & (k==9) {
+            q = skip(p+6,end)
+            k = convention(q,end)
+        }
+        more = (k==2) | (k==18) | (k==48) | (k==53)
+        if more {
+            if k==53 { p = declareNamespace(q+9,end) }
+            else {
+                if k==2 { p = declareConstant(q+5,end) }
+                else { p = skip(declareType(q+6-2*(k==48),end,k==48),end) }
+            }
+            p = boundary(p,end)
+        }
+    }
+    return p
+}
+
+// Native build workers receive the untouched source, a zero byte,
+// declarations on a separate stream, and a little-endian boundary.
+fn trailerWord(i:i32) -> i32 {
+    return write(0,i)+256*write(0,i+1)+65536*write(0,i+2)+16777216*write(0,i+3)
+}
+
+fn moduleImports(p:i32,end:i32) -> i32 {
+    let more = 1
+    let q = 0
+    let alias = 0
+    let z = 0
+    while more & ok() {
+        more = 0
+        if convention(p,end)==14 {
+            q = skip(p+6,end)
+            if letter(peek(q,end)) {
+                more = 1
+                alias = q
+                q = word(q,end)
+                while (peek(q,end)==46) & ok() {
+                    alias = q+1
+                    q = word(alias,end)
+                    if q==alias { z = issue(22,q,0,1,0) }
+                }
+                q = skip(q,end)
+                if (peek(q,end)==97) & (peek(q+1,end)==115) & (word(q,end)==q+2) {
+                    alias = skip(q+2,end)
+                    q = word(alias,end)
+                }
+                if end==load32(1308) { z = issue(49,p,0,6,0) }
+                if ok() { z = declareNamespace(alias,end) }
+                p = boundary(q,end)
+            }
+        }
+    }
+    return p
+}
+
 export fn run(n:i32) -> i32 {
     const start = load32(0)
     const out = load32(4)
     const cap = load32(8)
-    const end = start+n
+    let end = start+n
+    let imported = 0
+    let bindings = 0
+    let identity = 0
     let p = start
     let sizePos = 0
     let k = 0
@@ -499,6 +565,14 @@ export fn run(n:i32) -> i32 {
     store32(1292,2)
     ignore = resetTypes()
     ignore = streamLayout(n)
+    if ok() & (n>=9) & (load32(1264)!=0) {
+        if trailerWord(n-4)==0x39495754 {
+            k = trailerWord(n-8)
+            if (k>=0) & (k<=n-9) {
+                if !write(0,k) { end = start+k }
+            }
+        }
+    }
     store32(8,0)
     if ok() {
         if (peek(p,end)==239) & (peek(p+1,end)==187) & (peek(p+2,end)==191) { p = p+3 }
@@ -534,16 +608,20 @@ export fn run(n:i32) -> i32 {
         if (load32(8)&3) | (load32(8)<4) |
            ((load32(28)<32768) & (load32(8)>load32(28)*65536)) { ignore = issue(29,sizePos,0,0,0) }
     } else { store32(916,0) }
-    k = convention(p,end)
-    while ok() & ((k==2) | (k==18) | (k==48) | (k==53)) {
-        if k==53 { p = declareNamespace(p+9,end) }
-        else {
-            if k==2 { p = declareConstant(p+5,end) }
-            else { p = skip(declareType(p+6-2*(k==48),end,k==48),end) }
+    if load32(1392) { p = moduleImports(p,end) }
+    if end<start+n {
+        bindings = end+1
+        while (bindings<start+n-8) & ok() & (peek(bindings,start+n-8)!=0) { bindings = bindings+1 }
+        bindings = bindings+1
+        identity = bindings
+        while (bindings<start+n-8) & ok() & (peek(bindings,start+n-8)!=0) {
+            while (bindings<start+n-8) & ok() & (peek(bindings,start+n-8)!=0) { bindings = bindings+1 }
+            bindings = bindings+1
         }
-        p = boundary(p,end)
-        k = convention(p,end)
+        if bindings>=start+n-8 { ignore = fail(22) }
+        else { bindings = declarations(bindings+1,start+n-8) }
     }
+    p = declarations(p,end)
     // Unmatched build constants must fail before locals reuse column zero.
     if load32(1232)<0 { ignore = fail(3) }
     if load32(1392) & ok() {
@@ -551,10 +629,15 @@ export fn run(n:i32) -> i32 {
         // name chains, even for calls to functions later in the file.
         sizePos = load32(916)
         store32(1396,1)
+        if end<start+n {
+            k = functions(bindings,start+n-8)
+            imported = load32(1280)
+            if load32(924)!=imported { ignore = fail(22) }
+        }
         k = functions(p,end)
         store32(1396,load32(924)+2)
-        store32(924,0)
-        store32(1280,0)
+        store32(924,imported)
+        store32(1280,imported)
         store32(916,sizePos)
         if !ok() { p = k }
     }
@@ -565,7 +648,10 @@ export fn run(n:i32) -> i32 {
         store32(16,get(0,52))
         store32(1236,start+get(1,52))
     }
+    if ok() & (end<start+n) { ignore = sourceByte(start+n-1) }
     if ok() { ignore = finish(out) }
+    store32(1396,identity)
+    if load32(16) { store32(1396,(end+1-start)*(identity!=0)) }
     if (load32(16)==19) | (load32(16)==20) { p = load32(1304) }
     if load32(1236) { p = load32(1236) }
     if p>end { p = end }

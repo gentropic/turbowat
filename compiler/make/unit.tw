@@ -6,6 +6,7 @@ import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
 import "TYPES" "layoutBytes" fn width(t:i32) -> i32
+import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
 import "LEX" "isArray" fn array(t:i32) -> i32
 import "LEX" "arrayCount" fn count(t:i32) -> i32
 import "LEX" "arrayElement" fn element(t:i32) -> i32
@@ -31,10 +32,39 @@ fn word(x:i32) -> i32 {
     z = put(x>>16)
     return put(x>>24)
 }
-fn name(i:i32) -> i32 {
+fn labelEnd(p:i32) -> i32 {
+    while (p<load32(1308)-8) & (sourceByte(p)!=0) { p = p+1 }
+    return p
+}
+fn name(i:i32,nominal:i32) -> i32 {
     let p = get(i,56)
     let n = get(i,60)
-    let z = word(n)
+    let j = 0
+    let z = 0
+    let owner = load32(1396)
+    let length = 0
+    if nominal & (owner!=0) & (p>=load32(0)) {
+        while (j<n) & (sourceByte(p+j)!=46) { j = j+1 }
+        if j<n {
+            let a = labelEnd(owner)+1
+            let found = 0
+            while (a<load32(1308)-8) & !found & (sourceByte(a)!=0) {
+                const b = labelEnd(a)
+                if b-a==j { found = same(a,p,j) }
+                if found { owner = b+1 }
+                a = labelEnd(b+1)+1
+            }
+            p = p+j+1
+            n = n-j-1
+        }
+        length = labelEnd(owner)-owner
+    }
+    z = word(n+length+(length!=0))
+    if length {
+        j = 0
+        while j<length { z = put(sourceByte(owner+j)) j = j+1 }
+        z = put(46)
+    }
     while n>0 {
         z = put(sourceByte(p))
         p = p+1
@@ -109,10 +139,10 @@ fn intern(t:i32) -> i32 {
                 const record = get(a,56)!=-1
                 z = word(2+record+2*(get(a,72)==7))
                 z = word(n)
-                if record { z = name(a) }
+                if record { z = name(a,1) }
                 let i = 1
                 while i<=n {
-                    if record { z = name(a+i) }
+                    if record { z = name(a+i,0) }
                     if get(a+i,64)== -1 { z = word(-1) }
                     else { z = word(id(get(a+i,64))) }
                     i = i+1
@@ -208,6 +238,11 @@ fn location(i:i32,params:i32,result:i32) -> i32 {
     const results = resultCount(result)
     let remaining = params+results+(!results)
     let z = word(remaining+1)
+    if load32(812)>offset {
+        store32(812,0)
+        store32(816,1)
+        store32(820,0)
+    }
     z = span(offset,get(i,24))
     let start = load32(820)
     if offset-start>80 { start = offset-80 }
@@ -303,7 +338,7 @@ export fn run(n:i32) -> i32 {
                 p = first
                 while p<end {
                     const row = get(p,124)
-                    z = name(row)
+                    z = name(row,0)
                     if get(row,72) { z = defaultWords(row) }
                     else { z = word(0) }
                     p = p+1

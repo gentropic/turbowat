@@ -77,7 +77,7 @@ fn method(t:i32,p:i32,q:i32) -> i32 {
         while (f>=0) & (id<0) & ok() {
             if get(f,24)==n+1+q-p {
                 s = get(f,20)
-                if peek(s+n,q)==46 {
+                if peek(s+n,s+n+1)==46 {
                     if same(owner,s,n) & same(p,s+n+1,q-p) { id = f }
                 }
             }

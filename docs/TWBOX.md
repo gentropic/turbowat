@@ -4,6 +4,13 @@ TWBox is a small suite of file and stream commands written in TurboWAT.
 One [dispatcher](../src/twbox/main.tw) takes the command as its first
 argument. Standalone builds call the selected command directly.
 
+## Standalone echo with local imports
+
+The [0.9 echo entry](../src/echo.tw) uses `import libwat.stdio as io`.
+[Build it with native TWMAKE](DEVELOPMENT.md#local-modules-on-windows-and-linux)
+to compile the command and library independently. The multicall dispatcher
+and the older assembly paths below still use their existing interfaces.
+
 ## Try it
 
 From the repository root with Node installed, build and run the Wasm version.

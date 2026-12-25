@@ -384,6 +384,13 @@ fn parse(end:i32) -> i32 {
         p = manifest(p)
         end = alloc(1) // sentinel for the last manifest line
     }
+    if load32(1100) { z = error(72,472) }
+    let node = load32(1612)
+    if node {
+        if (p>=end) | (p+length(p)+1!=end) { z = error(64,344) }
+        p = load32(1616)
+        end = load32(1620)
+    }
     let tail = 884
     let count = 0
     let id = 862
@@ -404,7 +411,9 @@ fn parse(end:i32) -> i32 {
             if equal(src,cmd) { z = error(64,344) }
             cmd = cmd+8
         }
-        const r = alloc(32)
+        const r = alloc(36)
+        store32(r+32,node)
+        if node { node = load32(node+52) }
         store32(tail,r)
         tail = r
         store32(r+4,name)
@@ -426,6 +435,23 @@ fn parse(end:i32) -> i32 {
     return count
 }
 
+fn compileUnit(r:i32,dest:i32,out:i32) -> i32 {
+    const node = load32(r+32)
+    let z = 0
+    let input = 0
+    let arg = load32(r+8)
+    if node {
+        if load32(node+44) {
+            input = spool()
+            z = send(input,load32(node+44),load32(node+48))
+            z = rewind(input)
+            arg = 1712
+        }
+    }
+    z = job(arg,dest,input,out)
+    if input { z = close(input) }
+    return z
+}
 fn build() -> i32 {
     const fd = spool()
     const cached = load32(876)
@@ -442,7 +468,7 @@ fn build() -> i32 {
         if cached {
             z = field(fd,load32(r+12))
             z = field(fd,load32(r+20))
-        } else { z = job(load32(r+8),0,0,fd) }
+        } else { z = compileUnit(r,0,fd) }
         r = load32(r)
     }
     if load32(868)==128 { z = text(fd,456) }
@@ -456,7 +482,7 @@ fn request(phase:i32) -> i32 {
     const out = load32(872)
     const fd = spool()
     const ready = (host(6,-out,-560,0)==0) & ((load32(584)&0xf000)==0x8000) & (host(21,-out,1,0)==0)
-    store8(888,48+phase+4*(load32(1088)==2))
+    store8(888,48+phase+8*(load32(1612)!=0)+4*(load32(1088)==2))
     store8(889,48+ready)
     let z = send(fd,888,2)
     z = field(fd,128)
@@ -467,6 +493,10 @@ fn request(phase:i32) -> i32 {
         z = field(fd,load32(r+4))
         if phase { z = send(fd,load32(r+28),193) }
         z = field(fd,496)
+        if load32(1612) {
+            const node = load32(r+32)
+            z = send(fd,node+56,32)
+        }
         let p = r+8
         while p<=r+24 {
             z = field(fd,load32(p))
@@ -543,7 +573,7 @@ fn incremental() -> i32 {
                 if p+195>load32(864) { z = error(72,472) }
                 if (action==67) | (action==68) | (action==66) {
                     z = log(272,name)
-                    z = job(load32(r+8),unit,0,0)
+                    z = compileUnit(r,unit,0)
                     z = filter(168,unit,load32(r+16),0)
                 } else { if (action!=45) & (action!=69) { z = error(72,472) } }
                 if (action==69) | (action==66) {
@@ -574,7 +604,16 @@ fn incremental() -> i32 {
 
 export fn run(n:i32) -> i32 {
     let z = init()
+    if load32(1632) {
+        z = host(1,2,-load32(1632),load32(1636))
+        z = host(60,load32(1100),0,0)
+    }
     store32(864,4096+n)
+    if load32(1620) { store32(864,load32(1620)) }
+    store32(1712,0x6f72702f)
+    store32(1716,0x65732f63)
+    store32(1720,0x662f666c)
+    store32(1724,0x302f64)
     z = alloc(1) // sentinel for lookahead at the end of argv
     z = parse(4096+n)
     if load32(876) { z = incremental() }

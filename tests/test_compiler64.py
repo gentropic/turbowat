@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare(folder, *, language_only=False):
     folder.mkdir(parents=True, exist_ok=True)
-    for source in [ROOT/'examples/edition09.tw', ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'examples/text.tw', ROOT/'src/libwat/stdio.tw',
+    for source in [ROOT/'src/echo.tw', ROOT/'examples/edition09.tw', ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'examples/text.tw', ROOT/'src/libwat/stdio.tw',
                    *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
@@ -746,7 +746,90 @@ def check_link_diagnostics(kit, tool, out, wd, env):
     print('Native clean and cached cross-unit diagnostics and output preservation verified')
 
 
+def check_project(kit,tool,out,env):
+    # Compile original files on disk. The host supplies no signatures.
+    def invoke(*args, success=True):
+        previous = out.read_bytes() if out.exists() else None
+        p = subprocess.run([tool,'--make',*args],cwd=kit,env=env,
+                           capture_output=True,timeout=20)
+        assert (p.returncode==0)==success and not p.stdout, (args,p)
+        if not success:
+            assert out.read_bytes()==previous
+        return p.stderr
+
+    def answer(*args):
+        return subprocess.check_output([out,*args],env=env,timeout=10)
+
+    invoke(out,'src/echo.tw')
+    assert answer('alpha','','two words')==b'alpha  two words\n'
+    assert answer()==b'\n'
+    with TemporaryDirectory(dir=out.parent) as tmp:
+        root = Path(tmp)
+        cache = root/'cache'
+        cache.mkdir()
+        (root/'geometry').mkdir()
+        point = root/'geometry/point.tw'
+        main = root/'main.tw'
+        other = root/'other.tw'
+        source = ('edition 0.9\nframes area32 auto\n'
+                  'export const Bias=2\nexport struct Point{x:i32,y:i32}\n'
+                  'fn hidden(n:i32)->i32{return n}\n'
+                  'export area32 fn Point.sum(p:Point)->i32{return p.x+p.y}\n'
+                  'export area32 fn add(p:Point,k:i32=Bias)->i32{return p.x+p.y+k}\n')
+        entry = ('edition 0.9\nframes area32 auto\nimport geometry.point as vec\n'
+                 '// import imaginary.module\nexport fn run(n:i32)->i32 {\n'
+                 'let p:vec.Point=vec.Point{x:n,y:1}\n'
+                 'return vec.add(p)+p.sum()-vec.Point.sum(p)+vec.Bias\n}\n')
+        point.write_bytes(source.encode())
+        main.write_bytes(entry.encode())
+        invoke(out,main)
+        clean = out.read_bytes()
+        assert answer('40')==b'45\n'
+        args = ['--cache',cache,out,main]
+        invoke(*args)
+        assert out.read_bytes()==clean
+        assert b'up to date' in invoke(*args)
+        point.write_bytes(source.replace('p.y+k','p.y+k+1').encode())
+        report = invoke(*args)
+        assert b'compile geometry.point' in report and b'compile MAIN' not in report, report
+        assert answer('40')==b'46\n'
+        point.write_bytes(source.replace('Bias=2','Bias=4').encode())
+        assert b'compile MAIN' in invoke(*args)
+        assert answer('40')==b'49\n'
+        assert b'up to date' in invoke(*args)
+        other.write_text('edition 0.9\nframes area32 auto\nimport geometry.point as g\n'
+                         'export area32 fn forward(p:g.Point)->i32{return g.add(p)}\n')
+        main.write_text(entry.replace('import geometry','import other\nimport geometry')
+                        .replace('vec.add(p)','other.forward(p)'))
+        invoke(*args)
+        assert answer('40')==b'49\n'
+        assert b'up to date' in invoke(*args)
+        main.write_text('edition 0.9\nimport other\nexport fn run(n:i32)->i32{return other.forward(n)}')
+        err = json.loads(invoke('--diagnostics=json',*args,success=False))
+        assert 'requires import geometry.point' in err['message'],err
+        other.write_text('edition 0.9\nexport struct Point{x:i32,y:i32}\n')
+        bad = entry.replace('import geometry','import other\nimport geometry')
+        main.write_text(bad.replace('let p:vec.Point=vec.Point','let p=other.Point'))
+        err = json.loads(invoke('--diagnostics=json',*args,success=False))
+        assert err['file']==str(main) and 'other.Point' in err['message'],err
+        main.write_text(entry.replace('vec.add(p)','vec.hidden(n)'))
+        invoke(*args,success=False)
+        main.write_text('edition 0.9\nimport other\nexport fn run(n:i32)->i32{return n}')
+        other.write_text('edition 0.9\nimport loop\nexport fn ok()->i32{return 1}')
+        (root/'loop.tw').write_text('edition 0.9\nimport other\nexport fn ok()->i32{return 1}')
+        err = json.loads(invoke('--diagnostics=json',*args,success=False))
+        assert 'other -> loop -> other' in err['message'],err
+        main.write_text('edition 0.9\nimport missing\nexport fn run(n:i32)->i32{return n}')
+        err = json.loads(invoke('--diagnostics=json',out,main,success=False))
+        assert err['file'].endswith('missing.tw'),err
+        main.write_bytes(entry.encode())
+        invoke(*args)
+        assert answer('40')==b'49\n'
+    print('Manifest-free TWBox echo, qualified modules, cache edits and graph errors verified')
+
+
 def check_text_apps(kit,tool,out,env):
+    check_project(kit,tool,out,env)
     def build(*specs):
         subprocess.run([tool,'--make',out,*specs],cwd=kit,env=env,check=True,timeout=20)
 

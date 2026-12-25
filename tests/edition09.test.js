@@ -115,6 +115,23 @@ test('implicit assignments require range containment at bindings and calls',()=>
     assert.equal(run(call('u8(n)'),300),44);
 });
 
+test('direct conversions preserve exact magnitude and sign through both evaluators',()=>{
+    for (const [expr,expected] of [
+        ['i32(u64(18446744073709551615) >>> 32)',-1],
+        ['i32(i64(-9223372036854775808) >>> 32)',-2147483648],
+        ['i32(u32(4294967295))',-1],
+        ['i32(u8(18446744073709551614))',254],
+        ['i32(u64(18446744073709551616))',null],
+        ['i32(u64(4294967296+1))',null],
+    ]) {
+        for (const text of [program('return '+expr),
+             'edition 0.9\nconst X='+expr+'\nexport fn run(n:i32)->i32{return X}']) {
+            if (expected===null) assert.throws(()=>translate(text),/error 4 /);
+            else assert.equal(run(text),expected);
+        }
+    }
+});
+
 test('bad tokens, invalid domains and eager traps',()=>{
     for (const s of ['4294967295i8','128i8','256u8','0b2','0b_1','1__0','1_','0x','1u80',
                      '1+true','200u8+300','1u64+1i64','!2']) {

@@ -1035,6 +1035,26 @@ uses fixed scratch for the message schedule and final blocks. The
 Linux driver still holds the input in memory. The verification suite
 compares hashes against Python's hashlib across padding boundaries.
 
+### Local project input
+
+In entry-file mode LINK walks imports iteratively, snapshots each source
+and orders providers before consumers. A per-consumer index of dotted
+references selects exported function headers. Exported data declarations
+travel in dependency order. The coordinator copies declaration spans,
+qualifying type and constant references. The frontend parses these spans
+and evaluates defaults. This is a source-derived interface. A typed
+interface produced once by the provider is still future work.
+
+The private worker stream contains the original source, NUL, file and
+logical owner as NUL-terminated strings, alias and owner pairs, an empty
+alias, declaration bytes, the original length as a little-endian u32 and
+`TWI9`. This footer is separate from the TWI5 linker format. Nominal TWI5
+names use the logical owner even when different clients choose different
+aliases. The project cache fingerprints the actual worker input. Changing
+a selected default changes the caller key. Changing only a function body
+leaves that key alone. Every exported data declaration currently enters
+the key, so an unrelated data edit can also invalidate callers.
+
 ### Private interface and limits
 
 TWI4 and TWI5 are internal pipe formats for trusted builds. Never feed downloaded

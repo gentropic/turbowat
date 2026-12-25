@@ -174,7 +174,7 @@ export fn small68(n:i32) -> i32 {
     return put(n&127)
 }
 
-export fn word(p:i32,end:i32) -> i32 {
+fn identifier(p:i32,end:i32) -> i32 {
     let c = peek(p,end)
     while letter(c) | digit(c) {
         p = p+1
@@ -211,6 +211,23 @@ export fn hashName(h:i32,p:i32,q:i32) -> i32 {
 
 export fn bucket(p:i32,q:i32) -> i32 {
     return 256+4*(hashName(0,p,q)&127)
+}
+
+// A module qualifier is part of the lookup key. Field selection on a
+// value still consumes a single identifier, including in nested paths.
+export fn word(p:i32,end:i32) -> i32 {
+    let q = identifier(p,end)
+    let i = 0
+    if load32(1392) { if (q>p) & (peek(q,end)==46) {
+        i = load32(32+(bucket(p,q)&127))
+        while (i!=0) & ok() {
+            if (get(i,72)==8) & matchName(i,56,p,q) {
+                q = identifier(q+1,end)
+                i = 0
+            } else { i = get(i,112) }
+        }
+    } }
+    return q
 }
 
 // Exact ASCII matches, up to four characters per little-endian word.

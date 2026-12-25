@@ -1,0 +1,34 @@
+edition 0.9
+memory 1 1
+frames area32 auto
+import libwat.stdio as io
+
+// Standalone TWBox echo. The argument buffer belongs to libwat.
+fn report(message:[]u8, status:i32)->i32 {
+    for i,b in message { let copied = io.putByte(i,b) }
+    let sent = io.writeAll(0,message.len,1)
+    return status
+}
+
+export fn run(seed:i32)->i32 {
+    let first = true
+    let failed = false
+    while !failed {
+        let n = io.nextArg(0,65536)
+        if n < -1 {
+            let usage = "twbox: invalid arguments\n"
+            return report(usage,2)
+        }
+        if n == -1 {
+            failed = io.writeByte('\n') != 0
+            break
+        }
+        failed = (!first && io.writeByte(' ') != 0) || io.writeAll(0,n) != 0
+        first = false
+    }
+    if failed {
+        let error = "twbox: I/O error\n"
+        return report(error,1)
+    }
+    return 0
+}

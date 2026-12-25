@@ -43,7 +43,7 @@ import "STREAM" "ok" fn ok() -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "digit" fn digit(c: i32) -> i32
-import "NUM" "literal" fn literal(p:i32,end:i32,negative:i32) -> i32
+import "NUM" "literal" fn literal(p:i32,end:i32,negative:i32,conversion:i32) -> i32
 import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
@@ -448,7 +448,13 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     p = byteLiteral(p,end)
                     ignore = small68(load32(4))
                 } else {
-                    p = literal(p,end,(top>0) & (get(top-1,76)==0x086b))
+                    q = (top>0) & (get(top-1,76)==0x086b)
+                    k = 0
+                    if load32(1392) & (top>q) {
+                        op = get(top-q-1,108)
+                        k = !get(top-q-1,76) & (op<=-432) & (op>=-441)
+                    }
+                    p = literal(p,end,q,k)
                     scalar = load32(4)
                 }
                 operand = 0

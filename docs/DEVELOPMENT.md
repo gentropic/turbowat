@@ -462,6 +462,34 @@ the caller does not depend on a stable unit layout.
 Both the linked code and the adapter must fit one 64 KiB code segment.
 The standalone DOS AWS linker still consumes one raw Wasm unit.
 
+## Local modules on Windows and Linux
+
+Give native TWMAKE one entry file in place of a list of named units.
+For example, with a matching tool built as described below, run
+
+```powershell
+New-Item -ItemType Directory -Force build\echo-cache | Out-Null
+.\twmake.exe --make --cache build\echo-cache build\echo.exe src/echo.tw
+.\build\echo.exe hello "two words"
+```
+
+```sh
+mkdir -p build/echo-cache
+./twmake --make --cache build/echo-cache build/echo src/echo.tw
+./build/echo hello 'two words'
+```
+
+Both print `hello two words`. Omit the cache option to build cleanly.
+The entry directory is the root for the entire graph. In a 0.9 file,
+place local imports after memory and frame declarations and before data
+declarations and quoted host imports. For example, `import geometry.point`
+opens `geometry/point.tw` relative to the root and binds `point`.
+Use `import geometry.point as vec` to write `vec.Point` or `vec.add(p)`.
+Export each public declaration explicitly. Import a module directly when
+its types occur in a signature you consume, even if another module already
+imports it. Local imports require TWMAKE. Existing explicit unit lists
+remain available for projects with hand-written interfaces.
+
 ## Native Windows TWMAKE
 
 Start with a current [standalone compiler](#standalone-windows-compiler).

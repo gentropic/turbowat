@@ -1318,6 +1318,8 @@ fn inspectSlot(r:i32,phase:i32) -> i32 {
         if ok() { prior = load8(ticket) }
     } else { if len { z = fail(1) } }
     store32(r+28,prior)
+    let contract = 0
+    if load32(1640) { contract = take(32) }
     store32(r+288,pos()) // source path in the current request
     const reuse = prior==45 // '-' means untouched during this invocation
     if reuse {
@@ -1327,6 +1329,10 @@ fn inspectSlot(r:i32,phase:i32) -> i32 {
     } else {
         z = digest(load32(r+4),load32(r+8),1232)
         z = fileKey(1264,1)
+        if contract {
+            z = copy(1296,contract,32)
+            z = digest(1264,64,1264)
+        }
         z = fingerprint(r+32,1264)
         if (phase!=0) & ok() {
             if !same(r+32,ticket+1,64) { z = fail(5) }
@@ -1521,7 +1527,8 @@ fn decision(imageKey:i32,executable:i32) -> i32 {
 fn plan() -> i32 {
     const request = byte()-48
     const phase = request&3
-    const json = request>=4
+    const json = (request&4)!=0
+    store32(1640,request&8)
     const executable = byte()-48
     let z = fileKey(1200,1)
     const imageSize = fileKey(1232,0)
@@ -1532,7 +1539,7 @@ fn plan() -> i32 {
     let done = 0
     store32(1116,0)
     store32(1460,0)
-    if (request<0) | (request>6) | (phase>2) { z = fail(1) }
+    if (request<0) | (request>14) | (phase>2) { z = fail(1) }
     while !done & ok() {
         const label = path()
         const len = pos()-label-1
@@ -1659,9 +1666,614 @@ fn command(n:i32) -> i32 {
     return size
 }
 
+// Manifest-free project discovery. Scratch belongs to the coordinator
+// until jobs() returns. Nodes live in the growable build arena, never
+// in the fixed frontend. No paths are taken from string literals.
+// Node: next, label, length, path, source, end, cursor, parent, ready,
+// edges, public headers, input, size, next in dependency order.
+fn alpha(c:i32) -> i32 {
+    return (c==95) | (((c|32)>=97) & ((c|32)<=122))
+}
+fn token(p:i32) -> i32 {
+    let c = load8(p)
+    while alpha(c) | ((c>=48) & (c<=57)) {
+        p = p+1
+        c = load8(p)
+    }
+    return p
+}
+fn trivia(p:i32) -> i32 {
+    let more = 1
+    while more {
+        let c = load8(p)
+        while (c==32) | (c==9) | (c==10) | (c==13) {
+            p = p+1
+            c = load8(p)
+        }
+        more = (c==47) & (load8(p+1)==47)
+        if more {
+            while (c!=0) & (c!=10) & (c!=13) {
+                p = p+1
+                c = load8(p)
+            }
+        }
+    }
+    return p
+}
+fn scanQuote(p:i32) -> i32 {
+    const quote = load8(p)
+    p = p+1
+    while (load8(p)!=0) & (load8(p)!=quote) {
+        if (load8(p)==92) & (load8(p+1)!=0) { p = p+1 }
+        p = p+1
+    }
+    return p+(load8(p)==quote)
+}
+fn stringEnd(p:i32) -> i32 {
+    while load8(p) { p = p+1 }
+    return p
+}
+fn projectNode(label:i32,n:i32,pathPos:i32,parent:i32) -> i32 {
+    let r = load32(1600)
+    let z = 0
+    let hit = 0
+    while (r!=0) & !hit {
+        if load32(r+8)==n { hit = same(label,load32(r+4),n) }
+        if !hit { r = load32(r) }
+    }
+    if !hit {
+        r = reserve(108)
+        if ok() { store32(r+92,r+88) }
+        if ok() {
+            store32(r,load32(1600))
+            store32(1600,r)
+            store32(r+4,label)
+            store32(r+8,n)
+            store32(r+12,pathPos)
+            store32(r+28,parent)
+            const src = free()
+            const size = snapshot(pathPos)
+            if size<0 { store32(1628,r) z = fail(66) }
+            store32(r+16,src)
+            store32(r+20,free())
+            store32(r+24,src)
+            z = reserve(16)
+            if ok() {
+                let p = src
+                while p<src+size {
+                    if !load8(p) { z = fail(1) }
+                    p = p+1
+                }
+            }
+        }
+    }
+    return r
+}
+fn edge(r:i32,p:i32) -> i32 {
+    let q = p
+    let alias = p
+    let z = 0
+    let more = 1
+    while more & ok() {
+        if !alpha(load8(q)) { z = fail(1) }
+        alias = q
+        q = token(q)
+        more = load8(q)==46
+        q = q+more
+    }
+    const n = q-p
+    q = trivia(q)
+    if (load8(q)==97) & (load8(q+1)==115) & (token(q)==q+2) {
+        alias = trivia(q+2)
+        if !alpha(load8(alias)) { z = fail(1) }
+        q = trivia(token(alias))
+    }
+    store32(r+24,q+(load8(q)==59))
+    const file = free()
+    z = append(load32(1604),load32(1608))
+    let i = 0
+    while (i<n) & ok() {
+        const c = load8(p+i)
+        z = put(c+(c==46))
+        i = i+1
+    }
+    z = ascii(0x77742e)
+    z = put(0)
+    const provider = projectNode(p,n,file,r)
+    if ok() {
+        const e = reserve(12)
+        if ok() {
+            store32(e,load32(r+36))
+            store32(e+4,provider)
+            store32(e+8,alias)
+            store32(r+36,e)
+        }
+    }
+    return provider
+}
+// Skip quoted bytes and balanced bodies. Collect declaration spans
+// without evaluating defaults or translating expressions here.
+// Data and type declarations keep source order. The compiler's own
+// declaration parser validates field types and evaluates constants.
+fn publicData(r:i32,p:i32) -> i32 {
+    const k = token(p)
+    const nameAt = trivia(k)
+    const stop = token(nameAt)
+    let q = stop
+    let depth = 0
+    let done = 0
+    let z = 0
+    const record = load8(p)!=99
+    while !done & (load8(q)!=0) {
+        const c = load8(q)
+        if (c==34) | (c==39) { q = scanQuote(q) }
+        else {
+            if (c==47) & (load8(q+1)==47) {
+                while (load8(q)!=0) & (load8(q)!=10) & (load8(q)!=13) { q = q+1 }
+            } else {
+                if !record & !depth & ((c==59) | (c==10) | (c==13)) { done = 1 }
+                else {
+                    depth = depth+(c==123)+(c==40)+(c==91)-(c==125)-(c==41)-(c==93)
+                    if record & !depth & (c==125) { done = 1 }
+                    q = q+1
+                }
+            }
+        }
+    }
+    const h = reserve(20)
+    if ok() {
+        store32(h,0)
+        store32(h+4,nameAt)
+        store32(h+8,stop)
+        store32(h+12,q)
+        store32(h+16,p)
+        store32(load32(r+92),h)
+        store32(r+92,h)
+    }
+    return q
+}
+
+// Index dotted references once per consumer. Size the bucket array from
+// actual references. A method call can omit both the alias and the type.
+fn referenceSlot(r:i32,p:i32) -> i32 {
+    let key = 0
+    const q = token(p)
+    while p<q { key = key*31+load8(p) p = p+1 }
+    return load32(r+96)+4*((key&0x7fffffff)%load32(r+100))
+}
+fn references(r:i32) -> i32 {
+    let p = load32(r+16)
+    let head = 0
+    let count = 1
+    while (p<load32(r+20)) & ok() {
+        p = trivia(p)
+        const c = load8(p)
+        if (c==34) | (c==39) { p = scanQuote(p) }
+        else {
+            if alpha(c) {
+                const q = token(p)
+                if (load8(q)==46) & alpha(load8(q+1)) {
+                    const item = reserve(8)
+                    if ok() {
+                        store32(item,head)
+                        store32(item+4,p)
+                        head = item
+                        count = count+1
+                    }
+                }
+                p = q
+            } else { p = p+1 }
+        }
+    }
+    const table = reserve(count*4)
+    if ok() {
+        store32(r+96,table)
+        store32(r+100,count)
+        p = table
+        while p<free() { store32(p,0) p = p+4 }
+        while head {
+            const next = load32(head)
+            const slot = referenceSlot(r,token(load32(head+4))+1)
+            store32(head,load32(slot))
+            store32(slot,head)
+            head = next
+        }
+    }
+    return 0
+}
+fn selected(r:i32,alias:i32,h:i32) -> i32 {
+    let a = load32(h+4)
+    const b = load32(h+8)
+    const size = token(alias)-alias
+    let hit = 0
+    const member = token(a)!=b
+    if member { a = token(a)+1 }
+    let item = load32(referenceSlot(r,a))
+    while (item!=0) & !hit {
+        const p = load32(item+4)
+        const q = token(p)
+        if member | (q-p==size) {
+            if token(q+1)==q+1+b-a {
+                if same(q+1,a,b-a) {
+                    if member { hit = 1 }
+                    else { hit = same(p,alias,size) }
+                }
+            }
+        }
+        item = load32(item)
+    }
+    return hit
+}
+
+// Resolve names in a public signature in the provider's scope.
+// Translate a shared dependency to this caller's own import spelling.
+fn peer(r:i32,provider:i32,p:i32,q:i32) -> i32 {
+    let e = load32(provider+36)
+    let result = 0
+    while e {
+        const nameAt = load32(e+8)
+        if token(nameAt)-nameAt==q-p {
+            if same(nameAt,p,q-p) {
+                let other = load32(r+36)
+                while other {
+                    if load32(e+4)==load32(other+4) { result = load32(other+8) }
+                    other = load32(other)
+                }
+                if !result {
+                    store32(1628,r)
+                    store32(1640,0)
+                    store32(1644,load32(e+4))
+                    result = fail(49)
+                }
+            }
+        }
+        e = load32(e)
+    }
+    return result
+}
+fn qualify(r:i32,provider:i32,alias:i32,p:i32,end:i32) -> i32 {
+    let z = 0
+    while (p<end) & ok() {
+        const c = load8(p)
+        if (c==47) & (load8(p+1)==47) {
+            const stop = trivia(p)
+            z = put(32)
+            p = stop
+        } else { if alpha(c) {
+            const q = token(p)
+            let h = load32(provider+88)
+            let mapped = 0
+            if load8(q)==46 { mapped = peer(r,provider,p,q) }
+            if mapped | (load8(p-1)==46) { h = 0 }
+            while (h!=0) & ok() {
+                const a = load32(h+4)
+                if (load32(h+8)-a==q-p) & (load8(trivia(q))!=58) {
+                    if same(a,p,q-p) {
+                        z = append(alias,token(alias)-alias)
+                        z = put(46)
+                    }
+                }
+                h = load32(h)
+            }
+            if mapped { z = append(mapped,token(mapped)-mapped) }
+            else { z = append(p,q-p) }
+            p = q
+        } else {
+            if (c==39) | (c==34) {
+                const q = scanQuote(p)
+                z = append(p,q-p)
+                p = q
+            } else {
+                z = put(c)
+                p = p+1
+            }
+        } }
+    }
+    return z
+}
+
+fn scanProject(r:i32) -> i32 {
+    let p = load32(r+24)
+    let depth = 0
+    let z = 0
+    let provider = 0
+    while (p<load32(r+20)) & !provider & ok() {
+        p = trivia(p)
+        const c = load8(p)
+        if (c==34) | (c==39) { p = scanQuote(p) }
+        else {
+            if alpha(c) & !depth {
+                let q = token(p)
+                if (q-p==6) & (load32(p)==0x6f706d69) & (load8(p+4)==114) & (load8(p+5)==116) {
+                    q = trivia(q)
+                    if alpha(load8(q)) { provider = edge(r,q) }
+                } else {
+                    if (q-p==6) & (load32(p)==0x6f707865) & (load8(p+4)==114) & (load8(p+5)==116) {
+                        q = trivia(q)
+                        if (load32(q)==0x61657261) & (load8(q+4)==51) & (load8(q+5)==50) { q = trivia(q+6) }
+                        if ((load32(q)==0x736e6f63) & (load8(q+4)==116)) |
+                           (load32(q)==0x6d756e65) | ((load32(q)==0x75727473) & (load8(q+4)==99) & (load8(q+5)==116)) {
+                            q = publicData(r,q)
+                        } else { if (load8(q)==102) & (load8(q+1)==110) & (token(q)==q+2) {
+                            const nameAt = trivia(q+2)
+                            let stop = token(nameAt)
+                            if load8(stop)==46 { stop = token(stop+1) }
+                            q = stop
+                            let nesting = 0
+                            while (load8(q)!=0) & ((load8(q)!=123) | (nesting>0)) {
+                                const b = load8(q)
+                                if (b==34) | (b==39) { q = scanQuote(q) }
+                                else {
+                                    nesting = nesting+(b==40)-(b==41)
+                                    q = trivia(q+1)
+                                }
+                            }
+                            const h = reserve(16)
+                            if ok() {
+                                store32(h,load32(r+40))
+                                store32(h+4,nameAt)
+                                store32(h+8,stop)
+                                store32(h+12,q)
+                                store32(r+40,h)
+                            }
+                        } }
+                    }
+                }
+                p = q
+            } else {
+                depth = depth+(c==123)-(c==125)
+                p = p+1
+            }
+        }
+    }
+    return provider
+}
+
+// Separate worker input section. The original source occupies [0,n)
+// verbatim. Only exported function signatures enter the interface.
+fn contracts(r:i32) -> i32 {
+    let e = load32(r+36)
+    let z = 0
+    if e { z = references(r) }
+    if e | load32(r+88) {
+        const src = load32(r+16)
+        const n = load32(r+20)-src
+        const start = free()
+        z = append(src,n)
+        z = put(0)
+        const file = load32(r+12)
+        z = append(file,stringEnd(file)+1-file)
+        // Logical identities are independent of consumer-local aliases.
+        z = append(load32(r+4),load32(r+8))
+        z = put(0)
+        while (e!=0) & ok() {
+            const provider = load32(e+4)
+            const alias = load32(e+8)
+            z = append(alias,token(alias)-alias)
+            z = put(0)
+            z = append(load32(provider+4),load32(provider+8))
+            z = put(0)
+            e = load32(e)
+        }
+        z = put(0)
+        e = load32(r+36)
+        while (e!=0) & ok() {
+            const provider = load32(e+4)
+            const alias = load32(e+8)
+            let h = load32(provider+88)
+            while (h!=0) & ok() {
+                const a = load32(h+4)
+                const b = load32(h+8)
+                z = append(load32(h+16),a-load32(h+16))
+                z = append(alias,token(alias)-alias)
+                z = put(46)
+                z = append(a,b-a)
+                z = qualify(r,provider,alias,b,load32(h+12))
+                z = put(10)
+                h = load32(h)
+            }
+            e = load32(e)
+        }
+        e = load32(r+36)
+        while (e!=0) & ok() {
+            const provider = load32(e+4)
+            const alias = load32(e+8)
+            let h = load32(provider+40)
+            while (h!=0) & ok() {
+                const a = load32(h+4)
+                const b = load32(h+8)
+                if selected(r,alias,h) {
+                    // Interface declaration grammar uses the existing foreign
+                    // ABI parser. The qualified name belongs to this consumer.
+                    z = ascii(0x6f706d69)
+                    z = ascii(0x22207472)
+                    z = append(load32(provider+4),load32(provider+8))
+                    z = ascii(0x222022)
+                    z = append(a,b-a)
+                    z = ascii(0x6e662022)
+                    z = put(32)
+                    z = append(alias,token(alias)-alias)
+                    z = put(46)
+                    z = append(a,b-a)
+                    z = qualify(r,provider,alias,b,load32(h+12))
+                    z = put(10)
+                }
+                h = load32(h)
+            }
+            e = load32(e)
+        }
+        const footer = reserve(8)
+        if ok() {
+            store32(footer,n)
+            store32(footer+4,0x39495754)
+            store32(r+44,start)
+            store32(r+48,free()-start)
+        }
+    }
+    if ok() {
+        if load32(r+44) { z = digest(load32(r+44),load32(r+48),r+56) }
+        else { z = digest(load32(r+16),load32(r+20)-load32(r+16),r+56) }
+    }
+    return z
+}
+
+// Report a graph failure before opening any cache or output.
+fn projectFailure(json:i32) -> i32 {
+    const status = load32(1100)
+    const r = load32(1628)
+    const file = load32(r+12)
+    const start = free()
+    let z = 0
+    store32(1100,0)
+    if json {
+        z = jsonStart()
+        store8(start+13,48+status/10)
+        store8(start+14,48+status%10)
+    } else {
+        z = quoted(file,stringEnd(file)-file,0)
+        z = ascii(0x203a)
+    }
+    if status==66 {
+        z = ascii(0x6e6e6143) z = ascii(0x7220746f) z = ascii(0x20646165) z = ascii(0x75646f6d) z = ascii(0x20656c)
+        z = append(load32(r+4),load32(r+8))
+    } else {
+        if !load32(1640) {
+            const missing = load32(1644)
+            z = ascii(0x6c627550) z = ascii(0x73206369) z = ascii(0x616e6769) z = ascii(0x65727574) z = ascii(0x71657220) z = ascii(0x65726975) z = ascii(0x6d692073) z = ascii(0x74726f70) z = ascii(0x20)
+            z = append(load32(missing+4),load32(missing+8))
+        } else {
+            z = ascii(0x6c637943) z = ascii(0x6d206369) z = ascii(0x6c75646f) z = ascii(0x6d692065) z = ascii(0x74726f70) z = ascii(0x20)
+            let parent = r
+            let forward = 0
+            const first = load32(1640)
+            while parent {
+                const prior = load32(parent+28)
+                store32(parent+28,forward)
+                forward = parent
+                parent = prior*(parent!=first)
+            }
+            while forward {
+                z = append(load32(forward+4),load32(forward+8))
+                z = ascii(0x203e2d20)
+                forward = load32(forward+28)
+            }
+            z = append(load32(first+4),load32(first+8))
+        }
+    }
+    if json {
+        z = ascii(0x66222c22) z = ascii(0x22656c69) z = ascii(0x223a)
+        z = quoted(file,stringEnd(file)-file,1)
+        z = ascii(0x7d22)
+    }
+    z = put(10)
+    if ok() { store32(1632,start) store32(1636,free()-start) }
+    store32(1100,status)
+    return status
+}
+
+fn project(n:i32) -> i32 {
+    const end = 4096+n
+    let p = 4096
+    let last = 0
+    let kit = 0
+    let json = 0
+    let z = 0
+    store32(1632,0)
+    store32(1600,0)
+    store32(1612,0)
+    store32(1616,0)
+    store32(1620,0)
+    store32(1100,0)
+    store32(1112,end)
+    while p<end {
+        last = p
+        p = stringEnd(p)+1
+        if p-last==19 {
+            if (load32(last)==0x69642d2d) & (load32(last+12)==0x736a3d73) { json = 1 }
+        }
+        if p-last==6 {
+            if (load32(last)==0x696b2d2d) & (load8(last+4)==116) { kit = 1 }
+        }
+    }
+    if !kit & (last>4096) & (end-last>4) {
+        let entry = load32(end-4)==0x0077742e
+        p = last
+        store32(1604,last)
+        store32(1608,0)
+        while p<end {
+            const c = load8(p)
+            if c==61 { entry = 0 }
+            if (c==47) | (c==92) { store32(1608,p+1-last) }
+            p = p+1
+        }
+        if entry {
+            store32(1624,0x4e49414d)
+            let r = projectNode(1624,4,last,0)
+            let tail = 1612
+            let rank = 0
+            while (r!=0) & ok() {
+                const dep = scanProject(r)
+                if ok() {
+                    if dep {
+                        if !load32(dep+32) {
+                            if load32(dep+28)!=r { store32(1628,r) store32(1640,dep) z = fail(49) }
+                            else { r = dep }
+                        }
+                    } else {
+                        rank = rank+1
+                        store32(r+32,rank)
+                        // Install dependency declarations before their users.
+                        let e = load32(r+36)
+                        store32(r+36,0)
+                        while e {
+                            const nextEdge = load32(e)
+                            let slot = r+36
+                            let prior = load32(slot)
+                            let search = prior!=0
+                            while search {
+                                if load32(load32(prior+4)+32)<load32(load32(e+4)+32) {
+                                    slot = prior
+                                    prior = load32(slot)
+                                    search = prior!=0
+                                } else { search = 0 }
+                            }
+                            store32(e,prior)
+                            store32(slot,e)
+                            e = nextEdge
+                        }
+                        if !load32(r+88) | load32(r+40) | !load32(r+28) {
+                            store32(tail,r)
+                            tail = r+52
+                            z = contracts(r)
+                        }
+                        r = load32(r+28)
+                    }
+                }
+            }
+            if ok() {
+                store32(1616,free())
+                r = load32(1612)
+                while (r!=0) & ok() {
+                    z = append(load32(r+4),load32(r+8))
+                    z = put(61)
+                    const file = load32(r+12)
+                    z = append(file,stringEnd(file)+1-file)
+                    r = load32(r+52)
+                }
+                store32(1620,free())
+            }
+        }
+    }
+    if (load32(1100)==66) | (load32(1100)==49) { z = projectFailure(json) }
+    // HASH uses 128..799. JOBS requires zeroed string terminators.
+    p = 128
+    while p<800 { store32(p,0) p = p+4 }
+    return load32(1100)
+}
+
 export fn run(n:i32) -> i32 {
     let result = 0
-    if load32(1080)==0x656b616d { result = jobs(n) }
+    if load32(1080)==0x656b616d { result = project(n) result = jobs(n) }
     else { result = command(n) }
     return result
 }
