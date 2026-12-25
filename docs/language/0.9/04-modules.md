@@ -1,0 +1,38 @@
+# 4. Modules, packages and interfaces
+
+[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+
+**Proposed — D03.** A file is physical storage. A compilation unit is a separately translated artifact. A module owns names. A package is a distribution and version-selection boundary. Initially one module occupies one compilation unit and one source file. Splitting a module into files is [open](DECISIONS.md). No language rule derives type identity from a path on disk.
+
+## Identity and imports
+
+A build supplies a stable package key, an exact selected revision and a nonempty dotted module path. A standalone file without a manifest has a private anonymous identity for that build. It can export an entry point. Independently built clients need a published identity to import its types. The package map binds each dependency root to exactly one selected package instance. Reject unresolved or multiply bound roots. No implicit download.
+
+```tw
+import geo.geometry as geom
+import stats
+
+export fn distance(p:geom.Point) -> f64 {
+    return geom.Point.distance(p, geom.origin)
+}
+```
+
+`geo.geometry` names the module through the build map. Its default qualifier would be `geometry`. An alias replaces that local spelling. No wildcard imports, implicit global search or transitive re-export. Qualification can cross a module, a type and an associated function. Ordinary `import` never grants access to a private declaration.
+
+Resolve imports and collect the module's type names and function headers before checking bodies. Resolve type layouts and constants by dependency order. Reject cyclic module imports in this draft, reporting the cycle. Within a module allow forward calls and mutual function recursion. Reject cycles requiring an infinitely large value or computation of a constant from itself. References can break a storage cycle. An implementation may store headers on disk and reread bodies.
+
+## Authoritative source contract
+
+Generate one public interface from the provider. It contains identity and edition, required features and effects, exported names and kinds, declared type identities and definitions, associated ownership, parameter order, labels, access modes, typed default values, ordered results, lifetime relations and any generic definitions needed for specialization. Private implementation details must not become accessible by appearing in this artifact. Generic bodies may refer to private helpers by definition-site identity.
+
+Bind a consumer to the selected interface fingerprint and record dependencies on used declarations. A changed default invalidates a caller which omitted that argument. A rebuilt caller consumes the new default. An existing binary retains its old value. A label change affects source compatibility even where the positional binary signature survives. A tool may conservatively recompile more. Reject stale or incompatible bindings before publishing.
+
+For example, calling `geom.origin()` fails if `origin` is a point value. Two modules can export `Id` without collision. An implicit conversion between their types fails even when layouts coincide.
+
+**Implemented.** [Current ABI](../../design/ABI.md) uses explicit import declarations and labels supplied by the caller. Quoted Wasm imports and the one-level `namespace` directive are existing mechanisms. The proposed generated contract replaces hand-maintained TurboWAT declarations. Explicit foreign bindings remain available under [19](19-boundaries.md).
+
+**Open.** Package key allocation, coexisting revisions, re-exports, opaque types, serialized interface format and mutually dependent module groups require independent designs. Application builds must record the identity mapping used.
+
+---
+
+[Names, scopes and visibility](03-names.md) ← · [Contents](README.md) · → [Types, identity and inference](05-types.md)
