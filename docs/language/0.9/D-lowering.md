@@ -2,7 +2,7 @@
 
 [TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
 
-**Proposed.** Illustrative complete Wasm text. These examples fix observations and allow other instruction sequences. Here `guard` implements `n != 0 && 12/n > 1`. `add` implements checked signed addition. Both operands of the latter are already captured.
+**Proposed.** Illustrative complete Wasm text. These examples fix observations and allow other instruction sequences. Here `guard` implements `n != 0 && 12/n > 1`. `add` implements ordinary i32 addition. `addOrTrap` illustrates a signed guard for callers that explicitly require a trap. It uses a different failure policy from `checkedAdd`, which returns absence. Both operands of the latter are already captured.
 
 ```wat
 (module
@@ -18,6 +18,18 @@
       i32.const 0
     end)
   (func (export "add") (param $a i32) (param $b i32) (result i32)
+    local.get $a
+    local.get $b
+    i32.add)
+  (func (export "byte") (param i32 i32 i32) (result i32)
+    local.get 0
+    local.get 1
+    i32.add
+    local.get 2
+    i32.mul
+    i32.const 255
+    i32.and)
+  (func (export "addOrTrap") (param $a i32) (param $b i32) (result i32)
     (local $s i32)
     local.get $a
     local.get $b
@@ -38,7 +50,13 @@
     local.get $s))
 ```
 
-A signed sum overflows exactly when both operands differ in sign from the wrapped sum. The mask tests those two sign changes. This lowering adds one scratch word and no wider operations. `add(-1,1)` returns zero. Both `add(2147483647,1)` and `add(-2147483648,-1)` trap. `guard(0)` returns zero without division. An eager `select` with a dividing operand would trap.
+A signed sum overflows exactly when both operands differ in sign from the wrapped sum. The mask tests those two sign changes. This lowering adds one scratch word and no wider operations. `add(-1,1)` returns zero. `add(2147483647,1)` returns -2147483648 and `add(-2147483648,-1)` returns 2147483647. Only `addOrTrap` traps on these inputs. `guard(0)` returns zero without division. An eager `select` with a dividing operand would trap.
+
+## Recovering narrow operations
+
+`byte` implements `(a+b)*c` on three u8 values. Keeping only the final low byte is equivalent to reducing after both operations because multiplication preserves congruence modulo 256. A following byte store could also absorb the last mask. A native byte instruction can perform the reduction if upper bits are unobservable. Restore the correct extension before a wider consumer sees the result.
+
+Optional [metadata](21-wasm.md) can point to narrow arithmetic sequences. Validate the actual operations and every use. For `u16(a+b)` with byte operands 200 and 100, the widened result must be 44. Dropping the mask before widening would return 300. Likewise, `((a+b) >> 1)` must yield 22, not 150. Preserve narrowing before observable comparisons, division or shifts unless independently proved redundant.
 
 ## Reordering a call
 

@@ -14,7 +14,7 @@ fn Point.shift(p:Point, dx:i32, dy:i32=0) -> Point {
 
 `p.shift(2)` and `Point.shift(p,2)` select the same declaration. The latter is also how a caller can disambiguate a receiver. An associated function without a suitable first parameter may be called through the type, never through a value.
 
-**Proposed.** Only the type's defining module may add associated declarations. Resolve `v.f(args)` first against the receiver's static type. If absent, try the unique visible ordinary function `f` with `v` occupying position zero. An incompatible associated declaration is an error. No implicit dereference chain. Ordinary borrowing conversions in [13](13-borrows.md) still apply. Apply this resolution to statement calls, deferred calls, temporary values, nested fields and expressions alike. Changes to an associated set invalidate dependent fallback resolutions.
+**Specified.** Only the type's defining module may add associated declarations. Resolve `v.f(args)` first against the receiver's static type. If absent, try the unique visible ordinary function `f` with `v` occupying position zero. An incompatible associated declaration is an error. No implicit dereference chain. Ordinary borrowing conversions in [13](13-borrows.md) still apply. Apply this resolution to statement calls, deferred calls, temporary values, nested fields and expressions alike. Changes to an associated set invalidate dependent fallback resolutions. A dependency update that redirects an existing call should identify its old and new targets.
 
 ## Binding arguments
 

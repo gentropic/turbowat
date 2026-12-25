@@ -2,11 +2,13 @@
 
 [TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
 
-**Proposed — D03.** A file is physical storage. A compilation unit is a separately translated artifact. A module owns names. A package is a distribution and version-selection boundary. Initially one module occupies one compilation unit and one source file. Splitting a module into files is [open](DECISIONS.md). No language rule derives type identity from a path on disk.
+**Specified.** A file is physical storage. A compilation unit is a separately translated artifact. A module owns names. A package is a distribution and version-selection boundary. Initially one module occupies one compilation unit and one source file. Splitting a module into files is [open](DECISIONS.md). No language rule derives type identity from a path on disk.
 
 ## Identity and imports
 
-A build supplies a stable package key, an exact selected revision and a nonempty dotted module path. A standalone file without a manifest has a private anonymous identity for that build. It can export an entry point. Independently built clients need a published identity to import its types. The package map binds each dependency root to exactly one selected package instance. Reject unresolved or multiply bound roots. No implicit download.
+Local imports need no manifest. The build maps dotted names to source files relative to the project root. With a single entry file and no other configuration, use its directory as the root. Thus `import geometry.vector as vec` resolves `geometry/vector.tw` and binds only `vec`. Use the logical path, never an absolute machine path, as the module name. Reject ambiguous mappings. Local files share an anonymous package instance for the build.
+
+A manifest can supply alternative mappings, dependencies and published identities. A published identity uses a stable package key, an exact selected revision and a nonempty dotted module path. The package map binds each dependency root to exactly one selected package instance. Reject unresolved or multiply bound roots. No implicit download.
 
 ```tw
 import geo.geometry as geom
@@ -19,11 +21,13 @@ export fn distance(p:geom.Point) -> f64 {
 
 `geo.geometry` names the module through the build map. Its default qualifier would be `geometry`. An alias replaces that local spelling. No wildcard imports, implicit global search or transitive re-export. Qualification can cross a module, a type and an associated function. Ordinary `import` never grants access to a private declaration.
 
-Resolve imports and collect the module's type names and function headers before checking bodies. Resolve type layouts and constants by dependency order. Reject cyclic module imports in this draft, reporting the cycle. Within a module allow forward calls and mutual function recursion. Reject cycles requiring an infinitely large value or computation of a constant from itself. References can break a storage cycle. An implementation may store headers on disk and reread bodies.
+**Proposed.** Resolve imports and collect the module's type names and function headers before checking bodies. Resolve type layouts and constants by dependency order. Reject cyclic module imports in this draft, reporting the cycle. Within a module allow forward calls and mutual function recursion. Reject cycles requiring an infinitely large value or computation of a constant from itself. References can break a storage cycle. An implementation may store headers on disk and reread bodies.
 
 ## Authoritative source contract
 
-Generate one public interface from the provider. It contains identity and edition, required features and effects, exported names and kinds, declared type identities and definitions, associated ownership, parameter order, labels, access modes, typed default values, ordered results, lifetime relations and any generic definitions needed for specialization. Private implementation details must not become accessible by appearing in this artifact. Generic bodies may refer to private helpers by definition-site identity.
+**Specified.** Generate the TurboWAT interface at the provider. Consumers use it instead of repeating import signatures. Foreign declarations have a separate contract.
+
+**Proposed.** The interface contains identity and edition, required features and effects, exported names and kinds, declared type identities and definitions, associated ownership, parameter order, labels, access modes, typed default values, ordered results, lifetime relations and any generic definitions needed for specialization. Private implementation details must not become accessible by appearing in this artifact. Generic bodies may refer to private helpers by definition-site identity.
 
 Bind a consumer to the selected interface fingerprint and record dependencies on used declarations. A changed default invalidates a caller which omitted that argument. A rebuilt caller consumes the new default. An existing binary retains its old value. A label change affects source compatibility even where the positional binary signature survives. A tool may conservatively recompile more. Reject stale or incompatible bindings before publishing.
 

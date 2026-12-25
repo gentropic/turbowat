@@ -281,6 +281,15 @@ results in the shared range, then exercise a byte above 4 GiB on a capable
 host, checked narrowing and incompatible slice layouts at link time.
 Keep the BOOT1 recovery build independent of Memory64.
 
+### Arithmetic auditing
+
+Follow the [0.9 integer rules](docs/language/0.9/07-expressions.md). Offer
+optional static diagnostics for suspicious narrowing and wrapping, especially
+before allocation, pointer arithmetic and indexing. Instrument selected builds
+to report actual overflow with source spans and machine-readable operands,
+width, signedness and result. Preserve ordinary modular results. Report
+which checks and masks the backend eliminated and which native widths it used.
+
 ### Wasm custom sections
 
 Follow the [Wasm binary format](https://webassembly.github.io/spec/core/binary/modules.html) and the [BOOT1 contract](docs/language/TurboWAT-0.7.md#4-portable-binary-contract). Keep the default bootstrap output free of custom sections.
@@ -288,7 +297,7 @@ Follow the [Wasm binary format](https://webassembly.github.io/spec/core/binary/m
 1. **Read and skip.** Audit decoders, emitters and linkers. Accept section ID zero at every section boundary, including repeated names. Check lengths and UTF-8 names. Seek or drain unknown payloads with bounded memory. Test truncated sections and payloads larger than available RAM. Measure disk traffic on the 48 KiB PC.
 2. **Inspect and strip.** List names, offsets and sizes, extract payloads and strip custom sections while preserving standard section bytes. Start with the conventional `name` section. Compare execution before and after stripping in an independent engine and on DOS and Linux, including a failing bounds check.
 3. **Describe libraries.** Try a versioned `tw.interface` with `tw.types` and `tw.docs` so a tool can import a library and display offline help without separate headers. Explore generic definitions for later specialization. Document which development operations need this information after distribution.
-4. **Debug and optimize.** Try delta-encoded source locations and translate them to native addresses during emission. Evaluate alignment, aliasing and lifetime hints. Verify assumptions before using them. Discard unusable hints and preserve program behaviour without them.
+4. **Debug and optimize.** Try delta-encoded source locations and translate them to native addresses during emission. Evaluate integer widths, signedness, modular operations, alignment, aliasing and lifetime hints. Compare native narrow operations with equivalent masked Wasm, including stripped modules and misleading hints. Verify assumptions before using them. Discard unusable hints and preserve program behaviour without them.
 5. **Preserve and distribute.** Compare minimal, release, development and archival builds. Explore embedding source, build instructions, tool versions, documentation and licensing information. Test offline extraction and rebuilding. Measure the extra bytes and read time for each profile.
 
 Treat section names as proposals. Prefer existing conventions where they fit. Place information needed by a streaming compiler before code and bulky optional material after it. Keep execution independent of every custom payload, even when stripping one removes a development feature.

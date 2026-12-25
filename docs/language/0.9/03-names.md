@@ -6,7 +6,7 @@
 
 **Proposed.** Every declaration has an owner and a scope. A module owns top-level declarations. A function owns its parameters and body. Each block, loop iteration and match arm introduces a nested scope. A local becomes visible after evaluation of its complete initializer. All names in one destructuring declaration become visible together. Loop names are visible only in the body. Pattern names are visible only in their arm.
 
-Reject duplicate declarations and shadowing of a still-visible local, parameter, declaration or module alias. Sibling blocks may reuse a spelling. Field names have a separate scope per record. Associated names have a separate scope per type. A field and associated function of the same name in one type are forbidden. Keywords and contextual words are listed in [B](B-words.md).
+Reject duplicate declarations in one scope and shadowing of a still-visible local, parameter or module alias. A local may hide a module declaration only if that declaration remains accessible by qualification. Importing a module introduces no unqualified member names. Sibling blocks may reuse a spelling. Field names have a separate scope per record. Associated names have a separate scope per type. A field and associated function of the same name in one type are forbidden. Keywords and contextual words are listed in [B](B-words.md).
 
 ## Resolution
 
@@ -17,7 +17,7 @@ Reject duplicate declarations and shadowing of a still-visible local, parameter,
 
 A block can use an earlier binding. `let n = n+1` cannot declare a fresh `n` using its own value. `const x = read()` is valid for a value-returning call. `x = read()` then fails.
 
-**Proposed removal.** Retire the explicit `private` modifier. Keep that spelling available as an identifier. No spelling is needed to select the default. The same applies to the separate `namespace` directive if [4](04-modules.md) is adopted.
+**Specified.** Declarations stay module-local unless explicitly exported. Neither `private` nor `namespace` is a declaration modifier. Both remain ordinary identifiers. Modules and types supply qualification under [4](04-modules.md).
 
 **Implemented.** [Declaration parsing](../../../compiler/frontend/module.tw) accepts explicit `private` and [name registration](../../../compiler/frontend/types.tw) prevents many collisions. The baseline permits user declarations to compete with some intrinsic names. The candidate rejects that ambiguity.
 

@@ -31,7 +31,7 @@ export fn run(n:i32)->i32 {
 
 ### B3 • Numeric boundary
 
-**Baseline** — `run(2147483647)` yields -2147483648. The candidate traps at addition. Explicit `wrapAdd(n,1)` preserves the original result.
+**Baseline** — `run(2147483647)` yields -2147483648. The 0.9 rule preserves that result. An explicit checked addition instead yields absence.
 
 ```tw
 export fn run(n:i32)->i32 { return n+1 }
@@ -66,7 +66,7 @@ Use a fresh instance per input. Check [cleanup](../../../examples/cleanup.tw) at
 | C04 | Change omitted exported default from 2 to 3 | Reject stale consumer, rebuilt caller supplies 3 |
 | C05 | Pass `a.Id` as unrelated `b.Id` with equal layout | Type error at argument, relate both declarations |
 | C06 | `a[index()] += delta()` with invalid index | Index once, bounds trap, zero calls to delta |
-| C07 | [Guard and sum](D-lowering.md) with zero and both overflow directions | False with no division, two arithmetic traps |
+| C07 | [Guard and sum](D-lowering.md) with zero and both overflow directions | False with no division, both sums wrap, both explicit guards trap |
 | C08 | `pair(b=next(),a=next())` from [8](08-calls.md) | Effects 1 then 2, result (2,1). Duplicate label rejected |
 | C09 | Omit `None` from `price` | Exhaustiveness error. Full example returns 3 for absence |
 | C10 | Iterate `"é!"`, validate bytes from index 1 | Offsets 0 and 2, invalid suffix yields absence |
@@ -85,6 +85,12 @@ Use a fresh instance per input. Check [cleanup](../../../examples/cleanup.tw) at
 | C23 | Provider writes half an `area32` output then returns failure | Destination unchanged, unrelated host effects retained |
 | C24 | Pass a seven-byte packed record as L1 without conversion | Interface mismatch before access |
 | C25 | After `let x = 2` put `*p = x` on the next line with `p:&mut i32` | Store 2 through p. With `p:i32` and second line `*p + 1`, initialize x to twice p plus one |
+| C26 | `a:u8` equal to 200 with `a+100`, `a+300`, `a+300u16` | 44 as u8, literal error, 500 as u16 |
+| C27 | Mix `u8` and `i8`, then `u64` and `i64` | i16, then reject without explicit conversion |
+| C28 | `false & probe()` versus `false && probe()` with a boolean probe | One call versus none, both false |
+| C29 | [Byte kernel](D-lowering.md) at 200, 100, 3 with verified, absent or misleading width hints | 132 in every case. Widening the intermediate sum alone yields 44 |
+| C30 | Narrow `u8(300)` versus `let x:u8 = 300` | 44 versus literal error |
+| C31 | A local `geometry/vector.tw` with `export fn size() -> i32 { return 2 }` | A manifest-free client importing `geometry.vector as v` can call `v.size()`. Removing `export` rejects access |
 
 For host parity, repeat eligible runs through an independent Wasm engine and the standalone Windows and Linux toolchains. Compare diagnostics by code and span, application values by declared type, and ordered external effects with deterministic host doubles. Track unsupported cases apart from passing cases. Measure recovery separately under [E](E-bootstrap.md). No row here claims an executed 0.9 suite.
 

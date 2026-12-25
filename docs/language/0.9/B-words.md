@@ -10,7 +10,7 @@
 | Special forms | `alignof offsetof sizeof` |
 | Contextual constraints | `Copy Integer` |
 | Built-in types | `bool void rune str i8 i16 i32 i64 u8 u16 u32 u64 isize usize f32 f64 Option Result` |
-| Built-in functions | `bits bytes utf8 wrapAdd wrapSub wrapMul wrap8 wrap16 wrap32 load32 store32 view div_u` |
+| Built-in functions | `bits bytes utf8 load32 store32 view div_u` |
 | Ordinary names | `private namespace self var scan len Some None Ok Err` |
 
 Keywords and special forms never match `ID`. Built-ins lex as identifiers and cannot be rebound in ordinary declaration scope. `div_u` is reserved for migration diagnostics. Use `u32` division instead. `len` is a property on arrays, slices and text. `_` alone is its own token. A parameter named `private` is valid. `private fn f() {}` fails at module scope.
@@ -21,7 +21,7 @@ Keywords and special forms never match `ID`. Built-ins lex as identifiers and ca
 
 ## Binding power
 
-Strongest first. Binary groups associate left unless marked otherwise. Apply [7](07-expressions.md) after parsing. Compound assignment uses its corresponding binary operation and checked destination conversion, evaluating the place once.
+Strongest first. Binary groups associate left unless marked otherwise. Apply [7](07-expressions.md) after parsing. Compound assignment uses its corresponding binary operation and ordinary assignment compatibility, evaluating the place once.
 
 | Level | Operators | Rule |
 | --- | --- | --- |
@@ -30,9 +30,9 @@ Strongest first. Binary groups associate left unless marked otherwise. Apply [7]
 | 10 | `* / %` | multiplicative |
 | 9 | `+ -` | additive |
 | 8 | `<< >> >>>` | shifts |
-| 7 | `&` | bitwise AND |
-| 6 | `^` | bitwise XOR |
-| 5 | `\|` | bitwise OR |
+| 7 | `&` | eager boolean or bitwise AND |
+| 6 | `^` | eager boolean or bitwise XOR |
+| 5 | `\|` | eager boolean or bitwise OR |
 | 4 | `== != < <= > >=` | nonassociative |
 | 3 | `&&` | conditional AND |
 | 2 | `\|\|` | conditional OR |

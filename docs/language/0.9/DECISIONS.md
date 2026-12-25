@@ -1,36 +1,16 @@
-# Design decision record
+# Language review questions
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · Review draft
 
-This record separates direction, candidate rules and unresolved work. Each entry states the alternative and the cost of the preference. A proposed rule becomes settled only through review. Neither this draft nor an existing parser constitutes that review.
+The chapters carry the rules. As each question closes, move its conclusions and useful counterexamples into the specification and tests.
 
-## Review order
+## Settled direction
 
-Begin with D02–D06. These determine what names mean, who owns a public contract and how much existing arithmetic changes. Then review D07–D12 against the programs in [F](F-cases.md). Decide representation and profile details after the source rules. Defer feature-specific extensions until their costs and interactions have evidence.
+- B–A–C. [Predictable systems programming, recoverable Wasm, general-purpose libraries](01-charter.md).
+- D02–D04. [Explicit exports](03-names.md), [manifest-optional modules](04-modules.md), [composition](09-data.md) and [receiver calls](08-calls.md).
+- D05–D06. [Boolean evaluation, width-preserving arithmetic, mixed operands and contextual literals](07-expressions.md). See [lowering](D-lowering.md) and [cases](F-cases.md).
 
-### D01 • B–A–C
-
-**Specified.** Put a predictable systems language first, keep a readable and recoverable route to Wasm, and grow into general-purpose work through libraries and tools. A direct transcription of the stack machine makes common algorithms harder to read. Making all conveniences implicit hides costs. The chosen order requires explicit accounting for compilation as well as execution. A small implementation can spill and reread. No historical machine defines program validity. [Charter](01-charter.md)
-
-### D02 • Bindings and visibility
-
-**Specified.** Keep mutable `let` and immutable `const` with runtime local initializers. Reversing this would silently change the reading of ordinary code. **Proposed.** Export explicitly and omit a private modifier entirely. The alternative of making everything accessible by convention is familiar and convenient for debugging, but leaves independently compiled clients dependent on accidental details. Explicit `private` adds a second spelling for the default and consumes a useful name. This proposal retains a real module boundary, without class access controls. Review that boundary separately from rejecting the keyword. [Names](03-names.md)
-
-### D03 • Module identity
-
-**Proposed.** One module per unit, package-selected identity, qualified imports and provider-generated interfaces. File concatenation is convenient for a seed but loses isolation. A separate namespace directive introduces another owner and qualification rule. Caller-written declarations can drift on defaults, labels and lifetimes while continuing to link. The preference requires header collection, interface storage, invalidation and deterministic build maps. **Open.** Revisit file grouping, export lists, library cycles and interface distribution with a real multi-module application. [Modules](04-modules.md)
-
-### D04 • Nominal data and composition
-
-**Specified.** Prefer explicit composition over inheritance. **Proposed.** Give declared records and variants nominal identity. Permit structural products and arrays. Resolve associated calls before ordinary first-argument fallback. Fully structural records make accidental interchange easy. Unrestricted extension methods make imports change resolution invisibly. Owner-only additions still risk changing fallback calls, so record that dependency. Require exhaustive matching and explicit construction of all record fields. Review whether declaration order should constrain literals given the staging cost. [Calls](08-calls.md) and [data](09-data.md)
-
-### D05 • Truth and evaluation
-
-**Proposed.** Use strict bool conditions, comparisons returning bool, explicit short-circuit logic and eager integer bit operations. Numeric truth is cheap in Wasm and common in the compiler. It also obscures whether a mask, count or predicate was intended. Moving to bool entails a source migration. Preserve old eager effects during conversion. A mechanical change from `&` to `&&` can delete I/O. [Expressions](07-expressions.md)
-
-### D06 • Overflow and promotion
-
-**Proposed.** Check ordinary integer arithmetic and use explicit wrapping operations. Choose a lossless promoted type, rejecting combinations without one. Wrapping by default matches the seed, makes bit manipulation concise and can save considerable code. Checked arithmetic catches size and range mistakes earlier. This is a high-cost decision. Before adoption compare both policies on the frontend, allocator and fixed-point library, including emitted bytes, branch count and migration sites. Keep checks independent of optimization level. [Lowering](D-lowering.md)
+## Under review
 
 ### D07 • Defaults and evaluation
 
@@ -68,9 +48,9 @@ Begin with D02–D06. These determine what names mean, who owns a public contrac
 
 **Proposed.** Retain separator-free statements. Starting an assignment with a dereference introduces a collision with multiplication. Prefer a narrow line-leading lookahead over implicit semicolons after every line. That choice preserves multiline expressions but increases parser work and makes a line break meaningful in one case. Compare explicit statement terminators and a distinct dereference spelling before adopting it. [Grammar](A-grammar.md)
 
-## Before implementation
+## Review across features
 
-For each reviewed decision record the accepted rule, dissenting alternative, examples that change meaning, affected public contracts and required tests. Preserve unresolved choices explicitly. Check combinations such as generic methods with named arguments, text backed by an arena across a deferred action, and a failing call through a separate-memory bridge. Keep implementation choices in their own documents. A decision to adopt one rule does not silently adopt the rest.
+Check generic methods with named arguments, text backed by an arena across a deferred action, and a failing call through a separate-memory bridge. Approval of one rule leaves adjacent questions open.
 
 ---
 

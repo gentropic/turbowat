@@ -6,7 +6,7 @@
 
 **Proposed.** Frontends resolve source identity and lower checks, effects, layouts and calls to standard instructions, private helpers or declared imports. Removing all custom sections must leave an executable module with the same behaviour given the same bindings. An external interface can still be necessary for **typed relinking**. A typed linker lacking that evidence must refuse the operation. It cannot reconstruct a nominal type, permission or default from a machine signature.
 
-A versioned custom section may mirror interface information, source locations, cost summaries or optimization hints. Bound each record by its enclosing length. Skip unknown optional formats. Check identities and actual type, import, export and memory shapes. Reject mismatched required evidence. Discard untrusted optimization assertions unless independently proved. Keep dispatch caches, predecoded interpreter instructions and native addresses private.
+A versioned custom section may mirror interface information, source locations, cost summaries or optimization hints. Bound each record by its enclosing length. Skip unknown optional formats. Check identities and actual type, import, export and memory shapes. Reject mismatched required evidence. Discard untrusted optimization assertions unless independently proved. A width or signedness hint can identify [redundant masks](D-lowering.md). Independently verify every affected use before exploiting it. A missing or incorrect hint must preserve the same program observations. Keep dispatch caches, predecoded interpreter instructions and native addresses private.
 
 ## Linking and interoperability
 

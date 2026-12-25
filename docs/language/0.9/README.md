@@ -2,7 +2,7 @@
 
 **First complete design draft for discussion.** The reference implementation for comparisons is commit `2a0d175`. This draft changes no accepted source, tool or build default. An implementation can conform to individual rules. No tool is claimed to conform to this entire edition.
 
-Start with [the decisions](DECISIONS.md) to review alternatives. For a programmer's tour, follow a call from [the module boundary](04-modules.md) through [argument evaluation](08-calls.md), [borrowing](13-borrows.md), [failure](12-errors.md) and [Wasm](21-wasm.md). For an implementer, read [the grammar](A-grammar.md) with the numbered chapters and [test cases](F-cases.md).
+Start with [the remaining questions](DECISIONS.md) to review alternatives. For a programmer's tour, follow a call from [the module boundary](04-modules.md) through [argument evaluation](08-calls.md), [borrowing](13-borrows.md), [failure](12-errors.md) and [Wasm](21-wasm.md). For an implementer, read [the grammar](A-grammar.md) with the numbered chapters and [test cases](F-cases.md).
 
 ## Reading a rule
 
@@ -18,12 +18,14 @@ Two independent questions govern every section.
 
 A whole-program example marked **Baseline** is an input for the existing compiler. Other examples may be fragments or candidate programs. Names supplied by context need declarations. Parameterized cases state their assumptions. The [case register](F-cases.md) separates current observations from obligations.
 
+D02–D06 have been reviewed. Read [integer semantics](07-expressions.md) for the settled rules. The next questions cover defaults, results, storage and generic code.
+
 ## High-impact differences from today
 
 | Existing practice | Candidate rule | Review example |
 | --- | --- | --- |
 | Explicit `private` and a namespace directive | Implicit module privacy and qualified imports | [D02 and D03](DECISIONS.md) |
-| Integer conditions and wrapped sums | Boolean conditions and checked ordinary arithmetic | [B3](F-cases.md) |
+| Integer conditions and wider intermediates | Boolean conditions and width-preserving modular arithmetic | [B3](F-cases.md) |
 | Byte strings under ordinary quotes | Validated text and a distinct byte spelling | [Text](10-text.md) |
 | Zero fill can produce a success result | Only types with a defined zero value qualify | [B4](F-cases.md) |
 | Packed records | A separately identified aligned layout for new interfaces | [L1](C-layout.md) |
@@ -61,11 +63,11 @@ A whole-program example marked **Baseline** is an input for the existing compile
 - [Lowering examples](D-lowering.md)
 - [Recovery subset](E-bootstrap.md)
 - [Conformance cases](F-cases.md)
-- [Design decision record](DECISIONS.md)
+- [Language review questions](DECISIONS.md)
 
 ## Authority and edition boundary
 
-Numbered chapters define meaning. Appendix A defines candidate syntax, B fixes token and precedence tables, C fixes the proposed named layout, D gives illustrative translations, E describes recovery and F supplies tests. A disagreement between a rule and its example is a draft defect. Report it instead of inferring a new rule. The decision record explains rationale.
+Numbered chapters define meaning. Appendix A defines candidate syntax, B fixes token and precedence tables, C fixes the proposed named layout, D gives illustrative translations, E describes recovery and F supplies tests. A disagreement between a rule and its example is a draft defect. Report it instead of inferring a new rule. The review questions collect remaining alternatives.
 
 The [0.7 recovery draft](../TurboWAT-0.7.md) and [0.8 design draft](../TurboWAT-0.8.md) retain their historical meanings. The [current build guide](../../DEVELOPMENT.md), [implementation ABI](../../design/ABI.md) and [resource inventory](../../UNLADEN.md) describe existing tools. Use those when building today's sources.
 
