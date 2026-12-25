@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare(folder, *, language_only=False):
     folder.mkdir(parents=True, exist_ok=True)
-    for source in [ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'examples/text.tw', ROOT/'src/libwat/stdio.tw',
+    for source in [ROOT/'examples/edition09.tw', ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'examples/text.tw', ROOT/'src/libwat/stdio.tw',
                    *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
@@ -58,6 +58,27 @@ def prepare(folder, *, language_only=False):
                 cases.push({name,status:e.status,error:diagnostic('text'),json:diagnostic('json').trimEnd().split('\n').map(JSON.parse)});
             }
         }
+        // Use the same source fragments in both editions, as in TWBox's
+        // standalone build. Keep the provider on its existing edition.
+        const main = 'memory 1 1\nframes area32 auto\n'+
+            'import "WATIO" "nextArg" fn nextArg(p:i32,cap:i32)->i32\n'+
+            'import "WATIO" "getByte" fn getByte(p:i32)->i32\n'+
+            'import "WATIO" "putByte" fn putByte(p:i32,b:i32)->i32\n'+
+            'import "WATIO" "writeByte" fn writeByte(b:i32)->i32\n'+
+            'import "WATIO" "writeAll" fn writeAll(p:i32,n:i32,err:i32=0)->i32\n'+
+            'import "WATIO" "pathOffset" fn pathOffset(n:i32)->i32\n'+
+            c.read('../src/twbox/support.tw')+'\n'+c.read('../src/twbox/echo.tw')+
+            '\nexport fn run(seed:i32)->i32 {return echo()}\n';
+        const bytes = 'frames auto\n'+c.read('../src/libwat/bytes.tw')+
+            '\nexport fn run(n:i32)->i32 {let a="abc"\nreturn indexByte(a,n)+equalBytes(a,a)}';
+        for (const edition of ['0.8','0.9']) {
+            for (const [name,body] of [['echo',main],['bytes',bytes]]) {
+                const text = Buffer.from('edition '+edition+'\n'+body);
+                const file = name+edition+'.tw';
+                fs.writeFileSync(path.join(root,'kit',file),text);
+                add(file,text);
+            }
+        }
         fs.writeFileSync(path.join(root,'kit/wc.tw'),require('./tools/twbox').source('wc',true));
         fs.writeFileSync(path.join(root,'kit/cat.tw'),require('./tools/twbox').source('cat',true));
         for (const [id,file] of Object.entries(c.units))
@@ -73,6 +94,13 @@ def prepare(folder, *, language_only=False):
         for (const size of [65536,512])
             add('settings-'+size,Buffer.from('const Size='+size+' const Derived=Size+1 '+
                 'fn f(x:i32=Derived)->i32{return x} export fn run(n:i32)->i32{return f()}'));
+        add('edition09',fs.readFileSync('examples/edition09.tw'));
+        for (const [name,source] of [
+            ['version','edition 1.0\n'],
+            ['separator','edition 0.9\r\nexport fn run()->i32 {let x=1 return x}'],
+            ['condition','edition 0.9\nexport fn run()->i32 {if 1 {return 2}\nreturn 0}'],
+            ['intrinsic','edition 0.9\nfn div_u(x:i32)->i32 {return x}'],
+        ]) add('bad-edition-'+name,Buffer.from(source));
         add('bad-namespace',Buffer.from('namespace lib namespace lib export fn run()->i32{return 0}'));
         add('bad-utf8',Buffer.concat([Buffer.from('export fn run()->i32{let s="'),
             Buffer.from([0xed,0xa0,0x80]),Buffer.from('" return s.len}')]));
@@ -623,6 +651,25 @@ def check_link_diagnostics(kit, tool, out, wd, env):
         assert not result.returncode and not result.stdout and not result.stderr, result
     previous = out.read_bytes()
 
+    # Only the edition byte changes. Successful builds must publish
+    # a new contract even when the resulting code is byte-identical.
+    for version, tag in [(b'8',b'TWI4'), (b'9',b'TWI5'), (b'8',b'TWI4')]:
+        main.write_bytes(b'edition 0.'+version+b'\nexport fn run(n:i32)->i32{return n}')
+        for _ in range(2):
+            result = subprocess.run(cmd,cwd=kit,env=env,capture_output=True,timeout=15)
+            assert result.returncode==0 and not result.stderr, result
+            assert tag in (cache/'u0.two').read_bytes()
+    previous = out.read_bytes()
+    main.write_bytes(b'edition 0.9\nexport fn run(n:i32)->i32{let x=n return x}')
+    for _ in range(2):
+        result = subprocess.run(cmd,cwd=kit,env=env,capture_output=True,timeout=15)
+        assert result.returncode==45 and out.read_bytes()==previous, result
+        assert json.loads(result.stderr)['edition']=='0.9'
+    main.write_bytes(main.read_bytes().replace(b'0.9',b'0.8'))
+    result = subprocess.run(cmd,cwd=kit,env=env,capture_output=True,timeout=15)
+    assert result.returncode==0 and not result.stderr, result
+    previous = out.read_bytes()
+
     def mismatch(expected, provided, detail, *, cached=False, tokens=("local","pick")):
         main.write_bytes(('\r\n\t'+expected).encode())
         lib.write_bytes(('\n\n'+provided).encode())
@@ -709,6 +756,11 @@ def check_text_apps(kit,tool,out,env):
     build('MAIN=examples/text.tw')
     for n,expected in [(0,9),(1,18)]:
         assert subprocess.check_output([out,str(n)],env=env,timeout=5)==f'{expected}\n'.encode()
+    for edition in ('0.8','0.9'):
+        build('MAIN=bytes'+edition+'.tw')
+        assert subprocess.check_output([out,'98'],env=env,timeout=5)==b'2\n'
+        build('WATIO=src/libwat/stdio.tw','MAIN=echo'+edition+'.tw')
+        assert subprocess.check_output([out,'alpha','two words'],env=env,timeout=5)==b'alpha two words\n'
     build('WATIO=src/libwat/stdio.tw','MAIN=wc.tw')
     payload = b'a'*65535 + '\U0001f680\u4e16\u754c'.encode()
     for flag,expected in [('-m',65538),('-c',len(payload))]:
@@ -749,6 +801,9 @@ def check_twmake(folder,cases,exe,wd, *, language_only=False):
     def answer(n,value):
         assert subprocess.check_output([out,str(n)],env=env,timeout=5)==f'{value}\n'.encode()
 
+    build('MAIN=examples/edition09.tw')
+    for n in (0, 1, 2):
+        answer(n, 88 if n < 2 else n)
     build('MAIN=examples/inferred.tw')
     for n in [-20, 0, 100]:
         answer(n, 42+2*n)
@@ -1093,7 +1148,7 @@ def check_tw(folder, parent, shell, env, cases, *, language_only=False):
             assert data == (folder/f'{i}.wasm').read_bytes(), case
         if case['name'] == 'wide':
             assert run('run', src, '1') == b'10000\n'
-    for example,arg,result in [('text',0,9),('text',1,18),('scoped',0,30),('scoped',41,42)]:
+    for example,arg,result in [('edition09',0,88),('edition09',1,88),('edition09',2,2),('text',0,9),('text',1,18),('scoped',0,30),('scoped',41,42)]:
         src.write_bytes((kit/f'examples/{example}.tw').read_bytes())
         assert run('run',src,str(arg))==f'{result}\n'.encode()
     if language_only:

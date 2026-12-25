@@ -1,0 +1,22 @@
+edition 0.9
+frames auto
+const Bias = 0b1100_1000u8 + 100
+
+fn odd(n:i32)->bool {
+    if n == 0 { return false }
+    return even(n-1)
+}
+
+fn even(n:i32)->bool {
+    if n == 0 { return true }
+    return odd(n-1)
+}
+
+export fn run(n:i32)->i32 {
+    let x = 200u8; let y = x + 100
+    if n == 0 || (100 / n > 0 && odd(n)) {
+        return i32(y) +
+            i32(Bias)
+    }
+    return n
+}

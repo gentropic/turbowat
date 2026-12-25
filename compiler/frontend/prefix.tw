@@ -206,6 +206,11 @@ fn reason(code:i32) -> i32 {
     if code==38 { z = chunk(0x61656c63) z = chunk(0x2070756e) z = chunk(0x75716572) z = chunk(0x73657269) z = chunk(0x63206120) z = chunk(0x206c6c61) z = chunk(0x6220726f) z = chunk(0x6b636f6c) } // cleanup requires a call or block
     if code==40 { z = chunk(0x64696f76) z = chunk(0x6c616320) z = chunk(0x6168206c) z = chunk(0x6f6e2073) z = chunk(0x6c617620) z = chunk(0x6575) } // void call has no value
     if code==41 { z = chunk(0x6e6e6163) z = chunk(0x6c20746f) z = chunk(0x65766165) z = chunk(0x63206120) z = chunk(0x6e61656c) z = chunk(0x62207075) z = chunk(0x6b636f6c) } // cannot leave a cleanup block
+    if code==44 { z = chunk(0x75736e75) z = chunk(0x726f7070) z = chunk(0x20646574) z = chunk(0x72756f73) z = chunk(0x65206563) z = chunk(0x69746964) z = chunk(0x6e6f) } // unsupported source edition
+    if code==45 { z = chunk(0x65707865) z = chunk(0x64657463) z = chunk(0x77656e20) z = chunk(0x656e696c) z = chunk(0x20726f20) z = chunk(0x696d6573) z = chunk(0x6f6c6f63) z = chunk(0x6e) } // expected newline or semicolon
+    if code==46 { z = chunk(0x75746572) z = chunk(0x6e206e72) z = chunk(0x73646565) z = chunk(0x76206120) z = chunk(0x65756c61) z = chunk(0x206e6f20) z = chunk(0x73696874) z = chunk(0x6e696c20) z = chunk(0x65) } // return needs a value on this line
+    if code==47 { z = chunk(0x65707865) z = chunk(0x64657463) z = chunk(0x6f6f6220) z = chunk(0x6e61656c) z = chunk(0x6e6f6320) z = chunk(0x69746964) z = chunk(0x6e6f) } // expected boolean condition
+    if code==48 { z = chunk(0x74736f70) z = chunk(0x20786966) z = chunk(0x65726564) z = chunk(0x65726566) z = chunk(0x2065636e) z = chunk(0x75716572) z = chunk(0x73657269) z = chunk(0x72206120) z = chunk(0x72656665) z = chunk(0x65636e65) } // postfix dereference requires a reference
     if code==43 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x2d465455) z = chunk(0x6e692038) z = chunk(0x72747320) z = chunk(0x20676e69) z = chunk(0x6574696c) z = chunk(0x6c6172) } // invalid UTF-8 in string literal
     if code==42 { z = chunk(0x646e6168) z = chunk(0x6320656c) z = chunk(0x6e61656c) z = chunk(0x65207075) z = chunk(0x726f7272) z = chunk(0x6e692073) z = chunk(0x62206120) z = chunk(0x6b636f6c) } // handle cleanup errors in a block
     if code==39 { z = chunk(0x64727265) z = chunk(0x72656665) z = chunk(0x71657220) z = chunk(0x65726975) z = chunk(0x6e612073) z = chunk(0x74706f20) z = chunk(0x616e6f69) z = chunk(0x726f206c) z = chunk(0x73657220) z = chunk(0x20746c75) z = chunk(0x75746572) z = chunk(0x6e72) } // errdefer requires an optional or result return
@@ -409,6 +414,7 @@ fn report(code:i32,offset:i32,line:i32,col:i32,msg:i32) -> i32 {
     if json {
         z = letters(0x6f63227b) z = letters(0x3a226564) z = letters(0x575422) // {"code":"TW
         z = digits(code,1000)
+        if load32(1392) { z = letters(0x65222c22) z = letters(0x69746964) z = letters(0x3a226e6f) z = letters(0x392e3022) }
         z = letters(0x73222c22) z = letters(0x72657665) z = letters(0x22797469) z = letters(0x7265223a) z = letters(0x22726f72) z = letters(0x6966222c) z = letters(0x3a22656c) z = letters(0x22) // ","severity":"error","file":"
         z = filename(1)
         z = letters(0x6c222c22) z = letters(0x22656e69) z = letters(0x3a) // ","line":
@@ -428,6 +434,7 @@ fn report(code:i32,offset:i32,line:i32,col:i32,msg:i32) -> i32 {
         z = digits(col,1)
         z = letters(0x7265203a) z = letters(0x20726f72) z = letters(0x5754) // : error TW
         z = digits(code,1000)
+        if load32(1392) { z = letters(0x2e305b20) z = letters(0x5d39) }
         z = letters(0x203a)
     }
     while msg<32+load32(1252) {

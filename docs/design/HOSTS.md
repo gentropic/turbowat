@@ -1037,15 +1037,19 @@ compares hashes against Python's hashlib across padding boundaries.
 
 ### Private interface and limits
 
-TWI4 is an internal pipe format for trusted builds. Never feed downloaded
+TWI4 and TWI5 are internal pipe formats for trusted builds. Never feed downloaded
 or cached objects directly to this linker. It assumes the compiler's
 Wasm layout and matching descriptors. There is no independent validator
 or digest on the pipe. Node's JSON `.twi` path remains the reference for
 distribution. Rebuild TWMAKE from the matching compiler revision
 before using its cache commands.
 
-* Integers are little-endian 32-bit words. The four magic bytes TWI4
-  precede frame bytes, import count and total function count.
+* Integers are little-endian 32-bit words. Four magic bytes precede
+  frame bytes, import count and total function count. TWI4 identifies
+  legacy source and TWI5 identifies source with an explicit 0.9 header.
+  Both use the TWI4 record layout described below. The unit digest
+  includes the magic. Explicit imports can cross editions when their
+  signatures agree.
 * Type zero is i32. Definitions appear child first with implicit IDs
   starting at one. Kind 1 carries array length and element ID. Kind 2
   carries a result count and ordered IDs. Kind 3 carries field count,

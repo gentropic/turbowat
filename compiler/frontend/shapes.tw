@@ -454,6 +454,7 @@ export fn pathStep(p:i32,end:i32,i:i32,row:i32,wanted:i32,dst:i32,resume:i32) ->
         t = arrayElement(t)
     } else { if memoryType(t) { z = startPath(i) i = 0 } } }
     while ((peek(p,end)==46) | (peek(p,end)==91)) & ok() {
+        if load32(1392) & (peek(p,end)==46) & (peek(p+1,end)==42) { z = issue(48,p,0,2,0) }
         if isArray(t) {
             n = arrayCount(t)
             if peek(p,end)==91 {
@@ -574,6 +575,7 @@ export fn captureScalar(dst:i32,id:i32,row:i32,t:i32) -> i32 {
         arity = get(row,80)
         if arity<0 { arity = ~arity }
         kind = fieldType(get(get(id,120)-arity,124))
+        if load32(1392) & ((kind==-7)!=(t==-7)) { z = issue(24,load32(1336),2,kind,t) }
         if kind>=-7 { kind = 0 }
     }
     if id==-2 { kind = fieldType(get(row,80)) }

@@ -1,6 +1,8 @@
+import "LEX" "boundary" fn boundary(p:i32,end:i32) -> i32
 import "PCKD" "declareNamespace" fn declareNamespace(p:i32,end:i32) -> i32
 import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32,p:i32) -> i32
 import "TYPES" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
+import "NUM" "intrinsic" fn intrinsic(p:i32,q:i32) -> i32
 import "NUM" "evaluateAs" fn evaluateAs(p:i32,end:i32,wide:i32) -> i32
 import "INIT" "declareConstant" fn declareConstant(p:i32,end:i32) -> i32
 import "INIT" "initialize" fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32
@@ -71,6 +73,7 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
                 z = save(row,112,load32(948))
             } else {
                 p = evaluateAs(p+1,end,0)
+                if load32(1392) & ((t==-7)!=(load32(952)==-7)) { z = issue(24,valueStart,2,t,load32(952)) }
                 if load32(952)< -7 { z = issue(24,valueStart,2,t,load32(952)) }
                 if t< -2 { z = checkDefault(t,load32(4),valueStart) }
             }
@@ -131,8 +134,10 @@ fn publish(f:i32,args:i32) -> i32 {
     const p = get(f,20)
     const b = bucket(p,p+get(f,24))
     let z = save(f,28,args)
-    z = save(f,116,load32(b))
-    store32(b,f+1)
+    if load32(1396)<2 {
+        z = save(f,116,load32(b))
+        store32(b,f+1)
+    }
     store32(924,f+1)
     return z
 }
@@ -242,7 +247,11 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     }
     if ok() {
         slot = p
-        p = symbol(p,end,~f)
+        if load32(1396)>1 { p = p+get(f,24) }
+        else {
+            p = symbol(p,end,~f)
+            if load32(1392) { if intrinsic(slot,p) { ignore = issue(10,slot,5,0,0) } }
+        }
         ignore = save(f,32,(pub==1)+2*(pub==3))
         if (pub&1) & (p-slot==6) {
             if (sourceByte(slot)==109) & (sourceByte(slot+1)==101) & (sourceByte(slot+2)==109) &
@@ -342,48 +351,51 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
                 ignore = publish(f,args)
             }
         }
-        body = load32(20)
-        if body>load32(24)-12 { ignore = fail(6) }
-        if ok() {
-            store32(20,body+12)
-            ignore = beginBody(body)
-            if area { ignore = bindArea() }
-            else { if aggregate { ignore = materialize(args) } }
-            // Validate narrow inputs after direct or area materialization.
-            if narrow {
-                slot = 2*area
-                while (slot<load32(12)) & ok() {
-                    if get(slot,0) {
-                        t = get(slot,8)
-                        if (t< -2) & (t>=-7) { ignore = checkSlot(t,slot) }
+        if load32(1396)==1 { p = nextBody(p,end) }
+        else {
+            body = load32(20)
+            if body>load32(24)-12 { ignore = fail(6) }
+            if ok() {
+                store32(20,body+12)
+                ignore = beginBody(body)
+                if area { ignore = bindArea() }
+                else { if aggregate { ignore = materialize(args) } }
+                // Validate narrow inputs after direct or area materialization.
+                if narrow {
+                    slot = 2*area
+                    while (slot<load32(12)) & ok() {
+                        if get(slot,0) {
+                            t = get(slot,8)
+                            if (t< -2) & (t>=-7) { ignore = checkSlot(t,slot) }
+                        }
+                        slot = slot+1
                     }
-                    slot = slot+1
+                }
+                // Parameter planning and materialization can relocate names.
+                if automatic | aggregate {
+                    store32(1224,0)
+                    store32(1228,0)
+                }
+                if ok() {
+                    opening = p
+                    p = statements(p,end,area)
+                }
+                // Retain a validated signature for callers of a failed body.
+                // Workspace, I/O and output capacity failures are terminal.
+                t = load32(16)
+                if load32(1312) & (opening!=0) & (t!=0) & (t!=6) & (t!=8) & (t!=19) & (t!=20) {
+                    if load32(1364) { store32(20,load32(1368)) store32(1364,0) }
+                    ignore = remember(p)
+                    if load32(924)==f { ignore = publish(f,args) }
+                    p = nextBody(opening,end)
+                    body = 0
                 }
             }
-            // Parameter planning and materialization can relocate names.
-            if automatic | aggregate {
-                store32(1224,0)
-                store32(1228,0)
+            if ok() & (body!=0) {
+                ignore = patchBody(body,load32(20)-body-5)
+                if load32(856)>load32(12) { store32(12,load32(856)) }
+                ignore = patchBody(body+6,load32(12)-args)
             }
-            if ok() {
-                opening = p
-                p = statements(p,end,area)
-            }
-            // Retain a validated signature for callers of a failed body.
-            // Workspace, I/O and output capacity failures are terminal.
-            t = load32(16)
-            if load32(1312) & (opening!=0) & (t!=0) & (t!=6) & (t!=8) & (t!=19) & (t!=20) {
-                if load32(1364) { store32(20,load32(1368)) store32(1364,0) }
-                ignore = remember(p)
-                if load32(924)==f { ignore = publish(f,args) }
-                p = nextBody(opening,end)
-                body = 0
-            }
-        }
-        if ok() & (body!=0) {
-            ignore = patchBody(body,load32(20)-body-5)
-            if load32(856)>load32(12) { store32(12,load32(856)) }
-            ignore = patchBody(body+6,load32(12)-args)
         }
     }
     if ok() & (load32(924)==f) { ignore = publish(f,args) }
@@ -409,6 +421,48 @@ fn amount(p:i32,end:i32,slot:i32) -> i32 {
     return skip(p,end)
 }
 
+fn edition(p:i32,end:i32) -> i32 {
+    let q = 0
+    let z = 0
+    if peek(p,end)==101 {
+        if (word(p,probeEnd(p,end))-p==7) & (peek(p+1,end)==100) & (peek(p+2,end)==105) &
+           (peek(p+3,end)==116) & (peek(p+4,end)==105) & (peek(p+5,end)==111) & (peek(p+6,end)==110) {
+            q = skip(p+7,end)
+            if (peek(q,end)!=48) | (peek(q+1,end)!=46) |
+               ((peek(q+2,end)!=56) & (peek(q+2,end)!=57)) {
+                z = issue(44,q,0,3,0)
+            } else {
+                store32(1392,1)
+                p = boundary(q+3,end)
+                store32(1392,peek(q+2,end)==57)
+            }
+        }
+    }
+    return p
+}
+
+fn functions(p:i32,end:i32) -> i32 {
+    let k = 0
+    let pub = 0
+    while (p<end) & ok() {
+        k = convention(p,end)
+        if k==54 { p = skip(p+7,end) }
+        pub = k==9
+        if pub {
+            p = skip(word(p,end),end)
+            if load8(862) {
+                if convention(p,end)==30 {
+                    pub = 3
+                    p = p+6
+                }
+            }
+        }
+        p = definition(p,end,pub+2*(k==14))
+        if ok() { p = boundary(p,end) }
+    }
+    return p
+}
+
 export fn run(n:i32) -> i32 {
     const start = load32(0)
     const out = load32(4)
@@ -416,10 +470,11 @@ export fn run(n:i32) -> i32 {
     const end = start+n
     let p = start
     let sizePos = 0
-    let pub = 0
     let k = 0
     let result = 0
     let ignore = 0
+    store32(1392,0)
+    store32(1396,0)
     store32(12,0)
     store32(16,0)
     store32(1236,0)
@@ -444,7 +499,10 @@ export fn run(n:i32) -> i32 {
     ignore = resetTypes()
     ignore = streamLayout(n)
     store32(8,0)
-    if ok() { p = skip(start,end) }
+    if ok() {
+        if (peek(p,end)==239) & (peek(p+1,end)==187) & (peek(p+2,end)==191) { p = p+3 }
+        p = edition(skip(p,end),end)
+    }
     k = keyword(p,word(p,probeEnd(p,end)))
     if (k==22) | (k==25) {
         store8(863,k==25)
@@ -454,6 +512,7 @@ export fn run(n:i32) -> i32 {
         if digit(peek(p,end)) { sizePos = p p = amount(p,end,1292) }
         if (load32(28)>load32(1292)) | ((k==22) & (load32(1292)>65536)) { ignore = issue(29,sizePos,0,0,0) }
     }
+    if (k==22) | (k==25) { p = boundary(p,end) }
     if keyword(p,word(p,probeEnd(p,end)))==21 {
         sizePos = p
         p = skip(p+6,end)
@@ -469,6 +528,7 @@ export fn run(n:i32) -> i32 {
             store8(861,1)
             p = skip(p+4,end)
         }
+        p = boundary(p,end)
         store32(916,1)
         if (load32(8)&3) | (load32(8)<4) |
            ((load32(28)<32768) & (load32(8)>load32(28)*65536)) { ignore = issue(29,sizePos,0,0,0) }
@@ -480,26 +540,24 @@ export fn run(n:i32) -> i32 {
             if k==2 { p = declareConstant(p+5,end) }
             else { p = skip(declareType(p+6-2*(k==48),end,k==48),end) }
         }
+        p = boundary(p,end)
         k = convention(p,end)
     }
     // Unmatched build constants must fail before locals reuse column zero.
     if load32(1232)<0 { ignore = fail(3) }
-    while (p<end) & ok() {
-        k = convention(p,end)
-        if k==54 { p = skip(p+7,end) }
-        pub = k==9
-        if pub {
-            p = skip(word(p,end),end)
-            if load8(862) {
-                if convention(p,end)==30 {
-                    pub = 3
-                    p = p+6
-                }
-            }
-        }
-        p = definition(p,end,pub+2*(k==14))
-        if ok() { p = skip(p,end) }
+    if load32(1392) & ok() {
+        // Collect signatures in source order. Replay reuses the original
+        // name chains, even for calls to functions later in the file.
+        sizePos = load32(916)
+        store32(1396,1)
+        k = functions(p,end)
+        store32(1396,load32(924)+2)
+        store32(924,0)
+        store32(1280,0)
+        store32(916,sizePos)
+        if !ok() { p = k }
     }
+    p = functions(p,end)
     if p!=end { ignore = fail(15) }
     if load32(1316) {
         if !ok() { ignore = remember(p) }

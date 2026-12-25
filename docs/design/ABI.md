@@ -315,7 +315,7 @@ Use `frames area32` and `export area32 fn` for public typed values.
 Public direct32 value parameters and non-void results still require i32 leaves. A unit exposing
 only i32 leaves outside enums keeps its previous encoding. A typed public graph without enums
 selects `tw.interface/3.0` in the Node sidecar. Native TWMAKE writes
-[TWI4](HOSTS.md#private-interface-and-limits) for all public signatures.
+[TWI4 or TWI5](HOSTS.md#private-interface-and-limits) according to the source edition.
 It retains TWI3 scalar tags and adds declaration locations outside the ABI.
 
 Type ID zero still means i32. A sidecar scalar entry is its source name.

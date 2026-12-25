@@ -1,3 +1,5 @@
+import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
+import "LEX" "precedence" fn precedence(rank:i32) -> i32
 import "FOLD" "numeric" fn numeric(op:i32,a:i32,b:i32,p:i32) -> i32
 import "FOLD" "combine" fn combine(op:i32,i:i32,t:i32,b:i32,k:i32) -> i32
 import "FOLD" "convert" fn convert(op:i32,t:i32,x:i32,y:i32,p:i32) -> i32
@@ -25,7 +27,12 @@ import "LEX" "small68" fn small68(n:i32) -> i32
 fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
     const start = p
     const hex = (sourceByte(p)==48) & (peek(p+1,end)==120)
-    const base = 10+6*hex
+    const modern = load32(1392)
+    const binaryToken = modern & (sourceByte(p)==48) & (peek(p+1,end)==98)
+    const base = 10+6*hex-8*binaryToken
+    let digits = 0
+    let separator = 0
+    let suffix = 0
     let c = 0
     let d = 0
     let x = 0
@@ -35,13 +42,22 @@ fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
     let more = 1
     let t = 0
     let ignore = 0
-    if hex { p = p+2 }
+    if hex | binaryToken { p = p+2 }
     while more & ok() {
         c = peek(p,end)
+        if modern & (c==95) {
+            if !digits { ignore = issue(4,p,0,1,0) }
+            separator = p
+            p = p+1
+            c = peek(p,end)
+        }
         d = c-48
         if hex & ((c|32)>=97) & ((c|32)<=102) { d = (c|32)-87 }
         else { if !digit(c) { more = 0 } }
         if more {
+            separator = 0
+            digits = 1
+            if d>=base { ignore = issue(4,p,0,1,0) }
             // Two 16-bit limbs per word. Each intermediate fits in
             // the signed bootstrap arithmetic, including its carry.
             a = (x&65535)*base+d
@@ -56,29 +72,45 @@ fn integer(p:i32,end:i32,negative:i32,runtime:i32) -> i32 {
             p = p+1
         }
     }
-    if hex & (p==start+2) { ignore = issue(4,start,0,0,0) }
+    if separator { ignore = issue(4,separator,0,1,0) }
+    if !digits { ignore = issue(4,start,0,p-start,0) }
     if letter(c) {
         d = word(p,end)
-        t = 38-keyword(p,d)
-        if (t> -8) | (t< -9) { ignore = issue(4,start,0,0,0) }
+        suffix = keyword(p,d)
+        t = 38-suffix
+        if modern & ((suffix==7) | ((suffix>=35) & (suffix<=39))) {
+            t = 33-suffix
+            if suffix==7 { t = 0 }
+        } else { if (t> -8) | (t< -9) { ignore = issue(4,start,0,d-start,0) } }
         p = d
     }
     if runtime<0 {
         if (t!=0) & (t!=runtime) { ignore = issue(4,start,0,0,0) }
         t = runtime
     }
-    if !t {
+    if modern & (t>=-7) {
+        if y { ignore = issue(4,start,0,p-start,0) }
+        if !t & (x<0) & (!negative | (x!=0x80000000)) { ignore = issue(4,start,0,p-start,0) }
+        if t< -2 {
+            if x<0 { ignore = issue(4,start,0,p-start,0) }
+            a = x
+            if negative & (t<=-5) { a = 0-x }
+            ignore = checkDefault(t,a,start)
+        }
+    } else { if !t {
         if y | (!hex & (x<0) & (!negative | (x!=0x80000000))) { ignore = issue(4,start,0,0,0) }
     } else {
-        if !hex & (t==-8) & (y<0) & (!negative | (y!=0x80000000) | (x!=0)) { ignore = issue(4,start,0,0,0) }
-    }
+        if (!hex | modern) & (t==-8) & (y<0) & (!negative | (y!=0x80000000) | (x!=0)) { ignore = issue(4,start,0,0,0) }
+    } }
+    if modern & !suffix & !runtime { t = 2 }
+    if modern & !suffix & (runtime==1) { t = 2 store32(1432,x) }
     if runtime!=1 {
         store32(948,y)
         store32(952,t)
     }
     if runtime==1 {
         ignore = small68(x)
-        if t { ignore = small68(y) }
+        if t< -7 { ignore = small68(y) }
         x = t
     }
     store32(4,x)
@@ -172,6 +204,7 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
     let high = 0
     let top = 0
     let value = 0
+    let skipped = 0
     let operand = 1
     let done = 0
     let c = 0
@@ -195,6 +228,7 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
             if c==45 { op = 0x086b }
             if op>=0 {
                 z = save(top,76,op)
+                if load32(1392) { z = save(2*top+1,108,p) }
                 top = top+1
                 p = p+1
             } else {
@@ -249,13 +283,22 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
         } else {
             b = peek(p+1,end)
             op = binary(c,b)
+            if load32(1392) & (op!=0) {
+                if lineBefore(p) {
+                    q = top
+                    while (q>0) & (get(q-1,76)>255) { q = q-1 }
+                    if !q { op = 0 }
+                }
+            }
             if op==0x0575 { if peek(p+2,end)==62 { op = 0x0576 } }
             q = 0
             if top { q = get(top-1,76) }
             if q & 0xff00 {
                 if ((q>>8)==1) & ((op>>8)==1) { z = issue(7,p,0,1+(b==61),0) }
-                if (q>>8)>=(op>>8) {
+                if precedence(q>>8)>=precedence(op>>8) {
                     top = top-1
+                    if skipped==top+1 { skipped = 0 }
+                    if (skipped!=0) & ((q==0x076d) | (q==0x076f)) { value = 1 high = 0 }
                     value = combine(q,top,t,value,high)
                     high = load32(948)
                     t = load32(952)
@@ -264,15 +307,17 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
             }
             if q>=0 {
                 if op {
+                    if !skipped & (((op==0x0971) & !value) | ((op==0x0a72) & value)) { skipped = top+1 }
                     z = save(top,76,op)
                     z = save(2*top,80,value)
                     if t< -7 { z = save(2*top+1,80,high) }
                     z = save(2*top,108,t)
                     z = save(2*top+1,108,p)
                     top = top+1
-                    p = p+1+(((op>>8)==5) | ((op<=0x014e) & (b==61)))+(op==0x0576)
+                    p = p+1+((op>>8)>8)+(((op>>8)==5) | ((op<=0x014e) & (b==61)))+(op==0x0576)
                     operand = 1
                 } else {
+                    if t==2 { t = 0 }
                     if top {
                         // Strength zero marks parentheses and calls. A
                         // binary intrinsic gains bit 7 after its comma.

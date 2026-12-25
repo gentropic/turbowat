@@ -583,8 +583,9 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
 
 // Full code offsets allow calls beyond the first 64 KiB.
 fn invoke(f:i32,sp:i32) -> i32 {
-    // The current entry is recorded before decoding its body.
-    const callee = bounded(f)
+    // All arities are known. An unvisited entry links its pending
+    // call displacements through the four bytes reserved for rel32.
+    const callee = bounded(((load32(172)-load32(168))>>3)-1)
     const args = load32(load32(168)+8*callee)&0x7fffffff
     const p = load32(168)+8*callee+4
     let z = 0
@@ -602,7 +603,11 @@ fn invoke(f:i32,sp:i32) -> i32 {
             }
         }
         z = put(0xe8)
-        z = immediate(load32(4)+load32(p)-load32(20)-4)
+        if callee>f {
+            const previous = load32(p)
+            store32(p,load32(20))
+            z = immediate(previous)
+        } else { z = immediate(load32(4)+load32(p)-load32(20)-4) }
         z = put(0x50)
     }
     return sp-args+1
@@ -856,6 +861,12 @@ fn body(f:i32) -> i32 {
         z = expect(127)
         groups = groups-1
     }
+    let site = load32(load32(168)+8*f+4)
+    while (site!=0) & !load32(16) {
+        const previous = load32(site)
+        z = patch(site,load32(20))
+        site = previous
+    }
     store32(load32(168)+8*f+4,entry)
     z = frame(args,slots)
     while !done & !load32(16) {
@@ -1056,6 +1067,12 @@ export fn run(n:i32) -> i32 {
     // END resident layout
     if !load32(16) {
         count = header(end)
+        // Type indices no longer need the second word of each entry.
+        while (f<count) & !load32(16) {
+            store32(load32(168)+8*f+4,0)
+            f = f+1
+        }
+        f = 0
         if load32(176) {
             // Each import gets a relative jump for host relocation.
             while (f<load32(180)) & !load32(16) {

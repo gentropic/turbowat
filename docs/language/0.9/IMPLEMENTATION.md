@@ -4,6 +4,37 @@
 
 Deliver capabilities from source through standalone tooling. Implement production semantics in TurboWAT. Keep host tooling for orchestration, independent comparisons and fixtures. Build on the current frontend, TWMAKE and native emitters. Preserve existing consumers through explicit editions and interface versions.
 
+## Current implementation
+
+Put `edition 0.9` on the first non-comment line of a source file to opt in.
+An omitted header or `edition 0.8` selects the existing grammar. The header
+is part of the original input, so diagnostics keep the file's byte offsets
+and TWMAKE fingerprints the choice. No host inserts or removes source
+bytes. Unsupported versions fail with TW0044. A 0.9 error never retries
+with the old grammar. See [the running example](../../../examples/edition09.tw).
+
+| Area | Exercised | Still open |
+| --- | --- | --- |
+| Source | Newline and semicolon boundaries, comments, CRLF, parenthesized continuations, byte strings, decoded UTF-8 checks, integer bases, separators and suffixes. Invalid postfix dereferences report TW0048. | Project and driver selection, full token validation in all contexts, reference execution and the complete chapter F matrix. |
+| Declarations | Function headers before bodies, later calls, mutual recursion, rejection of numeric intrinsic function names, ordinary identifiers named `private` and `namespace`. | Unified declaration and shadowing checks across all kinds, forward type and constant dependencies, local module discovery, qualified imports, cycle diagnostics and automatic consumer bindings. Existing quoted imports still require signatures. |
+| Arithmetic | Shared domain selection for constant and runtime expressions, narrow wrapping, checked signed division, mixed signed widths, boolean conditions, short circuit and eager logic. | Exact contextual magnitudes beyond i32, all conversion and binding contexts, suppressed traps in skipped constant conversions, checked/saturating/overflowing function families and a full layout arithmetic audit. |
+| Native tools | Standalone compilation, execution and rebuilds, cached edition changes, failed-build preservation, 0.9 JSON and text diagnostics, mixed-edition linking through explicit imports. | Public interface edition negotiation, dependency invalidation for generated imports and a measured bound on scratch traffic. |
+
+The legacy path reads declarations in their original order. The 0.9 path
+scans function signatures and skips balanced bodies before replaying the
+function region. The second pass reuses the name chains. Column 116
+reserves all function rows before it hosts named argument scratch. Word
+1392 selects the edition, 1396 holds zero for legacy, one during collection
+and the function count plus two during replay. Word 1432 carries a bare
+integer's low word until reduction. The x86-64 emitter links pending calls
+through their unfilled displacement fields until the callee entry is known.
+
+[Focused tests](../../../tests/edition09.test.js) compare one-byte and
+512-byte refills and execute the resulting Wasm. The [native language
+suite](../../../tests/test_compiler64.py) checks the same edition switches
+on Windows and Linux and builds the TWBox echo and libwat bytes sources
+under both editions. Its echo fixture still spells out six imports.
+
 ## First delivery — editions and source boundaries
 
 A developer can build old and new files side by side, get useful diagnostics for new syntax, switch editions in a cached build and recover the existing compiler unchanged. This delivery establishes an opt-in 0.9 parsing path. Report missing semantic features individually. Keep current projects on their recorded edition.

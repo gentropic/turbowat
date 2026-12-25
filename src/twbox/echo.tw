@@ -1,17 +1,23 @@
 fn echo()->i32 {
     let first = 1
     let status = 0
-    while !status {
+    while status==0 {
         let n = nextArg(0,65536)
-        if n< -1 { status = usageError() break }
-        if n==-1 {
-            if writeByte('\n') { status = ioError() }
+        if n< -1 {
+            status = usageError()
             break
         }
-        if !first {
-            if writeByte(' ') { status = ioError() break }
+        if n==-1 {
+            if writeByte('\n')!=0 { status = ioError() }
+            break
         }
-        if writeAll(0,n) { status = ioError() }
+        if first==0 {
+            if writeByte(' ')!=0 {
+                status = ioError()
+                break
+            }
+        }
+        if writeAll(0,n)!=0 { status = ioError() }
         first = 0
     }
     return status

@@ -253,7 +253,8 @@ export fn run(n:i32) -> i32 {
             z = save(i,4,0)
             i = i+1
         }
-        z = word(0x34495754) // TWI4
+        // TWI5 marks edition 0.9 with the same positional ABI as TWI4.
+        z = word(0x34495754+load32(1392)*0x01000000)
         z = word(load32(28))
         z = word(load32(1280))
         const nf = load32(924)

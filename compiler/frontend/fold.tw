@@ -1,3 +1,4 @@
+import "LEX" "domain" fn domain(rank:i32,op:i32,l:i32,r:i32,a:i32,b:i32,p:i32) -> i32
 import "LEX" "sumType" fn sumType(t:i32) -> i32
 import "LEX" "digit" fn digit(c: i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
@@ -78,6 +79,8 @@ fn apply(op:i32,a:i32,b:i32,p:i32) -> i32 {
         value = a>>b
         if b&31 { value = value & (0x7fffffff>>((b-1)&31)) }
     }
+    if op==0x0971 { value = a&b }
+    if op==0x0a72 { value = a|b }
     if op==0x0471 { value = a&b }
     if op==0x0373 { value = a^b }
     if op==0x0272 { value = a|b }
@@ -209,22 +212,47 @@ export fn combine(op:i32,i:i32,t:i32,b:i32,k:i32) -> i32 {
         a = get(2*i,80)
         p = get(2*i+1,108)
     }
-    if (l< -7) | ((rank!=5) & (t< -7)) {
+    if load32(1392) {
+        if rank==8 { p = get(2*i+1,108) }
         h = extend(l,a,get(2*i+1,80))
         k = extend(t,b,k)
-        if (l==-9) | ((rank!=5) & (t==-9)) {
-            op = unsignedOp(op)
-            t = -9
-        } else { t = -8 }
-        b = apply64(op,a,h,b,k,p)
-        k = load32(952)
+        t = domain(rank,op&255,l,t,a,b,p)
+        if t< -7 {
+            if t==-9 { op = unsignedOp(op) }
+            b = apply64(op,a,h,b,k,p)
+            k = load32(952)
+        } else {
+            if t==-2 { op = unsignedOp(op) }
+            if (rank==5) & (t<=-3) & (t>=-6) {
+                if op==0x0576 { a = a&(255+65280*!(t&1)) }
+                b = b&(15-8*(t&1))
+            }
+            b = apply(op,a,b,p)
+            if (op==0x076d) & (((t==-5) & (b==128)) | ((t==-6) & (b==32768))) {
+                k = issue(4,p,0,0,0)
+            }
+            if (t<=-3) & (t>=-6) & (rank!=1) { b = numeric(125-t,0,b,p) }
+            k = 0
+        }
+        if rank==1 { t = -7 }
     } else {
-        if (rank==5) | (l==-2) { t = l }
-        if t==-2 { op = unsignedOp(op) } else { t = 0 }
-        b = apply(op,a,b,p)
-        k = 0
+        if (l< -7) | ((rank!=5) & (t< -7)) {
+            h = extend(l,a,get(2*i+1,80))
+            k = extend(t,b,k)
+            if (l==-9) | ((rank!=5) & (t==-9)) {
+                op = unsignedOp(op)
+                t = -9
+            } else { t = -8 }
+            b = apply64(op,a,h,b,k,p)
+            k = load32(952)
+        } else {
+            if (rank==5) | (l==-2) { t = l }
+            if t==-2 { op = unsignedOp(op) } else { t = 0 }
+            b = apply(op,a,b,p)
+            k = 0
+        }
+        if (op&255)<80 { t = 0 }
     }
-    if (op&255)<80 { t = 0 }
     store32(948,k)
     store32(952,t)
     return b

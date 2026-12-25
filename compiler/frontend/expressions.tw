@@ -1,3 +1,4 @@
+import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
 import "INIT" "initialType" fn initialType(p:i32,q:i32,end:i32) -> i32
 import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
 import "TYPES" "storage" fn storage(t:i32) -> i32
@@ -459,6 +460,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         kind = localType(id)
                         if kind<0 { scalar = kind }
                         if peek(q,load32(780))==46 {
+                            if load32(1392) & (peek(q+1,end)==42) { ignore = issue(48,q,0,2,0) }
                             p = q+1
                             q = word(p,end)
                             if (kind!=2) | (q-p!=3) { ignore = issue(24,p,0,0,0) }
@@ -551,7 +553,14 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 }
             }
         } else {
-            if (c==46) | (c==256) | (c==41) | (c==44) | (c==93) | (c==58) | letter(c) | (c==123) | (c==125) {
+            if load32(1392) & (delimiter<=0) {
+                if lineBefore(p) {
+                    q = top
+                    while (q>0) & (get(q-1,76)>0) { q = q-1 }
+                    if !q { c = 256 }
+                }
+            }
+            if (c==46) | (load32(1392) & (c==59)) | (c==256) | (c==41) | (c==44) | (c==93) | (c==58) | letter(c) | (c==123) | (c==125) {
                 // A value already at a call or literal boundary has no
                 // pending operator. Avoid switching overlays just to return it.
                 if top>0 {
@@ -560,11 +569,13 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         scalar = load32(4)
                     }
                 }
+                if scalar==2 { scalar = 0 }
                 id = get(top-1,108)
                 if (scalar< -7) & (top>0) & (id!=-1) & ((id> -432) | (c!=41)) {
                     if (dst<0) | ((id<0) & (id!=-2) & !isArray(~id)) { ignore = issue(24,p,0,0,0) }
                 }
                 if c==46 {
+                    if load32(1392) & (peek(p+1,end)==42) { ignore = issue(48,p,0,2,0) }
                     if (top==0) | (id<0) | (get(top-1,80)!=0) { ignore = issue(24,p,0,0,0) }
                     else {
                         p = skip(need(word(p+1,end),end,40),end)

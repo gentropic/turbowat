@@ -1,3 +1,5 @@
+import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
+import "LEX" "boundary" fn boundary(p:i32,end:i32) -> i32
 import "TYPES" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "EXPR" "trySource" fn trySource(p:i32,end:i32) -> i32
 import "EXPR" "propagate" fn propagate(i:i32,src:i32,out:i32,kind:i32) -> i32
@@ -507,6 +509,7 @@ fn assignNames(p:i32,end:i32) -> i32 {
 fn localValue(p:i32,end:i32,i:i32,kind:i32) -> i32 {
     let z = 0
     let delimiter = 0
+    const expected = kind
     p = skip(p,end)
     if isAggregate(kind) { p = recordValue(p,end,i,kind,-1) }
     else {
@@ -520,6 +523,9 @@ fn localValue(p:i32,end:i32,i:i32,kind:i32) -> i32 {
             if kind==-1 { kind = -2 }
             p = parse(p,end,kind)
         } else { if ok() { p = parse(p,end,delimiter)+(delimiter!=0) } }
+        if load32(1392) & (expected!=-1) & (expected<=0) & ((expected==-7)!=(load32(4)==-7)) {
+            z = issue(24,load32(1336),2,expected,load32(4))
+        }
     }
     return p
 }
@@ -709,7 +715,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
         }
         if peek(p,end)==61 {
             stop = skip(p+1,end)
-            if peek(stop,end)==34 { t = stop }
+            if (peek(stop,end)==34) | (load32(1392) & (peek(stop,end)==98) & (peek(stop+1,end)==34)) { t = stop }
         }
     }
     if t {
@@ -912,6 +918,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
     let scanLoop = 0
     let top = 0
     let pending = 0
+    let depthBefore = 0
     let done = 0
     let c = 0
     let stop = 0
@@ -921,6 +928,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
     let spill = 0
     store32(1388,0)
     store32(1372,load32(924)+1)
+    if load32(1396)>1 { store32(1372,load32(1396)-1) }
     store32(1364,0)
     store32(1360,area)
     store32(1352,0)
@@ -941,6 +949,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
             ignore = put(11)
             pending = 0
         }
+        depthBefore = top
         scanLoop = k==17
         if scanLoop { k = 4 }
         // Open a single join only when a branch can leave early.
@@ -989,7 +998,10 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                         ignore = put(64)
                     }
                     if scanLoop { p = sliceOp(p,end,-1) }
-                    else { if k!=5 { p = expression(p,end) } }
+                    else { if k!=5 {
+                        p = expression(p,end)
+                        if load32(1392) & (load32(4)!=-7) { ignore = issue(47,stop,0,p-stop,0) }
+                    } }
                     if k==3 {
                         ignore = put(4)
                         ignore = put(64)
@@ -1005,6 +1017,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
             }
             if k==6 {
                 stop = skip(stop,end)
+                if load32(1392) & (load32(928)!=1) & lineBefore(stop) { ignore = issue(46,p,0,0,0) }
                 if load32(1364) { ignore = issue(41,p,0,0,0) }
                 if load32(928)==1 {
                     if area { ignore = emitLocal(0) }
@@ -1018,6 +1031,9 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                     if load32(928)< -7 { p = parse(stop,end,load32(928)) }
                     else {
                         p = expression(stop,end)
+                        if load32(1392) & ((load32(928)==-7)!=(load32(4)==-7)) {
+                            ignore = issue(24,stop,2,load32(928),load32(4))
+                        }
                         if load32(928)< -2 { ignore = checked(load32(928)) }
                     }
                 }
@@ -1044,6 +1060,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                     if !top | !load32(1388) { ignore = emitLocal(spill) }
                 }
                 terminal = 1
+                if load32(1392) { p = boundary(p,end) }
                 if top {
                     // Return must finish its arm. Leave the closing brace
                     // to the usual scope and pending-else handling.
@@ -1058,7 +1075,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
             }
             if (k==33) | (k==34) {
                 jumpPos = p
-                p = skip(stop,end)
+                p = boundary(stop,end)
                 if peek(p,end)!=125 { ignore = issue(13,p,0,0,0) }
                 ignore = loopJump(top,k==33,jumpPos)
                 terminal = 1
@@ -1103,6 +1120,14 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 }
             }
         } }
+        if load32(1392) & ok() & !done & (top<=depthBefore) {
+            p = skip(p,end)
+            if pending & (peek(p,end)==59) {
+                ignore = put(11)
+                pending = 0
+            }
+            if !pending | (keyword(p,word(p,end))!=5) { p = boundary(p,end) }
+        }
     }
     return p
 }

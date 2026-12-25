@@ -1,5 +1,5 @@
 // Native TWMAKE linker for trusted, freshly compiled units. JOBS
-// supplies NAME LF, Wasm, TWI2, TWI3 or TWI4 for each source and a final empty line.
+// supplies NAME LF, Wasm, TWI2, TWI3, TWI4 or TWI5 for each source and a final empty line.
 // EMIT and APP64 own low scratch. 1100..1135 survive both calls.
 memory 2 65536
 import "JOBS" "run" fn jobs(n:i32) -> i32
@@ -140,8 +140,8 @@ fn name() -> i32 {
 fn version() -> i32 {
     const magic = word()
     let z = 0
-    if (magic!=0x32495754) & (magic!=0x33495754) & (magic!=0x34495754) { z = fail(1) }
-    store32(1076,magic==0x34495754)
+    if (magic!=0x32495754) & (magic!=0x33495754) & (magic!=0x34495754) & (magic!=0x35495754) { z = fail(1) }
+    store32(1076,(magic==0x34495754) | (magic==0x35495754))
     return magic!=0x32495754
 }
 fn children(kind:i32,n:i32,typed:i32) -> i32 {

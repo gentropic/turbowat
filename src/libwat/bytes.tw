@@ -3,23 +3,29 @@
 fn indexByte(bytes:[]u8, needle:i32) -> i32 {
     let at = -1
     for i,b in bytes {
-        if b==needle { at = i break }
+        if b==needle {
+            at = i
+            break
+        }
     }
     return at
 }
 
 fn startsWith(bytes:[]u8, prefix:[]u8) -> i32 {
-    let match = bytes.len>=prefix.len
-    if match {
+    let match = i32(bytes.len>=prefix.len)
+    if match!=0 {
         for i,b in prefix {
-            if bytes[i]!=b { match = 0 break }
+            if bytes[i]!=b {
+                match = 0
+                break
+            }
         }
     }
     return match
 }
 
 fn equalBytes(a:[]u8, b:[]u8) -> i32 {
-    let equal = a.len==b.len
-    if equal { equal = startsWith(a,b) }
+    let equal = i32(a.len==b.len)
+    if equal!=0 { equal = startsWith(a,b) }
     return equal
 }

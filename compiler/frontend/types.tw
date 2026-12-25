@@ -1,3 +1,5 @@
+import "LEX" "precedence" fn precedence(rank:i32) -> i32
+import "LEX" "domain" fn domain(rank:i32,op:i32,l:i32,r:i32,a:i32,b:i32,p:i32) -> i32
 import "LEX" "sumType" fn sumType(t:i32) -> i32
 import "STREAM" "write" fn write(p:i32,b:i32) -> i32
 import "LEX" "chunk" fn chunk(x:i32) -> i32
@@ -254,6 +256,80 @@ export fn resetTypes() -> i32 {
     return 0
 }
 
+fn arithmetic(top:i32,rank:i32,op:i32,r:i32,p:i32) -> i32 {
+    let l = get(top,80)
+    let a = get(top,108)
+    let t = 0
+    let z = 0
+    let bits = 0
+    const tmp = load32(12)+5
+    if !p { p = load32(1336) }
+    t = domain(rank,op,l,r,a,load32(1432),p)
+    if rank>8 {
+        // Both arms end in a write. A nested RHS finishes before
+        // either write, so all logical operations share one local.
+        if load32(856)<=tmp { store32(856,tmp+1) }
+        z = set68(tmp)
+        z = put(5)
+        z = small68(rank==10)
+        z = set68(tmp)
+        z = put(11)
+        z = emitLocal(tmp)
+    } else { if t< -7 {
+        z = wide(op,rank,l,r)
+    } else {
+        if (rank==8) & (op==115) { z = small68(-1) }
+        if t==-2 { op = unsignedOp(op) }
+        if (rank==5) & (r< -7) {
+            // Counts use at most six low bits, independent of their type.
+            if load32(856)<=tmp { store32(856,tmp+1) }
+            z = set68(tmp)
+        }
+        if (t<=-3) & (t>=-6) {
+            bits = 16-8*(t&1)
+            if rank==5 {
+                if (op==118) & (t<=-5) {
+                    // Remove sign extension before the zero-filling shift.
+                    if load32(856)<=tmp { store32(856,tmp+1) }
+                    z = set68(tmp)
+                    z = small68(255+65280*(bits==16))
+                    z = put(113)
+                    z = emitLocal(tmp)
+                }
+                z = small68(bits-1)
+                z = put(113)
+            }
+        }
+        z = put(op)
+        // Only min / -1 can give a positive quotient above the signed
+        // maximum. Preserve the value for subsequent normalization.
+        if (op==109) & ((t==-5) | (t==-6)) {
+            if load32(856)<=tmp { store32(856,tmp+1) }
+            z = set68(tmp)
+            z = emitLocal(tmp)
+            z = small68(bias(t))
+            z = put(70)
+            z = put(4)
+            z = put(64)
+            z = put(0)
+            z = put(11)
+            z = emitLocal(tmp)
+        }
+        if (bits!=0) & (rank!=1) {
+            if t>=-4 { z = small68(255+65280*(bits==16)) z = put(113) }
+            else {
+                z = small68(32-bits)
+                z = put(116)
+                z = small68(32-bits)
+                z = put(117)
+            }
+        }
+        if t==2 { store32(1432,0-load32(1432)) }
+    } }
+    if rank==1 { t = -7 }
+    return t
+}
+
 fn reduceAt(top:i32,strength:i32,t:i32,p:i32,b:i32) -> i32 {
     let op = 0
     let rank = 0
@@ -261,12 +337,18 @@ fn reduceAt(top:i32,strength:i32,t:i32,p:i32,b:i32) -> i32 {
     let ignore = 0
     while (top>0) & more & ok() {
         rank = get(top-1,76)>>8
-        if (rank==0) | (rank<strength) { more = 0 }
-        else {
+        // Zero and negative records delimit calls, including suspended
+        // area cursors. Only actual operators participate in precedence.
+        if (rank<=0) | (rank<strength) { more = 0 }
+        if (rank>8) | (strength>8) {
+            more = (rank>0) & (precedence(rank)>=precedence(strength))
+        }
+        if more {
             if (rank==1) & (strength==1) { ignore = issue(7,p,0,1+(b==61),0) }
             top = top-1
             op = get(top,76)&255
-            if (t< -7) | ((rank!=8) & (get(top,80)< -7)) {
+            if load32(1392) { t = arithmetic(top,rank,op,t,p) }
+            else { if (t< -7) | ((rank!=8) & (get(top,80)< -7)) {
                 t = wide(op,rank,get(top,80),t)
             } else {
                 if (rank==8) & (op==115) {
@@ -281,7 +363,7 @@ fn reduceAt(top:i32,strength:i32,t:i32,p:i32,b:i32) -> i32 {
                 if t==-2 { op = unsignedOp(op) } else { t = 0 }
                 if op<80 { t = 0 }
                 ignore = put(op)
-            }
+            } }
         }
     }
     store32(4,t)
@@ -294,14 +376,18 @@ export fn reduce(top:i32,strength:i32,t:i32) -> i32 {
 
 export fn binary(c:i32,b:i32) -> i32 {
     let op = 0
+    if load32(1392) & (c==b) {
+        if c==38 { op = 0x0971 }
+        if c==124 { op = 0x0a72 }
+    }
     if c==42 { op = 0x076c }
     if c==47 { op = 0x076d }
     if c==37 { op = 0x076f }
     if c==43 { op = 0x066a }
     if c==45 { op = 0x066b }
-    if c==38 { op = 0x0471 }
+    if (c==38) & !op { op = 0x0471 }
     if c==94 { op = 0x0373 }
-    if c==124 { op = 0x0272 }
+    if (c==124) & !op { op = 0x0272 }
     if c==60 { op = 0x0148 }
     if c==62 { op = 0x014a }
     if (c==60) & (b==60) { op = 0x0574 }
@@ -325,10 +411,17 @@ export fn infix(p:i32,end:i32,top:i32,t:i32,c:i32,b:i32) -> i32 {
     else {
         top = reduceAt(top,op>>8,t,p,b)
         if ok() {
+            if (op>>8)>8 {
+                if load32(4)!=-7 { z = issue(24,p,0,2,0) }
+                if (op>>8)==10 { z = put(69) }
+                z = put(4)
+                z = put(64)
+            }
+            if load32(4)==2 { z = save(top,108,load32(1432)) }
             z = save(top,80,load32(4))
             z = save(top,76,op)
             top = top+1
-            p = p+1+(((op>>8)==5) | ((op<=0x014e) & (b==61)))+(op==0x0576)
+            p = p+1+((op>>8)>8)+(((op>>8)==5) | ((op<=0x014e) & (b==61)))+(op==0x0576)
         }
     }
     store32(4,top)

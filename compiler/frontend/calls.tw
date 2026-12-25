@@ -401,7 +401,10 @@ fn beginLabels(row:i32,first:i32,stop:i32,dst:i32) -> i32 {
     let p = 0
     let bucket = 0
     let z = 0
-    if !base { base = load32(924) }
+    if !base {
+        base = load32(924)
+        if load32(1396)>1 { base = load32(1396)-2 }
+    }
     if count>((2147483643-base)>>1) { z = fail(11) }
     else { if count>2147483643-base-2*count { z = fail(11) } }
     base = base+4+3*count
