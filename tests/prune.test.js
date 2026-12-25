@@ -142,3 +142,36 @@ test('DOS packed directory rejects truncated and invalid paragraph counts',()=>{
         assert.throws(()=>directory(table));
     assert.ok(directory(Buffer.of(1,0,0,0)).length);
 });
+
+test('DOS loop bounds apply only to unsigned fallthrough before reassignment',()=>{
+    const loop = (condition,access,after='0')=>dosLayout(
+        'memory 1 1 export fn run(n:i32)->i32 { let i=0 while '+condition+
+        ' { '+access+' i=i+1 } return '+after+' }');
+    assert.deepEqual(loop('u32(i)<17','store8(i,0)'),[32]);
+    assert.deepEqual(loop('u32(i)<17','store8(8+i*4,0)'),[80]);
+    assert.deepEqual(loop('i<17','store8(i,0)'),[65536]);
+    assert.deepEqual(loop('u32(i)<17','i=n store8(i,0)'),[65536]);
+    assert.deepEqual(loop('u32(i)<17','store8(i,0)','load8(i)'),[65536]);
+    assert.deepEqual(loop('u32(i)<u32(-1)','store8(i,0)'),[65536]);
+});
+
+test('DOS combines caller bounds without treating maxima as constants',()=>{
+    const layout = expr=>dosLayout('memory 2 2 fn f(p:i32)->i32 { return load32('+expr+') } '+
+        'export fn run(n:i32)->i32 { return f(0)+f(65536) }');
+    assert.deepEqual(layout('p'),[65536,16]);
+    assert.deepEqual(layout('p+16'),[65536,32]);
+    assert.deepEqual(layout('p*65536'),[65536,65536]);
+    assert.deepEqual(layout('p+0xffff0000'),[65536,65536]);
+});
+
+test('DOS preserves only invariant loop limits and genuine frame returns',()=>{
+    const scan = update=>dosLayout('memory 1 1 fn visitBytes(cap:i32,n:i32)->i32 {'+
+        'let i=0 let limit=cap while u32(i)<u32(limit) { store8(i,0) '+update+
+        ' i=i+1 } return 0 } export fn run(n:i32)->i32{return visitBytes(16,n)+visitBytes(33,n)}');
+    assert.deepEqual(scan(''),[48]);
+    assert.deepEqual(scan('limit=n'),[65536]);
+    const returned = body=>dosLayout('memory 1 1 fn addr(p:i32,n:i32)->i32 {'+
+        body+' return 0+p } export fn run(n:i32)->i32{return load8(addr(32,n))}');
+    assert.deepEqual(returned(''),[48]);
+    assert.deepEqual(returned('if n {return n}'),[65536]);
+});

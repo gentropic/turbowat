@@ -32,6 +32,11 @@ function reader(bytes) {
         }
         throw Error('Unsupported Wasm integer');
     }
+    // Decode signed LEB as the unsigned bit pattern of an i32.
+    function i32() {
+        const start = p, n = number(), bits = 7*(p-start);
+        return (bits<32 && (bytes[p-1]&64) ? n-2**bits : n)>>>0;
+    }
     function take(n) {
         const start = p;
         p += n;
@@ -43,24 +48,26 @@ function reader(bytes) {
         for (let n=number();n;n--) item();
         if (p!==bytes.length) throw Error('Unexpected Wasm section data');
     }
-    return {byte,number,take,blob,vector,pos:()=>p,more:()=>p<bytes.length};
+    return {byte,number,i32,take,blob,vector,pos:()=>p,more:()=>p<bytes.length};
 }
 
-function calls(body,visit,assign=()=>{}) {
+function calls(body,visit,instruction) {
     const r = reader(body);
     for (let n=r.number();n;n--) { r.number(); r.byte(); }
     while (r.more()) {
-        const op = r.byte();
+        const pos = r.pos(), op = r.byte();
+        let arg;
         if (op===16) {
             const start = r.pos();
             const index = r.number();
             visit(index,start,r.pos());
-        } else if (op===33 || op===34) assign(r.number());
-        else if ([2,3,4,12,13,32,63,64,65].includes(op)) r.number();
-        else if (op>=40 && op<=62) { r.number(); r.number(); }
+        } else if ([2,3,4,12,13,32,33,34,63,64,65].includes(op)) {
+            arg = op===65 ? r.i32() : r.number();
+        } else if (op>=40 && op<=62) { r.number(); r.number(); }
         else if (![0,1,5,11,15,26,27].includes(op) &&
                  !(op>=69 && op<=79) && !(op>=103 && op<=120))
             throw Error('Unsupported opcode in closed Wasm graph: '+op);
+        if (instruction) instruction(op,arg,pos);
     }
 }
 

@@ -379,7 +379,7 @@ def test_dos_stream_graph(tmp_path):
         ['node',ROOT/'tools/link.js','near.wasm','17','--dos-streams'],
         cwd=tmp_path,env=env,input=b'PRINT\r\nMAIN\r\n')
     app.write_bytes(image)
-    layout = [65536,65536,16,65536]
+    layout = [16,65536,16,65536]
     assert struct.unpack_from('<H',image,10)[0] == sum(layout)//16+256
     assert dos(app,b' first "second word"',layout=layout)==(0,b'second word\nfirst\n',b'')
     assert dos(app,b' first',layout=layout)==(2,b'',b'')
@@ -401,7 +401,7 @@ def test_resource_profiles(tmp_path,target):
         assert row['x64Pages']==3
         assert row['dosBytes']==sum(row['dosLayout'])
         assert row['dosLayout']==dict(newline=[32,16,16], double=[48,65536,32],
-                                      twbox=[65536]*3)[name]
+                                      twbox=[48,65536,128])[name]
         folder = tmp_path/name
         if target=='native':
             if sys.platform not in ('win32','linux') or platform.machine().lower() not in ('amd64','x86_64'):
@@ -415,8 +415,19 @@ def test_resource_profiles(tmp_path,target):
         assert 0<usage['pageEnds'][1]<=4096
         assert all(usage['pageEnds'])
         print(name,row,usage)
-        command = [folder/'WATIO.WAS',folder/'MAIN.WAS','--',*tail.decode().split()]
-        assert subprocess.check_output(['node',ROOT/'runtime/streams.js','--units',*command],input=data)==expected
+        runtime = ['node',ROOT/'runtime/streams.js','--units',folder/'WATIO.WAS',folder/'MAIN.WAS','--']
+        assert subprocess.check_output([*runtime,*tail.decode().split()],input=data)==expected
+        if name=='twbox':
+            for args,stdin in [
+                (['echo','x'*120], b''),
+                (['head','-n','2'], b'a'*4095+b'\nsecond\nthird\n'),
+                (['wc'], b'abc '*1023+b'longword\n'*1000),
+                (['wc','-x'], b'')
+            ]:
+                ref = subprocess.run([*runtime,*args],input=stdin,capture_output=True,timeout=10)
+                tail = (' '+' '.join(args)).encode()
+                assert dos(folder/'dos.exe',tail,stdin,layout=row['dosLayout']) == (
+                    ref.returncode,ref.stdout,ref.stderr)
 
 
 def test_dos_one_page_bounds(tmp_path):

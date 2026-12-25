@@ -48,10 +48,14 @@ The builder keeps the 5,199-byte library and 10,557-byte client Wasm
 objects and writes closed Wasm graphs under `linked/<command>/`. Load
 the remaining units in dependency order, MAIN last. The pruned dispatcher
 uses 15,589 bytes of Wasm. Its DOS, Linux and Windows images are 33,504,
-63,072 and 65,536 bytes respectively. The two units reserve three pages
-(192 KiB) plus host overhead. The [resource report](LIBWAT.md#cost-and-scope)
+63,072 and 65,536 bytes respectively. The two units declare three pages
+(192 KiB). The DOS cross-linker reserves 48 bytes for WATIO frames,
+65,536 for the raw buffer and 128 for the client frames. Including the
+4,096-byte stack, the DOS load image without its 32-byte MZ header
+and the 256-byte PSP, the dispatcher needs 103,536 bytes before DOS
+and other resident software. The [resource report](LIBWAT.md#cost-and-scope)
 covers other clients. Linked standalone echo takes 5,696 bytes on DOS,
-9,806 bytes on Linux and 11,776 on Windows. The DOS cross-linker supports both units.
+9,806 bytes on Linux and 11,776 on Windows.
 The offline DOS kit still uses the single-unit build below.
 
 ### Single-unit builds

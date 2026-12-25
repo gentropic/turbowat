@@ -111,7 +111,7 @@ WATIO owns one frame page and one raw page. The clients use
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | [newline](../examples/streams/newline.tw) | 1 | 394 | 1,632 | 64 | 1,921 | 3,584 |
 | double | 3 | 2,845 | 7,488 | 65,616 | 11,775 | 13,824 |
-| TWBox | 8 | 15,589 | 33,504 | 196,608 | 63,072 | 65,536 |
+| TWBox | 8 | 15,589 | 33,504 | 65,712 | 63,072 | 65,536 |
 
 The [DOS cross-linker](../compiler/footprint.js) rounds each logical
 page's reachable prefix up to a 16-byte paragraph, with at least one
@@ -119,11 +119,17 @@ paragraph per segment. DOS guest RAM excludes the image, 4 KiB stack,
 PSP and DOS. Wasm and x64 retain the declared page sizes. The offline
 DOS recovery kit still uses full pages.
 
-The linker tracks constants through locals, additions and calls in
-reverse function order. It includes area32 copies and DOS service
-buffers. An unknown raw buffer keeps the whole raw page, as in double.
-An unknown general address keeps all pages of its unit, as in TWBox's
-record copies. Cyclic or out-of-order unit graphs retain full storage.
+The linker walks functions in reverse order and combines argument
+bounds from all callers. An unsigned loop exit test can bound the index
+on the path that continues. The linker tracks that bound through strides
+and offsets if the arithmetic cannot wrap. It also recognizes functions
+that return their caller's frame address. This covers TWBox's record
+copies and string helpers. The estimate includes area32 copies and DOS
+service buffers.
+
+An unknown raw buffer keeps the whole raw page, as in double and TWBox.
+An unknown general address keeps all pages of its unit. Cyclic or
+out-of-order unit graphs retain full storage.
 No profiling input participates in linking. Logical bounds checks remain
 in NEAR. The loader clears each physical segment separately.
 
