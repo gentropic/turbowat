@@ -44,10 +44,12 @@ node tools/twbox.js build/linked --linked --all
 node runtime/streams.js --units build/linked/WATIO.WAS build/linked/MAIN.WAS -- echo Hello
 ~~~
 
-Linked TWBox uses 4,977 bytes of library Wasm and 10,997 of client
-Wasm. Its DOS, Linux and Windows images are 33,936, 63,756 and 66,048
+Linked TWBox uses 5,199 bytes of library Wasm and 10,557 of client
+Wasm. Its DOS, Linux and Windows images are 33,520, 63,072 and 65,536
 bytes respectively. Two units reserve four pages (256 KiB) total,
-plus host overhead. The DOS cross-linker supports both units.
+plus host overhead. The x64 linkers [prune unused library functions](LIBWAT.md#cost-and-scope).
+For example, linked standalone echo is 9,909 bytes on Linux and 12,288
+on Windows. The DOS cross-linker supports both units.
 The offline DOS kit still uses the single-unit build below.
 
 ### Single-unit builds
@@ -129,14 +131,14 @@ builds. Every I/O client includes all of WATIO, including unused exports.
 
 | Command | Supported behaviour | Wasm | DOS MZ | Linux x86-64 ELF | Windows x64 PE |
 | --- | --- | ---: | ---: | ---: | ---: |
-| twbox | Select by exact, case-sensitive name | 15,651 | 33,264 | 60,269 | 62,976 |
+| twbox | Select by exact, case-sensitive name | 15,415 | 32,816 | 59,342 | 61,952 |
 | true | Exit 0 | 100 | 608 | 626 | 3,072 |
 | false | Exit 1 | 100 | 608 | 626 | 3,072 |
-| echo | Literal arguments separated by spaces, trailing LF | 7,670 | 16,112 | 29,425 | 31,744 |
-| yes | Repeat a line, default y | 7,490 | 15,744 | 28,612 | 31,232 |
-| cat | Concatenate inputs byte-for-byte | 7,610 | 16,000 | 29,047 | 31,744 |
-| head | First ten lines or `-n N` for 0 through 2147483647 | 8,543 | 17,984 | 32,824 | 35,328 |
-| wc | `-l`, `-w`, `-c`, combinations or all three by default | 10,751 | 23,712 | 41,251 | 43,520 |
+| echo | Literal arguments separated by spaces, trailing LF | 7,434 | 15,680 | 28,498 | 30,720 |
+| yes | Repeat a line, default y | 7,712 | 16,224 | 29,566 | 32,256 |
+| cat | Concatenate inputs byte-for-byte | 7,832 | 16,480 | 30,001 | 32,256 |
+| head | First ten lines or `-n N` for 0 through 2147483647 | 8,765 | 18,464 | 33,778 | 36,352 |
+| wc | `-l`, `-w`, `-c`, combinations or all three by default | 10,973 | 24,192 | 42,205 | 44,544 |
 
 ## Input operands
 

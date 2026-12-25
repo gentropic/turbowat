@@ -58,6 +58,7 @@ share its workspace and argument cursor.
 | --- | --- |
 | `nextArg(p,cap)`, `moreArgs()` | Copy one argument or peek for another. Length zero is valid. End is -1, insufficient space -2 and invalid range or malformed input -3. |
 | `getByte(p)`, `putByte(p,b)` | Read a byte or -1. Store the low byte and return zero on success, one on failure. |
+| `writeByte(b)` | Write the low byte to stdout, preserving the buffer. Return zero on success and one on failure. |
 | `writeAll(p,n,err=0)` | Write to stdout or, for nonzero err, stderr. Retry short writes. Return one on invalid range, error or stalled output, zero on success. |
 | `pathOffset(n)`, `beginInput(n)` | Move a path from offset zero to the top of the page with a trailing NUL. The offset is 65535 minus the path length. Implicit input (n = -1) and a single dash borrow stdin (handle -1). Open failure is -2. |
 | `readInput(handle,n,request=4096)` | Pass the original path length. Read at offset zero, preserving the path. Leave room for data below it. Returns a count, zero at EOF or for a zero-size request, negative on error. |
@@ -73,11 +74,41 @@ share its workspace and argument cursor.
 WATIO currently uses two fixed Wasm pages, one each for frames and raw
 bytes. A framed TWBox client uses another two. Scanning and repeated
 output stay in the library to avoid a cross-unit call per payload byte.
-Short strings and flags still use byte accessors. The linker includes
-the whole unit even for a client importing only five functions.
+Short strings and flags still use byte accessors. Clients that only
+need frames can request `memory 1 1 frames area32 auto`, as in
+[newline.tw](../examples/streams/newline.tw) and double.tw.
+
+Native TWMAKE and the cross-builder prune multi-unit x64 stream programs.
+Starting at `run`, they keep reachable functions and their import stubs.
+An unused unit takes no guest pages. The full library stays available
+in the build cache. A call with a constant argument still keeps all
+branches in the callee. For instance, `writeAll` references stdout and
+stderr, while `writeByte` needs only stdout.
+
+Sizes in bytes for the linked x64 builds with the same library source.
+The WATIO column counts retained machine code including jump slots,
+before bridge and platform code. Host calls count WATIO service edges.
+Guest reservations exclude the host, stack and build workspace.
+
+| Client | WATIO | Host calls | Guest reservation | Linux ELF | Windows PE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| newline | 959 | 1 | 192 KiB | 2,098 | 4,608 |
+| double | 8,361 | 3 | 192 KiB | 11,878 | 14,336 |
+| TWBox | 19,109 | 8 | 256 KiB | 63,072 | 65,536 |
+
+With the previous linker and identical inputs, newline took 20,248 bytes
+on Linux and 22,528 on Windows. [Native tests](../tests/test_compiler64.py)
+insert an unused file routine and require an identical executable.
+[Link tests](../tests/prune.test.js) also check that an unreachable
+eight-page unit leaves the plan unchanged.
+
+The platform adapters still ship their own service implementations.
+Wasm retains the complete module and imports. DOS, numeric links and
+single-unit builds also retain complete objects. The reservations above
+do not measure peak physical RAM or linker workspace.
 
 [Byte slices](../src/libwat/bytes.tw), [arenas](../src/libwat/arena.tw)
 and [raw argument helpers](../src/libwat/args.tw) remain source helpers
 for code operating on its own memory. A borrowed slice cannot cross
 private memories as an offset. Future work includes block transfers,
-smaller independently selectable services and eliminating unused code.
+smaller service adapters and extending pruning to other link formats.

@@ -10,7 +10,8 @@ export fn run(n:i32) -> i32 {
     const cap = load32(8)
     let size = -15
     const format = load32(src+8)
-    if format==2 {
+    if format==5 { size = graph(n) }
+    else { if format==2 {
         const count = load32(src+16)
         store32(0,src+52)
         store32(12,count)
@@ -58,6 +59,6 @@ export fn run(n:i32) -> i32 {
         store32(0,src)
         store32(4,out)
         store32(8,cap)
-    } }
+    } } }
     return size
 }

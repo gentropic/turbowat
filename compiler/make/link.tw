@@ -222,7 +222,7 @@ fn object(r:i32) -> i32 {
             store32(0,start)
             store32(4,out)
             store32(8,cap)
-            store32(12,0x4f424a)
+            store32(12,0x47434f)
             size = emit(pos()-start)
             if size==-15 {
                 if cap==left { z = fail(2) }
@@ -311,7 +311,7 @@ fn find(p:i32,n:i32) -> i32 {
     }
     return hit
 }
-// TWN1 stores unrelocated EMIT bytes and its function table. Jump
+// TWN2 stores unrelocated EMIT bytes and its function table. Jump
 // slots stay private to the final link. Recheck the Wasm binding and
 // all table extents before allowing ABI checks to consume this object.
 fn cached(r:i32) -> i32 {
@@ -332,10 +332,12 @@ fn cached(r:i32) -> i32 {
         z = digest(start,pos()-start,1140)
         const code = load32(obj+4)
         const count = load32(obj+8)
-        if (load32(obj)!=0x314e5754) | (code<=0) | (code>size-52) |
+        if (load32(obj)!=0x324e5754) | (code<28) | (code>size-52) |
            (count<=0) | (count>((size-52)>>3)) | (8*count!=size-52-code) |
            !same(obj+20,1140,32) { z = fail(3) }
         if ok() {
+            const prefix = load32(obj+52+code-4)
+            if (prefix<=0) | (prefix>code-28) | (load32(obj+52+code-8)!=count) { z = fail(3) }
             store32(r+16,load32(obj+12))
             store32(r+20,load32(obj+16))
             store32(r+32,obj+52)
@@ -346,7 +348,7 @@ fn cached(r:i32) -> i32 {
             while (i<count) & ok() {
                 const entry = load32(r+40)+8*i
                 const offset = load32(entry+4)
-                if (load32(entry)<0) | (offset<0) | (offset>=code) { z = fail(3) }
+                if (load32(entry)<0) | (offset<0) | (offset>=prefix) { z = fail(3) }
                 i = i+1
             }
             z = signatures(r)
@@ -496,6 +498,45 @@ fn edges(r:i32) -> i32 {
     return z
 }
 
+// Prune linked stream programs. Numeric and single-unit formats keep
+// their existing layout. Reuse the dead input workspace below the plan
+// when possible, and keep the compact plan intact across output retries.
+fn prepareImage(plan:i32,count:i32,out:i32) -> i32 {
+    let bytes = free()-plan
+    let z = 0
+    if load32(plan+8)==3 {
+        let dst = out
+        if bytes>plan-out { dst = reserve(bytes) }
+        if ok() {
+            store32(plan+8,5)
+            store32(0,plan)
+            store32(4,dst)
+            store32(8,bytes)
+            bytes = pack(bytes)
+            if bytes<=0 { z = fail(4) }
+            else { if dst!=out { z = copy(out,dst,bytes) } }
+        }
+    } else {
+        let u = plan+12
+        const end = u+40*count
+        let src = end
+        let base = out
+        if bytes>plan-out { base = plan }
+        let dst = copy(base,plan,end-plan)
+        while u<end {
+            const chunk = load32(u)+16*load32(u+4)
+            const prefix = load32(src+chunk-4)
+            store32(base+(u-plan),prefix)
+            dst = copy(dst,src,16*load32(u+4)+prefix)
+            src = src+chunk
+            u = u+40
+        }
+        bytes = dst-base
+        if base!=out { z = copy(out,base,bytes) }
+    }
+    return bytes
+}
+
 fn image(count:i32,last:i32,out:i32) -> i32 {
     const plan = reserve(12+40*count)
     let z = 0
@@ -525,11 +566,10 @@ fn image(count:i32,last:i32,out:i32) -> i32 {
         store32(plan+8,1)
         if load32(1096) { store32(plan+8,2+(count>1)) }
     }
-    // Compact once the last edge is resolved. Preserve the plan on retry.
-    const bytes = free()-plan
+    let bytes = 0
+    if ok() { bytes = prepareImage(plan,count,out) }
     let cap = 4096
     if ok() {
-        z = copy(out,plan,bytes)
         store32(1112,out+bytes)
     }
     const start = free()
@@ -796,7 +836,7 @@ fn native() -> i32 {
         const count = load32(r+44)
         const min = load32(r+16)
         const max = load32(r+20)
-        store32(r+8,0x314e5754)
+        store32(r+8,0x324e5754)
         store32(r+12,code)
         store32(r+16,count)
         store32(r+20,min)

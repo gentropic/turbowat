@@ -35,6 +35,15 @@ export area32 fn putByte(p:i32,b:i32)->i32 {
     return failed
 }
 
+// Single-byte stdout needs no error stream. Preserve any buffered input.
+export area32 fn writeByte(b:i32)->i32 {
+    let saved = load8(0)
+    store8(0,b)
+    let failed = write(0,1)!=1
+    store8(0,saved)
+    return failed
+}
+
 // A short write is progress. Never retry a stalled stream.
 export area32 fn writeAll(p:i32,n:i32,err:i32=0)->i32 {
     let failed = !fits(p,n)

@@ -2,6 +2,7 @@ import "WATIO" "nextArg" fn nextArg(p:i32,cap:i32)->i32
 import "WATIO" "moreArgs" fn moreArgs()->i32
 import "WATIO" "getByte" fn getByte(p:i32)->i32
 import "WATIO" "putByte" fn putByte(p:i32,b:i32)->i32
+import "WATIO" "writeByte" fn writeByte(b:i32)->i32
 import "WATIO" "writeAll" fn writeAll(p:i32,n:i32,err:i32=0)->i32
 import "WATIO" "pathOffset" fn pathOffset(n:i32)->i32
 import "WATIO" "beginInput" fn beginInput(n:i32)->i32

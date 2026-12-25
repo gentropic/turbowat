@@ -532,6 +532,236 @@ fn service(p:i32) -> i32 {
     return target
 }
 
+// Format 5 is a private pre-link pass for multi-unit stream applications.
+// GCO metadata stays in the cached object. Only this plan copy is mutable.
+// Unit scratch: code, first row, sentinel, new index, retained byte count.
+// Row: old offset, calls cursor, owner, worklist link (-1 at end), new offset.
+fn indexObject(u:i32,p:i32,end:i32) -> i32 {
+    const imports = load32(u+4)
+    const size = load32(u)
+    let z = 0
+    if (imports<0) | (imports>((end-p)>>4)) | (size<28) | (size>end-p-16*imports) {
+        z = fail(1)
+    } else {
+        const code = p+16*imports
+        p = code+size
+        const count = load32(p-8)
+        const bytes = load32(p-4)
+        if (count<imports) | (count<1) | (count>(size-28)/20) |
+           (bytes<5*imports) | (bytes>size-28-20*count) { z = fail(1) }
+        if !load32(16) {
+            const stop = p-28
+            const rows = stop-20*count
+            store32(u+20,code)
+            store32(u+24,rows)
+            store32(u+28,stop)
+            if load32(rows) | (load32(stop)!=bytes) | ((rows-code-bytes)&7) { z = fail(1) }
+            let r = rows
+            let cursor = rows
+            while (r<=stop) & !load32(16) {
+                store32(r+4,cursor)
+                store32(r+8,u)
+                store32(r+12,0)
+                if r<stop {
+                    const off = load32(r)
+                    const next = load32(r+20)
+                    if (next<=off) | (next>bytes) { z = fail(1) }
+                    if off<5*imports {
+                        if (next!=off+5) | (load8(code+off)!=0xe9) { z = fail(1) }
+                    } else {
+                        while (cursor>code+bytes) & !load32(16) {
+                            const site = load32(cursor-8)
+                            const target = load32(cursor-4)
+                            if site>=next { break }
+                            if (site<off) | (site>next-5) | (target<0) | (target>=count) { z = fail(1) }
+                            else {
+                                if (load8(code+site)!=0xe8) |
+                                   (site+5+load32(code+site+1)!=load32(rows+20*target)) { z = fail(1) }
+                            }
+                            cursor = cursor-8
+                        }
+                    }
+                }
+                r = r+20
+            }
+            if cursor!=code+bytes { z = fail(1) }
+        }
+    }
+    return p
+}
+
+fn entryRow(u:i32,off:i32) -> i32 {
+    const base = load32(u+24)
+    let lo = 0
+    let hi = (load32(u+28)-base)/20
+    while lo<hi {
+        const mid = (lo+hi)>>1
+        if load32(base+20*mid)<off { lo = mid+1 }
+        else { hi = mid }
+    }
+    const r = base+20*lo
+    if (r==load32(u+28)) | (load32(r)!=off) { lo = fail(1) }
+    return r
+}
+
+fn enqueue(r:i32,head:i32) -> i32 {
+    if !load32(r+12) {
+        store32(r+12,head)
+        head = r
+    }
+    return head
+}
+
+// Resolve every declared edge before following live calls. Even a dead
+// import must have a valid signature and service name.
+fn bindRows(first:i32,count:i32) -> i32 {
+    let i = 0
+    let z = 0
+    while (i<count) & !load32(16) {
+        const u = first+40*i
+        let e = load32(u+20)-16*load32(u+4)
+        while (e<load32(u+20)) & !load32(16) {
+            if load32(e+8)<0 {
+                if service(e)<0 { z = fail(1) }
+            } else {
+                const k = load32(e)
+                if (k<0) | (k>=count) | (k==i) { z = fail(1) }
+                else { store32(e+4,entryRow(first+40*k,load32(e+4))) }
+            }
+            e = e+16
+        }
+        i = i+1
+    }
+    return z
+}
+
+fn markCalls(root:i32) -> i32 {
+    let head = enqueue(root,-1)
+    while head!=-1 {
+        const r = head
+        head = load32(r+12)
+        const u = load32(r+8)
+        const index = (r-load32(u+24))/20
+        if index<load32(u+4) {
+            const e = load32(u+20)+16*(index-load32(u+4))
+            if load32(e+8)>=0 { head = enqueue(load32(e+4),head) }
+        }
+        let cursor = load32(r+4)
+        while cursor>load32(r+24) {
+            head = enqueue(load32(u+24)+20*load32(cursor-4),head)
+            cursor = cursor-8
+        }
+    }
+    return 0
+}
+
+fn copyRange(p:i32,n:i32) -> i32 {
+    let z = 0
+    while n>0 {
+        z = b(load8(p))
+        p = p+1
+        n = n-1
+    }
+    return z
+}
+
+fn keepUnit(u:i32,record:i32) -> i32 {
+    let e = load32(u+20)-16*load32(u+4)
+    let r = load32(u+24)
+    let imports = 0
+    let z = 0
+    while e<load32(u+20) {
+        if load32(r+12)!=0 {
+            if load32(e+8)<0 { z = copyRange(e,16) }
+            else {
+                const dst = load32(e+4)
+                z = imm(load32(load32(dst+8)+32))
+                z = imm(load32(dst+16))
+                z = copyRange(e+8,8)
+            }
+            imports = imports+1
+        }
+        r = r+20
+        e = e+16
+    }
+    store32(record,load32(u+36))
+    store32(record+4,imports)
+    store32(record+8,load32(u+8))
+    store32(record+12,load32(u+12))
+    store32(record+16,load32(u+16))
+    const base = pos()
+    r = load32(u+24)
+    while r<load32(u+28) {
+        if load32(r+12)!=0 {
+            const start = pos()
+            z = copyRange(load32(u+20)+load32(r),load32(r+20)-load32(r))
+            let cursor = load32(r+4)
+            while cursor>load32(r+24) {
+                const dst = load32(u+24)+20*load32(cursor-4)
+                z = patch(start+(load32(cursor-8)-load32(r))+1,base+load32(dst+16))
+                cursor = cursor-8
+            }
+        }
+        r = r+20
+    }
+    return z
+}
+
+fn prune(src:i32,n:i32,out:i32) -> i32 {
+    const count = load32(src)
+    const first = src+12
+    const last = first+40*count
+    let z = 0
+    if (count<2) | (count>(n-12)/40) { z = fail(1) }
+    if (load32(24)-out<n) | (load32(24)-out<128) { z = fail(15) }
+    let u = first
+    let p = last
+    while (u<last) & !load32(16) {
+        p = indexObject(u,p,src+n)
+        u = u+40
+    }
+    if p!=src+n { z = fail(1) }
+    if !load32(16) {
+        // service() reads its label slots from the as-yet unused header.
+        let j = 0
+        while j<128 { store32(out+j,0) j = j+4 }
+        z = bindRows(first,count)
+    }
+    let root = 0
+    if !load32(16) { root = entryRow(last-40,load32(src+4)) }
+    if !load32(16) {
+        z = markCalls(root)
+        let live = 0
+        u = first
+        while u<last {
+            let size = 0
+            let r = load32(u+24)
+            while r<load32(u+28) {
+                if load32(r+12)!=0 {
+                    store32(r+16,size)
+                    size = size+(load32(r+20)-load32(r))
+                }
+                r = r+20
+            }
+            store32(u+32,live)
+            store32(u+36,size)
+            if size>0 { live = live+1 }
+            u = u+40
+        }
+        z = imm(live)
+        z = imm(load32(root+16))
+        z = imm(3)
+        let j = 0
+        while j<10*live { z = imm(0) j = j+1 }
+        u = first
+        while u<last {
+            if load32(u+36)>0 { z = keepUnit(u,out+12+40*load32(u+32)) }
+            u = u+40
+        }
+    }
+    return z
+}
+
 fn edges(first:i32,count:i32,u:i32,format:i32) -> i32 {
     let e = load32(u+32)
     let site = load32(u+28)
@@ -739,8 +969,9 @@ export fn run(n:i32) -> i32 {
         store32(16,0)
         store32(20,out)
         store32(24,out+cap)
-        if load32(src+8)==2 { result = streams(src,n,out) }
-        else { result = link(src,src+n,out) }
+        if load32(src+8)==5 { result = prune(src,n,out) }
+        else { if load32(src+8)==2 { result = streams(src,n,out) }
+        else { result = link(src,src+n,out) } }
         result = pos()-out
         if load32(16) { result = -load32(16) }
     }

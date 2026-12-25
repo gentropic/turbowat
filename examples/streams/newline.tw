@@ -1,0 +1,6 @@
+memory 1 1 frames area32 auto
+import "WATIO" "writeByte" fn writeByte(b:i32)->i32
+
+export fn run(seed:i32)->i32 {
+    return writeByte('\n')
+}

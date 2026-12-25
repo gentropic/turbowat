@@ -30,18 +30,17 @@ function streamPE(plan,modules) {
     throw Error('Windows stream image exceeds signed workspace');
 }
 
-module.exports = function area64(graph,specs,emitter,format='raw',modules=build()) {
+function makePlan(graph,specs,emitter,format,modules) {
     const units = [...graph.values()], root = units.at(-1);
     const run = root.exports.get('run');
     if (run?.form!=='direct32' || run.arity!==1)
         throw Error('Final unit needs a direct run(i32) entry');
+    const prune = units.length>1 && !graph.has('platform') && format!=='raw' &&
+        units.some(u=>u.imports.some(sig=>sig.unit==='platform'));
     const indices = new Map(), objects = [];
-    let bytes = 0;
     for (const [name] of graph) {
         indices.set(name,objects.length);
-        objects.push(filter(emitter,specs[name].wasm,'-c'));
-        bytes += 8+65536*specs[name].interface.memory.max;
-        if (!Number.isSafeInteger(bytes)) throw Error('Native memory layout overflow');
+        objects.push(filter(emitter,specs[name].wasm,prune?'-gc':'-c'));
     }
     const plan = Buffer.alloc(12+40*units.length);
     plan.writeUInt32LE(units.length);
@@ -80,14 +79,29 @@ module.exports = function area64(graph,specs,emitter,format='raw',modules=build(
         if (run.params.length!==1 || run.params[0]!==0 || run.result!==0)
             throw Error('Stream entry must be run(i32) -> i32');
         plan.writeUInt32LE(units.length===1 ? 2 : 3,8);
-        if (format==='pe') return streamPE(Buffer.concat(chunks),modules);
+        if (prune) {
+            plan.writeUInt32LE(5,8);
+            return filter(backend('app64',modules),Buffer.concat(chunks));
+        }
     }
-    const image = filter(backend('app64',modules),Buffer.concat(chunks));
+    return Buffer.concat(chunks);
+}
+
+module.exports = function area64(graph,specs,emitter,format='raw',modules=build()) {
+    const plan = makePlan(graph,specs,emitter,format,modules);
+    if (format==='pe' && plan.readUInt32LE(8)>=2) return streamPE(plan,modules);
+    const image = filter(backend('app64',modules),plan);
+    let bytes = 0;
+    for (let i=0;i<plan.readUInt32LE(0);i++) {
+        bytes += 8+65536*plan.readUInt32LE(24+40*i);
+        if (!Number.isSafeInteger(bytes)) throw Error('Native memory layout overflow');
+    }
     if (format==='pe') {
         const memory = Buffer.alloc(8);
         memory.writeBigUInt64LE(BigInt(bytes));
         return filter(backend('pe64',modules),Buffer.concat([memory,image]));
     }
-    console.error('memory bytes',bytes);
+    if (plan.readUInt32LE(8)<2) console.error('memory bytes',bytes);
     return image;
 };
+module.exports.makePlan = makePlan;

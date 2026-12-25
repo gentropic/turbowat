@@ -269,12 +269,13 @@ for building a workstation itself, from bitmap fonts to menus and device
 I/O. Let a full installation carry the catalog while recovery disks
 carry just the dependencies needed to rebuild offline.
 
-The first size test for [libwat](docs/LIBWAT.md) is a program that only
-writes a newline. Compare it with [double](examples/streams/double.tw)
-and full TWBox. Record linked bytes, reserved pages, peak working memory
-and required host imports separately. Adding an unrelated file routine
-should leave the newline program's costs unchanged. Check that it can
-run on a host with stdout alone.
+[The first size tests](docs/LIBWAT.md#cost-and-scope) compare newline,
+double and TWBox. Multi-unit x64 stream links now prune unreachable
+code and whole unused units. Adding a file routine leaves the newline
+executable unchanged and its graph uses only stdout. Next measure peak
+working memory, shrink the remaining frame and buffer reservations,
+prune platform adapters and extend reachability to Wasm and DOS.
+Verify a genuinely stdout-only host with the reduced Wasm imports.
 
 ## Workstation direction
 

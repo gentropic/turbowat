@@ -19,6 +19,7 @@ function filter(tool,input,option,capacity=65536) {
     [4096,out,capacity].forEach((v,i)=>bytes.writeUInt32LE(v,4*i));
     // Target-specific filter parameter (DOS unit count or CS prefix).
     if (Number.isInteger(option?.parameter)) bytes.writeUInt32LE(option.parameter,12);
+    else if (option==='-gc') bytes.writeUInt32LE(0x47434f,12);
     else if (option==='-c') bytes.writeUInt32LE(0x4f424a,12);
     else if (option && typeof option==='object') {
         const {min,max} = option;
@@ -42,7 +43,7 @@ function filter(tool,input,option,capacity=65536) {
     }
     if (n<0) throw Object.assign(Error('Filter error '+(-n)+' at byte '+bytes.readUInt32LE(24)),{status:-n});
     const code = bytes.subarray(out,out+n);
-    if (option==='-c') {
+    if (option==='-c' || option==='-gc') {
         const offsets = [], end = bytes.readUInt32LE(172);
         for (let p=bytes.readUInt32LE(168);p<end;p+=8) offsets.push(bytes.readUInt32LE(p+4));
         return {code,offsets};

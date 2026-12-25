@@ -831,12 +831,29 @@ records while reusing space for larger snapshots. Each dependency key
 is the SHA-256 of the ordered imported export fingerprints. Keep these private formats local to one version of TWMAKE.
 
 Cached link input starts with byte 1. Each name and LF is followed by
-NUL-terminated paths to the .two and .twn files. TWN1 contains four
-magic bytes, code length, function count, minimum and maximum pages,
-32 bytes of Wasm SHA-256, unpatched code and one arity/offset pair per
+NUL-terminated paths to the .two and .twn files. TWN2 contains four
+magic bytes, object length, function count, minimum and maximum pages,
+32 bytes of Wasm SHA-256, a GCO object and one arity/offset pair per
 function. Integers are little-endian 32-bit words. The linker checks
 the Wasm digest, table bounds and entry offsets before using the code.
 It never patches cached files in place.
+
+GCO starts with the ordinary relocatable x64 code. The emitter records
+direct calls from the far end of its output buffer as it emits code.
+After the code come descending pairs of call opcode offset and target
+function index, then a 20-byte row per function plus a sentinel, followed
+by function count and code length. Each row starts with the original
+offset and has four scratch words. The sentinel offset is the code length.
+
+For multi-unit stream links, APP64 plan format 5 checks the rows, call
+sites and declared services before tracing from the entry point. A row
+holds the cursor into the calls, its unit, a worklist link and its new
+offset. Marking a row at enqueue time handles cycles without recursion.
+The pass emits an ordinary format 3 plan in original order, relocating
+retained calls and edges. Branches within a function remain unchanged.
+This depends on the current direct-call subset. Indirect calls would
+require additional roots. The pass reuses dead input space where
+possible and otherwise reserves a second plan-sized buffer.
 
 The text manifest uses double quotes as separators. W and T identify
 the Wasm and trailer digests, I records name a provider and function,

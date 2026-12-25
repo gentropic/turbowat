@@ -1,0 +1,64 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const c = require('../compiler');
+const {checkUnits} = require('../compiler/interface');
+const area64 = require('../tools/area64');
+const modules = c.build();
+const emitter = c.backend('x86_64',modules);
+const app = c.backend('app64',modules);
+const unit = (name,source)=>c.compileUnit(name,Buffer.from(source),modules);
+const WATIO = unit('WATIO',c.read('../src/libwat/stdio.tw'));
+const MAIN = unit('MAIN',c.read('../examples/streams/newline.tw'));
+
+function plan(specs) {
+    const graph = checkUnits(new Map(Object.entries(specs)),{streams:true});
+    return area64.makePlan(graph,specs,emitter,'elf',modules);
+}
+
+test('newline retains only stdout and needs one client frame page',()=>{
+    const p = plan({WATIO,MAIN});
+    assert.equal(p.readUInt32LE(0),2);
+    assert.equal(p.readUInt32LE(16),1);
+    assert.equal(p.readUInt32LE(24),2);
+    assert.equal(p.readUInt32LE(56),1);
+    assert.equal(p.readUInt32LE(64),1);
+    assert.equal(p.readInt32LE(92+8),-5);
+    assert.equal(p.toString('ascii',92,97),'write');
+    const imports = 92+16+p.readUInt32LE(12);
+    assert.equal(p.readInt32LE(imports),0);
+    assert.ok(p.readInt32LE(imports+8)>0);
+    const execute = require('../runtime/streams').units;
+    const data = [];
+    assert.equal(execute({WATIO,MAIN},[],{write(b){data.push(...b);return b.length;}}),0);
+    assert.deepEqual(data,[10]);
+});
+
+test('dead units, dead recursive code and unused imports leave no layout footprint',()=>{
+    const EXTRA = unit('EXTRA','memory 8 8 frames area32 auto export area32 fn unused(n:i32)->i32{return n}');
+    const src = c.read('../examples/streams/newline.tw').toString().replace('export fn run',
+        'import "EXTRA" "unused" fn unused(n:i32)->i32\n'+
+        'fn again(n:i32)->i32{return again(unused(n))}\nexport fn run');
+    assert.deepEqual(plan({EXTRA,WATIO,MAIN:unit('MAIN',src)}),plan({WATIO,MAIN}));
+});
+
+test('GCO retries without changing code, records calls and rejects broken metadata',()=>{
+    const object = c.filter(emitter,WATIO.wasm,'-gc',128);
+    const plain = c.filter(emitter,WATIO.wasm,'-c');
+    assert.deepEqual(object.offsets,plain.offsets);
+    assert.deepEqual(object.code.subarray(0,plain.code.length),plain.code);
+    assert.equal(object.code.readUInt32LE(object.code.length-4),plain.code.length);
+    // Two tiny no-import objects suffice to exercise trailer validation.
+    const simple = unit('MAIN','export fn run(n:i32)->i32{return n}');
+    const code = c.filter(emitter,simple.wasm,'-gc').code;
+    const header = Buffer.alloc(92);
+    header.writeUInt32LE(2);
+    header.writeUInt32LE(5,8);
+    for (const off of [12,52]) header.writeUInt32LE(code.length,off);
+    const input = Buffer.concat([header,code,code]);
+    assert.equal(c.filter(app,input).readUInt32LE(0),1);
+    for (const off of [4,8,28,48]) {
+        const bad = Buffer.from(input);
+        bad.writeInt32LE(-1,bad.length-off);
+        assert.throws(()=>c.filter(app,bad),/Filter error 1 /);
+    }
+});

@@ -219,7 +219,7 @@ fn put(b:i32) -> i32 {
     const p = load32(20)
     let z = 0
     if !load32(16) {
-        if p>=load32(4)+load32(8) { z = fail(15) }
+        if p>=load32(184) { z = fail(15) }
         else {
             store8(p,b)
             store32(20,p+1)
@@ -580,6 +580,17 @@ fn invoke(f:i32,sp:i32) -> i32 {
     let z = 0
     if sp<args { z = fail(9) }
     if !load32(16) {
+        // Record direct calls from the far end of the output buffer.
+        // Branches within a body need no relocation when it moves.
+        if load32(176)==5 {
+            const record = load32(184)-8
+            if record<load32(20) { z = fail(15) }
+            else {
+                store32(184,record)
+                store32(record,load32(20)-load32(4))
+                store32(record+4,callee)
+            }
+        }
         z = put(0xe8)
         z = immediate(load32(4)+load32(p)-load32(20)-4)
         z = put(0x50)
@@ -768,6 +779,34 @@ fn body(f:i32) -> i32 {
     return epilogue(args)
 }
 
+// GCO has the same code prefix as OBJ. Follow it with descending
+// (call opcode offset, target index) pairs, one scratch row per
+// function plus a sentinel, then the function count and code length.
+fn finishObject(count:i32) -> i32 {
+    const size = load32(20)-load32(4)
+    const limit = load32(4)+load32(8)
+    let p = load32(184)
+    store32(184,limit)
+    let z = 0
+    while (p<limit) & !load32(16) {
+        z = put(load8(p))
+        p = p+1
+    }
+    let i = 0
+    while (i<=count) & !load32(16) {
+        let off = size
+        if i<count { off = load32(load32(168)+8*i+4) }
+        z = immediate(off)
+        z = immediate(0)
+        z = immediate(0)
+        z = immediate(0)
+        z = immediate(0)
+        i = i+1
+    }
+    z = immediate(count)
+    return immediate(size)
+}
+
 export fn run(n:i32) -> i32 {
     const src = load32(0)
     const out = load32(4)
@@ -781,7 +820,8 @@ export fn run(n:i32) -> i32 {
     let result = 0
     // OBJ and WIN both emit relocatable objects. WIN additionally
     // requires the Windows compiler host's memory commit callback.
-    store32(176,(load32(12)==0x4f424a)+3*(load32(12)==0x57494e))
+    store32(176,(load32(12)==0x4f424a)+3*(load32(12)==0x57494e)+5*(load32(12)==0x47434f))
+    store32(184,out+cap)
     store32(12,src)
     store32(16,0)
     store32(20,out)
@@ -831,6 +871,7 @@ export fn run(n:i32) -> i32 {
     }
     z = leave(end)
     if load32(12)!=end { z = fail(6) }
+    if (load32(176)==5) & !load32(16) { z = finishObject(count) }
     result = load32(20)-out
     if load32(16) { result = -load32(16) }
     else { store32(28,n) }

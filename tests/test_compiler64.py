@@ -230,7 +230,7 @@ def check_incremental(kit,tool,wd,env):
     # A cached native object is independent of the validated frontend.
     native = cache/'u0.twn'
     binary = native.read_bytes()
-    assert binary[:4]==b'TWN1'
+    assert binary[:4]==b'TWN2'
     assert binary[20:52].hex()==manifest.read_text().splitlines()[0][2:]
     for broken in [binary[:-1],binary[:52]+bytes([binary[52]^1])+binary[53:],
                    (cache/'u1.twn').read_bytes()]:
@@ -443,6 +443,43 @@ def check_stream_graph(folder,tool,wd,env,fmt):
     build(*units)
     assert run('say','hello')==b'hello\n'
     assert obj.stat().st_mtime_ns==stamp
+
+    # One frame page in the client, no raw buffer. Keep the full library
+    # cached across clients, then force relocation by adding a dead body.
+    shutil.copyfile(kit/'examples/streams/double.tw',main)
+    build(*units)
+    assert run('2147483647')==b'4294967294\n'
+    double_size = exe.stat().st_size
+    shutil.copyfile(kit/'examples/streams/newline.tw',main)
+    build(*units)
+    assert run()==b'\n'
+    newline = exe.read_bytes()
+    assert len(newline)<double_size<len(reference.read_bytes())
+    assert obj.stat().st_mtime_ns==stamp
+    old = lib.read_bytes()
+    extra = b'export area32 fn unused(n:i32)->i32 { return readFile(0,n,0) }\n'
+    lib.write_bytes(old.replace(b'fn fits(',extra+b'fn fits('))
+    for cached in (True,False):
+        build(*units,cached=cached)
+        assert exe.read_bytes()==newline
+        assert run()==b'\n'
+
+    # Recursion must mark the cycle once, relocate the backward call
+    # and keep the service used by the base case.
+    lib.write_text("""frames area32 auto
+        import "platform" "write" fn write(p:i32,n:i32)->i32
+        fn dead(n:i32)->i32 {return n+42}
+        export area32 fn down(n:i32)->i32 {
+            let status = 0
+            if n { status = down(n-1) }
+            else { store8(0,65) status = write(0,1)!=1 }
+            return status
+        }""")
+    main.write_text("""memory 1 1 frames area32 auto
+        import "WATIO" "down" fn down(n:i32)->i32
+        export fn run(n:i32)->i32 {return down(8)}""")
+    build(*units)
+    assert run()==b'A'
 
     # Explicit providers win even for a matching builtin service name.
     lib.write_text('frames area32 auto export area32 fn more()->i32{return 42}')
