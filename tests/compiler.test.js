@@ -305,6 +305,25 @@ test('text and JSON locate the same token across CRLF, tabs and tiny refills',()
     }
 });
 
+test('parser ranges survive refills and agree with source carets',()=>{
+    for (const {source,status,message,offset,column,length} of require('./diagnostic-spans')) {
+        for (const block of [1,7,64,65536]) {
+            const run = diagnostics=>compile(source,modules,block,undefined,undefined,{file:'test.tw',diagnostics});
+            assert.throws(()=>run('json'),err=>{
+                const record = JSON.parse(err.message);
+                assert.deepEqual([err.status,record.line,record.column,record.offset,record.length],
+                    [status,2,column,offset,length],source.toString());
+                if (message) assert.equal(record.message,message);
+                return true;
+            });
+            assert.throws(()=>run('text'),err=>{
+                assert.equal(err.message.split('\n').at(-1),'\t'+' '.repeat(column-2)+'^'.repeat(length||1));
+                return true;
+            });
+        }
+    }
+});
+
 test('EOF and long tokens retain their actual byte spans in JSON',()=>{
     const prefix = 'export fn run(n:i32)->i32{return ';
     for (const [source,offset,length] of [[prefix+'n',prefix.length+1,0],

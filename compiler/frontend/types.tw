@@ -179,14 +179,15 @@ export fn query(k:i32,p:i32,end:i32) -> i32 {
             if t==-1 { t = scalarType(p,q) }
             if keyword(p,q)>=46 { t = 38-keyword(p,q) }
         }
-        if (t==-1) | (t==2) { z = fail(24) }
+        if t==-1 { z = issue(24,p,6,0,0) }
+        if t==2 { z = issue(24,p,0,0,0) }
         if k==45 {
-            if !isAggregate(t) | isArray(t) { z = fail(24) }
+            if !isAggregate(t) | isArray(t) { z = issue(24,p,0,0,0) }
             p = skip(need(q,end,44),end)
             q = word(p,end)
             if ok() {
                 i = lookupName(p,q,t)
-                if i<0 { z = fail(24) }
+                if i<0 { z = issue(24,p,8,t,0) }
                 else { n = get(i,68) }
             }
         } else {
@@ -238,7 +239,7 @@ export fn resetTypes() -> i32 {
     return 0
 }
 
-export fn reduce(top:i32, strength:i32,t:i32) -> i32 {
+fn reduceAt(top:i32,strength:i32,t:i32,p:i32,b:i32) -> i32 {
     let op = 0
     let rank = 0
     let more = 1
@@ -247,7 +248,7 @@ export fn reduce(top:i32, strength:i32,t:i32) -> i32 {
         rank = get(top-1,76)>>8
         if (rank==0) | (rank<strength) { more = 0 }
         else {
-            if (rank==1) & (strength==1) { ignore = fail(7) }
+            if (rank==1) & (strength==1) { ignore = issue(7,p,0,1+(b==61),0) }
             top = top-1
             op = get(top,76)&255
             if (t< -7) | ((rank!=8) & (get(top,80)< -7)) {
@@ -270,6 +271,10 @@ export fn reduce(top:i32, strength:i32,t:i32) -> i32 {
     }
     store32(4,t)
     return top
+}
+
+export fn reduce(top:i32,strength:i32,t:i32) -> i32 {
+    return reduceAt(top,strength,t,0,0)
 }
 
 export fn binary(c:i32,b:i32) -> i32 {
@@ -301,9 +306,9 @@ export fn infix(p:i32,end:i32,top:i32,t:i32,c:i32,b:i32) -> i32 {
     let op = binary(c,b)
     let z = 0
     if op==0x0575 { if peek(p+2,end)==62 { op = 0x0576 } }
-    if !op { z = fail(2) }
+    if !op { z = issue(2,p,0,0,0) }
     else {
-        top = reduce(top,op>>8,t)
+        top = reduceAt(top,op>>8,t,p,b)
         if ok() {
             z = save(top,80,load32(4))
             z = save(top,76,op)

@@ -120,7 +120,7 @@ fn afterCall(p:i32,end:i32) -> i32 {
             if get(mid,104)<p { lo = mid+2 }
             else { hi = mid }
         }
-        if (lo>=load32(784)) | (get(lo,104)!=p) { z = fail(2) }
+        if (lo>=load32(784)) | (get(lo,104)!=p) { z = issue(2,p,0,0,0) }
         p = get(lo+1,104)
     } else {
         store32(788,p)
@@ -146,7 +146,10 @@ fn afterCall(p:i32,end:i32) -> i32 {
         }
         store32(784,hi)
         store32(792,p)
-        if link>=0 { z = fail(2) }
+        if (link>=0) & ok() {
+            c = peek(get(link-1,104),end)
+            z = issue(2,end,1,c+1+(c!=40),0)
+        }
     }
     return p
 }

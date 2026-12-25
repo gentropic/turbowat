@@ -212,13 +212,15 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     const chain = 160+(bucket(start,q)&63)
     let z = 0
     let t = -1
-    if !letter(peek(start,end)) | keyword(start,q) { z = fail(9) }
+    let typePos = 0
+    if !letter(peek(start,end)) | keyword(start,q) { z = issue(9,start,0,0,0) }
     if constant(start,q) | (resolveType(start,q)>=0) { z = issue(10,start,5,0,0) }
     p = skip(q,end)
     if peek(p,end)==58 {
-        p = typeName(skip(p+1,end),end)
+        typePos = skip(p+1,end)
+        p = typeName(typePos,end)
         t = load32(952)
-        if t==-1 { z = fail(24) }
+        if t==-1 { z = issue(24,typePos,6,0,0) }
     }
     p = skip(need(p,end,61),end)
     if (t==-1) & (peek(p,end)==91) { t = constantArray(p,end) }

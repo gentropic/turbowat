@@ -70,9 +70,11 @@ claims through reproducible tests.
    work with direct and area calls, local copies, methods and returns.
    [First-error diagnostics](docs/design/HOSTS.md#compiler-diagnostics)
    include source excerpts, carets and stable codes in text and JSON.
-   JSON also covers driver errors and unresolved imports. Extend precise spans
-   to remaining parser failures and early cache checks. Missing, duplicate and unknown arguments
-   already report names. Track resource demand and capacity.
+   Parser diagnostics cover declarations, literals, folded operators,
+   control flow and missing delimiters. Clean and cached links locate
+   unresolved imports. JSON also covers driver errors. Missing, duplicate
+   and unknown arguments report names. Extend locations to remaining
+   semantic and layout failures. Track resource demand and capacity.
    [Computed paths](examples/paths.tw) now support checked index expressions,
    returned fields, grouped method receivers and scalar compound assignments.
    [Inferred literals](examples/inferred.tw) cover nested arrays, contextual

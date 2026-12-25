@@ -115,8 +115,9 @@ export fn typeName(p:i32,end:i32) -> i32 {
     let z = 0
     while (peek(p,end)==91) & ok() {
         if peek(skip(p+1,end),end)==93 { z = issue(31,p,0,0,0) }
-        p = evaluate(p+1,end)
-        if position69()<=0 { z = fail(25) }
+        q = skip(p+1,end)
+        p = evaluate(q,end)
+        if position69()<=0 { z = issue(25,q,0,0,0) }
         z = save(depth,92,position69())
         depth = depth+1
         p = skip(need(p,end,93),end)
@@ -155,8 +156,8 @@ export fn inputType(p:i32,end:i32,pub:i32) -> i32 {
     if peek(p,end)==91 {
         q = skip(p+1,end)
         if peek(q,end)==93 {
-            if pub { z = issue(31,p,0,0,0) }
-            if !load32(916) { z = issue(26,p,0,0,0) }
+            if pub { z = issue(31,p,0,q-p+1,0) }
+            if !load32(916) { z = issue(26,p,0,q-p+1,0) }
             p = skip(q+1,end)
             t = 1
         }
@@ -196,12 +197,14 @@ export fn resultName(p:i32,end:i32,pub:i32) -> i32 {
     let kind = 0
     let more = 1
     let flags = 1
+    let start = 0
     let z = 0
     if peek(p,end)==40 {
         while more & ok() {
-            p = signatureType(skip(p+1,end),end,pub)
+            start = skip(p+1,end)
+            p = signatureType(start,end,pub)
             kind = load32(952)
-            if kind==-1 { z = fail(9) }
+            if kind==-1 { z = issue(9,start,6,0,0) }
             if packed(kind) { flags = 3 }
             i = i+1
             if ok() {
@@ -214,7 +217,7 @@ export fn resultName(p:i32,end:i32,pub:i32) -> i32 {
                 more = peek(p,end)==44
             }
         }
-        if i-t<2 { z = fail(24) }
+        if i-t<2 { z = issue(24,p,0,0,0) }
         p = need(p,end,41)
         z = save(t,56,-1)
         z = save(t,64,i-t)
@@ -238,7 +241,7 @@ export fn declareType(p:i32,end:i32) -> i32 {
     while !done & ok() {
         p = skip(p,end)
         q = word(p,end)
-        if !letter(peek(p,end)) | keyword(p,q) { z = fail(9) }
+        if !letter(peek(p,end)) | keyword(p,q) { z = issue(9,p,0,0,0) }
         if i==t {
             if (lookupName(p,q,0)>=0) | constant(p,q) { z = issue(10,p,5,0,0) }
         } else { if enterField(p,q,t,i)>=0 { z = issue(10,p,5,0,0) } }
@@ -255,7 +258,7 @@ export fn declareType(p:i32,end:i32) -> i32 {
                 p = skip(need(q,end,58),end)
                 q = typeName(p,end)
                 kind = load32(952)
-                if kind==-1 { z = fail(24) }
+                if kind==-1 { z = issue(24,p,6,0,0) }
                 else {
                     bytes = appendField(i,kind,bytes)
                     if packed(kind) { z = save(t,72,3) }

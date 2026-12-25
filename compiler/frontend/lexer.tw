@@ -53,6 +53,8 @@ export fn fail(code:i32) -> i32 {
 
 // Sticky detail shares the lifetime of the first failure. Positions
 // are absolute until MODULE translates them for the host.
+// Kind zero keeps the default reason. Its want field may specify a
+// byte length for punctuation, escapes and other non-word ranges.
 export fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32 {
     if ok() {
         store32(1236,p)

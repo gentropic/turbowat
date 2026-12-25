@@ -71,6 +71,8 @@ def prepare(folder, *, language_only=False):
         for (const size of [65536,512])
             add('settings-'+size,Buffer.from('const Size='+size+' const Derived=Size+1 '+
                 'fn f(x:i32=Derived)->i32{return x} export fn run(n:i32)->i32{return f()}'));
+        for (const [i,test] of require('./tests/diagnostic-spans').entries())
+            add('bad-span-'+i,test.source);
         add('bad-empty',Buffer.alloc(0));
         add('bad-empty-array',Buffer.from('const Missing=[]'));
         const pair='fn pair()->(i32,u8){return 1,2} export fn run(n:i32)->i32{';
@@ -567,8 +569,17 @@ def check_link_diagnostics(kit, tool, out, wd, env):
             err = driver_error(tool,kit,env,72,'--make',*args,out,*providers,f'MAIN={main}')
             assert err['message']=='Unresolved import: MAIN LIB.absent', err
             assert err['file']==str(main) and out.read_bytes()==previous, err
-            if not args:
-                assert err['offset']==main.read_bytes().index(b'missing') and err['length']==7, err
+            assert err['offset']==main.read_bytes().index(b'missing') and err['length']==7, err
+
+    # A later missing import must recover its own alias even on a warm cache.
+    main.write_bytes(b'import "LIB" "other" fn ok(x:i32)->i32\r\n'
+                     b'\timport "LIB" "absent" fn second(x:i32)->i32 '
+                     b'export fn run(n:i32)->i32{return second(ok(n))}')
+    args = ['--make','--cache',cache,out,f'LIB={lib}',f'MAIN={main}']
+    err = driver_error(tool,kit,env,72,*args)
+    assert err['line']==2 and err['offset']==main.read_bytes().index(b'second') and err['length']==6, err
+    result = subprocess.run([tool,*args],cwd=kit,env=env,capture_output=True,timeout=15)
+    assert result.returncode==72 and b'^^^^^^' in result.stderr and out.read_bytes()==previous, result
 
     # A worker error must not be followed by progress or job failure text.
     main.write_bytes(b'export fn run(n:i32)->i32{\r\n\treturn missing\r\n}')

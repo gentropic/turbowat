@@ -70,8 +70,10 @@ so the frozen bootstrap compiler can reproduce the parser.
 For integer module constants and integer parameter defaults,
 [NUM](../../compiler/frontend/numbers.tw) reuses its iterative operator
 stack. Column 80 holds low and high words at rows 2i and 2i+1.
-Column 108 holds the left type, or the outer width while evaluating
-a conversion argument. A wide declaration supplies a common width
+Column 108 uses the same row pair for the left type (or outer width
+during conversion) and the operator's source position. If folding
+fails after the right operand has been parsed, the diagnostic still
+points at the operator or intrinsic. A wide declaration supplies a common width
 outside conversions. Inferred operations use runtime promotion rules.
 [FOLD](../../compiler/frontend/fold.tw) computes with i32 pairs using
 shift-and-add multiplication and unsigned magnitude division. Its

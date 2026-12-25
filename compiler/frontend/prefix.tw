@@ -333,8 +333,8 @@ fn excerpt(offset:i32,col:i32,n:i32,end:i32) -> i32 {
         if write(0,p)==9 { z = emitByte(9) } else { z = emitByte(32) }
         p = p+1
     }
+    if n>stop-offset { n = stop-offset }
     if n<1 { n = 1 }
-    if n>120 { n = 120 }
     while n {
         z = emitByte(94)
         n = n-1
@@ -348,6 +348,15 @@ fn report(code:i32,offset:i32,line:i32,col:i32,msg:i32) -> i32 {
     let z = 0
     let end = load32(1308)-load32(0)
     if (code==8) | (code==19) | (code==20) { end = offset }
+    if (load32(1240)==0) & (load32(1244)>0) {
+        n = load32(1244)
+        if n>end-offset { n = end-offset }
+        more = 0
+    }
+    // A range error points at the sign of a negative literal.
+    if (load32(1240)==4) & (end-offset>1) {
+        if write(0,offset)==45 { n = 1 }
+    }
     while (offset+n<end) & more {
         more = tokenByte(write(0,offset+n))
         n = n+more

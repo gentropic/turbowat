@@ -61,7 +61,8 @@ An independent validator is still needed for targets beyond V8.
 
 LEX keeps the first failure in word 16. A site with more context calls
 `issue` with the absolute source position, detail kind and two operands
-(words at 1236, 1240, 1244 and 1248). For example, kind 2 carries the
+(words at 1236, 1240, 1244 and 1248). Kind 0 uses the default message
+and can supply an explicit byte length at 1244. Kind 2 carries the
 expected and actual type IDs, kind 3 the expected field row, and kind 4
 the destination type and rejected integer. MODULE resets the detail
 before each run and returns the negative status. Word 24 is the
@@ -96,9 +97,11 @@ node tw.js --diagnostics=json check bad.tw
 The stable frontend code is `TW` plus the four-digit status. Match on
 the code rather than the wording. Lines and byte columns start at one,
 byte offsets start at zero, and length is in bytes. CRLF counts once.
-The span covers the identifier or number starting at the error cursor,
-one byte for punctuation, or zero bytes at EOF. A missing token still
-gets a visible caret. Tabs are copied into the caret prefix. Display
+The span normally covers a word, one punctuation byte, or zero bytes
+at EOF. The parser can select a wider range for an escape, a comparison
+operator, or an import name containing punctuation. Negative integer
+range errors include the adjacent sign. A missing token still gets a
+visible caret. Tabs are copied into the caret prefix. Display
 windows keep up to 80 bytes before and 120 bytes from the cursor.
 Terminal character widths can differ from byte columns. JSON retains
 the full span even when the excerpt or message is shortened.
@@ -113,8 +116,12 @@ Once the driver recognizes the option, reported failures use one JSON
 object per line on stderr. Each has a code, severity and message. Host
 errors can omit the file and span. Unresolved imports identify the caller,
 provider and symbol. A full link includes the declaration span when
-available. The cache planner can reject a missing provider earlier, with
-the caller file alone. TWMAKE suppresses progress and forwards worker
+available. When the cache planner rejects a dependency, it rereads
+only the failing unit and matches its manifest before using the import
+ordinal to locate the declaration. The job can still report the name
+and caller file if the unit changed or disappeared. Successful builds
+pay no extra read and the cache format is unchanged.
+TWMAKE suppresses progress and forwards worker
 diagnostics without adding a second error. Successful binary output is
 unchanged.
 

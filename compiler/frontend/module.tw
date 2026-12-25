@@ -77,11 +77,11 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
     return p
 }
 
-fn take(p:i32,end:i32,k:i32) -> i32 {
+fn requireFn(p:i32,end:i32) -> i32 {
     const start = skip(p,end)
     const q = word(start,end)
     let ignore = 0
-    if keyword(start,q)!=k { ignore = fail(9) }
+    if keyword(start,q)!=8 { ignore = issue(9,start,1,0x6e66,0) }
     return q
 }
 
@@ -92,17 +92,17 @@ fn external(p:i32,end:i32) -> i32 {
     let s = 0
     let c = 0
     let z = 0
-    if f!=load32(1280) { z = fail(22) }
+    if f!=load32(1280) { z = issue(22,p-6,0,6,0) }
     while (i<52) & ok() {
         p = need(p,end,34)
         s = p
         c = peek(p,end)
         while (c!=34) & ok() {
-            if (c<32) | (c>126) | (c==92) { z = fail(22) }
+            if (c<32) | (c>126) | (c==92) { z = issue(22,p,0,1,0) }
             p = p+1
             c = peek(p,end)
         }
-        if p==s { z = fail(22) }
+        if p==s { z = issue(22,s-1,0,2,0) }
         z = save(f,i,s)
         z = save(f,i+4,p-s)
         p = p+1
@@ -112,7 +112,7 @@ fn external(p:i32,end:i32) -> i32 {
     while (i<f) & ok() {
         if (get(i,40)==get(f,40)) & (get(i,48)==get(f,48)) {
             if same(get(i,36),get(f,36),get(i,40)) & same(get(i,44),get(f,44),get(i,48)) {
-                z = fail(23)
+                z = issue(23,get(f,44),0,get(f,48),0)
             }
         }
         i = i+1
@@ -162,11 +162,11 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     store32(1228,0)
     store32(12,0)
     if load32(916) {
-        if ((pub==2) & !area) | (load32(916)==-1) { ignore = fail(28) }
+        if ((pub==2) & !area) | (load32(916)==-1) { ignore = issue(28,p,0,0,0) }
         store32(920,0)
     }
     if pub==2 { ignore = useRawMemory() p = external(p+6,end) }
-    p = take(p,end,8)
+    p = requireFn(p,end)
     p = skip(p,end)
     if !pub & (load32(916)>0) {
         t = convention(p,end)
@@ -175,7 +175,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             if peek(slot,end)!=40 {
                 automatic = 0
                 area = t==30
-                if area & load8(863) { ignore = fail(29) }
+                if area & load8(863) { ignore = issue(29,p,0,0,0) }
                 p = slot
             }
         }
@@ -187,7 +187,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         if (pub&1) & (p-slot==6) {
             if (sourceByte(slot)==109) & (sourceByte(slot+1)==101) & (sourceByte(slot+2)==109) &
                (sourceByte(slot+3)==111) & (sourceByte(slot+4)==114) & (sourceByte(slot+5)==121) {
-                ignore = fail(18)
+                ignore = issue(18,slot,0,0,0)
             }
         }
     }
@@ -206,9 +206,9 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         p = inputType(slot,end,pub)
         t = pathType()
         if t==-1 { ignore = issue(9,slot,6,0,0) }
-        if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = fail(30) }
+        if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = issue(30,slot,0,0,0) }
         if (t>0) & !(automatic | area) {
-            if packed(t) { ignore = fail(30) }
+            if packed(t) { ignore = issue(30,slot,0,0,0) }
         }
         if ok() {
             // Keep one binding per source parameter until the result
@@ -240,14 +240,14 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     p = need(p,end,41)
     p = need(p,end,45)
     if ok() {
-        if peek(p,end)!=62 { ignore = fail(9) }
+        if peek(p,end)!=62 { ignore = issue(9,p,1,62,0) }
         else {
             slot = skip(p+1,end)
             p = resultName(slot,end,pub)
             t = pathType()
             if t==-1 { ignore = issue(9,slot,6,0,0) }
-            if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = fail(30) }
-            if (pub!=0) & !area & (t!=0) { ignore = fail(30) }
+            if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = issue(30,slot,0,0,0) }
+            if (pub!=0) & !area & (t!=0) { ignore = issue(30,slot,0,0,0) }
             if pub!=2 { ignore = save(f,36,t) }
             else { if area {
                 // Imports need column 36 for the module name.
@@ -317,17 +317,18 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
 // Decimal limits are parsed before any body. Bytes 8, 28 and 1292
 // hold the frame partition in bytes, minimum and maximum pages.
 fn amount(p:i32,end:i32,slot:i32) -> i32 {
+    const start = p
     let x = 0
     let c = peek(p,end)
     let z = 0
-    if !digit(c) { z = fail(29) }
+    if !digit(c) { z = issue(29,start,0,0,0) }
     while digit(c) & ok() {
-        if (x>214748364) | ((x==214748364) & (c>55)) { z = fail(29) }
+        if (x>214748364) | ((x==214748364) & (c>55)) { z = issue(29,start,0,0,0) }
         else { x = x*10+(c-48) }
         p = p+1
         c = peek(p,end)
     }
-    if letter(c) { z = fail(29) }
+    if letter(c) { z = issue(29,start,0,0,0) }
     store32(slot,x)
     return skip(p,end)
 }
@@ -338,6 +339,7 @@ export fn run(n:i32) -> i32 {
     const cap = load32(8)
     const end = start+n
     let p = start
+    let sizePos = 0
     let pub = 0
     let k = 0
     let result = 0
@@ -346,6 +348,7 @@ export fn run(n:i32) -> i32 {
     store32(16,0)
     store32(1236,0)
     store32(1240,0)
+    store32(1244,0)
     store32(1252,0)
     store32(20,out)
     store32(24,out+cap)
@@ -367,28 +370,30 @@ export fn run(n:i32) -> i32 {
     k = keyword(p,word(p,probeEnd(p,end)))
     if (k==22) | (k==25) {
         store8(863,k==25)
-        p = amount(skip(p+6+2*(k==25),end),end,28)
+        sizePos = skip(p+6+2*(k==25),end)
+        p = amount(sizePos,end,28)
         store32(1292,load32(28))
-        if digit(peek(p,end)) { p = amount(p,end,1292) }
-        if (load32(28)>load32(1292)) | ((k==22) & (load32(1292)>65536)) { ignore = fail(29) }
+        if digit(peek(p,end)) { sizePos = p p = amount(p,end,1292) }
+        if (load32(28)>load32(1292)) | ((k==22) & (load32(1292)>65536)) { ignore = issue(29,sizePos,0,0,0) }
     }
     if keyword(p,word(p,probeEnd(p,end)))==21 {
+        sizePos = p
         p = skip(p+6,end)
         store32(8,65536)
-        if digit(peek(p,end)) { p = amount(p,end,8) }
+        if digit(peek(p,end)) { sizePos = p p = amount(p,end,8) }
         if keyword(p,word(p,probeEnd(p,end)))==30 {
-            if load8(863) { ignore = fail(29) }
+            if load8(863) { ignore = issue(29,p,0,0,0) }
             store8(862,1)
             p = skip(p+6,end)
         }
         if keyword(p,word(p,probeEnd(p,end)))==32 {
-            if load8(863) { ignore = fail(29) }
+            if load8(863) { ignore = issue(29,p,0,0,0) }
             store8(861,1)
             p = skip(p+4,end)
         }
         store32(916,1)
         if (load32(8)&3) | (load32(8)<4) |
-           ((load32(28)<32768) & (load32(8)>load32(28)*65536)) { ignore = fail(29) }
+           ((load32(28)<32768) & (load32(8)>load32(28)*65536)) { ignore = issue(29,sizePos,0,0,0) }
     } else { store32(916,0) }
     k = keyword(p,word(p,probeEnd(p,end)))
     while ok() & ((k==2) | (k==18)) {

@@ -763,8 +763,7 @@ fn mismatch(caller:i32,r:i32,p:i32,n:i32,a:i32,b:i32) -> i32 {
     return linkFailure(output)
 }
 
-// The planner has a path and dependency names. A full link also has
-// the declaration span from the importing signature.
+// A planner response uses the JOBS X envelope instead of a link failure.
 fn unresolved(caller:i32,unit:i32,len:i32,p:i32,n:i32,sig:i32,json:i32) -> i32 {
     const start = free()
     let z = 0
@@ -785,7 +784,7 @@ fn unresolved(caller:i32,unit:i32,len:i32,p:i32,n:i32,sig:i32,json:i32) -> i32 {
         z = declaration(caller,sig,0,0)
     }
     z = put(10)
-    if sig { z = linkFailure(start) }
+    if load32(1080)==0x6b6e696c { z = linkFailure(start) }
     return z
 }
 
@@ -1123,7 +1122,7 @@ fn typeKeys(base:i32,typed:i32) -> i32 {
     }
     return count
 }
-fn keys(nf:i32,typed:i32) -> i32 {
+fn keys(nf:i32,typed:i32,wanted:i32) -> i32 {
     const base = free()
     const count = typeKeys(base,typed)
     const table = free()
@@ -1134,6 +1133,7 @@ fn keys(nf:i32,typed:i32) -> i32 {
         const start = free()
         const mode = word()
         if mode!=-1 {
+            if i==wanted { store32(1476,pos()-4) }
             z = take(8)
             let n = word()
             if (mode<0) | (mode>1) | (n<0) { z = fail(3) }
@@ -1164,7 +1164,8 @@ fn symbol() -> i32 {
 }
 
 // Inspect a trusted local unit without generating machine code.
-fn manifest() -> i32 {
+fn manifest(wanted:i32) -> i32 {
+    const base = pos()
     let z = take(8)
     let section = 0
     let imports = 0
@@ -1183,11 +1184,11 @@ fn manifest() -> i32 {
     const ni = word()
     const nf = word()
     if (ni<0) | (nf<=ni) { z = fail(1) }
-    const table = keys(nf,typed)
+    const table = keys(nf,typed,wanted)
     if pos()!=load32(1108) { z = fail(1) }
     const start = free()
     // Bind the detached description to both parts of the object.
-    z = digest(4096,end-4096,1140)
+    z = digest(base,end-base,1140)
     z = put(87)
     z = put(34)
     z = hex(1140)
@@ -1387,7 +1388,38 @@ fn providerKey(r:i32,p:i32,n:i32) -> i32 {
     return hit
 }
 
+// Only on a missing dependency, recover its declaration from the
+// caller's unit. Verify the detached manifest before trusting a location.
+// The planner no longer needs the fingerprint fields at +60 and +64.
+fn importSignature(r:i32,index:i32) -> i32 {
+    store32(1104,load32(r+288))
+    let z = path()
+    const file = path()
+    const base = free()
+    const bytes = snapshot(file)
+    let sig = 0
+    if (bytes>0) & ok() {
+        store32(1104,base)
+        store32(1108,base+bytes)
+        store32(1476,0)
+        const meta = manifest(index)
+        if ok() & (free()-meta==load32(r+16)) {
+            if same(meta,load32(r+12),free()-meta) {
+                sig = load32(1476)
+                store32(r+60,load32(r+288))
+                store32(r+64,load32(1076))
+            }
+        }
+    }
+    // A stale or unavailable object can still be diagnosed by name.
+    store32(1100,0)
+    if sig { store32(1112,base+bytes) }
+    else { store32(1112,base) }
+    return sig
+}
+
 fn dependencies(r:i32) -> i32 {
+    let index = 0
     const start = free()
     let p = load32(r+12)
     const end = p+load32(r+16)
@@ -1409,8 +1441,10 @@ fn dependencies(r:i32) -> i32 {
                     store32(1464,p+2)
                     store32(1468,sep)
                     store32(1472,stop)
+                    store32(1476,index)
                     z = fail(3)
                 }
+                index = index+1
             }
         }
         p = stop+1
@@ -1511,17 +1545,19 @@ fn plan() -> i32 {
         }
     }
     if !stage & ok() { stage = decision(imageKey,executable & (imageSize>0)) }
-    const start = free()
+    let start = free()
     if load32(1460) {
         // Printable unresolved name for JOBS. X always stops publication.
         store32(1100,0)
         r = load32(1460)
+        const sig = importSignature(r,load32(1476))
+        start = free()
         z = put(88)
         z = put(32)
         const unit = load32(1464)
         const sep = load32(1468)
         const n = load32(1472)-sep-1
-        if json { z = unresolved(r,unit,sep-unit,sep+1,n,0,1) }
+        if json { z = unresolved(r,unit,sep-unit,sep+1,n,sig,1) }
         else {
             z = append(load32(r+4),load32(r+8))
             z = put(32)
@@ -1529,6 +1565,10 @@ fn plan() -> i32 {
             z = put(46)
             z = append(sep+1,n)
             z = put(10)
+            if sig {
+                z = declaration(r,sig,0,0)
+                z = put(10)
+            }
         }
     } else {
         const final = (stage==76) | (stage==85)
@@ -1583,7 +1623,7 @@ fn command(n:i32) -> i32 {
             z = digest(4096,n,1140)
             z = hex(1140)
         } else {
-            if mode==0x73706564 { start = manifest() }
+            if mode==0x73706564 { start = manifest(-1) }
             else {
                 if mode==0x79706f63 { z = append(4096,n) }
                 else {

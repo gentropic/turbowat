@@ -191,10 +191,10 @@ fn rangeLoop(p:i32,end:i32,i:i32,top:i32) -> i32 {
         else { q = skip(q+1,end) }
         c = peek(q,end)
     }
-    if c!=46 { z = fail(9) }
+    if c!=46 { z = issue(9,q,1,0x2e2e,0) }
     if ok() {
         p = parse(p,q,0)
-        if p!=q { z = fail(2) }
+        if p!=q { z = issue(2,p,0,0,0) }
         z = set68(i)
         p = parse(q+2,end,123)
         z = set68(i+1)
@@ -260,16 +260,16 @@ export fn beginFor(p:i32,end:i32,top:i32) -> i32 {
         store32(12,i)
         p = skip(p,end)
         q = word(p,end)
-        if keyword(p,q)!=20 { z = fail(9) }
+        if keyword(p,q)!=20 { z = issue(9,p,1,0x6e69,0) }
         p = skip(q,end)
         q = word(p,end)
         range = peek(skip(q,end),end)!=123
         if range {
-            if paired { z = fail(9) }
+            if paired { z = issue(9,p,0,0,0) }
             p = rangeLoop(p,end,i,top)
         } else {
             a = lookup(p,q)
-            if !isArray(localType(a)) & (localType(a)!=2) { z = fail(24) }
+            if !isArray(localType(a)) & (localType(a)!=2) { z = issue(24,p,0,0,0) }
             p = need(q,end,123)
         }
     }
