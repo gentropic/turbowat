@@ -9,6 +9,7 @@ import "TYPES" "layoutBytes" fn width(t:i32) -> i32
 import "LEX" "isArray" fn array(t:i32) -> i32
 import "LEX" "arrayCount" fn count(t:i32) -> i32
 import "LEX" "arrayElement" fn element(t:i32) -> i32
+import "PCKD" "resultCount" fn resultCount(t:i32) -> i32
 import "LEX" "resultType" fn resultType(f:i32) -> i32
 
 fn put(x:i32) -> i32 {
@@ -92,7 +93,6 @@ fn intern(t:i32) -> i32 {
             store32(808,next)
             if a<0 {
                 z = save(0-a,16,next)
-                z = write(32+load32(844)+3,51) // Upgrade TWI2 to TWI3.
                 z = word(4)
                 z = word(scalarTag(a))
             } else { if array(a) {
@@ -168,7 +168,62 @@ fn defaultWords(root:i32) -> i32 {
 fn param(i:i32) -> i32 { return get(get(i,124),64) }
 fn visible(i:i32) -> i32 { return (i<load32(1280)) | (get(i,32)!=0) }
 
+// TWI4 keeps a snapshot of the declaration beside each public signature.
+// Visible functions are in source order, so count lines with one cursor.
+fn span(offset:i32,length:i32) -> i32 {
+    let p = load32(812)
+    let line = load32(816)
+    let start = load32(820)
+    while p<offset {
+        const c = write(0,p)
+        if (c==13) | (c==10) {
+            let advance = 1
+            if (c==10) & (p>0) { advance = write(0,p-1)!=13 }
+            line = line+advance
+            start = p+1
+        }
+        p = p+1
+    }
+    store32(812,p)
+    store32(816,line)
+    store32(820,start)
+    let z = word(offset)
+    z = word(line)
+    z = word(offset-start+1)
+    return word(length)
+}
+
+// One text snapshot per signature, shared by its name and all its types.
+fn location(i:i32,params:i32,result:i32) -> i32 {
+    const base = load32(0)
+    const offset = get(i,20)-base
+    const results = resultCount(result)
+    let remaining = params+results+(!results)
+    let z = word(remaining+1)
+    z = span(offset,get(i,24))
+    let start = load32(820)
+    if offset-start>80 { start = offset-80 }
+    let end = offset
+    let cursor = load32(1264)
+    while remaining>0 {
+        const p = get(cursor,52)-base
+        end = get(cursor+1,52)-base
+        z = span(p,end-p)
+        cursor = cursor+2
+        remaining = remaining-1
+    }
+    store32(1264,cursor)
+    z = word(start)
+    z = word(end-start)
+    while start<end {
+        z = put(write(0,start))
+        start = start+1
+    }
+    return z
+}
+
 export fn run(n:i32) -> i32 {
+    store32(1264,1)
     const size = compile(n)
     let z = 0
     store32(804,size)
@@ -190,7 +245,7 @@ export fn run(n:i32) -> i32 {
             z = save(i,4,0)
             i = i+1
         }
-        z = word(0x32495754) // TWI2
+        z = word(0x34495754) // TWI4
         z = word(load32(28))
         z = word(load32(1280))
         const nf = load32(924)
@@ -208,6 +263,10 @@ export fn run(n:i32) -> i32 {
             i = i+1
         }
         z = word(0) // end of type definitions
+        store32(1264,1)
+        store32(812,0)
+        store32(816,1)
+        store32(820,0)
         i = 0
         while i<nf {
             if visible(i) {
@@ -240,9 +299,11 @@ export fn run(n:i32) -> i32 {
                     else { z = word(0) }
                     p = p+1
                 }
+                z = location(i,end-first,result)
             } else { z = word(-1) }
             i = i+1
         }
     }
+    store32(1264,0)
     return load32(804)
 }

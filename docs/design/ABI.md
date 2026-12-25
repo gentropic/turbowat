@@ -275,8 +275,9 @@ a cross-memory bridge.
 Use `frames area32` and `export area32 fn` for public typed values.
 Public direct32 signatures still require i32 leaves. A unit exposing
 only i32 leaves keeps its previous encoding. A typed public graph
-selects `tw.interface/3.0` in the Node sidecar and `TWI3` in native
-TWMAKE. Private declarations alone do not change the interface version.
+selects `tw.interface/3.0` in the Node sidecar. Native TWMAKE writes
+[TWI4](HOSTS.md#private-interface-and-limits) for all public signatures.
+It retains TWI3 scalar tags and adds declaration locations outside the ABI.
 
 Type ID zero still means i32. A sidecar scalar entry is its source name.
 The native type entry contains word 4 followed by the scalar tag.

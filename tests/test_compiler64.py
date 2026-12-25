@@ -50,7 +50,12 @@ def prepare(folder, *, language_only=False):
                 cases.push({name,status:0});
             } catch(e) {
                 if (!e.status || !name.startsWith('bad-')) throw e;
-                cases.push({name,status:e.status,error:e.message+'\n'});
+                function diagnostic(diagnostics) {
+                    try { c.compile(input,modules,1,undefined,undefined,{file:'SOURCE',diagnostics}); }
+                    catch (err) { if (err.status!==e.status) throw err; return err.message+'\n'; }
+                    throw Error('Expected diagnostic');
+                }
+                cases.push({name,status:e.status,error:diagnostic('text'),json:JSON.parse(diagnostic('json'))});
             }
         }
         for (const [id,file] of Object.entries(c.units))
@@ -155,7 +160,7 @@ def check_generations(folder, cases, exe, wd):
     modified = wd/'modified'
     shutil.copytree(kit,modified)
     driver = modified/'compiler/backend/driver64.tw'
-    driver.write_bytes(driver.read_bytes().replace(b'0x706d6f43',b'0x706d6f63'))
+    driver.write_bytes(driver.read_bytes().replace(b'0x69642d2d',b'0x69442d2d'))
     parent = third
     for i in range(2):
         child = wd/f'modified-{i}'
@@ -164,8 +169,8 @@ def check_generations(folder, cases, exe, wd):
         parent = child
     bad_source = wd/'empty.tw'
     bad_source.write_bytes(b'')
-    error = subprocess.run([parent,bad_source],capture_output=True,env=env,timeout=15)
-    assert error.returncode and error.stderr.startswith(b'compiler error ')
+    error = subprocess.run([parent,'--Diagnostics=json',bad_source],capture_output=True,env=env,timeout=15)
+    assert error.returncode and json.loads(error.stderr)['file']==str(bad_source)
 
     valid = bundle(units.items())
     wrong = valid.replace(b'\x03LEX\x04peek', b'\x03LEX\x04fail', 1)
@@ -325,7 +330,7 @@ def check_incremental(kit,tool,wd,env):
     plan[:] = [f'DATA={lib}',f'MAIN={main}']
     compare(['DATA','MAIN'],42)
     compare([],42,[])
-    assert b'TWI3' in (cache/'u0.two').read_bytes()
+    assert b'TWI4' in (cache/'u0.two').read_bytes()
     lib.write_text(lib.read_text().replace('step:u64','step:i64'))
     invoke(*command,*plan,success=False)
     main.write_text(main.read_text().replace('step:u64','step:i64'))
@@ -511,20 +516,56 @@ def check_stream_graph(folder,tool,wd,env,fmt):
     assert run()==b'42\n'
 
 
+def check_json(run, src, out, case):
+    result = run('--diagnostics=json', src, '-o', out)
+    assert result.returncode == case['status'] and not result.stdout, result
+    assert json.loads(result.stderr) == dict(case['json'], file=str(src)), result
+
+
 def check_link_diagnostics(kit, tool, out, wd, env):
-    lib, main = wd/'provider.tw', wd/'caller.tw'
+    lib, main = wd/'provider test.tw', wd/'caller test.tw'
+    if tool.suffix != '.exe':
+        lib = wd/'provider "test" \\ data.tw'
     cache = wd/'diagnostic-cache'
     cache.mkdir()
     previous = out.read_bytes()
 
-    def mismatch(expected, provided, detail, *, cached=False):
-        main.write_text(expected)
-        lib.write_text(provided)
+    # A worker error must not be followed by progress or job failure text.
+    main.write_bytes(b'export fn run(n:i32)->i32{\r\n\treturn missing\r\n}')
+    cmd = [tool,'--diagnostics=json','--make','--cache',cache,out,f'MAIN={main}']
+    result = subprocess.run(cmd,cwd=kit,env=env,capture_output=True,timeout=15)
+    assert result.returncode==3 and not result.stdout and out.read_bytes()==previous, result
+    error = json.loads(result.stderr)
+    assert (error['file'],error['code'],error['line'],error['column'],error['length']) == (
+        str(main),'TW0003',2,9,7), error
+    main.write_bytes(b'export fn run(n:i32)->i32{return n}')
+    for _ in range(2):
+        result = subprocess.run(cmd,cwd=kit,env=env,capture_output=True,timeout=15)
+        assert not result.returncode and not result.stdout and not result.stderr, result
+    previous = out.read_bytes()
+
+    def mismatch(expected, provided, detail, *, cached=False, tokens=("local","pick")):
+        main.write_bytes(('\r\n\t'+expected).encode())
+        lib.write_bytes(('\n\n'+provided).encode())
         args = ['--cache',cache] if cached else []
         result = subprocess.run([tool,'--make',*args,out,f'DATA={lib}',f'MAIN={main}'],
                                 cwd=kit,env=env,capture_output=True,timeout=15)
         assert result.returncode == 72 and not result.stdout, result
-        assert 'MAIN -> DATA.pick '+detail in result.stderr.decode().splitlines(), result
+        message = 'MAIN -> DATA.pick '+detail
+        text = result.stderr.decode()
+        assert message in text.splitlines(), result
+        assert str(main)+':' in text and str(lib)+':' in text and text.count('^') >= sum(map(len,tokens)), text
+        result = subprocess.run([tool,'--make','--diagnostics=json',*args,out,f'DATA={lib}',f'MAIN={main}'],
+                                cwd=kit,env=env,capture_output=True,timeout=15)
+        assert result.returncode==72 and not result.stdout, result
+        data = json.loads(result.stderr)
+        assert data['code']=='TW0072' and data['message']==message, data
+        for loc, path, token in [(data,main,tokens[0]),(data['related'][0],lib,tokens[1])]:
+            assert loc['file']==str(path) and loc['length']==len(token), loc
+            source = path.read_bytes()
+            assert source[loc['offset']:][:len(token)]==token.encode(), loc
+            before = source[:loc['offset']]
+            assert loc['line']==before.count(b'\n')+1 and loc['column']==len(before.split(b'\n')[-1])+1, loc
         assert out.read_bytes() == previous
 
     area = 'frames area32 '
@@ -536,29 +577,32 @@ def check_link_diagnostics(kit, tool, out, wd, env):
     provider = header+exp+'(n:i32,b:Box)->i32{return n}'
     for cached in (False, True, True):
         mismatch(caller,provider.replace('i64','u64'),
-                 'argument 2 box.items[].value: expected i64, got u64',cached=cached)
+                 'argument 2 box.items[].value: expected i64, got u64',cached=cached,tokens=('Box','Box'))
     for old,new,detail in [
         ('[3]', '[4]', 'box.items: expected [3], got [4]'),
         ('value:', 'other:', 'box.items[] field: expected value, got other'),
         (', value:i64', '', 'box.items[] field count: expected 2, got 1'),
         ('Item', 'Data', 'box.items[]: expected Item, got Data'),
     ]:
-        mismatch(caller,provider.replace(old,new),'argument 2 '+detail)
+        mismatch(caller,provider.replace(old,new),'argument 2 '+detail,tokens=('Box','Box'))
     mismatch(caller,area+exp+'(n:i32)->i32{return n}','parameter count: expected 2, got 1')
     # Names and defaults are caller metadata. Skip the complete default
     # to locate the next argument, even for a long label.
     label = 'value'+'x'*1024
     mismatch(area+imp+'(a:i32=3,'+label+':i32)->i32'+entry,
              area+exp+'(first:i32,second:u32)->i32{return first}',
-             'argument 2 '+label+': expected i32, got u32')
+             'argument 2 '+label+': expected i32, got u32',tokens=('i32','u32'))
     mismatch(header+imp+'(n:i32)->(i32,Box)'+entry,
              header.replace('i64','u64')+exp+'(n:i32)->(i32,Box){let b:Box=Box{items:[]} return n,b}',
-             'result 2.items[].value: expected i64, got u64')
+             'result 2.items[].value: expected i64, got u64',tokens=('Box','Box'))
+    mismatch(area+imp+'(\r\n\tvalues:[12]u8)->i32'+entry,
+             area+exp+'(\n\titems:[13]u8)->i32{return 0}',
+             'argument 1 values: expected [12], got [13]',tokens=('[12]u8','[13]u8'))
     pair = area+imp+'(n:i32)->(i32,u8)'+entry
-    mismatch(pair,area+exp+'(n:i32)->(i32,i8){return n,1}','result 2: expected u8, got i8')
+    mismatch(pair,area+exp+'(n:i32)->(i32,i8){return n,1}','result 2: expected u8, got i8',tokens=('u8','i8'))
     mismatch(pair,area+exp+'(n:i32)->i32{return n}','result count: expected 2, got 1')
     mismatch(area+imp+'(n:i32)->i32'+entry,area+exp+'(n:i32)->u32{return 1}',
-             'result 1: expected i32, got u32')
+             'result 1: expected i32, got u32',tokens=('i32','u32'))
     mismatch(area+imp+'(n:i32)->i32'+entry,'export fn pick(n:i32)->i32{return n}',
              'calling convention: expected area32, got direct32')
     print('Native clean and cached cross-unit diagnostics and output preservation verified')
@@ -723,14 +767,15 @@ def verify(folder, *, language_only=False):
             out.write_bytes(previous)
             p = run(src, '-o', out, stdout=subprocess.PIPE)
             assert p.returncode == case['status'] and not p.stdout, (case, p)
-            assert p.stderr == case.get('error', '').encode(), (case, p.stderr)
+            assert p.stderr == case.get('error', '').replace('SOURCE',str(src),1).encode(), (case, p.stderr)
             if p.returncode:
+                check_json(run, src, out, case)
                 assert out.read_bytes() == previous
             else:
                 expected = (folder/f'{i}.wasm').read_bytes()
                 assert out.read_bytes() == expected, case
                 (folder/f'{i}.native').write_bytes(out.read_bytes())
-                pipe = run(src, stdout=subprocess.PIPE)
+                pipe = run('--diagnostics=json',src, stdout=subprocess.PIPE)
                 assert pipe.returncode == 0 and pipe.stdout == expected and not pipe.stderr, case
                 good += 1
         invalid = [c for c in cases if c['name'].startswith('bad-')]
@@ -998,8 +1043,9 @@ def verify_windows(folder):
         out.write_bytes(previous)
         proc = run(src, '-o', out)
         assert proc.returncode == case['status'] and not proc.stdout, (case, proc)
-        assert proc.stderr == case.get('error', '').encode(), (case, proc.stderr)
+        assert proc.stderr == case.get('error', '').replace('SOURCE',str(src),1).encode(), (case, proc.stderr)
         if proc.returncode:
+            check_json(run, src, out, case)
             assert out.read_bytes() == previous
             continue
         expected = (folder/f'{i}.wasm').read_bytes()
@@ -1061,11 +1107,11 @@ def verify_windows(folder):
     # Change the driver emitter in the private kit. The first child contains
     # the changed emitter and the next child must run the altered driver.
     driver = kit/'compiler/backend/win64.tw'
-    driver.write_bytes(driver.read_bytes().replace(b'0x436f6d70', b'0x636f6d70'))
+    driver.write_bytes(driver.read_bytes().replace(b'0x00690064', b'0x00690044'))
     modified = rebuild(rebuild(parent, 'changed.exe'), 'changed-driver.exe')
     src.write_bytes(b'')
-    error = subprocess.run([modified,src], env=env, capture_output=True, timeout=15)
-    assert error.returncode and error.stderr.startswith(b'compiler error ')
+    error = subprocess.run([modified,'--Diagnostics=json',src], env=env, capture_output=True, timeout=15)
+    assert error.returncode and json.loads(error.stderr)['file']==str(src)
 
 
 if __name__ == '__main__':

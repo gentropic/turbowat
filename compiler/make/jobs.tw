@@ -3,10 +3,17 @@
 memory 2 65536
 export fn host(id:i32,a:i32,b:i32,c:i32) -> i32 { return -1 }
 
-// Fresh process memory is zeroed. 512..551 is argv, 552 wait status,
+// Fresh process memory is zeroed. 504..551 is argv, 552 wait status,
 // 560 and 704 stat buffers, 848..863 decimal scratch, 864 arena cursor.
 // 868 tool, 872 output, 876 cache, 880 image key, 884 first unit.
+// 1088 selects text (1) or JSON (2), inherited by child jobs.
 fn init() -> i32 {
+    // --diagnostics=json
+    store32(912,0x69642d2d)
+    store32(916,0x6f6e6761)
+    store32(920,0x63697473)
+    store32(924,0x736a3d73)
+    store32(928,0x006e6f)
     // /proc/self/exe
     store32(128,0x6f72702f)
     store32(132,0x65732f63)
@@ -153,9 +160,13 @@ fn send(fd:i32,p:i32,n:i32) -> i32 {
 fn text(fd:i32,p:i32) -> i32 { return send(fd,p,length(p)) }
 fn field(fd:i32,p:i32) -> i32 { return send(fd,p,length(p)+1) }
 fn log(msg:i32,name:i32) -> i32 {
-    let z = text(2,msg)
-    z = text(2,name)
-    return text(2,456)
+    let z = 0
+    if load32(1088)!=2 {
+        z = text(2,msg)
+        z = text(2,name)
+        z = text(2,456)
+    }
+    return z
 }
 fn close(fd:i32) -> i32 { return check(host(3,fd,0,0)) }
 fn spool() -> i32 {
@@ -178,11 +189,17 @@ fn job(arg:i32,dest:i32,input:i32,output:i32) -> i32 {
         store32(528,144)
         store32(536,dest)
     }
+    let argv = 512
+    if load32(1088)==2 {
+        argv = 504
+        store32(504,tool)
+        store32(512,912)
+    }
     const pid = check(host(57,0,0,0))
     if !pid {
         if input { z = check(host(33,input,0,0)) }
         if output { z = check(host(33,output,1,0)) }
-        z = host(59,-tool,-512,0)
+        z = host(59,-tool,-argv,0)
         z = error(71,400)
     }
     let waited = host(61,pid,-552,0)
@@ -190,6 +207,7 @@ fn job(arg:i32,dest:i32,input:i32,output:i32) -> i32 {
     if (waited!=pid) | (load32(552)!=0) {
         let status = 72
         if (waited==pid) & !(load32(552)&255) { status = load32(552)>>8 }
+        if load32(1088)==2 { z = host(60,status,0,0) }
         z = error(status,400)
     }
     return 0
@@ -311,6 +329,7 @@ fn parse(end:i32) -> i32 {
     let cache = 0
     let tool = 128
     let z = 0
+    if equal(p,912) { store32(1088,2) p = p+19 }
     if equal(p,208) {
         cache = p+8
         if (host(4,-cache,-560,0)!=0) | ((load32(584)&0xf000)!=0x4000) { z = error(64,344) }
@@ -381,14 +400,15 @@ fn build() -> i32 {
     const fd = spool()
     const cached = load32(876)
     let z = 0
-    if cached {
-        store8(888,1)
+    if load32(868)==128 {
+        store8(888,2+(cached!=0)+2*(load32(1088)==2))
         z = send(fd,888,1)
     }
     let r = load32(884)
     while r {
         z = text(fd,load32(r+4))
         z = text(fd,456)
+        if load32(868)==128 { z = field(fd,load32(r+8)) }
         if cached {
             z = field(fd,load32(r+12))
             z = field(fd,load32(r+20))

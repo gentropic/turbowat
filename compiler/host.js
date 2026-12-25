@@ -104,7 +104,7 @@ function explainSignature(err,info) {
     }
 }
 
-function compile(input, modules, block=64, layout, onComplete, {directLimit=0,stats,constants={}}={}) {
+function compile(input, modules, block=64, layout, onComplete, {directLimit=0,stats,constants={},file,diagnostics}={}) {
     const sourceBase = 2896;
     if (!Number.isInteger(block) || block<1) throw Error('Invalid block');
     if (input.length>0x7ffffffe-sourceBase) throw Error('Source exceeds signed compiler offsets');
@@ -165,7 +165,15 @@ function compile(input, modules, block=64, layout, onComplete, {directLimit=0,st
     if (n<0) {
         const offset = bytes.readUInt32LE(24);
         const detail = bytes.toString('ascii',32,32+bytes.readUInt32LE(1252));
-        const message = 'Compiler error '+(-n)+' at byte '+offset+detail;
+        // Reuse the retired input window, including for full-page refills.
+        if (file!==undefined) {
+            if (file.length>=32768) throw Error('Diagnostic filename exceeds the UTF-16 workspace');
+            bytes.write(file+'\0',65536,'utf16le');
+            imports.PREFIX.render(diagnostics==='json' ? 4 : 3);
+        }
+        const size = bytes.readUInt32LE(1260);
+        const message = size ? bytes.toString('utf8',16384,16384+size-1)
+            : 'Compiler error '+(-n)+' at byte '+offset+detail;
         throw Object.assign(Error(message),{status:-n,offset});
     }
     if (settings.length && bytes.readInt32LE(1232)<0) throw Error('Unresolved build constant');

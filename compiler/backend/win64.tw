@@ -63,6 +63,7 @@ fn Lcompiler_run() -> i32 { return 1220 }
 fn Llink_run() -> i32 { return 1224 }
 fn Lstart() -> i32 { return 1228 }
 fn LcheckLink() -> i32 { return 1232 }
+fn LdiagnosticOption() -> i32 { return 1476 }
 fn Largs() -> i32 { return 1236 }
 fn LopenInput() -> i32 { return 1240 }
 fn LlinkSpace() -> i32 { return 1244 }
@@ -174,36 +175,9 @@ fn diagnosticCode() -> i32 {
     z = operand(0xb9,0xfffffff4) // mov ecx,-12
     z = api(2) // GetStdHandle
     z = op(0x4889c7) // mov rdi,rax
-    z = operand(0x498d9e,0x320) // lea rbx,[r14+800]
-    z = op(0x48b8) // mov rax,0x72656c69706d6f43
-    z = op(0x436f6d70)
-    z = op(0x696c6572)
-    z = op(0x488903) // mov [rbx],rax
-    z = op(0x48b8) // mov rax,0x0020726f72726520
-    z = op(0x20657272)
-    z = op(0x6f722000)
-    z = op(0x48894308) // mov [rbx+8],rax
-    z = operand(0x41bc,0xf) // mov r12d,15
-    z = jump(0xe8,Lsend()) // call send
-    z = op(0x89e8) // mov eax,ebp
-    z = jump(0xe8,Ldecimal()) // call decimal
-    z = operand(0x498d9e,0x320) // lea rbx,[r14+800]
-    z = op(0x48b8) // mov rax,0x6574796220746120
-    z = op(0x20617420)
-    z = op(0x62797465)
-    z = op(0x488903) // mov [rbx],rax
-    z = op(0xc6430820) // mov byte ptr [rbx+8],32
-    z = operand(0x41bc,0x9) // mov r12d,9
-    z = jump(0xe8,Lsend()) // call send
-    z = op(0x8b4618) // mov eax,[rsi+24]
-    z = jump(0xe8,Ldecimal()) // call decimal
-    z = op(0x488d5e20) // lea rbx,[rsi+32]
-    z = operand(0x448ba6,1252) // mov r12d,[rsi+1252]
+    z = operand(0x488d9e,16384) // rendered diagnostic in frontend memory
+    z = operand(0x448ba6,1260)
     z = jump(0xe8,Lsend())
-    z = operand(0x498d9e,0x320) // lea rbx,[r14+800]
-    z = op(0xc6030a) // mov byte ptr [rbx],10
-    z = operand(0x41bc,0x1) // mov r12d,1
-    z = jump(0xe8,Lsend()) // call send
     z = op(0x89e9) // mov ecx,ebp
     z = jump(0xe9,Lexit()) // jmp exit
     z = mark(Ldecimal())
@@ -1186,6 +1160,20 @@ fn workerCode() -> i32 {
     z = operand(0x418b96,900) // mov edx,[r14+900]
     z = op(0x895044) // mov [rax+68],edx
     z = operand(0x498986,0x360) // mov [r14+864],rax
+    // The immediately preceding snapshot converted this path to UTF-16.
+    z = operand(0x8b96,1088) // JOBS diagnostic mode
+    z = operand(0x8990,2280)
+    z = op(0x5750) // save source and private workspace
+    z = operand(0x498db6,1024)
+    z = op(0x4889f7)
+    z = op(0x31c0)
+    z = operand(0xb9,32768)
+    z = op(0x66f2af) // repne scasw
+    z = op(0x4829f7)
+    z = op(0x4889f9)
+    z = op(0x58)
+    z = operand(0x488db8,66560)
+    z = op(0xf3a45f) // rep movsb, pop rdi
     z = op(0x4989c6) // mov r14,rax
     z = op(0x49895e20) // mov [r14+32],rbx
     z = op(0x49893e) // mov [r14],rdi
@@ -1285,6 +1273,33 @@ fn driver() -> i32 {
         z = jump(0x0f84,Loom()) // jz oom
         z = op(0x418b5e58) // mov ebx,[r14+88]
         z = op(0x4889c7) // mov rdi,rax
+        // Consume a leading --diagnostics=json, including the terminator.
+        z = operand(0x41c786,2280) // frontend+1256, UTF-16 filename
+        z = word(3)
+        z = op(0x83fb02)
+        z = short(0x72,1596)
+        z = op(0x57)
+        z = op(0x488b7f08)
+        z = jump(0x488d35,LdiagnosticOption())
+        z = operand(0xb9,19)
+        z = op(0x66f3a75f) // repe cmpsw, pop rdi
+        z = short(0x75,1596)
+        z = operand(0x41ff86,2280)
+        z = op(0x4883c708)
+        z = op(0xffcb)
+        z = short(0xeb,1596)
+        z = mark(LdiagnosticOption())
+        z = word(0x002d002d)
+        z = word(0x00690064)
+        z = word(0x00670061)
+        z = word(0x006f006e)
+        z = word(0x00740073)
+        z = word(0x00630069)
+        z = word(0x003d0073)
+        z = word(0x0073006a)
+        z = word(0x006e006f)
+        z = word(0x0000)
+        z = mark(1596)
         if tool() {
             z = commandCode()
         } else {
@@ -1319,7 +1334,16 @@ fn driver() -> i32 {
         z = op(0x488b5718) // mov rdx,[rdi+24]
         z = op(0x49895630) // mov [r14+48],rdx
         z = mark(LopenInput())
-        z = op(0x488b4f08) // mov rcx,[rdi+8]
+        // CommandLineToArgvW paths fit the upper 32768 UTF-16 cells.
+        z = op(0x488b7708) // mov rsi,[rdi+8]
+        z = op(0x4889f7)
+        z = op(0x31c0)
+        z = operand(0xb9,32768)
+        z = op(0x66f2af) // repne scasw
+        z = op(0x4829f7)
+        z = op(0x4889f9)
+        z = operand(0x498dbe,66560)
+        z = op(0x56f3a459) // push rsi, rep movsb, pop rcx
         z = operand(0xba,0x80000000) // mov edx,0x80000000
         z = operand(0x41b8,0x1) // mov r8d,1
         z = op(0x4531c9) // xor r9d,r9d

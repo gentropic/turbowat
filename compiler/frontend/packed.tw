@@ -132,6 +132,20 @@ export fn typeName(p:i32,end:i32) -> i32 {
     return q
 }
 
+// Only TWMAKE requests source spans. Store public type ranges in
+// declaration order without a second parse or extra per-function tables.
+fn signatureType(p:i32,end:i32,pub:i32) -> i32 {
+    const q = typeName(p,end)
+    const i = load32(1264)
+    let z = 0
+    if (pub!=0) & (i!=0) & ok() {
+        z = save(i,52,p)
+        z = save(i+1,52,q)
+        store32(1264,i+2)
+    }
+    return q
+}
+
 // Only a private, framed input may introduce a borrowed descriptor.
 // The element uses ordinary type syntax, excluding nested borrows.
 export fn inputType(p:i32,end:i32,pub:i32) -> i32 {
@@ -147,7 +161,7 @@ export fn inputType(p:i32,end:i32,pub:i32) -> i32 {
             t = 1
         }
     }
-    q = typeName(p,end)
+    q = signatureType(p,end,pub)
     if t & ok() & (load32(952)!=-1) {
         store32(952,arrayType(load32(952),0))
     }
@@ -175,7 +189,7 @@ export fn resultCount(t:i32) -> i32 {
     return n
 }
 
-export fn resultName(p:i32,end:i32) -> i32 {
+export fn resultName(p:i32,end:i32,pub:i32) -> i32 {
     const t = load32(932)
     let i = t
     let bytes = 0
@@ -185,7 +199,7 @@ export fn resultName(p:i32,end:i32) -> i32 {
     let z = 0
     if peek(p,end)==40 {
         while more & ok() {
-            p = typeName(skip(p+1,end),end)
+            p = signatureType(skip(p+1,end),end,pub)
             kind = load32(952)
             if kind==-1 { z = fail(9) }
             if packed(kind) { flags = 3 }
@@ -208,7 +222,7 @@ export fn resultName(p:i32,end:i32) -> i32 {
         z = save(t,72,flags)
         store32(932,i+1)
         store32(952,t)
-    } else { p = typeName(p,end) }
+    } else { p = signatureType(p,end,pub) }
     return p
 }
 

@@ -32,7 +32,7 @@ import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
 import "LEX" "pathType" fn pathType() -> i32
 import "TYPES" "packed" fn packed(t:i32) -> i32
 import "PCKD" "inputType" fn inputType(p:i32,end:i32,pub:i32) -> i32
-import "PCKD" "resultName" fn resultName(p:i32,end:i32) -> i32
+import "PCKD" "resultName" fn resultName(p:i32,end:i32,pub:i32) -> i32
 import "LEX" "useRawMemory" fn useRawMemory() -> i32
 import "PCKD" "declareType" fn declareType(p:i32,end:i32) -> i32
 import "SHAPE" "bindArea" fn bindArea() -> i32
@@ -243,7 +243,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         if peek(p,end)!=62 { ignore = fail(9) }
         else {
             slot = skip(p+1,end)
-            p = resultName(slot,end)
+            p = resultName(slot,end,pub)
             t = pathType()
             if t==-1 { ignore = issue(9,slot,6,0,0) }
             if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = fail(30) }

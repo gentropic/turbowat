@@ -4,7 +4,11 @@ const {nativeMemory} = require('./compiler/memory');
 const path = require('node:path');
 const {build,backend,compile,compileUnit,filter,read,units,targets} = require('./compiler');
 
-function main([command,file,...args]) {
+function main(argv) {
+    const json = argv[0]==='--diagnostics=json' || argv[1]==='--diagnostics=json';
+    if (json) argv.splice(argv.indexOf('--diagnostics=json'),1);
+    const [command,file,...args] = argv;
+    const options = {file,diagnostics:json ? 'json' : 'text'};
     if (command==='prune' && file && args.length) {
         const input = new Map();
         for (const name of args) {
@@ -56,7 +60,7 @@ function main([command,file,...args]) {
         return;
     }
     if (command==='build' && file==='windows' && args.length===3 && args[1]==='-o') {
-        const spec = compileUnit('MAIN',fs.readFileSync(args[0]),modules);
+        const spec = compileUnit('MAIN',fs.readFileSync(args[0]),modules,64,{...options,file:args[0]});
         if (spec.interface.imports.some(sig=>sig.unit==='platform')) {
             const tools = {x64:backend('x86_64',modules),win64:backend('win64',modules)};
             const image = require('./tools/stream-images').windows(spec,tools);
@@ -68,7 +72,7 @@ function main([command,file,...args]) {
     }
     if (command==='filter' && ['dos','linux'].includes(file) && args.length===3 && args[1]==='-o') {
         const layout = {};
-        const wasm = compile(fs.readFileSync(args[0]),modules,64,layout);
+        const wasm = compile(fs.readFileSync(args[0]),modules,64,layout,undefined,{...options,file:args[0]});
         if (layout.rawOrigin) throw Error('Resident filter headers require raw origin zero');
         const dos = file==='dos';
         const limits = nativeMemory(wasm);
@@ -85,25 +89,25 @@ function main([command,file,...args]) {
         return fs.writeFileSync(args[2],filter(backend(file,modules),wasm,args[3]));
     }
     if (command==='compile' && file && args[0]==='-o') {
-        if (args.length===2) return fs.writeFileSync(args[1],compile(fs.readFileSync(file),modules));
+        if (args.length===2) return fs.writeFileSync(args[1],compile(fs.readFileSync(file),modules,64,undefined,undefined,options));
         if (args.length===4 && args[2]==='--unit') {
-            const unit = compileUnit(args[3],fs.readFileSync(file),modules);
+            const unit = compileUnit(args[3],fs.readFileSync(file),modules,64,options);
             fs.writeFileSync(args[1],unit.wasm);
             return fs.writeFileSync(args[1]+'.twi',JSON.stringify(unit.interface)+'\n');
         }
     }
     if (command==='check' && file && !args.length) {
-        compile(fs.readFileSync(file),modules);
+        compile(fs.readFileSync(file),modules,64,undefined,undefined,options);
         return;
     }
     if (command==='run' && file && args.length<=1) {
         const n = Number(args[0]??0);
         if (!Number.isInteger(n) || n<-(2**31) || n>=2**32) throw Error('Expected i32 argument');
-        const wasm = compile(fs.readFileSync(file),modules);
+        const wasm = compile(fs.readFileSync(file),modules,64,undefined,undefined,options);
         console.log(new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run(n));
         return;
     }
-    throw Error('Usage: node tw.js prune new-dir [library.WAS ...] main.WAS | build [dir] | build windows source -o program.exe | dos [dir] | host (linux|windows) -o twc | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-O0|-Os|-Oz|-O2]');
+    throw Error('Usage: node tw.js [--diagnostics=json] check source | prune new-dir [library.WAS ...] main.WAS | build [dir] | build windows source -o program.exe | dos [dir] | host (linux|windows) -o twc | check source | compile source -o module [--unit NAME] | run source [n] | filter (dos|linux) source -o executable | emit (i8086|dos|x86_64) module -o binary [-O0|-Os|-Oz|-O2]');
 }
 
 try { main(process.argv.slice(2)); }

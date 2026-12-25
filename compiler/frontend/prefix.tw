@@ -94,7 +94,8 @@ export fn finish(out:i32) -> i32 {
             types = types+1
             length = length+3+width(a)+a
         }
-        z = save(i,52,j)
+        // Operator rows are dead. Column 52 retains TWMAKE type spans.
+        z = save(i,76,j)
         if i<ni {
             a = get(i,40)
             names = names+width(a)+a
@@ -135,13 +136,13 @@ export fn finish(out:i32) -> i32 {
                 p = text(p,i,36)
                 p = text(p,i,44)
                 p = index(p,0)
-                p = index(p,get(i,52))
+                p = index(p,get(i,76))
                 i = i+1
             }
         }
         p = section(p,3,funcs,nf-ni)
         while i<nf {
-            p = index(p,get(i,52))
+            p = index(p,get(i,76))
             i = i+1
         }
         p = section(p,5,1+width(load32(28))+width(load32(1292)),1)
@@ -206,7 +207,198 @@ fn reason(code:i32) -> i32 {
     return z
 }
 
-// Reread only consumed bytes, once on failure. CRLF counts as one break.
+// The CLI supplies a UTF-8 name at 8192 or a UTF-16 name at 65536.
+// After failure the refill buffer is dead. Format from byte 16384,
+// leaving the original detail intact for in-memory compiler clients.
+fn emitByte(c:i32) -> i32 {
+    const p = load32(1260)
+    store8(p,c)
+    store32(1260,p+1)
+    return 0
+}
+fn letters(x:i32) -> i32 {
+    let z = 0
+    while x {
+        z = emitByte(x&255)
+        x = x>>8
+    }
+    return z
+}
+fn digits(n:i32,scale:i32) -> i32 {
+    let z = 0
+    let digit = 0
+    let next = 0
+    while (scale<=100000000) & (n>=scale*10) { scale = scale*10 }
+    while scale {
+        digit = 48
+        while n>=scale { digit = digit+1 n = n-scale }
+        z = emitByte(digit)
+        next = 1
+        while next*10<scale { next = next*10 }
+        if scale==1 { next = 0 }
+        scale = next
+    }
+    return z
+}
+fn hexDigit(x:i32) -> i32 { return emitByte(48+x+39*(x>9)) }
+fn escaped(c:i32,json:i32) -> i32 {
+    let z = 0
+    if (c<32) | (c==127) {
+        if json {
+            z = letters(0x3030755c) // \u00
+            z = hexDigit(c>>4)
+            z = hexDigit(c&15)
+        } else { z = emitByte(63) }
+    } else {
+        if json & ((c==34) | (c==92)) { z = emitByte(92) }
+        z = emitByte(c)
+    }
+    return z
+}
+fn wideChar(p:i32) -> i32 { return load8(p)+256*load8(p+1) }
+fn filename(json:i32) -> i32 {
+    let p = 8192
+    let z = 0
+    let c = 0
+    let next = 0
+    if load32(1256)>2 {
+        p = 65536
+        // Escaping control bytes can expand an artificial host label.
+        // Never overwrite the unread part of the UTF-16 input.
+        while (wideChar(p)!=0) & (load32(1260)<p-6) {
+            c = wideChar(p)
+            p = p+2
+            if (c>=55296) & (c<=57343) {
+                next = wideChar(p)
+                if (c<56320) & (next>=56320) & (next<=57343) {
+                    c = 65536+1024*(c-55296)+next-56320
+                    p = p+2
+                } else { c = 65533 }
+            }
+            if c<128 { z = escaped(c,json) }
+            else {
+                if c<2048 { z = emitByte(192+(c>>6)) }
+                else {
+                    if c<65536 { z = emitByte(224+(c>>12)) }
+                    else {
+                        z = emitByte(240+(c>>18))
+                        z = emitByte(128+((c>>12)&63))
+                    }
+                    z = emitByte(128+((c>>6)&63))
+                }
+                z = emitByte(128+(c&63))
+            }
+        }
+        if wideChar(p) { z = letters(0x2e2e2e) } // ...
+    } else {
+        while load8(p) {
+            z = escaped(load8(p),json)
+            p = p+1
+        }
+    }
+    return z
+}
+fn tokenByte(c:i32) -> i32 {
+    return ((c>=48) & (c<=57)) | (((c|32)>=97) & ((c|32)<=122)) | (c==95)
+}
+fn excerpt(offset:i32,col:i32,n:i32,end:i32) -> i32 {
+    let start = offset-col+1
+    let z = 0
+    let p = 0
+    let stop = end
+    let c = 0
+    if col>81 {
+        start = offset-80
+        z = letters(0x202e2e2e) // ...
+    }
+    p = start
+    if end-offset>120 { stop = offset+120 }
+    while p<stop {
+        c = write(0,p)
+        if (c==10) | (c==13) { stop = p }
+        else {
+            if c==9 { z = emitByte(9) }
+            else { z = escaped(c,0) }
+            p = p+1
+        }
+    }
+    if p<end {
+        c = write(0,p)
+        if (c!=10) & (c!=13) { z = letters(0x2e2e2e20) } // ...
+    }
+    z = emitByte(10)
+    if col>81 { z = letters(0x20202020) }
+    p = start
+    while p<offset {
+        if write(0,p)==9 { z = emitByte(9) } else { z = emitByte(32) }
+        p = p+1
+    }
+    if n<1 { n = 1 }
+    if n>120 { n = 120 }
+    while n {
+        z = emitByte(94)
+        n = n-1
+    }
+    return z
+}
+fn report(code:i32,offset:i32,line:i32,col:i32,msg:i32) -> i32 {
+    let json = (load32(1256)&1)==0
+    let n = 0
+    let more = 1
+    let z = 0
+    let end = load32(1308)-load32(0)
+    if (code==8) | (code==19) | (code==20) { end = offset }
+    while (offset+n<end) & more {
+        more = tokenByte(write(0,offset+n))
+        n = n+more
+    }
+    if !n & (offset<end) { n = 1 }
+    store32(1260,16384)
+    if json {
+        z = letters(0x6f63227b) z = letters(0x3a226564) z = letters(0x575422) // {"code":"TW
+        z = digits(code,1000)
+        z = letters(0x73222c22) z = letters(0x72657665) z = letters(0x22797469) z = letters(0x7265223a) z = letters(0x22726f72) z = letters(0x6966222c) z = letters(0x3a22656c) z = letters(0x22) // ","severity":"error","file":"
+        z = filename(1)
+        z = letters(0x6c222c22) z = letters(0x22656e69) z = letters(0x3a) // ","line":
+        z = digits(line,1)
+        z = letters(0x6f63222c) z = letters(0x6e6d756c) z = letters(0x3a22) // ,"column":
+        z = digits(col,1)
+        z = letters(0x666f222c) z = letters(0x74657366) z = letters(0x3a22) // ,"offset":
+        z = digits(offset,1)
+        z = letters(0x656c222c) z = letters(0x6874676e) z = letters(0x3a22) // ,"length":
+        z = digits(n,1)
+        z = letters(0x656d222c) z = letters(0x67617373) z = letters(0x223a2265) // ,"message":"
+    } else {
+        z = filename(0)
+        z = emitByte(58)
+        z = digits(line,1)
+        z = emitByte(58)
+        z = digits(col,1)
+        z = letters(0x7265203a) z = letters(0x20726f72) z = letters(0x5754) // : error TW
+        z = digits(code,1000)
+        z = letters(0x203a)
+    }
+    while msg<32+load32(1252) {
+        z = escaped(load8(msg),json)
+        msg = msg+1
+    }
+    if json { z = letters(0x7d22) }
+    else {
+        z = emitByte(10)
+        z = excerpt(offset,col,n,end)
+    }
+    z = emitByte(10)
+    store32(1260,load32(1260)-16384)
+    return z
+}
+
+// Hosts with large refill windows can attach the filename after parsing.
+export fn render(mode:i32) -> i32 {
+    store32(1256,mode)
+    return report(load32(16),load32(24),load32(1268),load32(1272),load32(1276))
+}
+
+// Count CRLF as one break. Only presentation needs the rest of the line.
 export fn diagnose(code:i32,offset:i32) -> i32 {
     const kind = load32(1240)
     const want = load32(1244)
@@ -217,6 +409,7 @@ export fn diagnose(code:i32,offset:i32) -> i32 {
     let c = 0
     let prev = 0
     let z = 0
+    let msg = 0
     store32(1252,32)
     if code!=8 {
         while (i<offset) & (i<load32(1304)-load32(0)) {
@@ -235,6 +428,7 @@ export fn diagnose(code:i32,offset:i32) -> i32 {
         z = chunk(41)
     }
     z = chunk(0x202d20) // -
+    msg = load32(1252)
     if kind==0 { z = reason(code) }
     if kind==1 {
         z = chunk(0x65707865) z = chunk(0x64657463) z = chunk(0x2720) // expected '
@@ -312,5 +506,9 @@ export fn diagnose(code:i32,offset:i32) -> i32 {
     }
     if load32(1252)==768 { store32(764,0x2e2e2e20) }
     store32(1252,load32(1252)-32)
+    store32(1268,line)
+    store32(1272,col)
+    store32(1276,msg)
+    if load32(1256) { z = render(load32(1256)) }
     return z
 }

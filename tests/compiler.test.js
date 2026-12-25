@@ -260,6 +260,35 @@ test('wide records and deeply nested record arguments use growable storage',()=>
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(code)).exports.run(1),101);
 });
 
+test('text and JSON locate the same token across CRLF, tabs and tiny refills',()=>{
+    const file = 'src\\a "quoted"\n\u00e7\u{1f680}.tw';
+    const src = Buffer.from('export fn run(n:i32)->i32 {\r\n\treturn missing\r\n}');
+    for (const block of [1,7,4096,65536]) {
+        const diagnostic = diagnostics=>compile(src,modules,block,undefined,undefined,{file,diagnostics});
+        assert.throws(()=>diagnostic('text'),{
+            status:3,message:file.replace('\n','?')+':2:9: error TW0003: unknown name missing\n\treturn missing\n\t       ^^^^^^^'
+        });
+        assert.throws(()=>diagnostic('json'),err=>{
+            assert.deepEqual(JSON.parse(err.message),{file,code:'TW0003',severity:'error',line:2,
+                column:9,offset:src.indexOf('missing'),length:7,message:'unknown name missing'});
+            return true;
+        });
+    }
+});
+
+test('EOF and long tokens retain their actual byte spans in JSON',()=>{
+    const prefix = 'export fn run(n:i32)->i32{return ';
+    for (const [source,offset,length] of [[prefix+'n',prefix.length+1,0],
+            [prefix+' '.repeat(400)+'x'.repeat(3000)+'}',prefix.length+400,3000]]) {
+        assert.throws(()=>compile(Buffer.from(source),modules,1,undefined,undefined,
+            {file:'file.tw',diagnostics:'json'}),err=>{
+            const info = JSON.parse(err.message);
+            assert.deepEqual([info.offset,info.length,info.column],[offset,length,offset+1]);
+            return true;
+        });
+    }
+});
+
 test('type diagnostics preserve the error and byte position across refills',()=>{
     const cases = [
         ['struct P { x:i32,x:i32 }',10,17,'invalid or duplicate name x'],

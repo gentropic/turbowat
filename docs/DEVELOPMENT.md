@@ -650,7 +650,7 @@ directories containing only sources and manifests. Python sets up the
 directories, starts each build and compares the results. Each build
 runs only the installed native tools. The test compares both executables
 to their parents, then compares all 16 source units as plain Wasm and
-as Wasm with TWI2 across generations. It runs application and cache
+as Wasm with TWI4 across generations. It runs application and cache
 tests with the last TWMAKE and checks application output against Node.
 
 ### Independent checks
@@ -667,7 +667,7 @@ For a frontend change, the focused route also builds native TWMAKE,
 compiles [inferred.tw](../examples/inferred.tw),
 [labels.tw](../examples/labels.tw) and [unpack.tw](../examples/unpack.tw),
 and runs each with three inputs. It also checks [cross-unit diagnostics](design/HOSTS.md#cross-unit-type-diagnostics)
-on clean and cached builds, including preservation of a previous executable.
+on clean and cached builds in text and JSON, including preservation of a previous executable.
 It omits the TWBox builds and application integration fixtures.
 
 ~~~sh

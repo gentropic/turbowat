@@ -69,9 +69,9 @@ claims through reproducible tests.
 1. **Consistent initialization.** [Nested constants and defaults](examples/initializers.tw)
    work with direct and area calls, local copies, methods and returns.
    [First-error diagnostics](docs/design/HOSTS.md#compiler-diagnostics)
-   include line and column, mismatched aggregate types, fields and ranges.
-   Extend precise token spans to remaining parser failures and show
-   parameter names for type errors. Missing, duplicate and unknown arguments
+   include source excerpts, carets and stable codes in text and JSON.
+   Extend precise spans to remaining parser failures and cover driver
+   and unresolved-symbol errors in JSON. Missing, duplicate and unknown arguments
    already report names. Track resource demand and capacity.
    [Computed paths](examples/paths.tw) now support checked index expressions,
    returned fields, grouped method receivers and scalar compound assignments.
@@ -82,7 +82,7 @@ claims through reproducible tests.
    [Result lists](examples/unpack.tw) support typed bindings, explicit discards
    and simultaneous reassignment. Native TWMAKE now reports both sides of
    [cross-unit type mismatches](docs/design/HOSTS.md#cross-unit-type-diagnostics)
-   down to individual fields and array elements.
+   down to individual fields and array elements, with both declaration locations.
 2. **Everyday programs.** [Local byte strings and typed slices](examples/fields.tw),
    range and indexed iteration and a [streaming word counter](examples/words.tw)
    work today. [Borrowed inputs](examples/borrow.tw) support private

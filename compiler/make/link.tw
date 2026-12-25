@@ -1,5 +1,5 @@
 // Native TWMAKE linker for trusted, freshly compiled units. JOBS
-// supplies NAME LF, Wasm, TWI2 or TWI3 for each source and a final empty line.
+// supplies NAME LF, Wasm, TWI2, TWI3 or TWI4 for each source and a final empty line.
 // EMIT and APP64 own low scratch. 1100..1135 survive both calls.
 memory 2 65536
 import "JOBS" "run" fn jobs(n:i32) -> i32
@@ -140,8 +140,9 @@ fn name() -> i32 {
 fn version() -> i32 {
     const magic = word()
     let z = 0
-    if (magic!=0x32495754) & (magic!=0x33495754) { z = fail(1) }
-    return magic==0x33495754
+    if (magic!=0x32495754) & (magic!=0x33495754) & (magic!=0x34495754) { z = fail(1) }
+    store32(1076,magic==0x34495754)
+    return magic!=0x32495754
 }
 fn children(kind:i32,n:i32,typed:i32) -> i32 {
     let z = 0
@@ -256,9 +257,24 @@ fn parameters(n:i32) -> i32 {
     }
     return z
 }
+// Location records follow labels/defaults, outside signature equality
+// and export fingerprints. Older private objects lack this record.
+fn skipLocation() -> i32 {
+    let z = 0
+    if load32(1076) {
+        const count = word()
+        if (count<2) | (count>134217727) { z = fail(1) }
+        z = take(16*count)
+        z = word()
+        const size = word()
+        z = take(size)
+    }
+    return z
+}
 fn signatures(r:i32) -> i32 {
     let z = 0
     const typed = version()
+    store32(r+64,load32(1076))
     const frame = word()
     const imports = word()
     const nf = word()
@@ -293,6 +309,7 @@ fn signatures(r:i32) -> i32 {
                 n = n-1
             }
             z = parameters(load32(p+12))
+            z = skipLocation()
             store32(list+4*i,p)
         }
         i = i+1
@@ -360,7 +377,8 @@ fn cached(r:i32) -> i32 {
     return z
 }
 fn readUnit(index:i32,p:i32,n:i32) -> i32 {
-    const r = reserve(60)
+    // Final two words point to the build path and flag source metadata.
+    const r = reserve(68)
     let z = 0
     if find(p,n) { z = fail(3) }
     if ok() {
@@ -370,6 +388,8 @@ fn readUnit(index:i32,p:i32,n:i32) -> i32 {
         store32(r+12,index)
         store32(r+48,0)
         store32(r+52,0)
+        store32(r+60,0)
+        if load32(1092)>=2 { store32(r+60,path()) }
         if load32(1128) { z = cached(r) }
         else {
             z = object(r)
@@ -544,6 +564,96 @@ fn resultSpan(p:i32) -> i32 {
     if tag(load32(p))==2 { n = load32(load32(p)+4) }
     return n
 }
+fn quoted(p:i32,n:i32,json:i32) -> i32 {
+    let z = 0
+    while (n>0) & ok() {
+        const c = load8(p)
+        if (c<32) | (c==127) {
+            if json {
+                z = ascii(0x3030755c) // \u00
+                z = put(48+(c>>4))
+                z = put(48+(c&15)+39*((c&15)>9))
+            } else { z = put(63) }
+        } else {
+            if json & ((c==34) | (c==92)) { z = put(92) }
+            z = put(c)
+        }
+        p = p+1
+        n = n-1
+    }
+    return z
+}
+// Skip validated variable-length parameter metadata on failure only.
+fn declaration(r:i32,sig:i32,part:i32,json:i32) -> i32 {
+    let n = load32(sig+12)
+    let p = sig+20+n*4
+    while n {
+        p = p+4+load32(p)
+        p = p+4+4*load32(p)
+        n = n-1
+    }
+    let z = 0
+    if json { z = ascii(0x6c696622) z = ascii(0x223a2265) } // "file":"
+    const file = load32(r+60)
+    if file {
+        let q = file
+        while load8(q) { q = q+1 }
+        z = quoted(file,q-file,json)
+    } else { z = quoted(load32(r+4),load32(r+8),json) }
+    if json { z = put(34) }
+    if load32(r+64) {
+        const count = load32(p)
+        if part>=count { part = 0 }
+        const excerpt = p+4+16*count
+        p = p+4+16*part
+        const col = load32(p+8)
+        if json {
+            z = ascii(0x696c222c) z = ascii(0x3a22656e) // ,"line":
+            z = decimal(load32(p+4))
+            z = ascii(0x6f63222c) z = ascii(0x6e6d756c) z = ascii(0x3a22) // ,"column":
+            z = decimal(col)
+            z = ascii(0x666f222c) z = ascii(0x74657366) z = ascii(0x3a22) // ,"offset":
+            z = decimal(load32(p))
+            z = ascii(0x656c222c) z = ascii(0x6874676e) z = ascii(0x3a22) // ,"length":
+            z = decimal(load32(p+12))
+        } else {
+            z = put(58)
+            z = decimal(load32(p+4))
+            z = put(58)
+            z = decimal(col)
+            z = put(10)
+            let pad = col-1
+            if pad>80 { pad = 80 z = ascii(0x202e2e2e) } // ...
+            const at = load32(p)-load32(excerpt)
+            const size = load32(excerpt+4)
+            if (at<pad) | (at>=size) { z = fail(1) }
+            const text = excerpt+8+at-pad
+            let i = 0
+            let limit = size-at+pad
+            if limit>pad+120 { limit = pad+120 }
+            while (i<limit) & ok() {
+                const c = load8(text+i)
+                if (c==10) | (c==13) { limit = i }
+                else {
+                    if (c==9) | ((c>=32) & (c!=127)) { z = put(c) }
+                    else { z = put(63) }
+                    i = i+1
+                }
+            }
+            z = put(10)
+            if col>81 { z = ascii(0x20202020) }
+            i = 0
+            while (i<pad) & ok() {
+                if load8(text+i)==9 { z = put(9) } else { z = put(32) }
+                i = i+1
+            }
+            n = load32(p+12)
+            if n>limit-pad { n = limit-pad }
+            while (n>0) & ok() { z = put(94) n = n-1 }
+        }
+    }
+    return z
+}
 fn mismatch(caller:i32,r:i32,p:i32,n:i32,a:i32,b:i32) -> i32 {
     const start = free()
     let z = append(load32(caller+4),load32(caller+8))
@@ -553,6 +663,7 @@ fn mismatch(caller:i32,r:i32,p:i32,n:i32,a:i32,b:i32) -> i32 {
     z = append(p,n)
     const argc = load32(a+12)
     const outputs = resultSpan(a+16)
+    let part = 0
     if load32(a)!=load32(b) {
         z = ascii(0x6c616320) z = ascii(0x676e696c) z = ascii(0x6e6f6320) z = ascii(0x746e6576) z = ascii(0x6e6f69) // calling convention
         z = expected()
@@ -584,6 +695,7 @@ fn mismatch(caller:i32,r:i32,p:i32,n:i32,a:i32,b:i32) -> i32 {
             }
         }
         if i<argc {
+            part = i+1
             z = ascii(0x67726120) z = ascii(0x6e656d75) z = ascii(0x2074) // argument
             z = decimal(i+1)
             z = put(32)
@@ -603,16 +715,35 @@ fn mismatch(caller:i32,r:i32,p:i32,n:i32,a:i32,b:i32) -> i32 {
                 }
             }
             z = ascii(0x73657220) z = ascii(0x20746c75) // result
+            part = argc+i+1
             z = decimal(i+1)
             z = difference(load32(x),load32(y))
         } else {
             z = ascii(0x49424120) z = ascii(0x74796220) z = ascii(0x69772065) z = ascii(0x73687464) z = ascii(0x66696420) z = ascii(0x726566) // ABI byte widths differ
         } }
     } } }
+    let output = start
+    if load32(1092)>=4 {
+        output = free()
+        z = ascii(0x6f63227b) z = ascii(0x3a226564) z = ascii(0x30575422) z = ascii(0x22323730) z = ascii(0x6573222c) z = ascii(0x69726576) z = ascii(0x3a227974) z = ascii(0x72726522) z = ascii(0x2c22726f) z = ascii(0x73656d22) z = ascii(0x65676173) z = ascii(0x223a22) // {"code":"TW0072","severity":"error","message":"
+        z = quoted(start,output-start,1)
+        z = ascii(0x2c22)
+        z = declaration(caller,a,part,1)
+        z = ascii(0x6572222c) z = ascii(0x6574616c) z = ascii(0x5b3a2264) z = ascii(0x7b) // ,"related":[{
+        z = declaration(r,b,part,1)
+        z = ascii(0x7d5d7d) // }]}
+    } else {
+        z = put(10)
+        z = ascii(0x30305754) z = ascii(0x69203237) z = ascii(0x726f706d) z = ascii(0x2074) // TW0072 import
+        z = declaration(caller,a,part,0)
+        z = put(10)
+        z = ascii(0x20202020) z = ascii(0x65202020) z = ascii(0x726f7078) z = ascii(0x2074) // export
+        z = declaration(r,b,part,0)
+    }
     z = put(10)
     if ok() {
-        store32(4,start)
-        store32(8,free()-start)
+        store32(4,output)
+        store32(8,free()-output)
         z = fail(64)
     }
     return z
@@ -853,9 +984,13 @@ fn link(n:i32) -> i32 {
     let size = 0
     if (n<1) | (n>0x7fff0000-4096) { size = fail(1) }
     store32(1128,0)
+    // 0/1 legacy clean/cache, 2/3 add paths, 4/5 also request JSON.
+    store32(1092,0)
     if ok() {
-        if load8(4096)==1 {
-            store32(1128,1)
+        const flags = load8(4096)
+        if (flags>0) & (flags<=5) {
+            store32(1092,flags)
+            store32(1128,flags&1)
             store32(1104,4097)
         }
     }
@@ -967,6 +1102,7 @@ fn keys(nf:i32,typed:i32) -> i32 {
             const p = pos()
             z = parameters(n)
             z = append(p,pos()-p)
+            z = skipLocation()
             z = digest(start,free()-start,dst)
             store32(1112,start)
         }

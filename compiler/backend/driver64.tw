@@ -80,7 +80,6 @@ fn LSuccess() -> i32 { return 1344 }
 fn LSend() -> i32 { return 1348 }
 fn LSent() -> i32 { return 1352 }
 fn LDiagnostic() -> i32 { return 1356 }
-fn LNumber() -> i32 { return 1360 }
 fn LOutputError() -> i32 { return 1364 }
 fn LReportOutput() -> i32 { return 1368 }
 fn LInputError() -> i32 { return 1372 }
@@ -92,12 +91,8 @@ fn LUsage() -> i32 { return 1392 }
 fn LReport() -> i32 { return 1396 }
 fn LExit() -> i32 { return 1400 }
 fn LIgnoreSignal() -> i32 { return 1404 }
-fn LCompilerMessage() -> i32 { return 1408 }
-fn LPositionMessage() -> i32 { return 1412 }
-fn LNewline() -> i32 { return 1416 }
 fn LCommandLength() -> i32 { return 1424 }
 fn LCommand() -> i32 { return 1428 }
-fn LDecimal() -> i32 { return 1420 }
 
 fn dataMemory() -> i32 { return 0x300000 }
 fn dataSource() -> i32 { return 0x320000 }
@@ -111,7 +106,6 @@ fn dataDest() -> i32 { return 0x320260 }
 fn dataTemporary() -> i32 { return 0x320268 }
 fn dataInputStat() -> i32 { return 0x320270 }
 fn dataOutputStat() -> i32 { return 0x320300 }
-fn dataDigits() -> i32 { return 0x320390 }
 fn dataLinkMode() -> i32 { return 0x3203a0 }
 fn dataBssEnd() -> i32 { return 0x3203a4 }
 
@@ -214,7 +208,7 @@ fn job() -> i32 {
     z = op(0x4901f1)
     z = op(0x4e890cc1)
     z = op(0x41ffc0)
-    z = op(0x4183f804)
+    z = op(0x4183f805)
     z = short(0x72,1468)
     z = mark(1472)
     z = op(0x4889ce)
@@ -237,6 +231,23 @@ fn driver() -> i32 {
     z = op(0xeb0a)
     z = jump(0xe9,LReadFile()) // optional file service at ELF offset 258
     z = jump(0xe9,1464) // JOBS at 263
+    // Consume a leading --diagnostics=json before normal argument parsing.
+    z = operand(0xc70425,dataMemory()+1256)
+    z = word(1)
+    z = op(0x488b0424) // argc
+    z = op(0x4883f802)
+    z = short(0x72,1488)
+    z = op(0x488b7c24)
+    z = octet(16)
+    z = jump(0x488d35,1492) // lea rsi,[rip+option]
+    z = operand(0xb9,19)
+    z = op(0xf3a6) // repe cmpsb, including NUL
+    z = short(0x75,1488)
+    z = operand(0xff0425,dataMemory()+1256)
+    z = op(0x48ffc8)
+    z = op(0x4883c408)
+    z = op(0x48890424)
+    z = mark(1488)
     z = op(0x48833c24)
     z = octet(4)
     z = short(0x72,1476)
@@ -314,6 +325,17 @@ fn driver() -> i32 {
     z = short(0xeb,LInputFd()) // jmp input_fd
 
     z = mark(LSourceFile())
+    // Linux open accepts paths of at most 4095 bytes plus the terminator.
+    z = op(0x4889fe)
+    z = operand(0xb9,4096)
+    z = op(0x31c0)
+    z = op(0xf2ae)
+    z = op(0x4829f7)
+    z = op(0x4889f9)
+    z = operand(0xbf,dataMemory()+8192)
+    z = op(0xf3a4)
+    z = op(0x488b7c24)
+    z = octet(16)
     z = op(0x31f6) // xor esi,esi
     z = operand(0xb8,0x2) // mov eax,2
     z = op(0x0f05) // syscall
@@ -421,6 +443,8 @@ fn driver() -> i32 {
     z = operand(0x41ba,0x2) // mov r10d,2
 
     z = mark(LPagesReady())
+    z = operand(0x8b0425,dataMemory()+1256)
+    z = operand(0x418987,1088) // JOBS diagnostic mode
     z = op(0x418d42fe) // lea eax,[r10-2]
     z = op(0x418947fc) // mov [r15-4],eax
     z = operand(0x8b0425,dataLinkMode())
@@ -732,43 +756,14 @@ fn driver() -> i32 {
     z = op(0xc3) // ret
 
     z = mark(LDiagnostic())
-    z = op(0xf7d8) // neg eax
-    z = op(0x4189c4) // mov r12d,eax
-    z = operand(0x41bf,0x2) // mov r15d,2
-    z = operand(0x488d3425,address(LCompilerMessage())) // lea rsi,[compiler_message]
-    z = operand(0xba,0xf) // mov edx,15
-    z = jump(0xe8,LSend()) // call send
-    z = op(0x4489e0) // mov eax,r12d
-    z = jump(0xe8,LNumber()) // call number
-    z = operand(0x488d3425,address(LPositionMessage())) // lea rsi,[position_message]
-    z = operand(0xba,0x9) // mov edx,9
-    z = jump(0xe8,LSend()) // call send
-    z = operand(0x8b0425,dataMemory()+24) // mov eax,[memory+24]
-    z = jump(0xe8,LNumber()) // call number
-    z = operand(0x488d3425,dataMemory()+32) // lea rsi,[memory+32]
-    z = operand(0x8b1425,dataMemory()+1252) // mov edx,[memory+1252]
+    z = op(0xf7d8)
+    z = op(0x4189c4)
+    z = operand(0x41bf,2)
+    z = operand(0xbe,dataMemory()+16384)
+    z = operand(0x8b1425,dataMemory()+1260)
     z = jump(0xe8,LSend())
-    z = operand(0x488d3425,address(LNewline())) // lea rsi,[newline]
-    z = operand(0xba,0x1) // mov edx,1
-    z = jump(0xe8,LSend()) // call send
-    z = op(0x4489e7) // mov edi,r12d
-    z = jump(0xe9,LExit()) // jmp exit
-
-    z = mark(LNumber())
-    z = operand(0x488d3425,dataDigits()+16) // lea rsi,[digits+16]
-    z = operand(0xbb,0xa) // mov ebx,10
-
-    z = mark(LDecimal())
-    z = op(0x31d2) // xor edx,edx
-    z = op(0xf7f3) // div ebx
-    z = op(0x80c230) // add dl,48
-    z = op(0x48ffce) // dec rsi
-    z = op(0x8816) // mov [rsi],dl
-    z = op(0x85c0) // test eax,eax
-    z = short(0x75,LDecimal()) // jnz 1b
-    z = operand(0x488d1425,dataDigits()+16) // lea rdx,[digits+16]
-    z = op(0x4829f2) // sub rdx,rsi
-    z = jump(0xe9,LSend()) // jmp send
+    z = op(0x4489e7)
+    z = jump(0xe9,LExit())
 
     z = mark(LOutputError())
     z = operand(0x488b3c25,dataTemporary()) // mov rdi,[temporary]
@@ -883,19 +878,12 @@ fn driver() -> i32 {
         z = word(0)
         i = i+1
     }
-    z = mark(LCompilerMessage()) // Compiler error
-    z = word(0x706d6f43)
-    z = word(0x72656c69)
-    z = word(0x72726520)
-    z = octet(111)
-    z = octet(114)
-    z = octet(32)
-    z = mark(LPositionMessage()) // at byte
-    z = word(0x20746120)
-    z = word(0x65747962)
-    z = octet(32)
-    z = mark(LNewline())
-    z = octet(10)
+    z = mark(1492) // --diagnostics=json
+    z = word(0x69642d2d)
+    z = word(0x6f6e6761)
+    z = word(0x63697473)
+    z = word(0x736a3d73)
+    z = word(0x006e6f)
     z = reader()
     z = job()
     return here()

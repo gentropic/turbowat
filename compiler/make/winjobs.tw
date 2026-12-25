@@ -5,8 +5,14 @@ export fn host(id:i32,a:i32,b:i32,c:i32) -> i32 { return -1 }
 
 // 560 and 704 stat buffers, 848..863 decimal scratch, 864 arena cursor.
 // 868 tool, 872 output, 876 cache, 880 image key, 884 first unit,
-// 892 kit mode, 896 optional bundle tag.
+// 892 kit mode, 896 optional bundle tag, 1088 UTF-16 diagnostic mode.
 fn init() -> i32 {
+    // --diagnostics=json
+    store32(912,0x69642d2d)
+    store32(916,0x6f6e6761)
+    store32(920,0x63697473)
+    store32(924,0x736a3d73)
+    store32(928,0x006e6f)
     // --make
     store32(128,0x616d2d2d)
     store32(132,0x656b)
@@ -124,9 +130,13 @@ fn append(p:i32,n:i32) -> i32 {
 }
 fn field(p:i32) -> i32 { return append(p,length(p)+1) }
 fn log(msg:i32,name:i32) -> i32 {
-    let z = host(3,msg,length(msg),0)
-    z = host(3,name,length(name),0)
-    return host(3,456,1,0)
+    let z = 0
+    if load32(1088)!=4 {
+        z = host(3,msg,length(msg),0)
+        z = host(3,name,length(name),0)
+        z = host(3,456,1,0)
+    }
+    return z
 }
 
 fn sameFile(a:i32,b:i32) -> i32 {
@@ -233,7 +243,10 @@ fn manifest(path:i32) -> i32 {
 fn parse(end:i32) -> i32 {
     const tool = 4096
     let p = tool+length(tool)+1
+    store32(1088,3)
+    if equal(p,912) { store32(1088,4) p = p+19 }
     if equal(p,128) { p = p+7 }
+    if equal(p,912) { store32(1088,4) p = p+19 }
     const kit = equal(p,144)
     store32(892,kit)
     if kit { p = p+6 }
@@ -323,11 +336,12 @@ fn build() -> i32 {
         z = append(tag,2)
         store8(alloc(1),10)
     }
-    if cached { store8(alloc(1),1) }
+    if !kit { store8(alloc(1),2+(cached!=0)+2*(load32(1088)==4)) }
     let r = load32(884)
     while r {
         z = field(load32(r+4))
         store8(alloc(0)-1,10)
+        if !kit { z = field(load32(r+8)) }
         if cached {
             z = field(load32(r+12))
             z = field(load32(r+20))

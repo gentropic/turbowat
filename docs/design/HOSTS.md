@@ -77,10 +77,42 @@ iteratively. This costs a linear scan on failure and no line table.
 A full buffer ends in ` ...`. The input, numeric status and position are
 independent of this display space.
 
-Node, Windows x64 and Linux x86-64 append the suffix to the numeric
-diagnostic. The DOS filter keeps its exit status and binary output
-contract. The [8086 tests](../../tests/test_toolchain.py) read the
-suffix from guest memory and compare it with Node's stderr.
+The in-memory compiler retains this compact suffix and numeric status.
+For named sources, PREFIX renders the first failure to stderr. The
+default format includes the filename, line, column, code and a source
+excerpt with carets. Place `--diagnostics=json` before the source or
+subcommand for one JSON object per diagnostic. For example, given
+`export fn run(n:i32)->i32{return unknown}` in `bad.tw`:
+
+~~~sh
+node tw.js --diagnostics=json check bad.tw
+./build/twc --diagnostics=json bad.tw
+~~~
+
+~~~json
+{"code":"TW0003","severity":"error","file":"bad.tw","line":1,"column":34,"offset":33,"length":7,"message":"unknown name unknown"}
+~~~
+
+The stable frontend code is `TW` plus the four-digit status. Match on
+the code rather than the wording. Lines and byte columns start at one,
+byte offsets start at zero, and length is in bytes. CRLF counts once.
+The span covers the identifier or number starting at the error cursor,
+one byte for punctuation, or zero bytes at EOF. A missing token still
+gets a visible caret. Tabs are copied into the caret prefix. Display
+windows keep up to 80 bytes before and 120 bytes from the cursor.
+Terminal character widths can differ from byte columns. JSON retains
+the full span even when the excerpt or message is shortened.
+
+The host selects UTF-8 text/JSON (1/2) or UTF-16 text/JSON (3/4) at
+1256. Word 1260 holds the rendered byte count at 16384. The formatter
+reuses the retired input window. Node attaches the name after parsing
+and calls `PREFIX.render` using the saved line, column and message start
+at 1268 through 1276. Reads of the source use the original snapshot.
+
+The JSON contract covers frontend failures and resolved signature
+mismatches. Usage, filesystem, unresolved symbol and internal driver
+failures can still return plain text. Successful builds keep binary
+output unchanged. TWMAKE suppresses progress in JSON mode.
 
 ## DOS overlay traffic
 
@@ -497,7 +529,7 @@ An installed compiler and [shell script](../../tools/rebuild-linux.sh)
 can then rebuild all sixteen frontend units, EMIT, HOST and LINK from source.
 The parent generates the child's startup code and links the newly compiled
 HOST into the child. A driver source change therefore affects startup
-in the grandchild. The test changes a diagnostic to verify this. This is a self-rebuild from a trusted native
+in the grandchild. The test changes the spelling of the JSON flag to verify this. This is a self-rebuild from a trusted native
 compiler. The [seed recovery](#linux-seed-recovery) test also starts without an installed kit.
 
 ### Compiler link contract
@@ -633,8 +665,8 @@ memory. Ordinary application and Linux objects retain the OBJ mode.
 
 The [native test](../../tests/test_compiler64.py) checks named output,
 binary stdout, invalid inputs and two byte-identical PE generations
-with an empty PATH. A separate source mutation changes one diagnostic
-in the driver emitter. The grandchild must show the edited message.
+with an empty PATH. A separate source mutation changes the JSON option in the driver
+emitter. The grandchild must recognize the edited spelling.
 Windows-produced Wasm also reproduces the Linux compiler with the
 reference linker. See the [rebuild commands](../DEVELOPMENT.md#standalone-windows-compiler).
 
@@ -808,8 +840,8 @@ workspace holds JOBS, HASH, [LINK](../../compiler/make/link.tw), EMIT and the
 slot. LINK resolves the graph and constructs APP64's plan. Both build
 paths use the same code generator, calling adapters and ELF writer.
 
-For a clean build, JOBS writes a name and LF, followed by fresh Wasm
-and a private TWI2 or TWI3 trailer. A blank line commits the graph after every
+For a clean build, JOBS writes a name and LF, a NUL-terminated source
+path, fresh Wasm and a private TWI4 trailer. A blank line commits the graph after every
 compile succeeds. LINK consumes through the code section of each Wasm
 and then its trailer. It rejects missing terminators, trailing data,
 duplicate units, unresolved imports and mismatched calls. Named output
@@ -831,6 +863,15 @@ labels. A result path such as `result 2.items[].value` identifies a
 component of a multiple return. The linker also distinguishes convention,
 parameter count, result count, record name, field count, field name and
 array length differences.
+
+TWMAKE underlines the declared parameter or result type on both sides.
+For convention or arity errors it marks the function names. Nested
+differences appear in the message path. Use
+`twmake --diagnostics=json --make OUT DATA=data.tw MAIN=main.tw`
+to receive code `TW0072` with the import location at the top level
+and the export in `related[0]`. Both use the frontend coordinate system.
+The source paths come from the current build plan. The declaration text
+comes from the compiled interface, including on cache hits.
 
 LINK compares canonical descriptors on both clean and cached builds.
 It follows a single differing path iteratively and skips equal subtrees.
@@ -858,7 +899,7 @@ failed write or interrupted build, use a fresh directory or omit
 `--cache`. A clean build never reads the cache.
 
 1. For each slot, check a SHA-256 key covering the executable, logical
-   unit name, source bytes, combined Wasm and TWI2 object (`.two`) and
+   unit name, source bytes, combined Wasm and TWI4 object (`.two`) and
    detached text manifest (`.twi`). Recompile missing or damaged entries.
    The Linux driver publishes individual files with temporary siblings.
 2. With every provider available, compare the ordered fingerprints of
@@ -943,20 +984,20 @@ compares hashes against Python's hashlib across padding boundaries.
 
 ### Private interface and limits
 
-TWI2 is an internal pipe format for trusted builds. Never feed downloaded
+TWI4 is an internal pipe format for trusted builds. Never feed downloaded
 or cached objects directly to this linker. It assumes the compiler's
 Wasm layout and matching descriptors. There is no independent validator
 or digest on the pipe. Node's JSON `.twi` path remains the reference for
 distribution. Rebuild TWMAKE from the matching compiler revision
 before using its cache commands.
 
-* Integers are little-endian 32-bit words. The four magic bytes TWI2
+* Integers are little-endian 32-bit words. The four magic bytes TWI4
   precede frame bytes, import count and total function count.
 * Type zero is i32. Definitions appear child first with implicit IDs
   starting at one. Kind 1 carries array length and element ID. Kind 2
   carries a result count and ordered IDs. Kind 3 carries field count,
   nominal name and ordered name/ID pairs. Names are length-prefixed.
-  Kind zero ends the table.
+  Kind 4 carries a [scalar tag](ABI.md). Kind zero ends the table.
 * In Wasm function order, -1 marks a private function. Otherwise a
   signature holds form (0 direct, 1 area), input bytes, result bytes,
   parameter count, result ID and ordered parameter IDs. Each parameter
@@ -969,6 +1010,14 @@ before using its cache commands.
   nonempty aggregate defaults, retaining numbers and `[]` for the
   original cases. Function names and
   export indices come from Wasm. EMIT supplies arities and offsets.
+* TWI4 follows each visible signature with a span count and four words
+  per span (offset, line, column, byte length). The function name comes
+  first, then parameters and results in order. The source base offset,
+  byte count and one shared excerpt follow. These records are excluded
+  from signature comparison and export dependency keys. LINK still
+  accepts TWI2 and TWI3 objects without locations. Application graph
+  selectors 2/3 identify clean/cached inputs with source paths, 4/5
+  additionally request JSON. The kit bundle format is unchanged.
 * MODULE walks reachable shapes iteratively using retired local rows.
   LINK substitutes canonical child references before comparing the
   descriptors byte for byte. Record and field names, array bounds,

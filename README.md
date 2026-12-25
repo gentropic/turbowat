@@ -89,6 +89,12 @@ before renaming it. Shell redirection truncates its destination first.
 See [native compiler verification](docs/DEVELOPMENT.md#standalone-linux-compiler)
 for cross-building and checking a rebuild.
 
+For [source diagnostics](docs/design/HOSTS.md#compiler-diagnostics) in
+JSON, use `./build/twc --diagnostics=json source.tw -o output.wasm` or
+`node tw.js --diagnostics=json check source.tw`. Diagnostics go to stderr.
+TWMAKE accepts the same flag before `--make` and includes both declarations
+when imported and exported signatures disagree.
+
 With an installed Linux compiler, build [TWMAKE](docs/design/HOSTS.md#native-twmake-on-linux-x86-64)
 once with a shell. The resulting tool can build applications and drive
 both kit rebuilds directly.

@@ -23,9 +23,9 @@ column and a function ID in another.
 | Columns | Contents |
 | --- | --- |
 | 0–16 | Local source span, type, array base, immutability |
-| 20–52 | Function source span, arity, export flag, two import spans, signature index. Definitions reuse columns 36 and 40 for result type and area flag. |
+| 20–52 | Function source span, arity, export flag, two import spans. TWMAKE uses column 52 for an ordered stream of public type span pairs, with its cursor at 1264. Definitions reuse columns 36 and 40 for result type and area flag. |
 | 56–72 | Record, field or parameter span, count or type, size, offset or default, and flags |
-| 76–92 | Operator, remaining arguments, control pairs (84), local left link (88), dimension or literal stack |
+| 76–92 | Operator, remaining arguments, control pairs (84), local left link (88), dimension or literal stack. PREFIX reuses 76 for signature indices after parsing. |
 | 96–108 | Array element and count pairs (96), local right link (100), parenthesis pairs reused for signature arity at finalization, call ID |
 | 112–116 | Previous record or function in a lookup chain. Method suffixes use 112 above the current type rows. Reordered labels use 116 above the live function rows. |
 | 120 | Exclusive end of each function's source parameter list |
