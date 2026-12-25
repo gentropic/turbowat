@@ -16,7 +16,7 @@ with `git show 19c4baa:docs/LIMITS.md`.
 | Names | Source file offsets and Wasm section sizes | Imported module and field strings retain the printable ASCII grammar. Only the near linker needs one to eight uppercase letters, digits or underscores. [System V plans](design/ABI.md#native-area32-linking) can map logical names to separate file stems. |
 | Expression and statement depth | One record per active level plus one per active area call | Generated Wasm is also subject to engine validation. |
 | Functions, imports and exports | Full indices and variable-length section counts | Each function needs a signature, code and metadata. The standalone emitters still require the supported import-free profile and a final run export. |
-| Generated interfaces | [Node-hosted direct32](design/ABI.md#generated-direct32-interfaces) | Validation holds the typed graph in host memory. [Native TWMAKE](design/HOSTS.md#native-twmake-on-linux-x86-64) checks fresh local builds in a signed-offset workspace. Its [incremental cache](design/HOSTS.md#incremental-linux-builds) assumes trusted local artifacts and one writer. A changed link reuses verified native objects and rebuilds the gates and layout. Raw near links lack nominal type checks. [Native area32 links](design/ABI.md#native-area32-linking) use TurboWAT gates on both targets. The 8086 graph planner still runs on Node. The near target requires two fixed pages per unit. System V x86-64 reserves each maximum. DOS-side verification, DOS executable packaging and Memory64 interfaces remain open. |
+| Generated interfaces | [Node-hosted direct32](design/ABI.md#generated-direct32-interfaces) | Validation holds the typed graph in host memory. [Native TWMAKE](design/HOSTS.md#native-twmake-on-linux-x86-64) checks fresh local builds in a signed-offset workspace. Its [incremental cache](design/HOSTS.md#incremental-linux-builds) assumes trusted local artifacts and one writer. A changed link reuses verified native objects and rebuilds the gates and layout. Raw near links lack nominal type checks. [Native area32 links](design/ABI.md#native-area32-linking) use TurboWAT gates on both targets. The typed DOS stream cross-builder accepts one or two fixed pages per unit. Node plans the graph and physical backing. Offline AWS packages one trusted two-page unit. DOS-side typed multi-unit verification and Memory64 interfaces remain open. |
 | Native generation | Workspace, signed offsets, target instructions and stack | The 8086 code and stack segments are each at most 64 KiB. x86-64 frame offsets and allocation immediates must fit signed 32 bits. Runtime stack space is independent. |
 | Generated Wasm per unit | Signed i32 offsets including 32 header bytes | The Node and [Linux](design/HOSTS.md#linux-x86-64-compiler) body buffers expand on demand. DOS patches the body on disk with 32-bit seeks. |
 | Application linear memory | [Target dependent](design/MEMORY.md) | wasm32 supports 0–65,536 pages. Memory64 declarations use signed i32 page counts. Growth depends on the host. |
@@ -29,10 +29,24 @@ The old fixed tables have been removed from active compiler paths.
 The [storage notes](design/STORAGE.md) explain the backing stores and
 stress cases. The frozen seed and decoder retain their original profiles.
 
+## Which builds need Node?
+
+| Path | Who does the work |
+| --- | --- |
+| Installed Linux and Windows x64 tools | Native TWMAKE checks interfaces and builds applications without Node. [APP64](../compiler/backend/app64.tw) prunes relocatable objects and links the result. |
+| Standalone Wasm pruning | [prune.js](../compiler/prune.js) rewrites closed Wasm graphs. This is separate from native object pruning. |
+| Linked DOS stream applications | The cross-builder uses Node for typed graph validation, Wasm pruning, [memory analysis](../compiler/footprint.js) and WATIO configuration. [NEAR](../compiler/backend/near.tw), [APP86](../compiler/backend/app86.tw) and [STREAMS86](../compiler/backend/streams86.tw) emit code, gates and the executable. |
+| Offline DOS kit | AWC and AWS build a single-unit [TWBox](TWBOX.md#single-unit-builds) without Node. The smaller linked DOS layout requires the cross-builder. |
+
+The 48 KiB recovery budget also appears in [DISK86](../compiler/backend/disk86.tw)
+and [LOADER86](../compiler/backend/loader86.tw). They check tool sizes
+against a 23,504-byte DOS process block. Changing test expectations alone
+cannot lift those checks. This budget does not define the language.
+
 ## Storage and hosting
 
 Arrays and records containing arrays use three temporary locals per
-binding and four bytes per scalar leaf in memory. Other records use
+binding. Storage depends on the element stride and packed layout. Other records use
 the same storage under `frames` and scalar locals otherwise.
 Count times stride must fit the available frame and signed byte layout.
 Dimensions are positive. Indices are decimal constants or named i32

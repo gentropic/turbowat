@@ -14,6 +14,15 @@ function checkpoint(file,bytes) {
     assert.equal(createHash('sha256').update(bytes).digest('hex'),reference[file],file);
 }
 
+test('function and parameter counts exceed the archived frontend tables',()=>{
+    const functions = Array.from({length:300},(_,i)=>'fn f'+i+'()->i32{return '+i+'}');
+    const params = Array.from({length:9},(_,i)=>'p'+i+':i32');
+    functions.push('fn pick('+params.join(',')+')->i32{return p8}');
+    functions.push('export fn run(n:i32)->i32{return pick(0,1,2,3,4,5,6,7,f299())}');
+    const wasm = compile(Buffer.from(functions.join('\n')),modules);
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run(0),299);
+});
+
 test('seed reproduces itself and agrees with the current compiler',()=>{
     const seed = read('../bootstrap/module.wasm');
     const text = read('../bootstrap/module.tw');

@@ -31,7 +31,8 @@ The [roadmap](../../ROADMAP.md) tracks work order separately.
 
 ### Implemented
 
-The [Node frontend](../../tw.js) compiles this complete unit.
+The [TurboWAT frontend](../../compiler/frontend) compiles this complete unit.
+[tw.js](../../tw.js) is one host for the compiler.
 It returns 9 for input 3.
 
 ~~~text
@@ -69,10 +70,27 @@ import "LEFT" "add" fn sum(a:i32,b:i32) -> i32
 export fn run(n:i32) -> i32 { return sum(n,1) }
 ~~~
 
-Here `sum` is a local alias. E43 resolves the
-external unit, field and signature. E45 measured
-253 function slots. The 0–8 argument limit in this toolchain and the
-packed name budget are implementation limits.
+Here `sum` is a local alias. The linker resolves the external unit,
+field and signature. The old eight-argument and 253-function ceilings
+belong to archived tools. The [compiler tests](../../tests/compiler.test.js)
+exercise both boundaries. Host signature limits, target file names and
+[workspace limits](../LIMITS.md) are separate from source rules.
+
+### Implementation review
+
+The table covers current source support. Check the target restrictions before
+assuming the same program can be packaged on every host. Historical
+experiments below record first demonstrations.
+
+| Draft sections | Working today | Boundaries and remaining decisions |
+| --- | --- | --- |
+| 2 and 3. Profiles | The frontend emits Wasm. [Memory64 tests](../../tests/memory.test.js) access bytes above 4 GiB. | Native emitters use wasm32. The three proposed profiles are design goals. Floating point and SIMD remain open. |
+| 4. Values | [Integers](../../tests/wide.test.js), bool, nested records, fixed arrays, packed layouts and [aggregate constants](../../tests/initializers.test.js). | `isize` and `usize` are 32-bit aliases. Declare array literal types explicitly. Use a local for a computed index. Enums and validated Unicode text remain open. |
+| 5. Calls | [Ordered labels, defaults, receiver calls and result lists](../../tests/memory.test.js). Private methods can receive nested values. | Labels follow declaration order. The caller supplies defaults. Multiple source results use storage and one physical Wasm result. |
+| 6. Iteration | [Byte strings, checked subslices and indexed loops](../../tests/slices.test.js), plus [private borrowed inputs](../../tests/borrow.test.js). | Borrow a named owner. Mutable, stored, returned and cross-unit slice descriptors remain open. |
+| 7. Storage | Scoped frames, fallible growth, [arenas and an optional heap](../LIBWAT.md#caller-owned-allocation). | Arena epochs are library checks. The compiler does not prove that a reset has no live borrowers. Raw operations require programmer care. |
+| 8. Errors and numerics | [TWBox](../../src/twbox) uses status values and explicit handle cleanup. [Fixed-point tests](../../tests/fixed.test.js) exercise integer math. | Scoped cleanup, error propagation syntax and floating-point semantics remain open. |
+| 9 and 10. Tooling | [Diagnostics](#compiler-diagnostics), typed interfaces, [native builds](../DEVELOPMENT.md) and reproducible compiler checks. | The Node host uses `.twi` sidecars. Embedding development metadata in Wasm and structured editor diagnostics remain proposals. |
 
 ### Experimentally demonstrated
 
@@ -238,23 +256,23 @@ byte alignment. Frame reservations and argument slots round up separately
 to a word. Use `frames auto` or `frames area32` to pass packed records
 or arrays by value. Check the destination range before modifying any byte.
 
-### Proposed
+### Current values and proposed extensions
 
 Preserve existing binding meanings for compatible source. Infer local
 types from initializers and spell out public signatures. Evaluate operands
 once from left to right. Keep allocation and potentially lossy conversions
 visible. Check narrowing before truncation.
 
-| Source form | Meaning and candidate representation |
+| Source form | Status and representation |
 | --- | --- |
-| `i8` through `i64`, `u8` through `u64` | Fixed 8, 16, 32 or 64 bits. Use signedness to select operations and extension on load. |
-| `isize`, `usize` | Signed or unsigned address-width integer for the selected memory. |
-| `bool` | Logical value, lowered to 0 or 1 in i32 expressions. |
-| `f32`, `f64` | Corresponding Wasm floating-point types. |
-| `[N]T` | Fixed array of N elements. Index from zero. |
-| `[]T` | Read-only view with base and element count. A stored pair takes 8 bytes on wasm32 or 16 on wasm64. |
-| `str`, `rune` | Immutable validated UTF-8 view and Unicode scalar. Byte lengths, scalar counts and display widths are distinct. |
-| `struct`, `enum` | Named fields or variants. Publish layout before sharing storage across independently compiled units. |
+| `i8` through `i64`, `u8` through `u64` | Implemented. Fixed 8, 16, 32 or 64 bits. Use signedness to select operations and extension on load. |
+| `isize`, `usize` | Implemented as i32 and u32. Address-width semantics on Memory64 remain proposed. |
+| `bool` | Implemented. Logical value, lowered to 0 or 1 in i32 expressions. |
+| `f32`, `f64` | Proposed. Corresponding Wasm floating-point types. |
+| `[N]T` | Implemented. Fixed array of N elements. Index from zero. |
+| `[]T` | Implemented for local slices and private framed inputs. A wasm32 base and count take two words. |
+| `str`, `rune` | Proposed. Immutable validated UTF-8 view and Unicode scalar. Byte lengths, scalar counts and display widths are distinct. |
+| `struct`, `enum` | Records implemented. Enum variants proposed. Publish layout before sharing storage across independently compiled units. |
 
 Copying an array of integers produces an independent value. Copying a
 read-only view shares the underlying storage and retains its lifetime.
@@ -556,15 +574,16 @@ select page counts. `memsize()` and `memgrow(delta)` expose the live size
 and fallible growth. See [memory and value calls](../design/MEMORY.md)
 for addressing, the explicit arena library and target constraints.
 
-**Implemented for closed modules.** An optional `frames [BYTES]` directive
+**Implemented.** An optional `frames [BYTES]` directive
 gives arrays and raw data separate regions. Private functions may call
 themselves. Arrays live until block exit, including across nested calls.
+Use area32 for framed imports and exports across units.
 See [frame ownership](../design/TYPES.md#frame-ownership) for the host
 layout, calling convention and current restrictions.
 
 ### Proposed
 
-Start with scoped storage and explicit arenas. A buffer-backed arena can
+Extend the existing scoped storage and explicit arena library. A buffer-backed arena can
 use caller-provided bytes. A growing arena must expose its allocation and
 failure policy. Reset invalidates its allocations. Reject a reference
 escaping its owner and a reset with live borrows. When static analysis is
@@ -619,7 +638,7 @@ See the [custom section plan](../../ROADMAP.md#wasm-custom-sections).
 
 #### Compiler diagnostics
 
-The compiler reports the first failure. For example, compiling
+**Implemented.** The compiler reports the first failure. For example, compiling
 `const X:u8=256` produces the following message on desktop hosts.
 
 ~~~
@@ -655,11 +674,11 @@ stack and time. Keep the baseline single-pass for fixed resource limits.
 
 | Next decision | Evidence required |
 | --- | --- |
-| Promote the slice experiment | Preserve E55's measured fit and check the entire recovery chain with the new operations. |
-| Adopt named calls | Compare explicit and defaulted calls byte for byte. Change an imported default and rebuild affected callers. |
-| Adopt receiver syntax | Check collisions, receiver side effects, chained results and exact agreement with direct calls. |
+| Extend borrows | Specify ownership across calls and check escape, aliasing and reset failures before accepting new descriptor forms. |
+| Extend indexing | Evaluate a computed index once, preserve evaluation order and trap before an invalid access. |
+| Extend cleanup | Exercise normal exit, early return, loop control and failure in a real file utility. |
 | Extend multiple results | Compare core Wasm multi-value lowering with the existing storage convention. |
-| Extend addressing | Cross the 4 GiB boundary on a capable host and reject incompatible layouts and narrowing. |
+| Extend addressing | Preserve the Wasm test above 4 GiB and demonstrate native lowering, layout checks and narrowing diagnostics. |
 | Promote a bootstrap change | Rebuild from the prior recovery set, repeat both E50 trials and compare artifacts. |
 
 Preserve old profiles and reject unsupported requirements explicitly.
