@@ -53,12 +53,23 @@ result list, use the saved list start at 1348 to reserve enough contiguous
 rows before interning it. Synthetic names occupy bytes 1400–1431 below
 the source window. See the [interface encoding](ABI.md#structural-options-and-results).
 
-A deferred call consumes one hidden local row. Word 1352 points one past
-the latest row. Its source bounds, preceding link, depth and failure flag
-let each exit emit the applicable calls in reverse order. Word 1356
-restricts name lookup during replay. This trades repeated source reads
-and code at each exit for a static runtime layout with no cleanup stack
-or unwinder. Registration count is bounded by compiler and target resources.
+Each cleanup owns a hidden local row. Word 1352 points one past the
+latest registration. Its byte range, preceding link, depth and failure
+flag select the actions for each exit in reverse order. Compile the body
+once into column 40 past the current function table. An embedded range
+starts with the complemented offset of its end. Replay skips that
+definition and executes the copy inserted at the nested scope exit.
+Future functions initialize their own column 40 entry before use.
+
+Words 1364–1372 hold the capture base, saved output cursor and next
+scratch range. Words 1376–1384 hold the first hidden spill slot, pinned
+aggregate offset and saved frame cursor. Later cleanup temporaries can
+reuse expired slots while the first spill remains live. Word 1388 marks
+the shared outer suffix. A top-level Wasm block with a leading nop gives
+early returns a common branch target after their local cleanup. The
+x86-64 emitter links pending jumps through their displacement fields.
+Propagation still emits cleanup inline because it can interrupt an
+expression with operands on the stack. No runtime cleanup stack is needed.
 
 Word 1360 records the return convention. On a direct aggregate return,
 pin the result before cleanup can reuse call scratch. For area32, publish

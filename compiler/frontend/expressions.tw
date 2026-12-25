@@ -1,3 +1,15 @@
+import "INIT" "initialType" fn initialType(p:i32,q:i32,end:i32) -> i32
+import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
+import "TYPES" "storage" fn storage(t:i32) -> i32
+import "SHAPE" "transfer" fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32
+import "SHAPE" "allocateArray" fn allocateArray(i:i32,t:i32) -> i32
+import "SHAPE" "reserveFrame" fn reserveFrame(t:i32) -> i32
+import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
+import "LEX" "memory69" fn memory69(op:i32) -> i32
+import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
+import "LEX" "guard54" fn guard54() -> i32
+import "LEX" "set68" fn set68(i:i32) -> i32
+import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "INIT" "afterPayload" fn afterPayload(dst:i32,field:i32) -> i32
 import "INIT" "tagValue" fn tagValue(dst:i32,t:i32,field:i32) -> i32
 import "INIT" "variant" fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32
@@ -18,6 +30,7 @@ import "WIDE" "convert64" fn convert64(id:i32,t:i32) -> i32
 import "LEX" "highWord" fn highWord() -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "CALL" "receivers" fn receivers(top:i32,dst:i32,wanted:i32,p:i32) -> i32
+import "CALL" "unpack" fn unpack(t:i32) -> i32
 import "CALL" "head" fn head(p:i32,end:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
@@ -86,6 +99,154 @@ fn argumentDetail(top:i32) -> i32 {
     return 0
 }
 
+export fn family(t:i32) -> i32 {
+    let kind = 0
+    if sumType(t) {
+        if get(t,56)==1400 { kind = 1 }
+        if get(t,56)==1408 { kind = 2 }
+    }
+    return kind
+}
+
+// mode 0 = normal block exit, 1 = published return, 2 = propagation.
+// A transfer through several blocks visits every enclosing registration
+// it leaves. Only closing a lexical block retires the registrations.
+export fn cleanups(depth:i32,mode:i32,partial:i32) -> i32 {
+    let link = load32(1352)
+    let i = 0
+    let flag = 0
+    let z = 0
+    let p = 0
+    // Partial normal exits retire this scope. Partial returns branch
+    // around the remainder of the body to the shared suffix.
+    while (link>0) & ok() & !((mode==1) & partial & (link==load32(1388))) {
+        if (mode==1) & (link==load32(1388)) { z = put(11) }
+        i = link-1
+        flag = get(i,16)
+        if flag<2*depth { link = 0 }
+        else {
+            flag = flag&1
+            if !flag | (mode!=0) {
+                if flag & (mode==1) {
+                    if load32(1360) { z = emitLocal(0) }
+                    else { z = emitLocal(load32(1376)) }
+                    z = memory69(40)
+                    z = small68(family(load32(928))-1)
+                    z = put(70)
+                    z = put(4)
+                    z = put(64)
+                }
+                p = get(i,4)
+                while (p<get(i,8)) & ok() {
+                    if get(p,40)<0 { p = ~get(p,40) }
+                    else { z = put(get(p,40)) p = p+1 }
+                }
+                if flag & (mode==1) { z = put(11) }
+            }
+            link = get(i,12)
+            if partial & !mode { store32(1352,link) }
+        }
+    }
+    store32(940,-1)
+    return z
+}
+
+// Only the error payload crosses the failure edge. The success type can
+// change in size, so rebuild the caller's representation in its out area.
+export fn propagate(i:i32,src:i32,out:i32,kind:i32) -> i32 {
+    const tag = kind-1
+    const offset = arrayBase(i)
+    let dst = 0
+    let z = frameAddress(offset)
+    z = memory69(40)
+    z = set68(i)
+    z = emitLocal(i)
+    z = small68(2)
+    z = guard54()
+    z = emitLocal(i)
+    z = small68(tag)
+    z = put(70)
+    z = put(4)
+    z = put(64)
+    if load32(1360) { z = emitLocal(0) }
+    else { if load32(1352) { dst = load32(1380) } else { dst = reserveFrame(out) } z = frameAddress(dst) }
+    z = set68(i)
+    z = transfer(i,-1,-1,layoutBytes(out))
+    if tag {
+        z = emitLocal(i)
+        if load8(863) { z = put(173) }
+        z = small68(1)
+        z = memory69(54)
+        z = emitLocal(i)
+        z = small68(4)
+        z = put(106)
+        z = set68(i)
+        z = transfer(i,-1,offset+4,storage(get(src+2,64)))
+    }
+    z = cleanups(0,2,0)
+    if load32(1360) { z = small68(0) }
+    else { z = frameAddress(dst) }
+    z = put(15)
+    return put(11)
+}
+
+// A try marker suspends the enclosing argument destination. Resolve
+// its operand once, then return on failure before the next operand.
+export fn trySource(p:i32,end:i32) -> i32 {
+    let id = 0
+    let src = 0
+    const out = load32(928)
+    let kind = 0
+    let z = 0
+    if load32(1364) { z = issue(41,p,0,0,0) }
+    while (peek(p,end)==40) & ok() { p = skip(p+1,end) }
+    id = head(p,end)
+    src = pathType()
+    if (id<0) & (lookup(p,word(p,end))<0) { src = initialType(p,word(p,end),end) }
+    kind = family(src)
+    if !kind | (kind!=family(out)) { z = issue(37,p,0,0,0) }
+    if (kind==2) & ok() {
+        if get(src+2,64)!=get(out+2,64) { z = issue(24,p,2,get(out+2,64),get(src+2,64)) }
+    }
+    return src
+}
+
+fn unwrap(src:i32,t:i32,top:i32,dst:i32) -> i32 {
+    // Keep assignment and path temporaries below the propagation copy.
+    const i = load32(12)+3
+    const frame = load32(920)
+    let z = set68(i+1)
+    store32(956,i+1)
+    store32(948,0)
+    z = allocateArray(i,src)
+    if load32(856)<i+3 { store32(856,i+3) }
+    z = transfer(i,frame,-2,layoutBytes(src))
+    z = propagate(i,src,load32(928),family(src))
+    store32(920,frame)
+    z = frameAddress(frame+4)
+    if t>0 {
+        if top {
+            if dst>=0 {
+                z = set68(i+1)
+                store32(956,i+1)
+                store32(948,0)
+                dst = capture(dst,t,-2)
+            } else { z = unpack(t) }
+        }
+    } else {
+        if (t< -2) & (t>= -7) {
+            z = set68(i+1)
+            store32(956,i+1)
+            z = readSmall(0,t)
+        } else {
+            z = memory69(40)
+            if t< -7 { z = frameAddress(frame+8) z = memory69(40) }
+        }
+    }
+    store32(956,0)
+    return dst
+}
+
 // Stop before the next statement, block delimiter or EOF.
 export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     let q = 0
@@ -122,6 +283,27 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
         prior = top
         if operand { scalar = 0 store32(1336,p) }
         if expected<0 { expected = 0 }
+        if operand & !path & (c==116) {
+            if keyword(p,word(p,end))==49 {
+                p = skip(p+3,end)
+                while (peek(p,end)==40) & ok() {
+                    top = pushop(top,0)
+                    ignore = save(top-1,108,-7)
+                    p = skip(p+1,end)
+                }
+                c = peek(p,end)
+                q = trySource(p,end)
+                k = get(q+3-family(q),64)
+                if k== -1 { ignore = issue(40,p,0,0,0) }
+                if (expected!=k) & ((expected>0) | (k>0)) { ignore = issue(24,p,2,expected,k) }
+                top = pushop(top,0)
+                ignore = save(top-1,108,-6)
+                ignore = save(top-1,76,~dst)
+                ignore = save(top-1,80,q)
+                expected = q
+                dst = -1
+            }
+        }
         wanted = expected
         if operand & !path & (letter(c) | (c==40) | digit(c) | (c==39)) {
             q = word(p,end)
@@ -174,7 +356,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 if pathType()!=expected { ignore = issue(24,p,2,expected,pathType()) }
                 p = q
                 arity = layoutBytes(expected)>>2
-                if !top {
+                if !top | (get(top-1,108)==-6) {
                     ignore = address69(pathSlot())
                     arity = 0
                 } else { if dst>=0 {
@@ -317,6 +499,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             arity = 1
                             if (k==26) | (k==27) | ((id< -300) & (id> -428)) { arity = 2 }
                             if id==-255 { arity = 0 }
+                            if (resultType(id)==1) & ((result!=1) | (top!=0)) { ignore = issue(40,p,0,0,0) }
                             area = areaCall(id)
                             if id>=0 {
                                 if (resultType(id)!=wanted) & ((resultType(id)>0) | (wanted>0)) { ignore = issue(24,p,2,wanted,resultType(id)) }
@@ -487,6 +670,19 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
             }
         } } }
         if load32(1240)==2 { ignore = argumentDetail(prior) }
+        if record & (get(top-1,108)==-6) & (get(top-1,76)<=0) {
+            top = top-1
+            q = get(top,80)
+            scalar = get(q+3-family(q),64)
+            dst = ~get(top,76)
+            while (get(top-1,108)== -7) & (get(top-1,76)==0) & ok() {
+                p = need(p,end,41)
+                top = top-1
+            }
+            dst = unwrap(q,scalar,top,dst)
+            record = scalar>0
+            expected = 0
+        }
         if record & (get(top-1,108)==-5) & (get(top-1,76)<=0) {
             top = top-1
             path = -scalar

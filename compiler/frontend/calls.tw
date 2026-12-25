@@ -575,7 +575,7 @@ export fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
     const t = resultType(id)
     if id>=0 {
         if area { dst = endArea(id,top) }
-        if (get(top-1,108)==-5) & (get(top-1,76)<=0) { top = 0 }
+        if ((get(top-1,108)==-5) | (get(top-1,108)==-6)) & (get(top-1,76)<=0) { top = 0 }
         if area {
             if (t>0) & (top>0) & (dst<0) { ignore = unpack(t) }
         } else {

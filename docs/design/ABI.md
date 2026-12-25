@@ -296,10 +296,23 @@ may share a reserved name. Match their full ordered payload graphs across
 units. Existing named enums retain nominal identity. Neither propagation
 nor cleanup adds an exception channel or changes the Wasm function type.
 
+For `Result(void,E)`, `Ok` has no payload. Encode its missing child with
+the ordinary nullary variant sentinel. `Ok(0)` has a different signature.
+
+### Void function results
+
+Public void functions retain the bootstrap ABI. Direct calls return a
+zero i32 and area calls publish a zero word and return status as usual.
+The frontend discards the physical word. Compiler type 1 denotes void
+in the result position. Native TWI4 uses scalar tag 2 and the Node
+sidecar uses `tw.interface/3.2` with a `void` entry. A direct-only unit
+can have a zero frame partition. Both linkers reject an i32 declaration
+paired with a void definition even though the physical widths agree.
+
 ### Integer interfaces (version 3)
 
 Use `frames area32` and `export area32 fn` for public typed values.
-Public direct32 signatures still require i32 leaves. A unit exposing
+Public direct32 value parameters and non-void results still require i32 leaves. A unit exposing
 only i32 leaves outside enums keeps its previous encoding. A typed public graph without enums
 selects `tw.interface/3.0` in the Node sidecar. Native TWMAKE writes
 [TWI4](HOSTS.md#private-interface-and-limits) for all public signatures.

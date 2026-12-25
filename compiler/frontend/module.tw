@@ -223,6 +223,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         store32(920,0)
     }
     store32(1336,p)
+    ignore = save(f,40,0)
     if pub==2 { ignore = useRawMemory() p = external(p+6,end) }
     p = requireFn(p,end)
     p = skip(p,end)
@@ -307,13 +308,13 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             t = pathType()
             if t==-1 { ignore = issue(9,slot,6,0,0) }
             if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = issue(30,slot,0,0,0) }
-            if (pub!=0) & !area & (t!=0) { ignore = issue(30,slot,0,0,0) }
+            if (pub!=0) & !area & (t!=0) & (t!=1) { ignore = issue(30,slot,0,0,0) }
             if pub!=2 { ignore = save(f,36,t) }
             else { if area {
                 // Imports need column 36 for the module name.
                 ignore = save(f,32,~t)
                 args = 2
-            } }
+            } else { if t==1 { ignore = save(f,32,10) } } }
             store32(928,t)
             store32(1336,get(f,20))
             if automatic & ok() {
@@ -371,6 +372,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             // Workspace, I/O and output capacity failures are terminal.
             t = load32(16)
             if load32(1312) & (opening!=0) & (t!=0) & (t!=6) & (t!=8) & (t!=19) & (t!=20) {
+                if load32(1364) { store32(20,load32(1368)) store32(1364,0) }
                 ignore = remember(p)
                 if load32(924)==f { ignore = publish(f,args) }
                 p = nextBody(opening,end)

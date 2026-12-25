@@ -203,7 +203,10 @@ fn reason(code:i32) -> i32 {
     if code==29 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x6f6d656d) z = chunk(0x6f207972) z = chunk(0x72662072) z = chunk(0x656d61) } // invalid memory or frame
     if code==30 { z = chunk(0x75736e75) z = chunk(0x726f7070) z = chunk(0x20646574) z = chunk(0x20494241) z = chunk(0x65707974) } // unsupported ABI type
     if code==37 { z = chunk(0x20797274) z = chunk(0x75716572) z = chunk(0x73657269) z = chunk(0x74616d20) z = chunk(0x6e696863) z = chunk(0x706f2067) z = chunk(0x6e6f6974) z = chunk(0x6f206c61) z = chunk(0x65722072) z = chunk(0x746c7573) z = chunk(0x70797420) z = chunk(0x7365) } // try requires matching optional or result types
-    if code==38 { z = chunk(0x61656c63) z = chunk(0x2070756e) z = chunk(0x75716572) z = chunk(0x73657269) z = chunk(0x206e6120) z = chunk(0x20323369) z = chunk(0x6c6c6163) } // cleanup requires an i32 call
+    if code==38 { z = chunk(0x61656c63) z = chunk(0x2070756e) z = chunk(0x75716572) z = chunk(0x73657269) z = chunk(0x63206120) z = chunk(0x206c6c61) z = chunk(0x6220726f) z = chunk(0x6b636f6c) } // cleanup requires a call or block
+    if code==40 { z = chunk(0x64696f76) z = chunk(0x6c616320) z = chunk(0x6168206c) z = chunk(0x6f6e2073) z = chunk(0x6c617620) z = chunk(0x6575) } // void call has no value
+    if code==41 { z = chunk(0x6e6e6163) z = chunk(0x6c20746f) z = chunk(0x65766165) z = chunk(0x63206120) z = chunk(0x6e61656c) z = chunk(0x62207075) z = chunk(0x6b636f6c) } // cannot leave a cleanup block
+    if code==42 { z = chunk(0x646e6168) z = chunk(0x6320656c) z = chunk(0x6e61656c) z = chunk(0x65207075) z = chunk(0x726f7272) z = chunk(0x6e692073) z = chunk(0x62206120) z = chunk(0x6b636f6c) } // handle cleanup errors in a block
     if code==39 { z = chunk(0x64727265) z = chunk(0x72656665) z = chunk(0x71657220) z = chunk(0x65726975) z = chunk(0x6e612073) z = chunk(0x74706f20) z = chunk(0x616e6f69) z = chunk(0x726f206c) z = chunk(0x73657220) z = chunk(0x20746c75) z = chunk(0x75746572) z = chunk(0x6e72) } // errdefer requires an optional or result return
     if code==32 { z = chunk(0x6e6b6e75) z = chunk(0x206e776f) z = chunk(0x69726176) z = chunk(0x746e61) } // unknown variant
     if code==33 { z = chunk(0x6c707564) z = chunk(0x74616369) z = chunk(0x616d2065) z = chunk(0x20686374) z = chunk(0x6d7261) } // duplicate match arm

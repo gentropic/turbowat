@@ -136,7 +136,8 @@ export fn put(b:i32) -> i32 {
     // publishing bytes to the host's append-and-patch output spool.
     if ok() & (p!=0) {
         if p < load32(24) {
-            ignore = write(p,b)
+            if load32(1364) { ignore = save(load32(1364)+p,40,b&255) }
+            else { ignore = write(p,b) }
             store32(20,p+1)
         } else { ignore = fail(6) }
     }
@@ -206,6 +207,7 @@ export fn keyword(p:i32,stop:i32) -> i32 {
         }
         if !hi {
             if (load32(916)==-2) & (lo==0x6f747561) { k = 32 } // auto
+            if lo==0x64696f76 { k = 52 } // void
             if lo==0x797274 { k = 49 } // try
             if lo==0x6d756e65 { k = 48 } // enum
             if lo==0x726f66 { k = 19 } // for
@@ -340,10 +342,7 @@ export fn syncNames(stop:i32) -> i32 {
 }
 
 export fn lookup(p:i32,q:i32) -> i32 {
-    let limit = load32(1356)
-    let z = 0
-    if !limit { limit = load32(12) }
-    z = syncNames(limit)
+    let z = syncNames(load32(12))
     return tree(p,q,0,0)
 }
 
@@ -361,7 +360,7 @@ export fn functionIndex(p:i32,q:i32) -> i32 {
 export fn areaCall(f:i32) -> i32 {
     let area = 0
     if (f>=0) & (load32(916)!=0) {
-        if f<load32(1280) { area = get(f,32)!=0 }
+        if f<load32(1280) { area = (get(f,32)!=0) & (get(f,32)!=10) }
         else { area = get(f,40) }
     }
     return area
@@ -371,7 +370,7 @@ export fn areaCall(f:i32) -> i32 {
 export fn resultType(f:i32) -> i32 {
     let t = 0
     if f>=load32(1280) { t = get(f,36) }
-    else { if get(f,32)!=0 { t = ~get(f,32) } }
+    else { if get(f,32)!=0 { t = ~get(f,32) if get(f,32)==10 { t = 1 } } }
     return t
 }
 

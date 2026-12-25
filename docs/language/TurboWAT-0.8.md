@@ -89,7 +89,7 @@ experiments below record first demonstrations.
 | 5. Calls | [Named arguments, defaults, receiver calls and result lists](../../tests/memory.test.js). Private methods can receive nested values. | Positional arguments come first. The caller supplies defaults. Multiple source results use storage and one physical Wasm result. |
 | 6. Iteration | [Byte strings, checked subslices and indexed loops](../../tests/slices.test.js), plus [private borrowed inputs](../../tests/borrow.test.js). | Borrow a named owner. Mutable, stored, returned and cross-unit slice descriptors remain open. |
 | 7. Storage | Scoped frames, fallible growth, [arenas and an optional heap](../LIBWAT.md#caller-owned-allocation). | Arena epochs are library checks. The compiler does not prove that a reset has no live borrowers. Raw operations require programmer care. |
-| 8. Errors and numerics | [TWBox cat](../../src/twbox/cat.tw) uses typed errors, `try` and `errdefer`. [Fixed-point tests](../../tests/fixed.test.js) exercise integer math. | General expression propagation and floating-point semantics remain open. |
+| 8. Errors and numerics | [TWBox cat](../../src/twbox/cat.tw) uses typed errors, `try` and `errdefer`. [Fixed-point tests](../../tests/fixed.test.js) exercise integer math. | Expression `try` and [cleanup blocks](../../examples/scoped.tw) work. Floating-point semantics remain open. |
 | 9 and 10. Tooling | [Diagnostics](#compiler-diagnostics), typed interfaces, [native builds](../DEVELOPMENT.md) and reproducible compiler checks. | The Node host uses `.twi` sidecars. Embedding development metadata in Wasm and structured editor diagnostics remain proposals. |
 
 ### Experimentally demonstrated
@@ -710,20 +710,46 @@ fn increment(n:i32)->Result(i32,i32) {
 }
 ```
 
-`try` evaluates an optional or result value once. In a single local
-`let` or `const` binding it unwraps the success payload. As a standalone
-statement it discards that payload. On failure it immediately returns
-`None` or `Err(e)` from the enclosing function. The wrapper families
-must agree and both error types must be identical. The success type may
-change. To translate an error or handle absence locally, use `match`.
-Nested arithmetic and call arguments require a separate binding.
+Apply `try` to an optional or result path or call. It evaluates the operand
+once and yields the success payload. It binds before arithmetic, so
+`1 + try acquire(n) * 2` doubles the payload. In `f(a(), try read(), b())`,
+a failure skips `b()` and `f`. A standalone `try` discards the success
+payload. On failure the enclosing function immediately returns `None`
+or `Err(e)`. The wrapper families and error types must agree. The success
+type may change. For explicit conversion, write a function that matches
+both variants and maps the error, then use `try translate(read(n))`.
+See [scoped.tw](../../examples/scoped.tw).
+
+### Void results
+
+A function declared `->void` can use bare `return` or reach its closing
+brace. Call it as a statement. Its result cannot initialize a variable or
+participate in arithmetic. For a fallible operation without a success
+payload use `Result(void,E)` with bare `Ok` and `Err(e)`. Write
+`try closeInput(handle)` to propagate a close failure. A successful
+close supplies no value to bind. Ordinary parameters, fields and locals
+still require value types.
 
 ### Scoped cleanup
 
-`defer f(args)` registers a named call returning i32. Its arguments are
-evaluated at scope exit using the then-current values of the bindings in
-scope at registration. The return value is discarded. Check a fallible
-close explicitly on the success path if its status matters.
+`defer f(args)` registers a named call. Its arguments are evaluated at
+scope exit using the then-current values of the bindings in scope at
+registration. The call can return void, a scalar, a record or multiple
+values. The short form discards the result and rejects a `Result` to
+avoid silently losing a failure. Use a block to decide what to do with it.
+
+```tw
+defer {
+    let status = match close(n) { Ok=>0, Err(e)=>e }
+    report(status)
+}
+```
+
+Blocks can declare locals, loop and register their own deferred work.
+They must finish locally. A `return`, propagating `try`, nested `errdefer`
+or jump to an enclosing loop would conflict with the exit in progress.
+To let a failed close determine a function's result, check it on the
+success path and use `errdefer` for earlier failures.
 
 Registrations run once in reverse order on ordinary scope exit, return,
 propagation, break and continue. A loop iteration has its own scope.

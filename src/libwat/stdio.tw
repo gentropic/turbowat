@@ -151,9 +151,9 @@ export area32 fn writeChunk(n:i32)->Result(i32,IOError) {
     return Ok(n)
 }
 
-export area32 fn closeInput(handle:i32)->Result(i32,IOError) {
+export area32 fn closeInput(handle:i32)->Result(void,IOError) {
     if endInput(handle) { return Err(IOError.CloseFailed) }
-    return Ok(0)
+    return Ok
 }
 
 // Decimal from an argument in the raw buffer. Reject empty input and overflow.

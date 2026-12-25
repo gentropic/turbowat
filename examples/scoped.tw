@@ -1,0 +1,33 @@
+// Translate an error at a library boundary. Report close separately
+// so that the caller still receives the original failure.
+frames auto
+
+fn read(n:i32)->Result(i32,u8) {
+    if n { return Ok(n) }
+    return Err(7)
+}
+
+fn translate(r:Result(i32,u8))->Result(i32,i32) {
+    match r { Ok(x)=>Ok(x), Err(e)=>Err(e+20) }
+}
+
+fn close(n:i32)->Result(void,i32) {
+    if n { return Ok }
+    return Err(3)
+}
+
+fn report(status:i32)->void {
+    store32(0,status)
+}
+
+fn work(n:i32)->Result(i32,i32) {
+    defer {
+        let status = match close(n) { Ok=>0, Err(e)=>e }
+        report(status)
+    }
+    return Ok(1+try translate(read(n)))
+}
+
+export fn run(n:i32)->i32 {
+    match work(n) { Ok(v)=>v, Err(e)=>e+load32(0) }
+}

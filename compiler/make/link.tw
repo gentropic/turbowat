@@ -148,7 +148,7 @@ fn children(kind:i32,n:i32,typed:i32) -> i32 {
     let z = 0
     if (kind<1) | (kind>3+2*typed) | (n<=0) { z = fail(3) }
     if kind==4 {
-        if (n!=1) & (n!=8) & (n!=9) & (n!=16) & (n!=17) &
+        if (n!=1) & (n!=2) & (n!=8) & (n!=9) & (n!=16) & (n!=17) &
            (n!=32) & (n!=64) & (n!=65) { z = fail(3) }
         n = 0
     }
@@ -472,10 +472,10 @@ fn describe(t:i32) -> i32 {
     if k==3 { z = spelling(t+8) }
     if k==4 {
         const code = load32(t+4)
+        if code==2 { z = ascii(0x64696f76) }
         if code==1 { z = ascii(0x6c6f6f62) } // bool
         else {
-            z = put(117-12*(code&1))
-            z = decimal(code& -2)
+            if code!=2 { z = put(117-12*(code&1)) z = decimal(code& -2) }
         }
     }
     return z

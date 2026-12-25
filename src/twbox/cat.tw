@@ -12,9 +12,8 @@ fn copyInput(n:i32)->Result(i32,IOError) {
     return Ok(handle)
 }
 
-fn catFile(n:i32)->Result(i32,IOError) {
-    let handle = try copyInput(n)
-    return closeInput(handle)
+fn catFile(n:i32)->Result(void,IOError) {
+    return closeInput(try copyInput(n))
 }
 
 fn cat()->i32 {
@@ -25,7 +24,7 @@ fn cat()->i32 {
     while status!=2 {
         if badOperand(n) { status = usageError() break }
         let failed = match catFile(n) {
-            Ok(_) => 0,
+            Ok => 0,
             Err(error) => match error {
                 OpenFailed => 1, ReadFailed => 1, CloseFailed => 1, WriteFailed => 2
             }

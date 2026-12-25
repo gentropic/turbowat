@@ -149,6 +149,7 @@ fn wrapper(value:i32,error:i32,end:i32) -> i32 {
     let i = 0
     let at = 0
     let n = 0
+    if value== -1 { size = 0 }
     while (t!=0) & ok() {
         if (get(t,56)==name) & (get(t+2-result,64)==value) & (get(t+1+result,64)==error) {
             i = t
@@ -226,6 +227,7 @@ export fn typeName(p:i32,end:i32) -> i32 {
                     t = scalarType(p,q)
                     if (k>=46) & (k<=47) { t = 38-k }
                 }
+                if (k==52) & (get(depth-1,92)== -2) { t = 1 }
                 if (depth!=0) & (t== -1) { z = issue(9,p,6,0,0) }
                 ready = 1
             } } }
@@ -245,7 +247,9 @@ export fn typeName(p:i32,end:i32) -> i32 {
             if k== -3 {
                 depth = depth-1
                 q = need(q,end,41)
-                t = wrapper(get(depth,92),t,end)
+                k = get(depth,92)
+                if k==1 { k = -1 }
+                t = wrapper(k,t,end)
             }
         } }
     }
@@ -347,7 +351,16 @@ export fn resultName(p:i32,end:i32,pub:i32) -> i32 {
         if load32(1348) { store32(932,i+1) }
         store32(1348,0)
         store32(952,t)
-    } else { p = signatureType(p,end,pub) }
+    } else { if keyword(p,word(p,end))==52 {
+        i = load32(1264)
+        if (pub!=0) & (i!=0) {
+            z = save(i,52,p)
+            z = save(i+1,52,p+4)
+            store32(1264,i+2)
+        }
+        store32(952,1)
+        p = p+4
+    } else { p = signatureType(p,end,pub) } }
     return p
 }
 

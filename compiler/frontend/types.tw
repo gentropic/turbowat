@@ -375,7 +375,8 @@ fn leafText(t:i32) -> i32 {
                 z = chunk(0x73657220) z = chunk(0x73746c75)
             } else { z = spelling(t) }
         }
-        if t>=1 { if t<=2 { z = chunk(0x77656976) } } // view
+        if t==1 { z = chunk(0x64696f76) }
+        if t==2 { z = chunk(0x77656976) } // view
         if t==0 { z = chunk(0x323369) } // i32
         if t==-1 { z = chunk(0x72707865) z = chunk(0x69737365) z = chunk(0x6e6f) } // expression
         if t==-2 { z = chunk(0x323375) } // u32
@@ -415,6 +416,7 @@ export fn typeText(t:i32) -> i32 {
             z = save(top,92,get(t+2,64))
             top = top+1
             t = get(t+1,64)
+            if t== -1 { t = 1 }
         } else {
             z = leafText(t)
             while (top>0) & (get(top-1,92)== -1) {

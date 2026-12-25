@@ -55,6 +55,7 @@ fn id(t:i32) -> i32 {
 // Encode unsigned widths as bit counts and signed widths as count+1.
 fn scalarTag(t:i32) -> i32 {
     let tag = 1
+    if t==1 { tag = 2 }
     if t==-2 { tag = 32 }
     if t==-3 { tag = 8 }
     if t==-4 { tag = 16 }
@@ -78,7 +79,7 @@ fn intern(t:i32) -> i32 {
         const j = get(d,12)
         let n = 1
         let child = 0
-        if a<0 { n = 0 } else { if !array(a) { n = get(a,64) } }
+        if (a<0) | (a==1) { n = 0 } else { if !array(a) { n = get(a,64) } }
         if j<n {
             if array(a) { child = element(a) }
             else {
@@ -94,8 +95,8 @@ fn intern(t:i32) -> i32 {
         } else {
             const next = load32(808)+1
             store32(808,next)
-            if a<0 {
-                z = save(0-a,16,next)
+            if (a<0) | (a==1) {
+                if a==1 { z = save(a,0,next) } else { z = save(0-a,16,next) }
                 z = word(4)
                 z = word(scalarTag(a))
             } else { if array(a) {
@@ -287,7 +288,7 @@ export fn run(n:i32) -> i32 {
                     inputs = inputs+((width(param(p))+3)& -4)
                     p = p+1
                 }
-                z = word(((i<load32(1280)) & (mode!=0)) | (mode==2))
+                z = word(((i<load32(1280)) & (mode!=0) & (mode!=10)) | (mode==2))
                 z = word(inputs)
                 z = word((width(result)+3)& -4)
                 z = word(end-first)

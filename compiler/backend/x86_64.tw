@@ -523,12 +523,17 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
         if (op==4) & (sp!=1) { z = fail(9) }
         z = expect(64)
         if op==2 {
-            z = expect(3)
-            z = expect(64)
+            tag = 0
+            if !level & (load32(12)<load32(24)) {
+                if load8(load32(12))==1 { tag = 4 }
+            }
+            if tag==4 { z = expect(1) }
+            else { z = expect(3) z = expect(64) }
         }
         if !load32(16) {
             if op==2 {
                 store32(p,sp)
+                store32(p+4,-1)
                 store32(p+8,load32(20))
                 store32(p+12,0)
             } else {
@@ -536,6 +541,11 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
                 store32(p+4,branch(1))
             }
             next = level+1+(op==2)
+            if (tag==4) & (op==2) & !level {
+                store32(p,4)
+                store32(p+4,0)
+                next = 1
+            }
         }
     } else {
         if op==13 {
@@ -601,6 +611,29 @@ fn invoke(f:i32,sp:i32) -> i32 {
 // A nonzero branch depth targets the nearest loop or its exit.
 // Thread exits forward through the next unconditional jump. This
 // needs just the original patch slot even in the streaming emitter.
+// A top-level block with a nop marks the shared return suffix. Thread
+// its forward jumps through their displacement fields until block end.
+fn joinBranch() -> i32 {
+    const base = load32(172)
+    const prev = load32(base+4)
+    let z = put(0xe9)
+    store32(base+4,load32(20))
+    return immediate(prev)
+}
+
+fn closeJoin(sp:i32) -> i32 {
+    let p = load32(load32(172)+4)
+    let prev = 0
+    let z = 0
+    if sp { z = fail(9) }
+    while (p!=0) & !load32(16) {
+        prev = load32(p)
+        z = patch(p,load32(20))
+        p = prev
+    }
+    return z
+}
+
 fn loopJump(level:i32,depth:i32) -> i32 {
     let i = level
     let tag = 0
@@ -610,7 +643,7 @@ fn loopJump(level:i32,depth:i32) -> i32 {
         i = i-1
         tag = load32(load32(172)+8*i)
     }
-    if tag<=2 { z = fail(10) }
+    if tag<=4 { z = fail(10) }
     else {
         exit = load32(load32(172)+8*i+4)
         if !exit { z = fail(10) }
@@ -855,7 +888,9 @@ fn body(f:i32) -> i32 {
             if (op==15) | (depth!=0) {
                 if depth {
                     if sp { z = fail(9) }
-                    z = loopJump(level,depth)
+                    if (depth==level-1) & (load32(load32(172))==4) & (load32(load32(172)+4)>=0) {
+                        z = joinBranch()
+                    } else { z = loopJump(level,depth) }
                 } else {
                     if !level | (sp!=1) { z = fail(9) }
                     z = epilogue(args)
@@ -864,22 +899,31 @@ fn body(f:i32) -> i32 {
             } else {
                 if op==16 { sp = invoke(f,sp) }
                 else {
-                    if (op==11) & !level { done = 1 }
+                    if (op==11) & (level==1) & (load32(load32(172))==4) & (load32(load32(172)+4)>=0) {
+                        z = closeJoin(sp)
+                        level = 0
+                    } else { if (op==11) & !level { done = 1 }
                     else {
                         if (op==2) | (op==4) | (op==5) | (op==11) | (op==12) {
                             if (op==4) & (sp>1) {
-                                level = control(4,level,1)
-                                z = expect(5)
-                                level = control(5,level,0)
-                                z = expect(0)
-                                z = expect(11)
-                                z = trap()
-                                level = control(11,level,0)
-
-                                sp = sp-1
+                                // A guard or try may interrupt a compound expression.
+                                // Its branches start at relative depth zero.
+                                z = reserve(load32(172),level+2)
+                                if !load32(16) {
+                                    store32(load32(172)+8*level,3)
+                                    store32(load32(172)+8*level+4,sp-1)
+                                    level = control(4,level+1,1)
+                                }
+                                sp = 0
                             } else {
                                 level = control(op,level,sp)
                                 sp = 0
+                                if (op==11) & (level>0) {
+                                    if load32(load32(172)+8*level-8)==3 {
+                                        level = level-1
+                                        sp = load32(load32(172)+8*level+4)
+                                    }
+                                }
                                 // Check the loop body at relative depth zero.
                                 // Restore suspended operands after the back edge.
                                 if (op==12) & !load32(16) {
@@ -888,7 +932,7 @@ fn body(f:i32) -> i32 {
                                 }
                             }
                         } else { z = fail(8) }
-                    }
+                    } }
                 }
             }
         } else {

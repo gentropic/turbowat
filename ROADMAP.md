@@ -96,7 +96,9 @@ claims through reproducible tests.
    [Tagged enums and exhaustive matching](examples/enums.tw) now carry
    values across independently built units. [Options, results, propagation
    and cleanup](examples/cleanup.tw) are implemented. [TWBox cat](src/twbox/cat.tw)
-   uses them with separately compiled libwat. Extend typed errors to more
+   uses them with separately compiled libwat. [Scoped cleanup](examples/scoped.tw)
+   covers void results, nested blocks, expression propagation and explicit
+   error conversion. Extend typed errors to more
    utilities, then work on text, namespaces and visibility. [Match dispatch](docs/design/TYPES.md#tagged-enum-storage-and-dispatch)
    uses jump tables for larger enums. Consider match operands in general
    expressions and extending the table shape to additional backends.
@@ -131,7 +133,8 @@ numerical output before expanding adapters across DOS, Win32s, modern
 Windows, Linux, browsers and PicoCalc. Keep reusable math in libwat.
 
 [Loop jumps](examples/loops.tw) and nested returns work across Wasm and
-native emitters. Add lexical cleanup and revisit final-return analysis.
+native emitters. Wasm and x86-64 share function cleanup code across
+early returns. Measure sharing on propagation paths and revisit final-return analysis.
 [Associated functions and uniform calls](examples/methods.tw) now work on
 nested receivers and call results. [Native area32 linking](docs/design/ABI.md#native-area32-linking)
 now produces raw 8086 and System V x86-64 images without a host assembler.

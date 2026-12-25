@@ -2,7 +2,7 @@
 const {createHash} = require('node:crypto');
 const {compile} = require('./host');
 const {nativeMemory,validateOutput} = require('./memory');
-const scalarBytes = new Map(Object.entries({bool:1,i8:1,u8:1,i16:2,u16:2,u32:4,i64:8,u64:8}));
+const scalarBytes = new Map(Object.entries({void:4,bool:1,i8:1,u8:1,i16:2,u16:2,u32:4,i64:8,u64:8}));
 const digest = wasm=>createHash('sha256').update(wasm).digest('hex');
 
 // Read the TurboWAT subset after WebAssembly.Module has validated it.
@@ -94,7 +94,9 @@ function describe(unit,wasm,info) {
         }
         return ids.get(id);
     }
-    const mixed = physical.imports.some((_,i)=>info.signature(i).form==='area32') ||
+    const hasVoid = i=>info.signature(i).result===1;
+    const mixed = physical.imports.some((_,i)=>hasVoid(i)) ||
+        Array.from(physical.indices.values()).some(hasVoid) || physical.imports.some((_,i)=>info.signature(i).form==='area32') ||
         Array.from(physical.indices.values()).some(i=>info.signature(i).form==='area32');
     let multiple = false;
     function signature(index,fn,arity) {
@@ -123,7 +125,7 @@ function describe(unit,wasm,info) {
     const exports = Array.from(physical.exports,([fn,arity])=>
         signature(physical.indices.get(fn),fn,arity));
     const typed = types.some(t=>scalarBytes.has(t));
-    const format = types.some(t=>t.enum) ? 'tw.interface/3.1' : typed ? 'tw.interface/3.0' : multiple ? 'tw.interface/2.1' : 'tw.interface/2.0';
+    const format = types.includes('void') ? 'tw.interface/3.2' : types.some(t=>t.enum) ? 'tw.interface/3.1' : typed ? 'tw.interface/3.0' : multiple ? 'tw.interface/2.1' : 'tw.interface/2.0';
     const abi = mixed ? {format,frameBytes:info.frames} :
         {format:'tw.interface/1.0',form:'direct32'};
     return {...abi,unit,wasmSHA256:digest(wasm),
@@ -144,7 +146,8 @@ function checkUnit(name,{wasm,interface:m}) {
         if (!condition) throw Error(name+': '+message);
     }
     requireMatch(m && m.unit===name,'missing or misnamed interface');
-    const enums = m.format==='tw.interface/3.1';
+    const unitResult = m.format==='tw.interface/3.2';
+    const enums = unitResult || m.format==='tw.interface/3.1';
     const typed = enums || m.format==='tw.interface/3.0';
     const mixed = typed || m.format==='tw.interface/2.0' || m.format==='tw.interface/2.1';
     requireMatch(mixed ? m.form===undefined :
@@ -153,19 +156,21 @@ function checkUnit(name,{wasm,interface:m}) {
     validateOutput(wasm);
     const {min,max} = nativeMemory(wasm);
     const frameBytes = mixed ? m.frameBytes : 0;
-    if (mixed) requireMatch(Number.isInteger(frameBytes) && frameBytes>0 && frameBytes%4===0 &&
+    if (mixed) requireMatch(Number.isInteger(frameBytes) && (frameBytes>0 || (unitResult && frameBytes===0)) && frameBytes%4===0 &&
         frameBytes<=Math.min(0x7fffffff,min*65536),'invalid frame partition');
     requireMatch(m.memory?.min===min && m.memory?.max===max,'memory declaration mismatch');
     const physical = inspect(wasm);
     requireMatch(Array.isArray(m.types) && m.types[0]==='i32','expected type zero to be i32');
     const bytes = [4], packed = [false], names = new Set();
     function width(id) {
+        requireMatch(m.types[id]!=='void','void is only valid as a result');
         requireMatch(Number.isInteger(id) && id>=0 && id<bytes.length,'invalid or cyclic type reference');
         return bytes[id];
     }
     const identifier = s=>typeof s==='string' && /^[a-zA-Z_]\w*$/.test(s);
     for (const t of m.types.slice(1)) {
         if (typed && scalarBytes.has(t)) {
+            requireMatch(t!=='void' || unitResult,'unsupported void type');
             bytes.push(scalarBytes.get(t));
             packed.push(true);
             continue;
@@ -178,7 +183,7 @@ function checkUnit(name,{wasm,interface:m}) {
             if (t.enum.startsWith('$')) {
                 const expected=t.enum==='$Option'?['None','Some']:['Ok','Err'];
                 requireMatch(t.variants.length===2 && t.variants.every((v,i)=>v?.[0]===expected[i] &&
-                    (v[1]===null)===(expected[i]==='None')),'invalid structural sum');
+                    (expected[i]==='Ok' || (v[1]===null)===(expected[i]==='None'))),'invalid structural sum');
             } else names.add(t.enum);
             const seen = new Set();
             for (const variant of t.variants) {
@@ -220,16 +225,17 @@ function checkUnit(name,{wasm,interface:m}) {
         const inputs = sig.params.reduce((n,id)=>n+slots(id),0);
         if (mixed && sig.form==='area32') {
             const list = Object.hasOwn(sig,'results');
+            if (!list) requireMatch(Number.isInteger(sig.result),message);
             if (list) requireMatch((typed || m.format==='tw.interface/2.1') && Array.isArray(sig.results) &&
                 sig.results.length>=2 && !Object.hasOwn(sig,'result'),message);
             const results = list ? sig.results : [sig.result];
-            const output = results.reduce((n,id)=>n+slots(id),0);
+            const output = !list && m.types[sig.result]==='void' ? 1 : results.reduce((n,id)=>n+slots(id),0);
             requireMatch(arity===2,message);
             requireMatch((inputs+output)*4<=frameBytes,'insufficient frame storage for '+fn);
             return {...sig,results,inputBytes:inputs*4,outputBytes:output*4};
         }
-        requireMatch((mixed ? sig.form==='direct32' && index>=physical.imports.length :
-            sig.form===undefined) && !Object.hasOwn(sig,'results') && sig.result===0 &&
+        requireMatch((mixed ? sig.form==='direct32' && (unitResult || index>=physical.imports.length) :
+            sig.form===undefined) && !Object.hasOwn(sig,'results') && (sig.result===0 || (Number.isInteger(sig.result) && m.types[sig.result]==='void')) &&
             !sig.params.some(id=>packed[id]) && inputs===arity,message);
         return {...sig,results:[sig.result],form:'direct32'};
     }

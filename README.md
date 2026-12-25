@@ -132,6 +132,7 @@ node tw.js run examples/sum.tw 12
 node tw.js run examples/points.tw 0
 node tw.js run examples/enums.tw 1
 node tw.js run examples/cleanup.tw 0
+node tw.js run examples/scoped.tw 41
 node tw.js run examples/frames.tw 5
 node tw.js run examples/arguments.tw 1
 node tw.js run examples/polygons.tw 7
@@ -144,7 +145,9 @@ node tw.js filter linux examples/upper.tw -o build/upper
 node --test tests/compiler.test.js tests/memory.test.js
 ~~~
 
-The seven runs print 144, 129, 29, 24, 47, 42 and 2442.
+The ten runs print 144, 129, -2, 4221, 42, 29, 24, 47, 42 and 2442.
+[scoped.tw](examples/scoped.tw) translates an error with `match`, uses
+`try` in arithmetic and reports a failed close in a cleanup block.
 [scene.tw](examples/abi/scene.tw) passes a 100-polygon scene by value
 with [two offsets](docs/design/ABI.md#generated-private-area32-calls)
 and returns a modified vertex.

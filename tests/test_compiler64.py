@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare(folder, *, language_only=False):
     folder.mkdir(parents=True, exist_ok=True)
-    for source in [ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'src/libwat/stdio.tw',
+    for source in [ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'src/libwat/stdio.tw',
                    *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
@@ -737,6 +737,46 @@ def check_twmake(folder,cases,exe,wd, *, language_only=False):
     build(f'MAIN={dispatch}')
     for n,tag in enumerate((0,64,129)):
         answer(n,n+4*tag-10)
+    build('MAIN=examples/scoped.tw')
+    answer(0,30)
+    answer(41,42)
+    cleanup = wd/'scoped.tw'
+    for mode in ['auto','area32','area32 auto']:
+        cleanup.write_text('frames '+mode+'''
+            fn mark(n:i32)->void {store32(0,n)}
+            fn read(n:i32)->?i32 {if n{return Some(n)} return None}
+            fn add(a:i32,b:i32)->i32{return a+b}
+            fn work(n:i32)->?i32 {
+                defer {let y=n+5 mark(y)}
+                return Some(add(2,try read(n)*3)+try read(n))
+            }
+            export fn run(n:i32)->i32 {
+                match work(n){None=>load32(0),Some(x)=>x+load32(0)}
+            }''')
+        build(f'MAIN={cleanup}')
+        answer(0,5)
+        answer(2,17)
+    cleanup.write_text('''fn mark(n:i32)->void{store32(0,load32(0)*10+n)}
+fn work(n:i32)->i32{
+    defer {defer mark(9) mark(8)}
+    if n==0 {return 1}
+    defer mark(7)
+    while n>0 {defer mark(3) if n==1 {return 2} break}
+    return 3
+}
+export fn run(n:i32)->i32{store32(0,0) let y=work(n) return 10000*y+load32(0)}''')
+    build(f'MAIN={cleanup}')
+    for n,expected in enumerate([10089,23789,33789]):
+        answer(n,expected)
+    helper = wd/'helper.tw'
+    for prefix,form in [('', ''), ('frames area32 ', 'area32 ')]:
+        helper.write_text(prefix+'export '+form+'fn consume(x:i32)->void {if x {return}}')
+        cleanup.write_text(prefix+'import "HELP" "consume" fn consume(x:i32)->void '
+                           'export fn run(n:i32)->i32{consume(n) return n+2}')
+        build(f'HELP={helper}',f'MAIN={cleanup}')
+        answer(40,42)
+        helper.write_text(prefix+'export '+form+'fn consume(x:i32)->i32 {return x}')
+        build(f'HELP={helper}',f'MAIN={cleanup}',success=False)
     build('MAIN=examples/cleanup.tw')
     answer(0,4221)
     answer(1,231)
