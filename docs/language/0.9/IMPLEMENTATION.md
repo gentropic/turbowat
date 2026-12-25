@@ -17,7 +17,7 @@ with the old grammar. See [the running example](../../../examples/edition09.tw).
 | --- | --- | --- |
 | Source | Newline and semicolon boundaries, comments, CRLF, parenthesized continuations, byte strings, decoded UTF-8 checks, integer bases, separators and suffixes. Invalid postfix dereferences report TW0048. | Project and driver selection, full token validation in all contexts, reference execution and the complete chapter F matrix. |
 | Declarations | Function headers before bodies, later calls, mutual recursion, rejection of numeric intrinsic function names, ordinary identifiers named `private` and `namespace`. | Unified declaration and shadowing checks across all kinds, forward type and constant dependencies, local module discovery, qualified imports, cycle diagnostics and automatic consumer bindings. Existing quoted imports still require signatures. |
-| Arithmetic | Shared domain selection for constant and runtime expressions, narrow wrapping, checked signed division, mixed signed widths, boolean conditions, short circuit and eager logic. | Exact contextual magnitudes beyond i32, all conversion and binding contexts, suppressed traps in skipped constant conversions, checked/saturating/overflowing function families and a full layout arithmetic audit. |
+| Arithmetic | Shared domain selection for constant and runtime expressions, explicit modular casts, range checks on implicit scalar assignments and calls, narrow wrapping, checked signed division, mixed signed widths, boolean conditions, short circuit and eager logic. | Exact contextual magnitudes beyond i32, all aggregate and destructuring contexts, checked/saturating/overflowing function families and a full layout arithmetic audit. |
 | Native tools | Standalone compilation, execution and rebuilds, cached edition changes, failed-build preservation, 0.9 JSON and text diagnostics, mixed-edition linking through explicit imports. | Public interface edition negotiation, dependency invalidation for generated imports and a measured bound on scratch traffic. |
 
 The legacy path reads declarations in their original order. The 0.9 path
@@ -26,7 +26,8 @@ function region. The second pass reuses the name chains. Column 116
 reserves all function rows before it hosts named argument scratch. Word
 1392 selects the edition, 1396 holds zero for legacy, one during collection
 and the function count plus two during replay. Word 1432 carries a bare
-integer's low word until reduction. The x86-64 emitter links pending calls
+integer's low word until reduction. Word 1436 distinguishes it from a
+typed result at a binding. The x86-64 emitter links pending calls
 through their unfilled displacement fields until the callee entry is known.
 
 [Focused tests](../../../tests/edition09.test.js) compare one-byte and

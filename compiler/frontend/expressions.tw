@@ -1,3 +1,4 @@
+import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
 import "INIT" "initialType" fn initialType(p:i32,q:i32,end:i32) -> i32
 import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
@@ -569,6 +570,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         scalar = load32(4)
                     }
                 }
+                if load32(1392) { store32(1436,scalar==2) }
                 if scalar==2 { scalar = 0 }
                 id = get(top-1,108)
                 if (scalar< -7) & (top>0) & (id!=-1) & ((id> -432) | (c!=41)) {
@@ -586,6 +588,14 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 }
                 // Commit each scalar only at the enclosing argument or
                 // literal boundary. Parentheses and builtins stay on stack.
+                if load32(1392) & (dst<0) & (top>0) & (id>=0) & !record {
+                    arity = get(top-1,80)
+                    if arity<0 { arity = ~arity }
+                    if arity {
+                        field = get(get(id,120)-arity,124)
+                        ignore = assignable(fieldType(field),scalar,load32(1336))
+                    }
+                }
                 if (dst>=0) & !record & ((id>=0) | (id==-2) | isArray(~id)) {
                     dst = captureScalar(dst,id,top-1,scalar)
                     scalar = 0
@@ -662,6 +672,10 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             area = areaCall(id)
                             if get(top,76)<0 { dst = ~get(top,76) }
                             if area { top = top-1 }
+                            if load32(1392) & (scalar< -7) & (id<=-432) & (id>=-438) {
+                                // Drop the high word only at an explicit cast.
+                                scalar = convert64(id,scalar)
+                            }
                             if (id<=-439) | (scalar< -7) { scalar = convert64(id,scalar) }
                             else {
                                 dst = emitCall(id,top,dst,area)
@@ -707,7 +721,10 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
         if (result>0) & (top==0) & !operand & !path { done = 1 }
     }
     if result< -7 { delimiter = result }
-    if delimiter< -7 { scalar = convert64(delimiter-431,scalar) }
+    if delimiter< -7 {
+        if load32(1392) { ignore = assignable(delimiter,scalar,load32(1336)) }
+        scalar = convert64(delimiter-431,scalar)
+    }
     else { if (scalar< -7) & (delimiter!=-2) & (delimiter!=-5) { ignore = issue(24,p,0,0,0) } }
     store32(4,scalar)
     return p

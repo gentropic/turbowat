@@ -292,21 +292,31 @@ export fn convert64(id:i32,t:i32) -> i32 {
             t = id+431
         }
     } else {
-        if (id!=-432) & (id!=-433) { z = fail(24) }
-        z = spill(i,t)
-        z = emitLocal(i+1)
-        z = high(i,id+431)
-        z = put(115)
-        if (id==-432) & (t==-9) {
-            // A u64 with bit 31 set cannot denote a negative i32.
-            z = high(i,0)
-            z = put(114)
+        if load32(1392) & (id<=-432) & (id>=-438) {
+            z = set68(i)
+            if id==-438 {
+                z = emitLocal(i)
+                z = small68(1)
+                z = guard54()
+            }
+            t = 0
+        } else {
+            if (id!=-432) & (id!=-433) { z = fail(24) }
+            z = spill(i,t)
+            z = emitLocal(i+1)
+            z = high(i,id+431)
+            z = put(115)
+            if (id==-432) & (t==-9) {
+                // A u64 with bit 31 set cannot denote a negative i32.
+                z = high(i,0)
+                z = put(114)
+            }
+            z = small68(1)
+            z = guard54()
+            z = emitLocal(i)
+            t = id+431
+            if id==-432 { t = 0 }
         }
-        z = small68(1)
-        z = guard54()
-        z = emitLocal(i)
-        t = id+431
-        if id==-432 { t = 0 }
     }
     return t
 }

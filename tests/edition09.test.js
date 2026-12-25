@@ -60,6 +60,9 @@ test('byte strings and text validate decoded bytes across refills',()=>{
 });
 
 const expressions = [
+    ['i32(false && bool(2))',0],['i32(true || div_u(1,0)==0)',1],
+    ['u8(300)',44],['i8(255)',-1],['i16(65535)',-1],['u16(200u8+100)',44],
+    ['i32(4294967295u64)',-1],['u8(0x10000002cu64)',44],['i32(bool(1u64))',1],
     ['-1i8>>>1',127],['-1i16>>>1',32767],['1u8<<8i64',1],['-1i8>>1',-1],
     ['0b1010_1111',175],['0x7f_ff',32767],['1_234i16',1234],
     ['200u8+100',44],['100+200u8',44],['200u8+300u16',500],
@@ -71,6 +74,45 @@ const expressions = [
 for (const [expr,value] of expressions) test('constant and runtime '+expr,()=>{
     assert.equal(run(program('return '+expr)),value);
     assert.equal(run(program('return K').replace('frames auto','frames auto\nconst K='+expr)),value);
+});
+
+test('a wide destination cannot widen an intermediate product',()=>{
+    for (const [expr,positive] of [['50000*50000',0],['i64(50000)*50000',1]]) {
+        const body = 'return i32(x>0)';
+        assert.equal(run(program('let x:i64='+expr+'; '+body)),positive);
+        assert.equal(run(program(body).replace('frames auto','frames auto\nconst x:i64='+expr)),positive);
+    }
+});
+
+test('modular arithmetic at every width agrees with an independent BigInt calculation',()=>{
+    for (const width of [8,16,32,64]) for (const sign of ['i','u']) {
+        const type = sign+width;
+        const normalize = x => sign==='u' ? BigInt.asUintN(width,x) : BigInt.asIntN(width,x);
+        const product = type+'(n)*'+type+'(n)+100';
+        for (const shift of width===64 ? [0,32] : [0]) {
+            const expr = shift ? '('+product+') >>> 32' : product;
+            const bytes = translate(program('return i32('+expr+')'));
+            const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+            for (const n of [-2147483648,-65535,-129,-1,0,1,127,255,65535,2147483647]) {
+                const x = normalize(BigInt(n));
+                const expected = normalize(x*x+100n) >> BigInt(shift);
+                assert.equal(run(n),Number(BigInt.asIntN(32,expected)),type+' at '+n+' >> '+shift);
+            }
+        }
+    }
+});
+
+test('implicit assignments require range containment at bindings and calls',()=>{
+    for (const s of ['let x:u8=300','let x:u8=n','let x:u8=0; x=300',
+                     'let x:u8=200; x+=300u16','let x:u8=1i8']) {
+        assert.throws(()=>translate(program(s+'; return x')),/error 24/);
+    }
+    assert.equal(run(program('let x:u8=200; x+=100; return x')),44);
+    assert.equal(run(program('let x:u8=u8(n); return x'),300),44);
+    assert.throws(()=>run(program('return i32(bool(0x100000000u64))')),WebAssembly.RuntimeError);
+    const call = x=>'edition 0.9\nfn f(x:u8)->i32{return x}\nexport fn run(n:i32)->i32{return f('+x+')}';
+    assert.throws(()=>translate(call('n')),/argument x expected u8/);
+    assert.equal(run(call('u8(n)'),300),44);
 });
 
 test('bad tokens, invalid domains and eager traps',()=>{

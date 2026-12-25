@@ -14,6 +14,8 @@ fn even(n:i32)->bool {
 
 export fn run(n:i32)->i32 {
     let x = 200u8; let y = x + 100
+    x += 100
+    if x != y || u8(300) != y || i8(255) != -1 { return -1 }
     if n == 0 || (100 / n > 0 && odd(n)) {
         return i32(y) +
             i32(Bias)

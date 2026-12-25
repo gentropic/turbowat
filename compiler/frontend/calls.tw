@@ -554,6 +554,9 @@ export fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
 fn emitNumeric(op:i32) -> i32 {
     let z = 0
     let shift = 24-8*(op&1)
+    // Explicit 0.9 integer casts use the same low bits as wrap/sign.
+    // bool remains a range check.
+    if load32(1392) & (op>=134) & (op<=137) { op = op-6 }
     if op>=132 { z = checked(131-op) }
     else { if op<128 { z = put(op) }
     else {

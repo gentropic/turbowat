@@ -1,3 +1,4 @@
+import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "TYPES" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "TYPES" "storage" fn storage(t:i32) -> i32
 import "LEX" "tree" fn tree(p:i32,q:i32,t:i32,change:i32) -> i32
@@ -191,9 +192,8 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
                 p = evaluateAs(p,end,0)
                 if t==-1 { t = load32(952) }
                 else {
-                    if (load32(952)< -7) | (load32(1392) & ((t==-7)!=(load32(952)==-7))) {
-                        z = issue(24,valueStart,2,t,load32(952))
-                    }
+                    if load32(1392) { z = assignable(t,load32(952),valueStart) }
+                    if load32(952)< -7 { z = issue(24,valueStart,2,t,load32(952)) }
                 }
             }
             if t< -7 { z = save(row,72,load32(948)) }

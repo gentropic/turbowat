@@ -578,6 +578,26 @@ fn fitsLiteral(x:i32,t:i32,p:i32) -> i32 {
     return z
 }
 
+// Binding compatibility uses the full source range. Word 1436 marks
+// a bare literal whose exact low word is still in 1432.
+export fn assignable(dst:i32,src:i32,p:i32) -> i32 {
+    let z = 0
+    let valid = 0
+    if load32(1392) & (dst<=0) & (dst!=-1) & (src!=dst) {
+        if (dst!=-7) & (src!=-7) {
+            if load32(1436) {
+                z = fitsLiteral(load32(1432),dst,p)
+                valid = 1
+            } else {
+                valid = !isUnsigned(dst) & (width(dst)>width(src))
+                if isUnsigned(dst) & isUnsigned(src) { valid = width(dst)>width(src) }
+            }
+        }
+        if !valid { z = issue(24,p,2,dst,src) }
+    }
+    return z
+}
+
 // Shared by emission and folding. Select the smallest lossless domain.
 export fn domain(rank:i32,op:i32,l:i32,r:i32,a:i32,b:i32,p:i32) -> i32 {
     let z = 0
