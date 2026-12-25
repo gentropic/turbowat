@@ -10,14 +10,11 @@ module.exports = (graph,streams=false,specs)=>area86(graph,streams,specs);
 module.exports.workspace = function workspace(bytes) {
     if (!Number.isInteger(bytes) || bytes<1 || bytes>65536)
         throw Error('WATIO buffer must be between 1 and 65536 bytes');
-    const src = read('../src/libwat/stdio.tw').toString();
-    const declaration = /^const BufferBytes = 65536\r?$/m;
-    if (!declaration.test(src)) throw Error('Missing WATIO buffer declaration');
-    return Buffer.from(src.replace(declaration,'const BufferBytes = '+bytes));
+    return {constants:{BufferBytes:bytes}};
 };
 
 module.exports.watio = function watio(modules,bytes=512) {
-    const WATIO = compileUnit('WATIO',module.exports.workspace(bytes),modules);
+    const WATIO = compileUnit('WATIO',read('../src/libwat/stdio.tw'),modules,64,module.exports.workspace(bytes));
     return function link(MAIN) {
         const live = require('../compiler/prune')({WATIO,MAIN},{streams:true});
         const graph = require('../compiler/interface').checkUnits(live,{streams:true});

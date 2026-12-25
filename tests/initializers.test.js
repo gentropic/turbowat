@@ -126,3 +126,20 @@ test('a nested constant can initialize a local, an assignment and a returned tup
         }`);
     assert.equal(f(0),42);
 });
+
+test('build settings bind declared i32 constants before folding and preserve source offsets',()=>{
+    const configured = (src,constants)=>compile(Buffer.from(src),modules,1,undefined,undefined,
+        {constants,directLimit:4});
+    const body = 'const Derived = Size+Bias fn f(n:i32=Derived)->i32{return n} '+
+        'export fn run(n:i32)->i32{return f()}';
+    const input = '// const Size=123\nconst Side=0 const Size=65536 const Bias=0 '+body;
+    const settings = {Bias:-5,Size:47};
+    assert.deepEqual(configured(input,settings),wasm('const Side=0 const Size=47 const Bias=-5 '+body));
+    assert.equal(run(input)(0),65536);
+    assert.throws(()=>configured(input,{Size:1,Missing:0}),{status:3});
+    assert.throws(()=>configured(input,{Size:2**31}),/i32/);
+    assert.throws(()=>configured('const Size:u8=1',{Size:2}),{status:24});
+    assert.throws(()=>configured('const Size=1/0',{Size:2}));
+    const broken = input+' ???';
+    assert.throws(()=>configured(broken,settings),{offset:broken.indexOf('?')});
+});

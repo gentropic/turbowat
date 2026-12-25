@@ -136,6 +136,40 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
     return skip(p,end)
 }
 
+// Before functions start, local columns are free. A host can supply
+// i32 settings here without changing source bytes or diagnostic spans.
+// Row zero counts pending settings. Each entry is length, value, bytes
+// in column zero. The sign bit of the signature hint opts into this ABI.
+fn configure(row:i32,start:i32,q:i32) -> i32 {
+    let at = 1
+    let n = get(at,0)
+    let i = 0
+    let matchesName = 0
+    let z = 0
+    while n {
+        if n==q-start {
+            i = 0
+            matchesName = 1
+            while (i<n) & matchesName {
+                matchesName = peek(start+i,q)==get(at+2+i,0)
+                i = i+1
+            }
+            if matchesName {
+                if get(row,64)!=0 { z = fail(24) }
+                else { z = save(row,68,get(at+1,0)) }
+                z = save(0,0,get(0,0)-1)
+                if !get(0,0) { store32(1232,load32(1232)&2147483647) }
+                n = 0
+            }
+        }
+        if n {
+            at = at+n+2
+            n = get(at,0)
+        }
+    }
+    return z
+}
+
 export fn declareConstant(p:i32,end:i32) -> i32 {
     const row = load32(932)
     const start = skip(p,end)
@@ -158,6 +192,7 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     }
     store32(932,row+1)
     if ok() { p = initialize(p,end,row,t) }
+    if (load32(1232)<0) & ok() { z = configure(row,start,q) }
     z = save(row,56,start)
     z = save(row,60,q-start)
     z = save(row,112,load32(chain))

@@ -1,6 +1,6 @@
 frames area32 auto
 // Build-time workspace contract. Offsets are relative to the raw page.
-// The DOS cross-builder can supply a smaller value for this declaration.
+// The compiler can bind a smaller value without editing this source.
 const BufferBytes = 65536
 
 // area32 services. Only the application owns handles returned by openRead.

@@ -200,7 +200,7 @@ test('linked streams share the argument cursor and isolate raw pages',()=>{
 test('small WATIO leaves room for a private arena and heap in the same unit',()=>{
     const {workspace} = require('../tools/area86');
     for (const n of [0,0.5,65537,NaN]) assert.throws(()=>workspace(n));
-    const src = Buffer.concat([workspace(61),c.read('../src/libwat/arena.tw'),
+    const src = Buffer.concat([c.read('../src/libwat/stdio.tw'),c.read('../src/libwat/arena.tw'),
         c.read('../src/libwat/heap.tw'),Buffer.from(`
         export fn run(seed:i32)->i32 {
             if !arenaInit(64,128,65536) | !heapInit(128,65536,65536) { return 1 }
@@ -216,6 +216,6 @@ test('small WATIO leaves room for a private arena and heap in the same unit',()=
             return writeAll(0,61)
         }
     `)]);
-    const app = c.compile(src,modules);
+    const app = c.compileUnit('BOX',src,modules,1,workspace(61)).wasm;
     assert.deepEqual(run([], 'x'.repeat(100), {app}),ok('x'.repeat(61)));
 });

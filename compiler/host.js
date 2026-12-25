@@ -104,7 +104,7 @@ function explainSignature(err,info) {
     }
 }
 
-function compile(input, modules, block=64, layout, onComplete, {directLimit=0,stats}={}) {
+function compile(input, modules, block=64, layout, onComplete, {directLimit=0,stats,constants={}}={}) {
     const sourceBase = 2896;
     if (!Number.isInteger(block) || block<1) throw Error('Invalid block');
     if (input.length>0x7ffffffe-sourceBase) throw Error('Source exceeds signed compiler offsets');
@@ -140,7 +140,26 @@ function compile(input, modules, block=64, layout, onComplete, {directLimit=0,st
     bytes.writeUInt32LE(sourceBase,0);
     bytes.writeUInt32LE(32,4);
     bytes.writeUInt32LE(0x7fffffff-32,8);
-    bytes.writeUInt32LE(directLimit,1232);
+    const settings = Object.entries(constants);
+    if (settings.length) {
+        // Local column zero belongs to INIT until declarations finish.
+        let row = 0;
+        function put(value) {
+            if (row>=0x7fffffff) throw Error("Build constants exceed signed record indices");
+            records(-3,row++);
+            records(-5,value);
+        }
+        put(settings.length);
+        for (const [name,value] of settings) {
+            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || (value|0)!==value)
+                throw Error('Expected a named i32 constant');
+            put(name.length);
+            put(value);
+            for (const c of name) put(c.charCodeAt(0));
+        }
+        put(0);
+    }
+    bytes.writeUInt32LE(directLimit+(settings.length ? 0x80000000 : 0),1232);
     bytes.writeUInt32LE(block,1296);
     let n = imports.MODULE.run(input.length);
     if (n<0) {
@@ -149,6 +168,7 @@ function compile(input, modules, block=64, layout, onComplete, {directLimit=0,st
         const message = 'Compiler error '+(-n)+' at byte '+offset+detail;
         throw Object.assign(Error(message),{status:-n,offset});
     }
+    if (settings.length && bytes.readInt32LE(1232)<0) throw Error('Unresolved build constant');
     if (pos!==input.length) throw Error('Incomplete input');
     const result = output.finish(n);
     const info = ()=>metadata(bytes,imports.STREAM.get,input,sourceBase);

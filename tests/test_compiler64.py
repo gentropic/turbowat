@@ -82,6 +82,10 @@ def prepare(folder):
         const big = Array.from({length:10000},(_,i)=>'fn f'+i+'()->i32 { return '+i+' }\n').join('');
         const long = 'x'.repeat(8193);
         add('wide',Buffer.from(big+'export fn run(n:i32)->i32 { let '+long+'=n return '+long+'+f9999() }'));
+        // Exercise named values and defaults through each installed frontend.
+        for (const size of [65536,512])
+            add('settings-'+size,Buffer.from('const Size='+size+' const Derived=Size+1 '+
+                'fn f(x:i32=Derived)->i32{return x} export fn run(n:i32)->i32{return f()}'));
         add('bad-empty',Buffer.alloc(0));
         add('bad-field',Buffer.from('struct P{x:i32}\r\nconst C=P{y:2}'));
         add('bad-record',Buffer.from('struct A{x:i32} struct B{x:i32}\nconst V:A=B{x:2}'));
@@ -690,6 +694,13 @@ def relink(folder):
         }
         const modules = Object.fromEntries(Object.keys(units).map(id=>[id,artifact(id,id+'.WAS')]));
         const tools = ['x86_64','link64','driver64'].map(id=>artifact(id,id+'.wasm'));
+        // Exercise native-produced INIT with explicit host settings. The
+        // installed driver supplies the comparison via ordinary source.
+        const source = read(cases.findIndex(c=>c.name==='settings-65536')+'.tw');
+        const small = read(cases.findIndex(c=>c.name==='settings-512')+'.native');
+        const bound = require('./compiler').compile(source,modules,1,undefined,undefined,
+            {constants:{Size:512}});
+        if (!bound.equals(small)) throw Error('Build constant disagrees with installed compiler');
         const image = require('./tools/compiler64')(modules,...tools);
         if (!image.equals(read('twc'))) throw Error('Native compiler rebuild differs');
         console.log('Identical relink from native-produced Wasm:', image.length, 'bytes');

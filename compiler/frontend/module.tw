@@ -396,6 +396,8 @@ export fn run(n:i32) -> i32 {
         else { p = skip(declareType(p+6,end),end) }
         k = keyword(p,word(p,probeEnd(p,end)))
     }
+    // Unmatched build constants must fail before locals reuse column zero.
+    if load32(1232)<0 { ignore = fail(3) }
     while (p<end) & ok() {
         k = keyword(p,word(p,probeEnd(p,end)))
         pub = k==9
