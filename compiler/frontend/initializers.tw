@@ -1,3 +1,4 @@
+import "TYPES" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "TYPES" "storage" fn storage(t:i32) -> i32
 import "LEX" "tree" fn tree(p:i32,q:i32,t:i32,change:i32) -> i32
 import "LEX" "sumType" fn sumType(t:i32) -> i32
@@ -280,7 +281,7 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     let t = -1
     let typePos = 0
     if !letter(peek(start,end)) | keyword(start,q) { z = issue(9,start,0,0,0) }
-    if constant(start,q) | (resolveType(start,q)>=0) { z = issue(10,start,5,0,0) }
+    if constant(start,q) | (lookupName(start,q,0)>=0) { z = issue(10,start,5,0,0) }
     p = skip(q,end)
     if peek(p,end)==58 {
         typePos = skip(p+1,end)

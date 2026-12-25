@@ -474,6 +474,30 @@ be positive and the layout must fit. A single module constant can
 also serve as a checked static index. The compiler keeps evaluation
 state in paged records, with one entry per suspended operation.
 
+#### Function namespaces and visibility
+
+Declare a namespace alongside constants and types, before imports or
+function bodies. Write the qualifier at each declaration and use.
+
+~~~tw
+namespace text
+private fn text.lead(b:i32)->i32 { return (b&192)!=128 }
+export fn text.startsScalar(b:i32)->i32 { return text.lead(b) }
+~~~
+
+A client can select its own local qualifier, for example
+`namespace bytes` followed by
+`import "LIB" "text.startsScalar" fn bytes.startsScalar(b:i32)->i32`. The quoted name
+identifies the export. The local spelling only affects this unit.
+
+`private fn` and plain `fn` have identical visibility inside the unit.
+Only `export` exposes a function across units. Namespace qualification
+adds no receiver or runtime object. It shares the type-name index and
+cannot double as a type, constant or binding. Functions in different
+namespaces can have the same short name. The declaration words are
+contextual, so existing functions named `private` still work. This syntax
+supports a single qualifier on functions. See [text.tw](../../examples/text.tw).
+
 #### Associated functions and uniform function call syntax
 
 ~~~text
@@ -577,10 +601,14 @@ export fn run(n:i32) -> i32 {
 }
 ~~~
 
-A double-quoted local initializer creates a read-only `[]u8`. Each
-printable ASCII character contributes one byte. Use `\n`, `\r`, `\t`,
+A double-quoted local initializer creates a read-only `[]u8`. Literal
+source characters contribute their original UTF-8 bytes. The compiler
+rejects malformed raw UTF-8 with TW0043, even across source refills. Use `\n`, `\r`, `\t`,
 `\0`, `\xFF`, `\\` and `\"` for escapes. The length counts decoded bytes.
-Zero is data. There is no implicit terminator or text encoding. The
+Zero is data. There is no implicit terminator. For example, `"é"`
+has two bytes. A hex escape may contribute any byte, including invalid
+UTF-8. Indexing and slicing still use byte offsets, so a subslice may split
+a character. See [UTF-8 services](../LIBWAT.md#utf-8-services). The
 empty string needs no backing storage. Other strings occupy frame bytes
 rounded up to a word. Declare `frames` to use them alongside raw memory.
 

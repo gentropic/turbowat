@@ -122,3 +122,17 @@ test('field example selects fields by zero-based index',()=>{
     const {run}=new WebAssembly.Instance(new WebAssembly.Module(compile(src,modules,1))).exports;
     assert.deepEqual([-1,0,1,2,3].map(n=>run(n)),[-1,12,42,105,-1]);
 });
+
+test('string literals preserve UTF-8 and reject malformed raw sequences at any refill',()=>{
+    const s='a\u00e7\u00e3o \u4e16\u754c \ud83d\ude80';
+    const bytes=Buffer.from(s);
+    const body='let s="'+s+'" return s[n]';
+    const f=run(body);
+    assert.deepEqual(Array.from(bytes,(_,i)=>f(i)),Array.from(bytes));
+    assert.throws(()=>wasm('export fn run()->i32{let s="unfinished'),e=>e.status===4);
+    assert.deepEqual(wasm(program(body)),wasm(program(body),4096));
+    for(const raw of [[0x80],[0xc0,0x80],[0xe0,0x80,0x80],[0xed,0xa0,0x80],[0xf4,0x90,0x80,0x80],[0xf0,0x90]]) {
+        const src=Buffer.concat([Buffer.from('export fn run()->i32{let s="'),Buffer.from(raw),Buffer.from('" return s.len}')]);
+        assert.throws(()=>wasm(src),e=>e.status===43 && /UTF-8/.test(e.message));
+    }
+});

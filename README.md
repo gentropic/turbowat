@@ -146,6 +146,9 @@ node --test tests/compiler.test.js tests/memory.test.js
 ~~~
 
 The ten runs print 144, 129, -2, 4221, 42, 29, 24, 47, 42 and 2442.
+[text.tw](examples/text.tw) demonstrates qualified functions and UTF-8
+literals. Run `node tw.js run examples/text.tw 0` for nine scalars or
+use argument 1 for eighteen bytes.
 [scoped.tw](examples/scoped.tw) translates an error with `match`, uses
 `try` in arithmetic and reports a failed close in a cleanup block.
 [scene.tw](examples/abi/scene.tw) passes a 100-polygon scene by value

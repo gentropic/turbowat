@@ -31,17 +31,26 @@ fn textOut(text:[]u8,err:i32=0)->i32 {
     return writeAll(0,text.len,err)
 }
 
-fn inputError(n:i32)->i32 {
+fn namedError(n:i32,suffix:[]u8)->i32 {
     let prefix = "twbox: "
-    let suffix = ": input error\n"
     let ignored = 0
-    if n==-1 { ignored = ioError() }
+    if n==-1 {
+        let label = "twbox"
+        ignored = textOut(label,1)
+        ignored = textOut(suffix,1)
+    }
     else {
         ignored = textOut(prefix,1)
         if n>0 { ignored = writeAll(pathOffset(n),n,1) }
         ignored = textOut(suffix,1)
     }
     return 1
+}
+
+fn inputError(n:i32)->i32 {
+    if n==-1 { return ioError() }
+    let suffix = ": input error\n"
+    return namedError(n,suffix)
 }
 
 // n==-1 is implicit stdin. Reserve 60 bytes for three 19-digit

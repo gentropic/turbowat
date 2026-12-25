@@ -97,6 +97,7 @@ export fn lookupName(p:i32,q:i32,t:i32) -> i32 {
 export fn resolveType(p:i32,q:i32) -> i32 {
     let t = 0
     if keyword(p,q)!=7 { t = lookupName(p,q,0) }
+    if t>=3 { if get(t,72)==8 { t = -1 } }
     return t
 }
 
@@ -212,14 +213,14 @@ export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
     let q = word(p,end)
     let ignore = 0
     if (slot<0) & (peek(q,end)==46) {
-        if !isAggregate(resolveType(p,q)) | !letter(peek(q+1,end)) { ignore = issue(10,p,5,0,0) }
+        if (lookupName(p,q,0)<0) | !letter(peek(q+1,end)) { ignore = issue(10,p,5,0,0) }
         if sumType(resolveType(p,q)) {
             if tree(q+1,word(q+1,end),resolveType(p,q),0)>=0 { ignore = issue(10,q+1,5,0,0) }
         }
         q = word(q+1,end)
     }
     if !valid | (keyword(p,q)!=0) |
-       (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (resolveType(p,q)>=0) | (constant(p,q)!=0) { ignore = issue(10,p,5,0,0) }
+       (lookup(p,q)>=0) | (functionIndex(p,q)>=0) | (lookupName(p,q,0)>=0) | (constant(p,q)!=0) { ignore = issue(10,p,5,0,0) }
     if ok() {
         if slot<0 {
             ignore = save(~slot,20,p)

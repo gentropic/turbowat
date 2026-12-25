@@ -1,7 +1,9 @@
-fn countInput(handle:i32,path:i32,flags:i32)->(i32,i64,i64,i64) {
+fn countInput(handle:i32,path:i32,flags:i32)->(i32,i64,i64,i64,i64) {
     let lines:i64 = 0
     let words:i64 = 0
     let bytes:i64 = 0
+    let chars:i64 = 0
+    let pending = 0
     let inside = 0
     let failed = handle==-2
     while !failed {
@@ -10,6 +12,12 @@ fn countInput(handle:i32,path:i32,flags:i32)->(i32,i64,i64,i64) {
         if n<0 { failed = 1 break }
         bytes = bytes+i64(n)
         if bytes<0 { failed = 1 break }
+        if flags&8 {
+            let completed,next = utf8.scan(n,pending)
+            if completed<0 { failed = 2 break }
+            pending = next
+            chars = chars+i64(completed)
+        }
         if flags&3 {
             let l,w,state = scanWords(n,inside)
             inside = state
@@ -17,16 +25,28 @@ fn countInput(handle:i32,path:i32,flags:i32)->(i32,i64,i64,i64) {
             lines = lines+i64(l)
         }
     }
-    return failed,lines,words,bytes
+    if (pending!=0) & !failed { failed = 2 }
+    return failed,lines,words,chars,bytes
 }
 
-fn counts(flags:i32,width:i32,lines:i64,words:i64,bytes:i64,path:i32)->i32 {
+fn counts(flags:i32,width:i32,lines:i64,words:i64,chars:i64,bytes:i64,path:i32)->i32 {
     let ignored = 0
     let p = 0
     if flags&1 { p = decimal(p,lines,width) }
     if flags&2 {
         if p { ignored = putByte(p,' ') p = p+1 }
         p = decimal(p,words,width)
+    }
+    if flags&8 {
+        if p { ignored = putByte(p,' ') p = p+1 }
+        p = decimal(p,chars,width)
+    }
+    // Three formatted i64s fit the reserved prefix. Flush before a
+    // fourth column so even a maximum-length operand stays intact.
+    if flags==15 {
+        ignored = putByte(p,' ')
+        if writeAll(0,p+1) { return 1 }
+        p = 0
     }
     if flags&4 {
         if p { ignored = putByte(p,' ') p = p+1 }
@@ -61,8 +81,9 @@ fn wc()->i32 {
             let b = getByte(i)
             if b=='l' { flags = flags|1 }
             else { if b=='w' { flags = flags|2 }
+            else { if b=='m' { flags = flags|8 }
             else { if b=='c' { flags = flags|4 }
-            else { status = usageError() break } } }
+            else { status = usageError() break } } } }
         }
         if status { break }
         n = nextArg(0,65536)
@@ -73,24 +94,31 @@ fn wc()->i32 {
     if multi | ((n==-1) & ((flags & (flags-1))!=0)) { width = 7 }
     let totalLines:i64 = 0
     let totalWords:i64 = 0
+    let totalChars:i64 = 0
     let totalBytes:i64 = 0
     while status!=2 {
         if badOperand(n) { status = usageError() break }
         let handle = beginInput(n)
-        let failed,lines,words,bytes = countInput(handle,n,flags)
-        if endInput(handle) { failed = 1 }
-        if failed { status = inputError(n) }
+        let failed,lines,words,chars,bytes = countInput(handle,n,flags)
+        if endInput(handle) { if !failed { failed = 1 } }
+        if failed {
+            if failed==2 {
+                let message = ": invalid UTF-8\n"
+                status = namedError(n,message)
+            } else { status = inputError(n) }
+        }
         else {
+            totalChars = totalChars+chars
             totalBytes = totalBytes+bytes
             if totalBytes<0 { status = ioError() break }
             totalLines = totalLines+lines
             totalWords = totalWords+words
-            if counts(flags,width,lines,words,bytes,n) { status = ioError() break }
+            if counts(flags,width,lines,words,chars,bytes,n) { status = ioError() break }
         }
         n = nextArg(0,65536)
         if n==-1 {
             if multi {
-                if counts(flags,7,totalLines,totalWords,totalBytes,-2) { status = ioError() }
+                if counts(flags,7,totalLines,totalWords,totalChars,totalBytes,-2) { status = ioError() }
             }
             break
         }

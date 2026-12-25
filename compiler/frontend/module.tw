@@ -1,3 +1,4 @@
+import "PCKD" "declareNamespace" fn declareNamespace(p:i32,end:i32) -> i32
 import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32,p:i32) -> i32
 import "TYPES" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
 import "NUM" "evaluateAs" fn evaluateAs(p:i32,end:i32,wide:i32) -> i32
@@ -472,16 +473,20 @@ export fn run(n:i32) -> i32 {
         if (load32(8)&3) | (load32(8)<4) |
            ((load32(28)<32768) & (load32(8)>load32(28)*65536)) { ignore = issue(29,sizePos,0,0,0) }
     } else { store32(916,0) }
-    k = keyword(p,word(p,probeEnd(p,end)))
-    while ok() & ((k==2) | (k==18) | (k==48)) {
-        if k==2 { p = declareConstant(p+5,end) }
-        else { p = skip(declareType(p+6-2*(k==48),end,k==48),end) }
-        k = keyword(p,word(p,probeEnd(p,end)))
+    k = convention(p,end)
+    while ok() & ((k==2) | (k==18) | (k==48) | (k==53)) {
+        if k==53 { p = declareNamespace(p+9,end) }
+        else {
+            if k==2 { p = declareConstant(p+5,end) }
+            else { p = skip(declareType(p+6-2*(k==48),end,k==48),end) }
+        }
+        k = convention(p,end)
     }
     // Unmatched build constants must fail before locals reuse column zero.
     if load32(1232)<0 { ignore = fail(3) }
     while (p<end) & ok() {
-        k = keyword(p,word(p,probeEnd(p,end)))
+        k = convention(p,end)
+        if k==54 { p = skip(p+7,end) }
         pub = k==9
         if pub {
             p = skip(word(p,end),end)

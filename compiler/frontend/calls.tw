@@ -220,7 +220,7 @@ fn namedHead(p:i32,end:i32) -> i32 {
     let field = 0
     let more = 1
     if local<0 {
-        if (peek(q,end)==46) & isAggregate(resolveType(p,q)) { q = word(q+1,end) }
+        if (peek(q,end)==46) & (lookupName(p,q,0)>=0) { q = word(q+1,end) }
         id = functionIndex(p,q)
         t = resultType(id)
         // Unbound calls can name numeric intrinsics. Preserve ordinary

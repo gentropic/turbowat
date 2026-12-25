@@ -2,7 +2,7 @@
 
 TurboWAT programs can link the standard library one unit at a time.
 [WATIO](../src/libwat/stdio.tw) supplies arguments, streams, read-only
-files, ASCII scanning and decimal conversion. [FIXED](../src/libwat/fixed.tw)
+files, UTF-8 conversion, ASCII scanning and decimal conversion. [FIXED](../src/libwat/fixed.tw)
 supplies fixed-point arithmetic independently of I/O. Both are ordinary
 TurboWAT compilation units. A program can also use neither.
 
@@ -88,6 +88,25 @@ allocate from the provider's page.
 | `linePrefix(n,left)` | Return the prefix length through the requested LF and the number still needed. Invalid input gives length -1. |
 | `scanWords(n,inside)` | Return LF count, word starts and outgoing word state. Start with zero and carry the state across blocks. Invalid length gives LF count -1. |
 | `repeatPrefix(n,target)` | Extend a nonempty prefix with whole copies up to target. Clamp a valid page-sized target to the buffer size. Always retain the original. Return length or -1 on invalid input. |
+
+## UTF-8 services
+
+Declare `namespace utf8` and use the area32 imports in
+[stdio-imports.tw](../src/libwat/stdio-imports.tw). These operate on
+Unicode scalar values, including U+0000. No normalization takes place.
+
+| Function | Contract |
+| --- | --- |
+| `utf8.size(scalar)` | Return the encoded size from 1 to 4 or -1 for a surrogate or out-of-range value. |
+| `utf8.encode(p,scalar)` | Write at offset p in WATIO. Return the next offset or -1 without writing if the value or range is invalid. |
+| `utf8.step(state,b)` | Return next state and scalar. Scalar -1 indicates incomplete input. On error both results are -1. |
+| `utf8.scan(n,state)` | Count completed scalars in the first n buffer bytes. Return count and next state, or -1 and -1 on failure. |
+
+Start a stream at state zero. Pass the returned state unchanged to the next
+call. At EOF a positive state means a truncated sequence. Reset between
+files. Both decoding calls reject overlong sequences, stray continuations,
+surrogates and values above U+10FFFF. The decoder needs no allocation.
+[wc.tw](../src/twbox/wc.tw) shows how to carry state across short reads.
 
 ## Closed programs
 

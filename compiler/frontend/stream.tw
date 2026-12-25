@@ -85,9 +85,9 @@ export fn streamLayout(n:i32) -> i32 {
     return 0
 }
 
-// Include memory64 and one following byte to reject longer identifiers.
+// Include namespace and one following byte to reject longer identifiers.
 export fn probeEnd(p:i32,end:i32) -> i32 {
-    if end-p>9 { end = p+9 }
+    if end-p>10 { end = p+10 }
     return end
 }
 

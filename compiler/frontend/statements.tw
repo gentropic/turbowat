@@ -1,3 +1,4 @@
+import "TYPES" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "EXPR" "trySource" fn trySource(p:i32,end:i32) -> i32
 import "EXPR" "propagate" fn propagate(i:i32,src:i32,out:i32,kind:i32) -> i32
 import "EXPR" "cleanups" fn cleanups(depth:i32,mode:i32,retire:i32) -> i32
@@ -571,8 +572,8 @@ fn matchBinding(p:i32,end:i32,base:i32,t:i32,fixed:i32) -> i32 {
 // Check a named call at statement position. A Result requires an
 // explicit handler in a block, even if its success value is unused.
 fn callStatement(p:i32,end:i32,deferred:i32) -> i32 {
-    const q = skip(word(p,end),end)
     const id = head(p,end)
+    const q = skip(load32(772),end)
     const t = pathType()
     const temp = load32(12)
     let stop = 0
@@ -966,7 +967,10 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
         } else {
             if k==0 {
                 if peek(skip(stop,end),end)==44 { p = assignNames(p,end) }
-                else { if peek(skip(stop,end),end)==40 { p = callStatement(p,end,0) }
+                else {
+                    jumpPos = stop
+                    if (peek(stop,end)==46) & (lookupName(p,stop,0)>=0) { jumpPos = word(stop+1,end) }
+                    if peek(skip(jumpPos,end),end)==40 { p = callStatement(p,end,0) }
                 else { p = assign(p,stop,end) } }
             }
             if (k>=3) & (k<=5) {

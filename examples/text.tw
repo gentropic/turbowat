@@ -1,0 +1,19 @@
+frames auto
+namespace text
+
+private fn text.lead(b:i32)->i32 {
+    return (b&192)!=128
+}
+
+// Source literals contain valid UTF-8 here. Use libwat for external input.
+fn text.count(s:[]u8)->i32 {
+    let count = 0
+    for b in s { count = count+text.lead(b) }
+    return count
+}
+
+export fn run(n:i32)->i32 {
+    let s = "ação 世界 🚀"
+    if n { return s.len }
+    return text.count(s)
+}

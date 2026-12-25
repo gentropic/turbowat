@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare(folder, *, language_only=False):
     folder.mkdir(parents=True, exist_ok=True)
-    for source in [ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'src/libwat/stdio.tw',
+    for source in [ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'examples/text.tw', ROOT/'src/libwat/stdio.tw',
                    *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
@@ -58,6 +58,7 @@ def prepare(folder, *, language_only=False):
                 cases.push({name,status:e.status,error:diagnostic('text'),json:diagnostic('json').trimEnd().split('\n').map(JSON.parse)});
             }
         }
+        fs.writeFileSync(path.join(root,'kit/wc.tw'),require('./tools/twbox').source('wc',true));
         fs.writeFileSync(path.join(root,'kit/cat.tw'),require('./tools/twbox').source('cat',true));
         for (const [id,file] of Object.entries(c.units))
             add(id,c.read('frontend/'+file+'.tw'),modules[id]);
@@ -72,6 +73,9 @@ def prepare(folder, *, language_only=False):
         for (const size of [65536,512])
             add('settings-'+size,Buffer.from('const Size='+size+' const Derived=Size+1 '+
                 'fn f(x:i32=Derived)->i32{return x} export fn run(n:i32)->i32{return f()}'));
+        add('bad-namespace',Buffer.from('namespace lib namespace lib export fn run()->i32{return 0}'));
+        add('bad-utf8',Buffer.concat([Buffer.from('export fn run()->i32{let s="'),
+            Buffer.from([0xed,0xa0,0x80]),Buffer.from('" return s.len}')]));
         for (const [i,test] of require('./tests/diagnostic-spans').entries())
             add('bad-span-'+i,test.source);
         add('bad-recovery',Buffer.from(
@@ -695,6 +699,36 @@ def check_link_diagnostics(kit, tool, out, wd, env):
     print('Native clean and cached cross-unit diagnostics and output preservation verified')
 
 
+def check_text_apps(kit,tool,out,env):
+    def build(*specs):
+        subprocess.run([tool,'--make',out,*specs],cwd=kit,env=env,check=True,timeout=20)
+
+    build('MAIN=examples/scoped.tw')
+    for n,expected in [(0,30),(41,42)]:
+        assert subprocess.check_output([out,str(n)],env=env,timeout=5)==f'{expected}\n'.encode()
+    build('MAIN=examples/text.tw')
+    for n,expected in [(0,9),(1,18)]:
+        assert subprocess.check_output([out,str(n)],env=env,timeout=5)==f'{expected}\n'.encode()
+    build('WATIO=src/libwat/stdio.tw','MAIN=wc.tw')
+    payload = b'a'*65535 + '\U0001f680\u4e16\u754c'.encode()
+    for flag,expected in [('-m',65538),('-c',len(payload))]:
+        result = subprocess.run([out,flag],input=payload,env=env,capture_output=True,timeout=10)
+        assert result.returncode==0 and result.stdout==f'{expected}\n'.encode(), result
+    bad = subprocess.run([out,'-m'],input=b'\xed\xa0\x80',env=env,capture_output=True,timeout=10)
+    assert bad.returncode==1 and not bad.stdout and bad.stderr, bad
+    # A correctly typed declaration still cannot bind a private function.
+    client = out.parent/'private-import.tw'
+    client.write_text('frames area32 namespace text '
+        'import "WATIO" "utf8.valid" fn text.valid(value:i32,width:i32)->i32 '
+        'export fn run(n:i32)->i32{return text.valid(n,1)}')
+    previous = out.read_bytes()
+    result = subprocess.run([tool,'--make',out,'WATIO=src/libwat/stdio.tw',f'MAIN={client}'],
+                            cwd=kit,env=env,capture_output=True,timeout=20)
+    assert result.returncode==72 and b'utf8.valid' in result.stderr, result
+    assert out.read_bytes()==previous
+    print('Native scoped cleanup, UTF-8 literals, linked wc and private visibility verified')
+
+
 def check_twmake(folder,cases,exe,wd, *, language_only=False):
     kit = folder/'kit'
     env = {'PATH':'/nonexistent'}
@@ -737,9 +771,7 @@ def check_twmake(folder,cases,exe,wd, *, language_only=False):
     build(f'MAIN={dispatch}')
     for n,tag in enumerate((0,64,129)):
         answer(n,n+4*tag-10)
-    build('MAIN=examples/scoped.tw')
-    answer(0,30)
-    answer(41,42)
+    check_text_apps(kit,tool,out,env)
     cleanup = wd/'scoped.tw'
     for mode in ['auto','area32','area32 auto']:
         cleanup.write_text('frames '+mode+'''
@@ -1032,7 +1064,7 @@ def check_pe(folder):
         assert subprocess.check_output([methods, '20'], env=env) == b'42\n'
 
 
-def check_tw(folder, parent, shell, env, cases):
+def check_tw(folder, parent, shell, env, cases, *, language_only=False):
     kit = folder/'kit'
     exe = kit/'tw.exe'
     # Use only the third-generation compiler to produce the daily driver.
@@ -1061,6 +1093,12 @@ def check_tw(folder, parent, shell, env, cases):
             assert data == (folder/f'{i}.wasm').read_bytes(), case
         if case['name'] == 'wide':
             assert run('run', src, '1') == b'10000\n'
+    for example,arg,result in [('text',0,9),('text',1,18),('scoped',0,30),('scoped',41,42)]:
+        src.write_bytes((kit/f'examples/{example}.tw').read_bytes())
+        assert run('run',src,str(arg))==f'{result}\n'.encode()
+    if language_only:
+        print('Isolated Windows tw compiled the corpus and ran text and cleanup samples')
+        return
     src.write_bytes((ROOT/'examples/borrow.tw').read_bytes())
     assert run('run', src, '1') == b'42\n'
     src.write_bytes((ROOT/'examples/fields.tw').read_bytes())
@@ -1189,7 +1227,7 @@ def check_windows_make(folder, parent, shell, env):
     check_incremental(wd, tool, wd, env)
 
 
-def verify_windows(folder):
+def verify_windows(folder, *, language_only=False):
     """Use the Linux corpus, including its expected failures, with an empty PATH."""
     exe = folder/'twc.exe'
     subprocess.run([shutil.which('node'), 'tw.js', 'host', 'windows', '-o', exe],
@@ -1270,7 +1308,14 @@ def verify_windows(folder):
             assert subprocess.check_output([parent,folder/f'{i}.tw'],env=env,timeout=15) == (
                 folder/f'{i}.wasm').read_bytes()
 
-    check_tw(folder, parent, shell, env, cases)
+    check_tw(folder, parent, shell, env, cases, language_only=language_only)
+    if language_only:
+        tool = kit/'twmake.exe'
+        subprocess.run([shell,'-NoProfile','-File',kit/'tools/rebuild-windows.ps1',
+                        parent,tool,'-TwMake'],cwd=kit,env=env,timeout=60,check=True)
+        check_text_apps(kit,tool,folder/'application.exe',env)
+        print(f'Windows rebuilt twice identically and checked {len(cases)} cases with empty PATH')
+        return
     check_windows_make(folder, parent, shell, env)
 
     # Change the driver emitter in the private kit. The first child contains
@@ -1286,7 +1331,9 @@ def verify_windows(folder):
 if __name__ == '__main__':
     action, directory = sys.argv[1:]
     folder = Path(directory).resolve()
-    if action in ('prepare-language', 'verify-language'):
+    if action=='verify-windows-language':
+        verify_windows(folder,language_only=True)
+    elif action in ('prepare-language', 'verify-language'):
         operation = prepare if action == 'prepare-language' else verify
         operation(folder, language_only=True)
     else:

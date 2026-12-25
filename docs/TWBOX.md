@@ -157,7 +157,7 @@ combined .tw source for each application.
 
 ## Command and size matrix
 
-Sizes are bytes from the default cross-build on zero-gravitas. Each row uses the same TurboWAT source for all
+Sizes are historical measurements from the default cross-build before UTF-8 support. Each row uses the same TurboWAT source for all
 four targets. Only selected command files are included in standalone
 builds. Every I/O client includes all of WATIO, including unused exports.
 
@@ -170,7 +170,7 @@ builds. Every I/O client includes all of WATIO, including unused exports.
 | yes | Repeat a line, default y | 7,812 | 16,416 | 29,860 | 32,256 |
 | cat | Concatenate inputs byte-for-byte | 7,920 | 16,640 | 30,261 | 32,768 |
 | head | First ten lines or `-n N` for 0 through 2147483647 | 8,853 | 18,640 | 34,038 | 36,352 |
-| wc | `-l`, `-w`, `-c`, combinations or all three by default | 11,061 | 24,352 | 42,465 | 45,056 |
+| wc | `-l`, `-w`, `-m`, `-c` or combinations. Default `-lwc` | 11,061 | 24,352 | 42,465 | 45,056 |
 
 ## Input operands
 
@@ -190,6 +190,12 @@ Head restarts its line count for each input and prints headers when
 given several operands. It can consume the rest of its last input
 block on a single input. With several operands it reads stdin a byte
 at a time to preserve the next line for a later `-`.
+
+Use `wc -m` for Unicode scalar counts and `wc -c` for bytes. When
+combined, columns appear in line, word, scalar, byte order. Combining
+marks count separately. Only `-m` requires valid UTF-8. On invalid or
+truncated input, wc reports the operand on stderr, omits its row and
+continues with the next file. The final status indicates failure.
 
 Bytes 9 through 13 plus space separate words. LF alone counts as a line.
 NUL is data. Counts use signed 64-bit arithmetic. With several operands
@@ -242,7 +248,7 @@ The host releases outstanding handles when the instance exits or traps.
 Native executables use the process's normal file permissions.
 
 TWBox holds one path at the top of the workspace. It reserves one NUL
-byte and at least 60 bytes below the path for a row of counts. This
+byte and at least 60 bytes below the path for three counts. A fourth column flushes the first three before reusing that space. This
 leaves up to 451 path bytes at 512 bytes or 65,475 at 64 KiB, subject to host and filesystem limits.
 Input blocks use up to 4 KiB of the remaining space. [writeAll](../src/libwat/stdio.tw) handles short
 writes and rejects zero progress. Yes batches repeated lines and needs its

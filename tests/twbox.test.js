@@ -245,3 +245,51 @@ test('cat reports close failure and preserves an earlier transfer error',()=>{
         assert.deepEqual(events,['closed']);
     }
 });
+
+test('wc -m counts Unicode scalars independently of byte and read boundaries',()=>{
+    const s='a\0\u00e9\u20ac\ud83d\ude80e\u0301\n';
+    for(const read of [1,2,3,4,7,4096]) {
+        assert.deepEqual(run(['wc','-m'],s,{read}),ok('8\n'));
+        assert.deepEqual(run(['wc','-lwmc'],s,{read}),ok('      1       1       8      15\n'));
+    }
+    for(const data of [[128],[192,128],[224,159,191],[237,160,128],[244,144,128,128],[245],[240,144,128],[195,65]]) {
+        const b=Buffer.from(data);
+        assert.equal(run(['wc','-m'],b,{read:1})[0],1);
+        assert.deepEqual(run(['wc','-c'],b),ok(b.length+'\n'));
+    }
+});
+
+test('UTF-8 encoding and incremental decoding round trip at scalar boundaries',()=>{
+    const points=[0,127,128,2047,2048,0xd7ff,0xe000,65535,65536,0x10ffff];
+    const src='frames area32 auto\n'+c.read('../src/libwat/stdio-imports.tw')+`
+        export fn run(seed:i32)->i32 {
+            let points=[${points}]
+            let p=0
+            let sentinel=putByte(65535,42)
+            if (utf8.encode(65535,128)!= -1) | (getByte(65535)!=42) {return 1}
+            if (utf8.size(-1)!= -1) | (utf8.size(0xd800)!= -1) | (utf8.size(0x110000)!= -1) {return 2}
+            for scalar in points {
+                let start=p
+                p=utf8.encode(p,scalar)
+                if p-start!=utf8.size(scalar) {return 3}
+                let state=0
+                for i in start..p {
+                    let next,value=utf8.step(state,getByte(i))
+                    if i==p-1 {if next | (value!=scalar) {return 4}}
+                    else {if (next<=0) | (value!= -1) {return 5}}
+                    state=next
+                }
+            }
+            return writeAll(0,p)
+        }`;
+    const app={WATIO,MAIN:c.compileUnit('MAIN',Buffer.from(src),modules)};
+    assert.deepEqual(run([], '', {app}),ok(String.fromCodePoint(...points)));
+});
+
+test('wc keeps UTF-8 state local to each operand and protects long paths',()=>{
+    const long='x'.repeat(65475);
+    const open=memoryFiles({[long]:'abc',bad:[0xf0,0x90],good:'hi'});
+    assert.deepEqual(run(['wc','-lwmc',long],'',{open}),ok('0 1 3 3 '+long+'\n'));
+    assert.deepEqual(run(['wc','-m','bad','good'],'',{open}),
+        [1,Buffer.from('      2 good\n      2 total\n'),'twbox: bad: invalid UTF-8\n']);
+});

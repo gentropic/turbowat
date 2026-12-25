@@ -364,6 +364,29 @@ export fn resultName(p:i32,end:i32,pub:i32) -> i32 {
     return p
 }
 
+// Namespaces share the type-name index but have no value representation.
+export fn declareNamespace(p:i32,end:i32) -> i32 {
+    const t = load32(932)
+    let q = 0
+    let chain = 0
+    let z = 0
+    p = skip(p,end)
+    q = word(p,end)
+    if !letter(peek(p,end)) | (keyword(p,q)!=0) | (lookupName(p,q,0)>=0) | (constant(p,q)!=0) {
+        z = issue(10,p,5,0,0)
+    }
+    if ok() {
+        chain = 32+(bucket(p,q)&127)
+        z = save(t,56,p)
+        z = save(t,60,q-p)
+        z = save(t,72,8)
+        z = save(t,112,load32(chain))
+        store32(chain,t)
+        store32(932,t+1)
+    }
+    return skip(q,end)
+}
+
 export fn declareType(p:i32,end:i32,variants:i32) -> i32 {
     const t = load32(932)
     let i = t

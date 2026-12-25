@@ -96,6 +96,30 @@ fn borrow(p:i32,end:i32,i:i32,t:i32) -> i32 {
     return p
 }
 
+// Validate one raw source scalar. Escaped bytes remain unrestricted.
+fn scalarEnd(p:i32,end:i32) -> i32 {
+    const lead = peek(p,end)
+    const n = 2+(lead>=224)+(lead>=240)
+    let i = 1
+    let b = 0
+    let lo = 128
+    let hi = 191
+    let z = 0
+    if (lead<194) | (lead>244) { z = issue(43,p,0,1,0) }
+    if lead==224 { lo = 160 }
+    if lead==237 { hi = 159 }
+    if lead==240 { lo = 144 }
+    if lead==244 { hi = 143 }
+    while (i<n) & ok() {
+        b = peek(p+i,end)
+        if (b<lo) | (b>hi) { z = issue(43,p,0,i,0) }
+        lo = 128
+        hi = 191
+        i = i+1
+    }
+    return p+n
+}
+
 // Count before reserving the frame. Replay from source, packing up to
 // four decoded bytes per word. Final padding belongs to this allocation.
 fn literalBytes(p:i32,end:i32,i:i32) -> i32 {
@@ -108,10 +132,17 @@ fn literalBytes(p:i32,end:i32,i:i32) -> i32 {
     let j = 0
     p = start
     while (peek(p,end)!=34) & ok() {
-        p = decodeByte(p,end,34)
-        n = n+1
+        if (p<end) & (peek(p,end)>=128) {
+            j = scalarEnd(p,end)
+            n = n+(j-p)
+            p = j
+        } else {
+            p = decodeByte(p,end,34)
+            n = n+1
+        }
     }
     if (n>0) & ok() {
+        j = 0
         base = reserveFrame(arrayType(-3,n))
         p = start
         while (j<n) & ok() {
@@ -120,8 +151,13 @@ fn literalBytes(p:i32,end:i32,i:i32) -> i32 {
             weight = 1
             x = 0
             while (j<n) & (weight!=0) & ok() {
-                p = decodeByte(p,end,34)
-                x = x+weight*load32(4)
+                if peek(p,end)>=128 {
+                    x = x+weight*peek(p,end)
+                    p = p+1
+                } else {
+                    p = decodeByte(p,end,34)
+                    x = x+weight*load32(4)
+                }
                 weight = weight*256
                 j = j+1
             }

@@ -1,3 +1,4 @@
+namespace utf8
 enum IOError { OpenFailed, ReadFailed, WriteFailed, CloseFailed }
 import "WATIO" "openInput" fn openInput(n:i32)->Result(i32,IOError)
 import "WATIO" "readChunk" fn readChunk(handle:i32,n:i32)->Result(?i32,IOError)
@@ -16,5 +17,9 @@ import "WATIO" "endInput" fn endInput(handle:i32)->i32
 import "WATIO" "parseCount" fn parseCount(n:i32)->i32
 import "WATIO" "repeatPrefix" fn repeatPrefix(n:i32,target:i32)->i32
 import "WATIO" "linePrefix" fn linePrefix(n:i32,left:i32)->(i32,i32)
+import "WATIO" "utf8.size" fn utf8.size(scalar:i32)->i32
+import "WATIO" "utf8.encode" fn utf8.encode(p:i32,scalar:i32)->i32
+import "WATIO" "utf8.scan" fn utf8.scan(n:i32,state:i32)->(i32,i32)
+import "WATIO" "utf8.step" fn utf8.step(state:i32,b:i32)->(i32,i32)
 import "WATIO" "scanWords" fn scanWords(n:i32,inside:i32)->(i32,i32,i32)
 import "WATIO" "decimal" fn decimal(p:i32,value:i64,width:i32=0)->i32

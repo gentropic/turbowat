@@ -678,12 +678,23 @@ compiles [inferred.tw](../examples/inferred.tw),
 [labels.tw](../examples/labels.tw) and [unpack.tw](../examples/unpack.tw),
 and runs each with three inputs. It also checks [cross-unit diagnostics](design/HOSTS.md#cross-unit-type-diagnostics)
 on clean and cached builds in text and JSON, including preservation of a previous executable.
-It omits the TWBox builds and application integration fixtures.
+It runs linked TWBox cat and wc, without building the entire application matrix.
 
 ~~~sh
 python tests/test_compiler64.py prepare-language build/language
 python3 tests/test_compiler64.py verify-language build/language
 python tests/test_compiler64.py relink build/language
+~~~
+
+For Windows language parity, choose a fresh directory. The verifier uses
+an empty PATH for the standalone tools, compares two native rebuilds,
+checks the isolated `tw` driver and invokes TWMAKE on the cleanup and
+UTF-8 examples and linked wc. It also verifies that a private import fails
+without replacing the working application.
+
+~~~powershell
+python tests/test_compiler64.py prepare-language build/language-win
+python tests/test_compiler64.py verify-windows-language build/language-win
 ~~~
 
 Use the full integration route for application and build-system work.

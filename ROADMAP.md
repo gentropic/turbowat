@@ -98,8 +98,11 @@ claims through reproducible tests.
    and cleanup](examples/cleanup.tw) are implemented. [TWBox cat](src/twbox/cat.tw)
    uses them with separately compiled libwat. [Scoped cleanup](examples/scoped.tw)
    covers void results, nested blocks, expression propagation and explicit
-   error conversion. Extend typed errors to more
-   utilities, then work on text, namespaces and visibility. [Match dispatch](docs/design/TYPES.md#tagged-enum-storage-and-dispatch)
+   error conversion. [UTF-8 services](docs/LIBWAT.md#utf-8-services),
+   [namespaced functions](examples/text.tw) and explicit private visibility
+   work across units. TWBox wc counts scalars across buffer boundaries.
+   Extend typed errors to more utilities. Evaluate namespace-qualified
+   types and constants, nested namespaces and validated text views. [Match dispatch](docs/design/TYPES.md#tagged-enum-storage-and-dispatch)
    uses jump tables for larger enums. Consider match operands in general
    expressions and extending the table shape to additional backends.
 3. **Memory safety.** Keep read-only slices scoped to their owner.

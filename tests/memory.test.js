@@ -1370,3 +1370,26 @@ test('optional heap splits, merges, grows and isolates caller-owned arenas',()=>
     assert.equal(h.free(128,156),1);
     assert.equal(h.run(128),152);
 });
+
+test('namespaces preserve dotted exports, aliases and private visibility',()=>{
+    const make=(name,src)=>compileUnit(name,Buffer.from(src),modules,1);
+    const LIB=make('LIB','namespace util namespace other '+
+        'private fn util.secret(n:i32)->i32{return n+1} '+
+        'export fn util.inc(n:i32)->i32{return util.secret(n)} '+
+        'export fn other.inc(n:i32)->i32{return n-1}');
+    const src='namespace up namespace down '+
+        'import "LIB" "util.inc" fn up.inc(n:i32)->i32 '+
+        'import "LIB" "other.inc" fn down.inc(n:i32)->i32 '+
+        program('return up.inc(n)-down.inc(n)');
+    assert.deepEqual(LIB.interface.exports.map(e=>e.fn),['util.inc','other.inc']);
+    assert.equal(link({LIB,MAIN:make('MAIN',src)}).MAIN.run(42),2);
+    assert.throws(()=>link({LIB,MAIN:make('MAIN',src.replace('util.inc','util.secret'))}),/secret/);
+    assert.equal(instantiate('namespace util fn util.put(n:i32)->void{store32(0,n)} '+
+        'fn work(n:i32)->void{defer util.put(n)}'+program('work(42) return load32(0)')).run(0),42);
+    for(const bad of ['namespace x namespace x','namespace x struct x{n:i32}',
+        'namespace x const x=1','namespace x fn x(n:i32)->i32{return n}',
+        'namespace x fn f(n:x)->i32{return 0}','fn x.f(n:i32)->i32{return n}',
+        'namespace x fn x.f()->i32{return 1} fn x.f()->i32{return 2}']) {
+        assert.throws(()=>wasm(bad+program('return 0')),/Compiler error/);
+    }
+});

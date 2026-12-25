@@ -2,6 +2,7 @@ frames area32 auto
 // Build-time workspace contract. Offsets are relative to the raw page.
 // The compiler can bind a smaller value without editing this source.
 const BufferBytes = 65536
+namespace utf8
 enum IOError { OpenFailed, ReadFailed, WriteFailed, CloseFailed }
 
 
@@ -223,6 +224,76 @@ export area32 fn linePrefix(n:i32,left:i32)->(i32,i32) {
         }
     }
     return n,left
+}
+
+// Scalar encoding is atomic with respect to validation and capacity.
+export area32 fn utf8.size(scalar:i32)->i32 {
+    if (scalar<0) | (scalar>0x10ffff) { return -1 }
+    if (scalar>=0xd800) & (scalar<=0xdfff) { return -1 }
+    return 1+(scalar>=128)+(scalar>=2048)+(scalar>=65536)
+}
+
+export area32 fn utf8.encode(p:i32,scalar:i32)->i32 {
+    let n = utf8.size(scalar)
+    if !fits(p,n) { return -1 }
+    let i = n-1
+    while i>0 {
+        store8(p+i,128+(scalar&63))
+        scalar = scalar>>6
+        i = i-1
+    }
+    if n==2 { scalar = scalar+192 }
+    if n==3 { scalar = scalar+224 }
+    if n==4 { scalar = scalar+240 }
+    store8(p,scalar)
+    return p+n
+}
+
+// A pending prefix carries the accumulator, bytes left and original
+// continuation count. State zero is a scalar boundary. A negative
+// state is a decoding error. A negative scalar means no output yet.
+private fn utf8.valid(value:i32,width:i32)->i32 {
+    return utf8.size(value)==width+1
+}
+
+export area32 fn utf8.step(state:i32,b:i32)->(i32,i32) {
+    if (b<0) | (b>255) | (state<0) { return -1,-1 }
+    if !state {
+        if b<128 { return 0,b }
+        if (b<194) | (b>244) { return -1,-1 }
+        if b<224 { return 0x05000000+(b&31),-1 }
+        if b<240 { return 0x0a000000+(b&15),-1 }
+        return 0x0f000000+(b&7),-1
+    }
+    let left = (state>>24)&3
+    let width = state>>26
+    if !left | (width>3) | (left>width) | ((b&192)!=128) { return -1,-1 }
+    let value = ((state&0xffffff)<<6)+(b&63)
+    // Reject a prefix as soon as no valid completion remains.
+    if left==3 { if (value<16) | (value>271) { return -1,-1 } }
+    if (width==2) & (left==2) {
+        if (value<32) | ((value>=864) & (value<=895)) { return -1,-1 }
+    }
+    if left>1 { return (width<<26)+((left-1)<<24)+value,-1 }
+    if !utf8.valid(value,width) { return -1,-1 }
+    return 0,value
+}
+
+// Count completed scalars in this read. Keep state between reads.
+export area32 fn utf8.scan(n:i32,state:i32)->(i32,i32) {
+    if !fits(0,n) | (state<0) { return -1,-1 }
+    view chunk = [0,n]
+    let count = 0
+    for b in chunk {
+        if !state & (b<128) { count = count+1 }
+        else {
+            let next,scalar = utf8.step(state,b)
+            if next<0 { return -1,-1 }
+            state = next
+            if !state { count = count+1 }
+        }
+    }
+    return count,state
 }
 
 // ASCII whitespace. Carry word state across arbitrarily short reads.
