@@ -2,17 +2,27 @@
 
 [TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
 
-**Specified.** Failure in the application domain is a value. Absence uses `?T`. A reason uses `Result(T,E)`. A trap terminates the current invocation. There is no source-level trap handler or guaranteed stack unwinding.
+**Specified.** Failure in the application domain is a value. Absence uses `?T`. A reason uses `Result[T,E]`. A trap terminates the current invocation. There is no source-level trap handler or guaranteed stack unwinding.
 
-**Proposed.** `try expr` evaluates its unary operand once. `Some(v)` and `Ok(v)` yield `v`. On `None` return absence from an optional function. On `Err(e)` return failure from a result function with identical error type. Success types may differ. Reject family changes, propagation into a product and implicit error conversion. Translate with an exhaustive match. A failed operand bypasses the rest of the expression, including pending stores.
+**Specified.** `try expr` evaluates its unary operand once. `Some(v)` and `Ok(v)` yield `v`. On `None` return absence from an optional function. On `Err(e)` return failure from a result function with identical error type. Success types may differ. Reject family changes, propagation into a product and implicit error conversion. Translate with an exhaustive match. A failed operand bypasses the rest of the expression, including pending stores.
 
-A standalone `try f()` explicitly discards the successful value if discardable. A direct optional or result cannot silently disappear. Require inspection by match, propagation, transfer to another checked binding, call or return, or explicit `_ = expr`. Track the obligation on each normal path until one such use. Reject overwriting or leaving an unconsumed binding, including a parameter. A copy to another binding transfers the checking obligation to that binding. Returning, storing in a constructed aggregate or transferring to an ordinary parameter also consumes the obligation. Addressing an array of results creates no fresh obligation until an element is read. Merely taking an address does not discharge it. This rule checks direct fallible values, without recursively proving that a collection's elements were inspected.
+A standalone `try f()` explicitly discards the successful value if discardable. Reject a call statement silently dropping an option or result. Inspect, propagate, bind, transfer or explicitly discard it with `_ = expr`. An unused stored failure value warrants a diagnostic. Tracking inspection along every possible path is optional analysis. A release-required owner cannot be discarded, even explicitly.
+
+**Specified.** `value orelse fallback` evaluates an option once and unwraps success. Evaluate the fallback only on absence. It must supply the payload type or exit. `result catch err { ... }` binds the error only in the failure branch. Success passes through untouched. Neither construct handles traps.
+
+**Proposed grammar.** Support `port orelse 8080`, `lookup(k) orelse return None` and `read() catch e { report(e) return Err(e) }`. In the initial block form every reachable handler path must exit. Use `match` to recover with an alternative success value from a result.
 
 ## Exit protocol
 
-**Proposed.** Register a cleanup only when execution reaches it. It belongs to the innermost lexical block. On every structured exit execute eligible registrations in reverse order, inner scopes first. `defer` always qualifies. `errdefer` qualifies only for a function exit delivering outermost `Err` or `None`, including explicit returns. A normal inner block exit retires its actions permanently. `break` and `continue` are normal exits.
+**Specified.** Register a cleanup only when execution reaches it. It belongs to the innermost lexical block. On every structured exit execute eligible registrations in reverse order, inner scopes first. `defer` always qualifies. `errdefer` qualifies only for a function exit delivering outermost `Err` or `None`, including explicit returns. A normal inner block exit retires its actions permanently. `break` and `continue` are normal exits.
 
-A deferred call resolves and saves its receiver and arguments immediately, extending loans until execution or retirement. Invoke a void function at exit. A deferred block observes its captured places at exit. Those places must remain initialized and accessible then. Forbid outward control transfers, propagation and further registration inside cleanup. A failure-only deferred call cannot own a release-required argument unless the normal path also disposes of it. If capture would move the only owner into a conditional action, reject it. Use a deferred block borrowing the binding on failure and transfer ownership explicitly on success. Handle cleanup errors explicitly. Stage the return value before cleanup and publish after success. A trap at any point stops remaining cleanup. Completed host effects persist.
+A deferred call saves its receiver and arguments immediately. A deferred block observes captured places at exit. Check that each is available when needed. Forbid outward control transfers, propagation and further registration inside cleanup.
+
+An `errdefer` releasing an owned binding registers a conditional obligation. The owner remains usable. It must still be available for every failure exit from that scope. Successful transfer retires the action. Reject an intervening move if failure could still reach the action without a live owner. Never release a transferred resource twice.
+
+**Proposed implementation rule.** For `errdefer release(file)`, reserve the original owner in place, capture other ordinary arguments by value and consume the owner only on failure. Reject replacing the reserved binding, registering a second consuming action or leaving a loan live across release. Initially require a direct owner binding for this form. An inner scope retiring its failure action still has to account for the owner on normal exit.
+
+Handle cleanup errors explicitly. Stage the return value before cleanup and publish after success. A trap at any point stops remaining cleanup. Completed host effects persist.
 
 ```tw
 fn save(x:i32) -> ?i32 {

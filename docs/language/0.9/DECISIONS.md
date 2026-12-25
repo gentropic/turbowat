@@ -9,24 +9,11 @@ The chapters carry the rules. As each question closes, move its conclusions and 
 - B–A–C. [Predictable systems programming, recoverable Wasm, general-purpose libraries](01-charter.md).
 - D02–D04. [Explicit exports](03-names.md), [manifest-optional modules](04-modules.md), [composition](09-data.md) and [receiver calls](08-calls.md).
 - D05–D06. [Boolean evaluation, width-preserving arithmetic, mixed operands and contextual literals](07-expressions.md). See [lowering](D-lowering.md) and [cases](F-cases.md).
+- D07–D08. [Argument binding and products](08-calls.md), [constant evaluation](16-constants.md), [failure and conditional cleanup](12-errors.md).
+- D09. [Borrowing](13-borrows.md), [checked handles](14-allocation.md) and [text](10-text.md).
+- D10. [Static generic reuse](15-generics.md) with inference. Structural interfaces, constant parameters and dynamic dispatch remain proposals pending real library examples.
 
 ## Under review
-
-### D07 • Defaults and evaluation
-
-**Specified.** Bind statically, capture in written order and deliver in parameter order. Prefer typed constant defaults over runtime default expressions, which add hidden effects and complicate independent calls. **Proposed.** Use one resolver and the same target operations for constants. Reject built-in collisions instead of selecting by context. Restrict evaluation before admitting user code. The cost is fewer legal defaults and recompilation when an omitted value changes. [Constants](16-constants.md)
-
-### D08 • Results and cleanup
-
-**Proposed.** Use first-class products and ordinary tagged results. Multiple independent output parameters are useful foreign conventions but complicate aliasing and partial failure. Stage for publication. Make failure handling visible. Snapshot deferred call arguments, read deferred block captures at exit, and leave traps outside structured cleanup. Always unwinding would need machinery across every backend and foreign frame. Hosts must recover external resources separately. Evaluate the checking burden of explicit discard on real library clients. [Errors](12-errors.md)
-
-### D09 • Storage and text
-
-**Proposed.** Use shared and exclusive loans, conservative return origins, explicit owner transfer and optional arenas. Universal reference counting adds runtime traffic. Pure raw offsets cannot distinguish reuse. Tracking roots and joins adds compiler work and may reject sound programs. Prefer immutable validated text views alongside arbitrary byte slices. This gives linear validation once at the boundary and makes preserving the invariant a loan obligation. A byte-only model is smaller, particularly for the seed. [Text](10-text.md), [loans](13-borrows.md) and [allocation](14-allocation.md)
-
-### D10 • Generic reuse
-
-**Proposed.** Prefer static specialization with explicit constraints. Handwritten per-type copies drift. Runtime dictionaries have a useful code-size tradeoff but need an ABI and indirect calls. Specialization needs a dependency queue, deduplication and an account of code growth. **Open.** Compare erased and specialized library routines before adopting runtime interfaces. [Generics](15-generics.md)
 
 ### D11 • Layout
 

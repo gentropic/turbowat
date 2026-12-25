@@ -6,9 +6,9 @@
 
 | Class | Spellings |
 | --- | --- |
-| Keywords | `as break comptime const continue defer else enum errdefer export false fn for if import in let match mut return struct true try unsafe while` |
+| Keywords | `as break catch comptime const continue defer else enum errdefer export false fn for if import in let match mut orelse return struct true try unsafe while` |
 | Special forms | `alignof offsetof sizeof` |
-| Contextual constraints | `Copy Integer` |
+| Contextual words | `Copy Integer from` |
 | Built-in types | `bool void rune str i8 i16 i32 i64 u8 u16 u32 u64 isize usize f32 f64 Option Result` |
 | Built-in functions | `bits bytes utf8 load32 store32 view div_u` |
 | Ordinary names | `private namespace self var scan len Some None Ok Err` |
@@ -36,6 +36,7 @@ Strongest first. Binary groups associate left unless marked otherwise. Apply [7]
 | 4 | `== != < <= > >=` | nonassociative |
 | 3 | `&&` | conditional AND |
 | 2 | `\|\|` | conditional OR |
+| 1 | `orelse catch` | fallback or handler under [12](12-errors.md) |
 
 `a & b == c` groups as `(a & b) == c`. `try f()+g()` propagates before calling `g`. `a < b < c` fails. Assignment, ranges, separators, argument labels and arm arrows are grammar delimiters outside this hierarchy. A comma creates a product only in the contexts specified by [A](A-grammar.md).
 

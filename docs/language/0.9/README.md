@@ -18,7 +18,7 @@ Two independent questions govern every section.
 
 A whole-program example marked **Baseline** is an input for the existing compiler. Other examples may be fragments or candidate programs. Names supplied by context need declarations. Parameterized cases state their assumptions. The [case register](F-cases.md) separates current observations from obligations.
 
-D02–D06 have been reviewed. Read [integer semantics](07-expressions.md) for the settled rules. The next questions cover defaults, results, storage and generic code.
+Review has reached D10. The next questions cover layout, Wasm, profiles, recovery and statement boundaries. [Generic extensions](15-generics.md) remain provisional.
 
 ## High-impact differences from today
 

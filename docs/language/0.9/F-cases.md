@@ -91,6 +91,13 @@ Use a fresh instance per input. Check [cleanup](../../../examples/cleanup.tw) at
 | C29 | [Byte kernel](D-lowering.md) at 200, 100, 3 with verified, absent or misleading width hints | 132 in every case. Widening the intermediate sum alone yields 44 |
 | C30 | Narrow `u8(300)` versus `let x:u8 = 300` | 44 versus literal error |
 | C31 | A local `geometry/vector.tw` with `export fn size() -> i32 { return 2 }` | A manifest-free client importing `geometry.vector as v` can call `v.size()`. Removing `export` rejects access |
+| C32 | Keyword-only `truncate` in [8](08-calls.md) | Accept labelled argument, reject second positional argument |
+| C33 | `Some(0) orelse next()` with expected `?i32` on the left | Return zero without calling next |
+| C34 | Acquire an owner, register `errdefer release(r)`, then fail initialization or return `Ok(r)` | One release on failure, none before successful handoff |
+| C35 | `"é!".slice(0,2)` and `"é!".slice(1,1)` | Valid borrowed prefix, then absence |
+| C36 | [Square default](16-constants.md) and explicit override `limit(3)` | 256 then 3 |
+| C37 | Resolve an old handle after slot reuse and after pool replacement | Reject both stale lookups |
+| C38 | Infer `identity(3)` and explicitly call `identity[i32](3)` | Same type and specialization key |
 
 For host parity, repeat eligible runs through an independent Wasm engine and the standalone Windows and Linux toolchains. Compare diagnostics by code and span, application values by declared type, and ordered external effects with deterministic host doubles. Track unsupported cases apart from passing cases. Measure recovery separately under [E](E-bootstrap.md). No row here claims an executed 0.9 suite.
 

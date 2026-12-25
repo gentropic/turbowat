@@ -9,8 +9,8 @@
 **Proposed.** A constructor is `Type.Case` or `Type.Case(value)`. An unqualified case is permitted if an expected enum uniquely supplies it and there is no conflicting visible declaration. A unit payload can omit `()`. The standard families use these declarations conceptually.
 
 ```tw
-enum Option(T) { None, Some(T) }
-enum Result(T,E) { Ok(T), Err(E) }
+enum Option[T] { None, Some(T) }
+enum Result[T,E] { Ok(T), Err(E) }
 ```
 
 Only the standard identities have propagation rules. Spelling another enum's case `Err` does not confer them. A result with unit success admits `Ok`. `Ok(0)` instead supplies an integer.

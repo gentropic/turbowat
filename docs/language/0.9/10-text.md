@@ -10,7 +10,7 @@
 
 ## Bytes and text
 
-**Proposed.** `'x'` is a `u8`. `b"..."` is a static `[]u8`. `"..."` is a static `str`. Neither has an implied terminator. A `str` guarantees valid UTF-8 for its lifetime. Its length counts bytes. `bytes(s)` borrows the same bytes. Direct integer indexing and slicing of `str` are ill-formed. Iterate by scalar or validate a byte subslice.
+**Specified.** `'x'` is a `u8`. `b"..."` is a static `[]u8`. `"..."` is a static `str`. Neither has an implied terminator. A `str` guarantees valid UTF-8 for its lifetime. Its length counts bytes. `bytes(s)` borrows the same bytes. Direct integer indexing and slicing of `str` are ill-formed. Iterate by scalar or validate a byte subslice.
 
 `utf8(data)` validates a shared byte slice and yields `?str` borrowing its source. Reject bad continuation bytes, overlong forms, surrogate encodings, truncation and values above U+10FFFF. Embedded zero is legal. While the text is live no writable alias may invalidate it. Validation can be linear. Reusing the resulting text needs no second scan.
 
@@ -20,7 +20,9 @@ const raw = bytes(s)
 const middle = utf8(raw[1:])
 ```
 
-Here `s.len` is 3, scalar iteration visits two values and `middle` is `None`. The fragment assumes a function body. Follow it with `_ = middle` to acknowledge the absence under [12](12-errors.md). Grapheme segmentation, normalization, replacement on malformed input and a growable string belong to libraries. A byte counter and a character counter therefore have distinct contracts.
+Here `s.len` is 3, scalar iteration visits two values and `middle` is `None`. The fragment assumes a function body. Follow it with `_ = middle` to acknowledge the absence under [12](12-errors.md). A checked `s.slice(lo,hi)` returns `?str` with the same origin. Reject reversed or out-of-range byte offsets and boundaries inside a scalar with `None`. In validated UTF-8 an in-range boundary is the end or a byte other than a continuation byte. Check both endpoints in constant time, including empty ranges. For `"é!"`, `slice(0,2)` succeeds and `slice(1,1)` fails. A library `String` owns storage and lends `str` under the same rules.
+
+Grapheme segmentation, normalization, replacement on malformed input and a growable string belong to libraries. A byte counter and a character counter therefore have distinct contracts.
 
 **Implemented.** [Slice tests](../../../tests/slices.test.js), [stdio](../../../src/libwat/stdio.tw) and [wc](../../../src/twbox/wc.tw) exercise byte storage. [Library conventions](../../LIBWAT.md) describe raw descriptors. A raw `view` requires separate justification under [19](19-boundaries.md). Existing byte strings provide no text invariant.
 

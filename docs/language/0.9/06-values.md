@@ -24,7 +24,7 @@ For destructuring assignment, evaluate the right side once, stage the components
 
 A contextual `[]` for a fixed array repeats the element's defined zero value. Integers and floats have positive zero, bool has false, rune has U+0000, unit has `()`, optional has `None`. Products, arrays and records have a zero value only if all components do. Other enums, results, owners and references have no implicit zero. Require explicit initialization for them. An empty slice can still borrow an empty range.
 
-`let a:[4]?i32 = []` produces four absences. `let b:[4]Result(i32,i32) = []` fails. A zero memory image alone proves no semantic invariant.
+`let a:[4]?i32 = []` produces four absences. `let b:[4]Result[i32,i32] = []` fails. A zero memory image alone proves no semantic invariant.
 
 **Implemented.** [Initializers](../../../compiler/frontend/initializers.tw) and [replacement logic](../../../compiler/frontend/values.tw) already support nested value copies. Zero fill currently makes an array of `Result(i32,i32)` contain `Ok(0)`. The candidate intentionally changes this. A compiler may elide copies with proof of equivalent observations and should report expensive transfers on request.
 

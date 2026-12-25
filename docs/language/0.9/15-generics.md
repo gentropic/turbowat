@@ -2,7 +2,9 @@
 
 [TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
 
-**Proposed.** A generic declaration binds ordered type parameters. `struct Box(T) { value:T }` introduces a family. `Box(i32)` is a type. `Box(i32){value:3}` constructs it. Application supplies exactly one type per parameter. An enum follows the same rule. Generic functions use brackets at declaration and explicit call sites.
+**Specified direction.** Use one implementation when only the type changes. Ordinary functions and concrete records require no generic syntax. A container can store a value without knowing how to compare, print or serialize it. Require only operations used by the body. Prefer inference at calls and static dispatch.
+
+**Proposed syntax.** A generic declaration binds ordered type parameters. `struct Box[T] { value:T }` introduces a family. `Box[i32]` is a type. `Box[i32]{value:3}` constructs it. Application supplies exactly one type per parameter. An enum follows the same rule. Generic functions use brackets at declaration and explicit call sites.
 
 ```tw
 fn identity[T](x:T) -> T { return x }
@@ -23,7 +25,13 @@ Infer omitted type arguments by structural matching of supplied argument types w
 
 An implementation can queue requested keys on disk and emit only reachable bodies. Equivalent representations may share code when observations agree. No implicit runtime type registry. Public generic bodies require access to definition-site dependencies during client compilation.
 
-**Open.** User-defined operation constraints, runtime interface tables, erased generics and value parameters need separate coherence, layout and cost rules. There is no implicit object hierarchy. The current specialized option and result support in [9](09-data.md) supplies use cases for the general mechanism.
+## Where an interface earns its keep
+
+**Proposed extension.** A file and a byte buffer can both supply a read operation. A single consumer can require that operation structurally, without a base class or a declaration on either provider. Check receiver permission, argument and result types, lifetime relations and effects at specialization. A same-named method retaining a temporary buffer fails a non-retaining contract. The concrete reader incurs no implicit table lookup. Keep runtime dispatch explicit for genuinely heterogeneous values.
+
+**Proposed extension.** A fixed matrix can take constant dimensions as well as an element type. Check dimension agreement before emitting a multiply. Include constant values in the specialization key and deduplicate identical requests across modules. Report emitted size by specialization. Compare code sharing against separate bodies on real library workloads.
+
+**Open.** Interface syntax, structural matching across modules, dynamic representation, erased code sharing and value parameters need worked clients before standardization. The candidate grammar covers type parameters and built-in constraints. The current specialized option and result support in [9](09-data.md) supplies use cases for the general mechanism.
 
 ---
 

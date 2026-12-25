@@ -24,7 +24,7 @@ The empty product is `void`. Parentheses around one value group it. A void funct
 
 ## Equality of types
 
-**Specified.** Declared records and variants are nominal. Arrays and products are structural. A nominal declaration is identified by package instance, defining module and declaration name. Specializations also include the ordered identities of their arguments. Arrays compare count and element identity. Products compare arity and component identity. References and slices compare element and permission. Lifetime compatibility is checked separately. `?T` abbreviates the standard `Option(T)`. Equivalent spellings of built-in types share identity. An alias of a module creates no type.
+**Specified.** Declared records and variants are nominal. Arrays and products are structural. A nominal declaration is identified by package instance, defining module and declaration name. Specializations also include the ordered identities of their arguments. Arrays compare count and element identity. Products compare arity and component identity. References and slices compare element and permission. Lifetime compatibility is checked separately. `?T` abbreviates the standard `Option[T]`. Equivalent spellings of built-in types share identity. An alias of a module creates no type.
 
 ## Inference
 

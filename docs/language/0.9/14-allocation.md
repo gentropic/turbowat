@@ -18,6 +18,8 @@ An optional heap may recycle individual extents. Its search strategy is a librar
 
 **Implemented.** [Arena](../../../src/libwat/arena.tw) uses offsets, a private header and a frame bias. [Heap](../../../src/libwat/heap.tw) uses first fit and requires exact starts. [Request adapters](../../../src/libwat/alloc.tw) collapse several failures to absence. These low-level facilities alone cannot enforce the proposed ownership protocol.
 
+**Specified direction.** Support generational handles in libwat for pools and graphs. Resolving a handle checks pool identity, slot occupancy and generation before lending the value. A loan prevents deletion during use. Reusing a slot invalidates its old handle, even if the address repeats. Retire a slot before generation reuse. A recycled pool identity must never validate stale handles. No generation checks are required for unrelated static borrows.
+
 **Open.** Surface owner types, region splitting, reallocation and scoped access to uninitialized storage need a library contract before stabilization.
 
 ---

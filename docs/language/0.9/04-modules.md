@@ -27,7 +27,7 @@ export fn distance(p:geom.Point) -> f64 {
 
 **Specified.** Generate the TurboWAT interface at the provider. Consumers use it instead of repeating import signatures. Foreign declarations have a separate contract.
 
-**Proposed.** The interface contains identity and edition, required features and effects, exported names and kinds, declared type identities and definitions, associated ownership, parameter order, labels, access modes, typed default values, ordered results, lifetime relations and any generic definitions needed for specialization. Private implementation details must not become accessible by appearing in this artifact. Generic bodies may refer to private helpers by definition-site identity.
+**Proposed.** The interface contains identity and edition, required features and effects, exported names and kinds, declared type identities and definitions, associated ownership, parameter order, labels, keyword-only boundary, access modes, typed default values or supported dependent expressions, ordered results, lifetime relations and any generic definitions needed for specialization. Private implementation details must not become accessible by appearing in this artifact. Generic bodies may refer to private helpers by definition-site identity.
 
 Bind a consumer to the selected interface fingerprint and record dependencies on used declarations. A changed default invalidates a caller which omitted that argument. A rebuilt caller consumes the new default. An existing binary retains its old value. A label change affects source compatibility even where the positional binary signature survives. A tool may conservatively recompile more. Reject stale or incompatible bindings before publishing.
 
