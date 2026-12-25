@@ -73,14 +73,43 @@ defines the current proposals.
 - Try top-level statements in the entry module of a [script](#native-scripts-and-the-gslib-port).
   Compare with an explicit entry function. Define error reporting, exit
   status, cleanup and allocation policy. Imports must never run a script.
-- Compare aliases with distinct scalar types using units and handles.
-  Test arithmetic syntax on STAR93 vectors with one exact, owner-defined
-  operation per operand pair. Compare diagnostics, compilation cost and
-  debugger stepping against an ordinary named call.
+- Compare an alias, a single-field record and a nominal scalar using units
+  and handles. Prefer `type Meters = f64` if a separate form earns its keep.
+  Keep it open until examples settle construction, conversions, arithmetic,
+  public identity and representation. Test both a swapped handle and an
+  invalid raw handle. Distinguishing handles alone cannot prove liveness.
+- Try `@` for matrix products alongside elementwise `*` and scalar scaling.
+  Use multiplication precedence and left association. Compare a STAR93
+  transform and a numerical kernel with named calls. Test dimensions,
+  evaluation order, temporaries and diagnostics for an unsupported pair.
+  Require one statically resolved operation per exact operand pair, a clear
+  owning module and a visible named target. Avoid conversion search.
+  Check that imports cannot silently redirect an existing expression.
 - Start reflection with typed, read-only field inspection at compile time.
   Try command-line parsing and serialization using ordinary library code.
   Preserve field order, visibility and source locations. Measure compiler
-  work and generated size before expanding the mechanism.
+  work and generated size before expanding the mechanism. Keep iteration
+  deterministic and report errors at both the field and the generating code.
+
+### Code navigation for people and agents
+
+Make an unfamiliar project easy to explore from a terminal, an editor or
+a coding agent. Share the compiler's resolution and diagnostic machinery.
+Keep ordinary offline builds independent of a running server.
+
+1. Expose definitions, references, inferred types, argument binding, borrow
+   origins and resolved call targets through small, scriptable compiler
+   queries. Provide readable text and versioned JSON with source spans,
+   related declarations and suggested fixes. Generate API documentation
+   from the same declarations and comments.
+2. Add an optional Language Server Protocol (LSP) adapter for navigation,
+   hover, completion, signature help, diagnostics and code actions. Handle
+   unsaved buffers, position encodings and edition-aware invalidation.
+   Keep a command-line path for clients without LSP support.
+3. Ask a new reader and an agent to trace a cross-module call, explain a
+   rejected borrow and repair a small program. Check that the CLI, editor
+   and build agree on locations and types for the same source snapshot.
+   Measure query latency, data returned, files read and successful repairs.
 
 ### Compilation speed
 
