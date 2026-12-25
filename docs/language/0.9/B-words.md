@@ -1,6 +1,6 @@
 # B. Words and precedence
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Proposed.** Use [2](02-source.md) for source encoding and token boundaries. The following table exhausts dedicated words of the candidate grammar. Distinguish forbidden declarations from lexical keywords so qualified field names remain usable.
 
@@ -8,7 +8,7 @@
 | --- | --- |
 | Keywords | `as break catch comptime const continue defer else enum errdefer export false fn for if import in let match mut orelse return struct true try unsafe while` |
 | Special forms | `alignof offsetof sizeof` |
-| Contextual words | `Copy Integer from` |
+| Contextual words | `Copy Integer from packed align extern bitfield` |
 | Built-in types | `bool void rune str i8 i16 i32 i64 u8 u16 u32 u64 isize usize f32 f64 Option Result` |
 | Built-in functions | `bits bytes utf8 load32 store32 view div_u` |
 | Ordinary names | `private namespace self var scan len Some None Ok Err` |
@@ -25,8 +25,8 @@ Strongest first. Binary groups associate left unless marked otherwise. Apply [7]
 
 | Level | Operators | Rule |
 | --- | --- | --- |
-| 12 | `.` call index slice specialization | chain left |
-| 11 | `- ! ~ * & &mut try` | prefix right |
+| 12 | `.` `.*` call index slice specialization | chain left |
+| 11 | `- ! ~ & &mut try` | prefix right |
 | 10 | `* / %` | multiplicative |
 | 9 | `+ -` | additive |
 | 8 | `<< >> >>>` | shifts |

@@ -1,8 +1,8 @@
 # 9. Records, variants and matching
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
-**Specified.** A record declares uniquely named fields in layout order. An enum declares uniquely named cases, each with zero or one payload. A record or product can group multiple payload components. A value has exactly one active case. Type identity follows [5](05-types.md). A representation tag is never an implicit source-level integer.
+**Specified.** A record declares uniquely named fields in layout order. [Layout and bit fields](C-layout.md) define default alignment, explicit representations and bit numbering. An enum declares uniquely named cases, each with zero or one payload. A record or product can group multiple payload components. A value has exactly one active case. Type identity follows [5](05-types.md). A representation tag is never an implicit source-level integer.
 
 **Specified.** A record literal names all fields exactly once. Evaluate values in written order and place them by field identity. Reject missing, extra or duplicate fields. No implicit field initialization, spread or user code. Access through a value reads a field. Access through a writable place can yield a writable place. An immutable record still permits using a resource referenced by one of its fields subject to that resource's permissions.
 

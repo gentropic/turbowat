@@ -1,6 +1,6 @@
 # 7. Expressions, conversions and operators
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** Evaluate operands once, left to right, except where a control operator deliberately skips an operand. Apply the [precedence table](B-words.md). Arithmetic semantics cannot vary with optimization level or whether the compiler folds an expression.
 

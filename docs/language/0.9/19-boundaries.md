@@ -1,6 +1,6 @@
 # 19. Unsafe operations, hardware and FFI
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Proposed.** An `unsafe` block authorizes locally listed low-level operations. It grants no additional host capability. Name resolution, type checking, evaluation order, memory extent checks and ordinary trapping conversions still apply. A safe wrapper must establish the remaining invariants for every caller satisfying its signature. Violating an unchecked precondition leaves that execution outside the safe contract. Optimizers may not assume the violation unreachable to eliminate explicit checks or earlier effects.
 

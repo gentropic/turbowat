@@ -1,6 +1,6 @@
 # 14. Allocation and resources
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** No ordinary expression selects a global allocator. Local storage, explicit caller-provided buffers and static constants suffice for the core. A callee may need frames and temporary areas. Document those separately from user allocation. Allocating library calls make the source of storage and the failure path visible.
 

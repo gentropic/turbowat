@@ -1,6 +1,6 @@
 # 15. Generics, constraints and interfaces
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified direction.** Use one implementation when only the type changes. Ordinary functions and concrete records require no generic syntax. A container can store a value without knowing how to compare, print or serialize it. Require only operations used by the body. Prefer inference at calls and static dispatch.
 

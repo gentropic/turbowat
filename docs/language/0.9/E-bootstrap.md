@@ -1,8 +1,12 @@
 # E. Recovery subset
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** Recovery must be described independently of the workstation toolchain. Keep an inspectable source route, a frozen starting point, host requirements, exact inputs and intermediate comparisons. The machine doing recovery need not have a native generator for itself if it can execute the required Wasm and supply the bindings.
+
+**Specified.** Keep the recovery language stable as application editions evolve. Use a bridge when the current compiler source exceeds the preceding stage. Each stage names its input edition, required operations, host services and expected outputs. A language change alone never requires rewriting the frozen seed. A changed bridge requires a fresh comparison from the preceding trusted stage.
+
+Aim for an offline distribution containing source and frozen routes, interpreter, complete tool sources, dependency inventory, independent vectors, expected comparisons and printable recovery instructions. Record which artifacts require an existing OS or toolchain. A bitwise match demonstrates reproducibility for those inputs.
 
 **Implemented.** Follow the [Linux seed runbook](../../runbooks/SEED.md). The frozen [module source](../../../bootstrap/module.tw) uses historical integer conditions and comparisons. The source route rebuilds its Wasm using [front.c](../../../seed/front.c). [recover.c](../../../seed/recover.c) interprets trusted compiler modules. Check the seed fixed point, then the bridge, the [frontend inventory](../../../tools/twc.units), the native toolchain and successive generations. Use a fresh output directory and compare exact artifacts. The runbook defines required utilities and failure handling. Do not compile that historical source under new arithmetic defaults.
 

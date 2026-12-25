@@ -1,6 +1,6 @@
 # 10. Arrays, slices and Unicode
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** An array holds a fixed number of consecutive elements by value. A slice borrows a contiguous range. Copying a shared slice copies its descriptor. Neither slicing nor indexing allocates. Memory bounds alone cannot establish that an access stays inside the borrowed object.
 

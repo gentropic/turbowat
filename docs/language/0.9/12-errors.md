@@ -1,6 +1,6 @@
 # 12. Errors, cleanup and traps
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** Failure in the application domain is a value. Absence uses `?T`. A reason uses `Result[T,E]`. A trap terminates the current invocation. There is no source-level trap handler or guaranteed stack unwinding.
 
@@ -10,7 +10,7 @@ A standalone `try f()` explicitly discards the successful value if discardable. 
 
 **Specified.** `value orelse fallback` evaluates an option once and unwraps success. Evaluate the fallback only on absence. It must supply the payload type or exit. `result catch err { ... }` binds the error only in the failure branch. Success passes through untouched. Neither construct handles traps.
 
-**Proposed grammar.** Support `port orelse 8080`, `lookup(k) orelse return None` and `read() catch e { report(e) return Err(e) }`. In the initial block form every reachable handler path must exit. Use `match` to recover with an alternative success value from a result.
+**Proposed grammar.** Support `port orelse 8080`, `lookup(k) orelse return None` and `read() catch e { report(e); return Err(e) }`. In the initial block form every reachable handler path must exit. Use `match` to recover with an alternative success value from a result.
 
 ## Exit protocol
 

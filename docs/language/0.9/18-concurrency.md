@@ -1,6 +1,6 @@
 # 18. Concurrency, atomics and suspension
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** The baseline execution model is sequential. Calls may synchronously re-enter through a host only if the binding permits it and all live access restrictions remain satisfied. No implicit thread, event loop, parallel iterator or scheduler is required.
 

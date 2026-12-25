@@ -1,6 +1,6 @@
 # D. Lowering examples
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Proposed.** Illustrative complete Wasm text. These examples fix observations and allow other instruction sequences. Here `guard` implements `n != 0 && 12/n > 1`. `add` implements ordinary i32 addition. `addOrTrap` illustrates a signed guard for callers that explicitly require a trap. It uses a different failure policy from `checkedAdd`, which returns absence. Both operands of the latter are already captured.
 

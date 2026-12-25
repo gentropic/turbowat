@@ -1,10 +1,10 @@
 # 13. Memory, loans and lifetimes
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** Safe code must be unable to observe uninitialized, freed or out-of-range storage. An address alone carries no authority. A borrow grants access to a live object for a bounded period. The implementation may prove the bound or check an explicit runtime handle.
 
-**Specified.** A shared loan `&x` grants reads and excludes writes. An exclusive loan `&mut x` requires writable storage and excludes competing access including reads through the original binding. `*p` uses the loan. An exclusive loan permits reborrowing with equal or weaker permission, suspending incompatible uses of its parent. No nullable references. Use an option. At a parameter expecting a reference, a place of the exact referent type may borrow for the call. Passing a compatible exclusive reference to such a parameter reborrows it. An array place implicitly lends its full extent to a matching slice parameter. An exclusive slice requires writable storage. This borrows without copying elements. No temporary survives its full expression except as explicitly provided for iteration.
+**Specified.** A shared loan `&x` grants reads and excludes writes. An exclusive loan `&mut x` requires writable storage and excludes competing access including reads through the original binding. `p.*` denotes the borrowed place. A write through it requires an exclusive loan. Postfix dereferencing evaluates its operand once. An exclusive loan permits reborrowing with equal or weaker permission, suspending incompatible uses of its parent. No nullable references. Use an option. At a parameter expecting a reference, a place of the exact referent type may borrow for the call. Passing a compatible exclusive reference to such a parameter reborrows it. An array place implicitly lends its full extent to a matching slice parameter. An exclusive slice requires writable storage. This borrows without copying elements. No temporary survives its full expression except as explicitly provided for iteration.
 
 ## Checking
 

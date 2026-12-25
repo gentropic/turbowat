@@ -1,6 +1,6 @@
 # 8. Functions, receivers and results
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** Functions have ordered typed parameters and ordered results. An associated function has an explicit receiver parameter if used as a method. There is no implicit `self`, inheritance, constructor execution, virtual lookup or signature-based overload search.
 

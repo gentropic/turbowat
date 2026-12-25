@@ -1,6 +1,6 @@
 # 17. Numerical computing and SIMD
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Proposed.** Numeric support is selected per [profile](20-targets.md). Represent `f32` and `f64` as IEEE binary32 and binary64. Parse a decimal significand with optional decimal exponent into an exact mathematical value and round once to the selected format, nearest with ties to even. Unsuffixed fractions use a directly expected floating type or `f64`. Reject finite literal overflow to infinity. Preserve signed zero, subnormals and rounded underflow.
 

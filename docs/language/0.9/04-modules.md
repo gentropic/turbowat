@@ -1,8 +1,8 @@
 # 4. Modules, packages and interfaces
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
-**Specified.** A file is physical storage. A compilation unit is a separately translated artifact. A module owns names. A package is a distribution and version-selection boundary. Initially one module occupies one compilation unit and one source file. Splitting a module into files is [open](DECISIONS.md). No language rule derives type identity from a path on disk.
+**Specified.** A file is physical storage. A compilation unit is a separately translated artifact. A module owns names. A package is a distribution and version-selection boundary. Initially one module occupies one compilation unit and one source file. Splitting a module into files is open. No language rule derives type identity from a path on disk.
 
 ## Identity and imports
 

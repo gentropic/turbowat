@@ -1,6 +1,6 @@
 # F. Conformance cases
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Implemented.** Baseline observations for `2a0d175`. Compile each fenced program separately through the current frontend, validate it as core Wasm and invoke `run` with the indicated arguments. A baseline success can expose a defect. Never convert observations into required semantics automatically.
 
@@ -84,7 +84,7 @@ Use a fresh instance per input. Check [cleanup](../../../examples/cleanup.tw) at
 | C22 | Use `fn f() {` then CRLF then `let x = q }` with the [diagnostic rules](22-conformance.md) | Unknown name `q` at [18,19), line 2, column 9 |
 | C23 | Provider writes half an `area32` output then returns failure | Destination unchanged, unrelated host effects retained |
 | C24 | Pass a seven-byte packed record as L1 without conversion | Interface mismatch before access |
-| C25 | After `let x = 2` put `*p = x` on the next line with `p:&mut i32` | Store 2 through p. With `p:i32` and second line `*p + 1`, initialize x to twice p plus one |
+| C25 | After `let x = 2` place `p.* = x` on the next line with `p:&mut i32` | Store 2. A second line starting with `*3` is a syntax error |
 | C26 | `a:u8` equal to 200 with `a+100`, `a+300`, `a+300u16` | 44 as u8, literal error, 500 as u16 |
 | C27 | Mix `u8` and `i8`, then `u64` and `i64` | i16, then reject without explicit conversion |
 | C28 | `false & probe()` versus `false && probe()` with a boolean probe | One call versus none, both false |
@@ -98,9 +98,18 @@ Use a fresh instance per input. Check [cleanup](../../../examples/cleanup.tw) at
 | C36 | [Square default](16-constants.md) and explicit override `limit(3)` | 256 then 3 |
 | C37 | Resolve an old handle after slot reuse and after pool replacement | Reject both stale lookups |
 | C38 | Infer `identity(3)` and explicitly call `identity[i32](3)` | Same type and specialization key |
+| C39 | [Scale](02-source.md) with LF, CRLF or a trailing comment after multiplication | Store 6. Remove the semicolon between declarations on the same line and reject |
+| C40 | [Flags](C-layout.md) from 0x12F5, set ready to one | 0x12FD with gaps intact. Writing mode 8 traps before changing the word |
+| C41 | Overlap two bit ranges, cross the backing width, use an empty range or borrow a member | Reject each. Full-width u8 range 0..8 accepts 255 |
+| C42 | Two seven-byte packed samples versus two L1 samples, then raise L1 alignment to 16 | 14, 16 and 32 total bytes. Reject a mismatched public layout |
+| C43 | Request i64 on a narrower processor, then require unavailable hardware acceleration | Accept with an equivalent software path. Reject unmet hardware requirement |
+| C44 | Build identical source under different editions using a warm cache | Distinct entries. A failed parse never retries another edition |
+| C45 | Split `return` from its value in a non-void function, then wrap the value in parentheses opened on the return line | Reject bare return, accept parenthesized continuation |
+| C46 | Put `else` on the next line, then insert an explicit semicolon before it | Accept attached else, reject detached else |
+| C47 | Decode a module with misleading width hints, then strip all custom sections | Same values and trap order. No safety check removed solely by metadata |
 
 For host parity, repeat eligible runs through an independent Wasm engine and the standalone Windows and Linux toolchains. Compare diagnostics by code and span, application values by declared type, and ordered external effects with deterministic host doubles. Track unsupported cases apart from passing cases. Measure recovery separately under [E](E-bootstrap.md). No row here claims an executed 0.9 suite.
 
 ---
 
-[Recovery subset](E-bootstrap.md) ← · [Contents](README.md) · → [Design decision record](DECISIONS.md)
+[Recovery subset](E-bootstrap.md) ← · [Contents](README.md) · → [Compiler gaps](GAPS.md)

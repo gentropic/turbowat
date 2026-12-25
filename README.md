@@ -295,8 +295,11 @@ node tools/twbox.js build/twbox --all
 
 - [Development and tests](docs/DEVELOPMENT.md) cover the seed, source tree,
   DOS overlays, independent checks, benchmarks and historical builds.
-- [Type system](docs/design/TYPES.md) describes the next compiler work.
-  [Language 0.8](docs/language/TurboWAT-0.8.md) is a draft.
+- [Language 0.9](docs/language/0.9/README.md) describes the proposed edition.
+  See [compiler coverage](docs/language/0.9/GAPS.md) and the
+  [implementation programme](docs/language/0.9/IMPLEMENTATION.md).
+- [Type system](docs/design/TYPES.md) and [Language 0.8](docs/language/TurboWAT-0.8.md)
+  document earlier design and existing behaviour.
 - [Current limits](docs/LIMITS.md) and [Unladen WAT](docs/UNLADEN.md)
   track implementation constraints separately from language semantics.
 - [Compiler storage](docs/design/STORAGE.md) explains how Node and DOS

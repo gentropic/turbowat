@@ -1,6 +1,6 @@
 # 2. Source representation and tokens
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** Source files use `.tw`. Wasm text uses `.wat`. Identifiers are case-sensitive. Ordinary identifiers start with an ASCII letter or underscore and continue with those characters or decimal digits. `_` alone denotes a discard or wildcard only in contexts listed in [A](A-grammar.md). There is no case folding.
 
@@ -18,7 +18,21 @@ Single quotes encode exactly one byte. Inside either quote, allow printable ASCI
 
 ## Where statements end
 
-**Proposed.** No semicolon token. Line breaks normally act like spaces. Parse an expression until the next token cannot continue it. Delimiters, a comma, a block boundary and a following declaration can end it. Thus `let a = 1 let b = 2` is two statements. A leading infix operator on the next line continues an expression except for a line-leading dereference assignment as defined in [A](A-grammar.md). In a void function `return` takes no operand. Other functions require the operand even after a newline. [A](A-grammar.md) resolves brace and call ambiguities.
+**Specified.** Braces delimit blocks. Indentation has no semantic effect. A newline after a complete statement, import or declaration ends it. Use a semicolon to separate two on one line. The last item before a block close or EOF needs no terminator. Blank lines and comment-only lines add none. Preserve the newline after a line comment.
+
+**Proposed details.** Normalize a terminating newline or explicit semicolon to `SEP` in [A](A-grammar.md). At an item boundary consume one separator, ignoring adjacent whitespace and line breaks. An explicit trailing semicolon is allowed. Reject empty semicolon statements. Insert no separator inside a parenthesized expression, argument or parameter list, bracketed construct, field list, record literal or match arm list. Their own delimiters and commas still apply. A statement block nested in any of those contexts starts its own separator context.
+
+Continue after an incomplete expression (including a trailing binary operator), an incomplete header awaiting its block or a comma. Attach `else` to the preceding conditional across newlines unless an explicit semicolon intervenes. A bare `return` at end of line always ends the statement. Reject it in a non-void function. To wrap a return expression open parentheses on the return line. A leading operator on the next line cannot extend a completed statement.
+
+```tw
+fn scale(p:&mut i32) {
+    let x = 2; let y = 3
+    p.* = x *
+        y
+}
+```
+
+This stores 6. Moving the multiplication sign to the start of the next line is a syntax error. `p.*` is a postfix dereference. A bare `*` still multiplies or marks keyword-only parameters. Reject prefix dereference.
 
 **Implemented.** [Lexer](../../../compiler/frontend/lexer.tw), [literal decoder](../../../compiler/frontend/numbers.tw) and [slice tests](../../../tests/slices.test.js) cover existing source spellings. Today plain double quotes produce bytes and allow arbitrary escaped bytes. The text distinction and expanded numeric grammar are proposals.
 

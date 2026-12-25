@@ -1,8 +1,8 @@
 # 16. Constant evaluation
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
-**Specified.** Immutability and compile-time evaluation answer different questions. A local `const handle = openFile()` can perform I/O at runtime. An array length, public constant or parameter default must be available during translation. Optimizing a runtime expression cannot make it subject to stricter source rules.
+**Specified.** Immutability and compile-time evaluation answer different questions. A local `const handle = openFile()` can perform I/O at runtime. An array length, public constant or ordinary parameter default must be available during translation. Optimizing a runtime expression cannot make it subject to stricter source rules.
 
 **Specified.** Module constants, ordinary parameter defaults, fixed counts and `comptime(expr)` are required constant contexts. Check names and types everywhere before evaluation. Evaluate only selected branches. Use the same arithmetic, conversions, argument order, target widths and trap rules as ordinary code. A reached trap in a required context is a diagnostic with the dependency chain. A trap in ordinary code stays at its runtime effect point.
 

@@ -1,6 +1,6 @@
 # 5. Types, identity and inference
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** TurboWAT is statically typed. Ordinary code uses value semantics. Type selection precedes storage and ABI selection. A backend cannot substitute the identity of two values just because their machine representations agree.
 
@@ -18,6 +18,7 @@
 | `[N]T`, `[]T`, `[]mut T` | Fixed value array, shared slice, exclusive slice |
 | `&T`, `&mut T`, `str` | Shared reference, exclusive reference, validated shared UTF-8 view |
 | `(A,B,...)` | Ordered product of two or more values |
+| Declared bit field | Nominal unsigned word with explicit ranges under [C](C-layout.md) |
 | Declared record or enum | Values defined in [9](09-data.md) |
 
 The empty product is `void`. Parentheses around one value group it. A void function can fall through or use bare `return`. A successful void call produces unit, which may be passed where unit is expected. A unit payload may use the nullary constructor spelling in [9](09-data.md). Do not fabricate an integer from unit.

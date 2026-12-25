@@ -1,6 +1,6 @@
 # 6. Values, places and initialization
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** A value is the result of evaluation. A place identifies storage, its type, access permission and lifetime. A variable, a dereferenced reference, a field of a place and an indexed element of suitable storage may denote places. Reading a copyable place yields a value. A call result can have storage without becoming a writable destination.
 
@@ -22,7 +22,7 @@ For destructuring assignment, evaluate the right side once, stage the components
 
 ## Initialization is a type rule
 
-A contextual `[]` for a fixed array repeats the element's defined zero value. Integers and floats have positive zero, bool has false, rune has U+0000, unit has `()`, optional has `None`. Products, arrays and records have a zero value only if all components do. Other enums, results, owners and references have no implicit zero. Require explicit initialization for them. An empty slice can still borrow an empty range.
+A contextual `[]` for a fixed array repeats the element's defined zero value. Bit fields have all bits clear. Integers and floats have positive zero, bool has false, rune has U+0000, unit has `()`, optional has `None`. Products, arrays and records have a zero value only if all components do. Other enums, results, owners and references have no implicit zero. Require explicit initialization for them. An empty slice can still borrow an empty range.
 
 `let a:[4]?i32 = []` produces four absences. `let b:[4]Result[i32,i32] = []` fails. A zero memory image alone proves no semantic invariant.
 

@@ -1,6 +1,6 @@
 # 1. Charter and design principles
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** TurboWAT is a predictable systems language with a recoverable WebAssembly foundation and a general-purpose library and tooling ambition. In that order, B–A–C. A scientist should be able to read a kernel without learning stack notation. A maintainer should be able to recover the translator with a printed specification, sources, test vectors and a target manual.
 

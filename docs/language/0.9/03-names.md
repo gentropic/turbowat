@@ -1,6 +1,6 @@
 # 3. Names, scopes and visibility
 
-[TurboWAT 0.9](README.md) · Review draft · [Decisions](DECISIONS.md)
+[TurboWAT 0.9](README.md) · 0.9 draft · [Compiler gaps](GAPS.md)
 
 **Specified.** A binding introduced by `let` is mutable. A binding introduced by `const` cannot be reassigned. Both can have runtime initializers in a function. By-value parameters are mutable local copies. Rebinding a parameter cannot change the caller’s binding. Assignment to a field or an array element requires permission to write its containing place. An immutable binding to a handle does not freeze the external resource.
 

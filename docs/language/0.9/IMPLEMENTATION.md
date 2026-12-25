@@ -1,0 +1,36 @@
+# Implementing TurboWAT 0.9
+
+[Language draft](README.md) · [Observed gaps](GAPS.md) · [Acceptance cases](F-cases.md)
+
+Deliver capabilities from source through standalone tooling. Implement production semantics in TurboWAT. Keep host tooling for orchestration, independent comparisons and fixtures. Build on the current frontend, TWMAKE and native emitters. Preserve existing consumers through explicit editions and interface versions.
+
+## First delivery — editions and source boundaries
+
+A developer can build old and new files side by side, get useful diagnostics for new syntax, switch editions in a cached build and recover the existing compiler unchanged. This delivery establishes an opt-in 0.9 parsing path. Report missing semantic features individually. Keep current projects on their recorded edition.
+
+1. **Pin the inputs.** Put the [observed pairs](GAPS.md) in executable fixtures. Add CRLF, comments at EOF, multiline parameter lists, empty blocks, nested match arms, a newline after return, a split expression and a detached else. Pass a resolved edition from the driver and project map into each translation. Include it in cache keys, diagnostics and generated provider contracts. Reject unknown editions before parsing.
+2. **Preserve boundaries.** Extend [source reads](../../../compiler/frontend/stream.tw) and [lexing](../../../compiler/frontend/lexer.tw) to retain whether trivia crossed a line, retaining original byte offsets and comment handling. Keep the historical skip path. Check stable results with one-byte and larger reads, including a split CRLF, `.*` and a split UTF-8 sequence.
+3. **Use one separator rule.** Teach [module headers](../../../compiler/frontend/module.tw), [statements](../../../compiler/frontend/statements.tw) and expression parsing to share the current delimiter context. Let the enclosing parser decide when an item is complete. Reuse that rule when rereading defaults and finding a recovery point. Do not rewrite the source to insert bytes. Recognize `p.*` in place chains. Before reference types land, diagnose an invalid operand without silently interpreting multiplication.
+4. **Exercise real clients.** Build a compatible libwat helper and TWBox client through both editions while leaving existing sources and bootstrap pins intact. Use a separate small new-edition client for semicolons and continuation. Test clean and warm builds with changed edition only, including a previously cached error. Confirm the diagnostic range in human and JSON output. A parse failure cannot trigger a legacy retry.
+5. **Exit evidence.** Require C02's token boundaries, C22, the separator portions of C25 and C39, C44–46, and both current and new outcomes for each changed whitespace case. Check standalone Windows and Linux paths and compare generated Wasm for equivalent programs. Full C25 and C39 execute once references are available. Document that dependency. Rebuild the current compiler through its pinned path.
+
+## Subsequent deliveries
+
+Each row includes its consumer, a failure case and a measurable endpoint. The order follows dependencies. Library experiments may run earlier without defining unsupported language behaviour.
+
+| Delivery | Integrated outcome | Evidence before claiming support |
+| --- | --- | --- |
+| Names and provider contracts | Generate interfaces from declarations, collect signatures before bodies, resolve local qualified imports offline and keep foreign imports explicit. Replace one handwritten libwat import list for a TWBox client. | Detect cycles, stale defaults, redirected receiver calls and same-shape nominal mismatches on clean and cached builds. Reproduce B1, then reject the collision consistently. |
+| Scalar semantics and constants | Share one typed operation model across literal inference, folding, runtime lowering and diagnostics. Migrate a fixed-point kernel and allocator arithmetic using explicit range checks. | Exhaust byte pairs against a mathematical oracle. Cover mixed signs and widths, traps, skipped side effects, changed casts and allocator overflow. Compare emitted code and eliminated masks on both hosts. |
+| Layout and binary calls | Compute one checked layout description for fields, arrays, variants and call areas. Give L1 distinct interface identity. Exercise packed input and a bit-field codec as real library clients. | Round-trip the seven-byte sample and eight-byte L1 sample. Preserve gaps, reject invalid ranges and mismatched layouts. Verify staged outputs across separate memories and trap before partial publication. Foreign layouts require independent ABI fixtures. |
+| Values, calls and control flow | Complete products, arbitrary field order, match expressions, defaults and keyword-only calls. Exercise reordered effects through exported methods and a TWBox option parser. | Compare traces for success, failure in a later argument, failed conversion and early return. Preserve legacy default values and result order. Validate constant functions with independent runtime equivalents. |
+| Storage, cleanup and text | Trace loans and moves through control flow and generated interfaces. Add checked handles, exclusive views, postfix dereference and conditional cleanup. Migrate `cat` and `wc` together with libwat. | Run full C25 and C39, return-origin failures, aliasing across deferred use, arena reset, pool reuse, UTF-8 split boundaries and exactly-once release on every structured exit. Bound scratch traffic for large control-flow graphs. |
+| Generic library reuse | Infer and specialize reusable types and functions. Replace repeated library definitions only where this reduces source duplication. | Check constrained copying, invalid substitutions and cross-unit reuse. Report specialization count, emitted bytes and compilation memory. Require concrete clients before expanding to structural interfaces or runtime dispatch. |
+| Capability and numerical coverage | Infer services, validate target features, implement numerical kernels and separate software fallback from hardware requirements. Keep binary adapters independently selectable. | Test signed zeros, reductions, first-trap order, stripped metadata and unsupported capability paths. Report scalar and accelerated costs. Keep optional concurrency and foreign extensions separately identified. |
+
+## Release evidence
+
+- For every delivery record accepted programs, rejection spans, runtime values, effect traces and the first trap. Compare meaningful cases in an independent Wasm engine and the relevant standalone native paths. Record skips as gaps.
+- Keep a self-rebuild route available throughout. Compare like-for-like generations, then publish the edition map, exact trusted inputs and any bridge needed for recovery. Recheck [seed instructions](../../runbooks/SEED.md) when the bootstrap contract changes.
+- Measure time, peak resident workspace, external scratch, passes, code size and dependencies. Add a regression beyond each removed fixed limit. Separate real host exhaustion from target representability and malformed input.
+- Maintain a chapter-to-test map as features ship. A release identifies its supported profiles and open extensions. A successful parsing pass alone establishes no execution claim.

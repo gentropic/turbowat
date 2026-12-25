@@ -59,6 +59,11 @@ truncation. Measure nested division code size alongside the next changes.
 
 ### Language development sequence
 
+Use the [0.9 draft](docs/language/0.9/README.md), [compiler gap analysis](docs/language/0.9/GAPS.md)
+and [implementation programme](docs/language/0.9/IMPLEMENTATION.md) for current
+priorities. Start with explicit edition selection and source boundaries.
+The inventory below records existing behaviour and longer-term clients.
+
 Use one small library routine and a real application as clients of each
 new capability. Keep canonical Wasm, explicit costs, fast builds and
 small-host recovery as acceptance criteria. Track compiler size, peak
@@ -101,8 +106,8 @@ claims through reproducible tests.
    error conversion. [UTF-8 services](docs/LIBWAT.md#utf-8-services),
    [namespaced functions](examples/text.tw) and explicit private visibility
    work across units. TWBox wc counts scalars across buffer boundaries.
-   Extend typed errors to more utilities. Evaluate namespace-qualified
-   types and constants, nested namespaces and validated text views. [Match dispatch](docs/design/TYPES.md#tagged-enum-storage-and-dispatch)
+   Extend typed errors to more utilities. Migrate to qualified module imports,
+   exported types and constants, and validated text views. [Match dispatch](docs/design/TYPES.md#tagged-enum-storage-and-dispatch)
    uses jump tables for larger enums. Consider match operands in general
    expressions and extending the table shape to additional backends.
 3. **Memory safety.** Keep read-only slices scoped to their owner.
@@ -236,6 +241,7 @@ while removing them and Python from required builds.
 
 ## Language acceptance
 
+Use the [0.9 case register](docs/language/0.9/F-cases.md) for new edition work.
 Track the following [0.8 language goals](docs/language/TurboWAT-0.8.md)
 individually. Check each off when the compiler and tests demonstrate it.
 
