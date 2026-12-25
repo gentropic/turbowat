@@ -102,6 +102,7 @@ fn Lsent() -> i32 { return 1372 }
 fn Lfailed() -> i32 { return 1376 }
 fn Lcleanup() -> i32 { return 1380 }
 fn LoutputError() -> i32 { return 1384 }
+fn LmoreDiagnostics() -> i32 { return 1604 }
 fn Ldiagnostic() -> i32 { return 1388 }
 fn Ldecimal() -> i32 { return 1392 }
 fn Ldigit() -> i32 { return 1396 }
@@ -609,6 +610,8 @@ fn refillCode() -> i32 {
     z = jump(0x0f84,Lreread()) // jz reread
     z = op(0x4183fcff) // cmp r12d,-1
     z = jump(0x0f84,Lflush()) // je flush
+    z = op(0x4183fcfa) // cmp r12d,-6
+    z = jump(0x0f84,LmoreDiagnostics())
     z = op(0x4183fcfe) // cmp r12d,-2
     z = short(0x74,LselectRow()) // je selectRow
     z = op(0x41f7dc) // neg r12d
@@ -683,6 +686,24 @@ fn refillCode() -> i32 {
     z = mark(Lzero())
     z = op(0x31c0) // xor eax,eax
     z = op(0xc21000) // ret 16
+    z = mark(LmoreDiagnostics())
+    z = operand(0x81fb,131072-16384)
+    z = jump(0x0f87,Linternal())
+    z = op(0x41524153) // preserve page count and trap stack
+    z = op(0x55)
+    z = op(0x4889e5)
+    z = op(0x4883e4f0)
+    z = op(0x4883ec20)
+    z = operand(0xb9,0xfffffff4)
+    z = api(2) // GetStdHandle(STD_ERROR_HANDLE)
+    z = op(0x4889c7)
+    z = op(0x4189dc) // mov r12d,ebx
+    z = operand(0x488d9e,16384)
+    z = jump(0xe8,Lsend())
+    z = op(0x4889ec)
+    z = op(0x5d)
+    z = op(0x415b415a)
+    z = jump(0xe9,Lzero())
     z = mark(Lreserve())
     z = op(0x4c3b4708) // cmp r8,[rdi+8]
     z = short(0x76,Lready()) // jbe ready
@@ -1450,6 +1471,8 @@ fn driver() -> i32 {
     z = op(0xc786) // mov dword ptr [rsi+1296],4096
     z = op(0x10050000)
     z = word(0x1000)
+    z = operand(0xc786,1312) // support streamed diagnostics
+    z = word(1)
     if make() {
         z = jump(0xe9,Linvoke())
     } else {

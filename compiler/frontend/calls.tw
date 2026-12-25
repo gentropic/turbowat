@@ -70,7 +70,7 @@ fn method(t:i32,p:i32,q:i32) -> i32 {
     if isAggregate(t) & !isArray(t) {
         owner = get(t,56)
         n = get(t,60)
-        if owner<0 { z = fail(24) n = 0 }
+        if owner<0 { z = issue(24,p,0,0,0) n = 0 }
         h = hashName(0,owner,owner+n)
         h = hashName(33*h+46,p,q)
         f = load32(256+4*(h&127))-1
@@ -88,15 +88,15 @@ fn method(t:i32,p:i32,q:i32) -> i32 {
     if id<0 { z = issue(3,p,5,0,0) }
     else {
         first = get(id-1,120)
-        if get(id,120)==first { z = fail(24) }
+        if get(id,120)==first { z = issue(24,p,0,0,0) }
         else {
             owner = fieldType(get(first,124))
             // A grouped scalar is typed by the expression parser. Its
             // width is checked at the ordinary argument boundary.
             if (owner!=t) & !((t==-10) & (owner<=0)) {
                 if borrowed(owner) & isArray(t) {
-                    if arrayElement(owner)!=arrayElement(t) { z = fail(24) }
-                } else { z = fail(24) }
+                    if arrayElement(owner)!=arrayElement(t) { z = issue(24,p,2,owner,t) }
+                } else { z = issue(24,p,2,owner,t) }
             }
         }
     }
@@ -281,7 +281,7 @@ export fn head(p:i32,end:i32) -> i32 {
 
 // Install outer calls first, just as for written nested functions.
 // A zero remaining count marks a receiver awaiting its method suffix.
-export fn receivers(top:i32,dst:i32,wanted:i32) -> i32 {
+export fn receivers(top:i32,dst:i32,wanted:i32,p:i32) -> i32 {
     let n = load32(768)
     let id = 0
     let op = 0
@@ -292,7 +292,7 @@ export fn receivers(top:i32,dst:i32,wanted:i32) -> i32 {
         if id<0 {
             n = n-2
             op = get(load32(932)+n+1,112)
-            if (op!=wanted) & ((op>0) | (wanted>0)) { z = fail(24) }
+            if (op!=wanted) & ((op>0) | (wanted>0)) { z = issue(24,p,2,wanted,op) }
             z = save(top,80,wanted)
             top = top+1
             wanted = ~id
@@ -301,7 +301,7 @@ export fn receivers(top:i32,dst:i32,wanted:i32) -> i32 {
             z = save(top,108,-5)
             dst = -1
         } else {
-            if (resultType(id)!=wanted) & ((resultType(id)>0) | (wanted>0)) { z = fail(24) }
+            if (resultType(id)!=wanted) & ((resultType(id)>0) | (wanted>0)) { z = issue(24,p,2,wanted,resultType(id)) }
             wanted = fieldType(get(get(id-1,120),124))
             op = 0
             if areaCall(id) {
@@ -517,7 +517,7 @@ export fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
                     else {
                         target = get(base-3,116)
                         width = layoutBytes(fieldType(param))>>2
-                        if width>2147483647-target { z = fail(11) }
+                        if width>2147483647-target { z = issue(11,p,0,0,0) }
                         z = save(base-3,116,target+width)
                     }
                     z = save(slot,116,~target)

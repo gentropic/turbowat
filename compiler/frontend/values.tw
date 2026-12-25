@@ -25,7 +25,6 @@ import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
 import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
 import "LEX" "borrowed" fn borrowed(t:i32) -> i32
-import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
@@ -381,7 +380,7 @@ export fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32 {
                 z = save(dst,76,1)
             } else {
                 width = localSlots(kind)
-                if width>2147483647-base { z = fail(11) }
+                if width>2147483647-base { z = issue(11,pos,0,0,0) }
                 z = save(base,0,pos)
                 z = save(base,4,dst)
                 z = save(base,16,fixed)
@@ -397,7 +396,7 @@ export fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32 {
         }
         j = j+1
     }
-    if base>2147483644 { z = fail(11) }
+    if base>2147483644 { z = issue(11,p,0,0,0) }
     if ok() {
         p = aggregateCall(p,end,t)
         z = set68(base)
@@ -515,7 +514,7 @@ export fn compound(p:i32,end:i32,i:i32,t:i32) -> i32 {
     let op = binary(c,peek(p+1,end))
     let z = 0
     let legacy = 0
-    if (op<512) | (t>0) { z = fail(24) }
+    if (op<512) | (t>0) { z = issue(24,p,0,0,0) }
     if (op==0x0575) & (peek(p+2,end)==62) { op = 0x0576 p = p+1 }
     if (op>>8)==5 { p = p+1 }
     p = skip(need(p+1,end,61),end)
@@ -529,7 +528,7 @@ export fn compound(p:i32,end:i32,i:i32,t:i32) -> i32 {
         z = save(0,76,op)
         z = save(0,80,t)
         z = reduce(1,0,load32(4))
-        if (t>=-7) & (load32(4)< -7) { z = fail(24) }
+        if (t>=-7) & (load32(4)< -7) { z = issue(24,load32(1336),2,t,load32(4)) }
     } }
     return p
 }

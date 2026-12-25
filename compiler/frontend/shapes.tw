@@ -50,7 +50,8 @@ export fn reserveFrame(t:i32) -> i32 {
     if base { limit = load32(8) }
     if p<0 { z = fail(26) }
     else {
-        if (bytes<4) | ((p|bytes)&3) | (bytes>limit-p) { z = fail(27) }
+        if (bytes<4) | ((p|bytes)&3) | (p>limit) { z = fail(27) }
+        else { if bytes>limit-p { z = issue(27,load32(1336),15,bytes,limit-p) }
         else {
             store32(920,p+bytes)
             if base>0 {
@@ -58,7 +59,7 @@ export fn reserveFrame(t:i32) -> i32 {
                 z = small68(limit-p-bytes+1)
                 z = guard54()
             }
-        }
+        } }
     }
     return p
 }
@@ -172,7 +173,7 @@ export fn planCall(n:i32,result:i32) -> i32 {
             // Direct borrows take two signature words but no frame space.
             // Area placement is checked separately during reservation.
             if borrowed(t) { borrowedWords = borrowedWords+width }
-            if width>(load32(8)>>2)-words+borrowedWords { z = fail(27) }
+            if width>(load32(8)>>2)-words+borrowedWords { z = issue(27,get(i,0),0,0,0) }
             words = words+width
             groups = groups+1
         }
@@ -214,7 +215,7 @@ export fn planCall(n:i32,result:i32) -> i32 {
 // the complete inputs one parameter at a time before the body runs.
 fn checkArea(bytes:i32) -> i32 {
     let z = 0
-    if bytes>load32(8) { z = fail(27) }
+    if bytes>load32(8) { z = issue(27,load32(1336),15,bytes,load32(8)) }
     if ok() {
         z = emitLocal(0)
         z = small68(3)
@@ -483,7 +484,8 @@ export fn pathStep(p:i32,end:i32,i:i32,row:i32,wanted:i32,dst:i32,resume:i32) ->
                     k = lookup(p,q)
                     if k<0 {
                         k = constant(p,q)
-                        if !k | (get(k,64)>0) | (get(k,64)< -7) { z = fail(24) }
+                        if !k { z = issue(24,p,5,0,0) }
+                        if (get(k,64)>0) | (get(k,64)< -7) { z = issue(24,p,2,0,get(k,64)) }
                         k = get(k,68)
                         if n {
                             if (k<0) | (k>=n) { z = issue(25,p,7,n,k) }
@@ -494,7 +496,7 @@ export fn pathStep(p:i32,end:i32,i:i32,row:i32,wanted:i32,dst:i32,resume:i32) ->
                         }
                         off = off+k*storage(arrayElement(t))
                     } else {
-                        if (localType(k)>1) | (localType(k)< -7) { z = fail(24) }
+                        if (localType(k)>1) | (localType(k)< -7) { z = issue(24,p,2,0,localType(k)) }
                         z = emitLocal(k)
                         if n { z = small68(n) } else { z = emitLocal(root+2) }
                         z = guard54()
@@ -519,7 +521,7 @@ export fn pathStep(p:i32,end:i32,i:i32,row:i32,wanted:i32,dst:i32,resume:i32) ->
             } else {
                 q = word(p+1,end)
                 if (q-p!=4) | (peek(p+1,end)!=108) | (peek(p+2,end)!=101) | (peek(p+3,end)!=110) {
-                    z = fail(24)
+                    z = issue(24,p+1,8,t,0)
                 }
                 p = q
                 if n { i = ~n } else { i = root+2 store32(956,0) }
@@ -527,7 +529,7 @@ export fn pathStep(p:i32,end:i32,i:i32,row:i32,wanted:i32,dst:i32,resume:i32) ->
             }
         } else {
             q = word(p+1,end)
-            if !isAggregate(t) | (peek(p,end)!=46) { z = fail(24) }
+            if !isAggregate(t) | (peek(p,end)!=46) { z = issue(24,p,0,0,0) }
             else {
                 k = lookupName(p+1,q,t)
                 if k<0 { z = issue(24,p+1,8,t,0) }
@@ -570,6 +572,6 @@ export fn captureScalar(dst:i32,id:i32,row:i32,t:i32) -> i32 {
     if id==-2 { kind = fieldType(get(row,80)) }
     if isArray(~id) { kind = arrayElement(~id) }
     if kind< -7 { t = convert64(kind-431,t) }
-    else { if t< -7 { z = fail(24) } }
+    else { if t< -7 { z = issue(24,load32(1336),2,kind,t) } }
     return capture(dst,kind,0)
 }

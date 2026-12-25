@@ -77,6 +77,7 @@ export fn literalShape(p:i32,end:i32) -> i32 {
     let c = 0
     let z = 0
     let stop = 0
+    store32(1336,p)
     while (peek(p,end)==91) & ok() {
         z = save(depth,92,1)
         depth = depth+1
@@ -113,9 +114,10 @@ export fn typeName(p:i32,end:i32) -> i32 {
     let q = 0
     let t = 0
     let z = 0
+    store32(1336,p)
     while (peek(p,end)==91) & ok() {
-        if peek(skip(p+1,end),end)==93 { z = issue(31,p,0,0,0) }
         q = skip(p+1,end)
+        if peek(q,end)==93 { z = issue(31,p,0,q-p+1,0) }
         p = evaluate(q,end)
         if position69()<=0 { z = issue(25,q,0,0,0) }
         z = save(depth,92,position69())
@@ -211,7 +213,7 @@ export fn resultName(p:i32,end:i32,pub:i32) -> i32 {
                 // Results travel in whole words, including narrow scalars.
                 z = save(i,68,bytes)
                 bytes = bytes+((layoutBytes(kind)+3)& -4)
-                if bytes<0 { z = fail(11) }
+                if bytes<0 { z = issue(11,start,0,0,0) }
                 z = save(i,64,kind)
                 p = skip(p,end)
                 more = peek(p,end)==44
@@ -346,7 +348,9 @@ export fn sliceOp(p:i32,end:i32,dst:i32) -> i32 {
     let i = 0
     let s = 0
     let z = 0
-    p = skip(p,end)
+    let index = skip(p,end)
+    let slice = 0
+    p = index
     q = word(p,end)
     i = lookup(p,q)
     if dst<0 { p = need(q,end,44) } // comma
@@ -354,15 +358,21 @@ export fn sliceOp(p:i32,end:i32,dst:i32) -> i32 {
     p = skip(p,end)
     q = word(p,end)
     s = lookup(p,q)
+    slice = p
     p = q
     if dst>=0 {
+        z = index
+        index = slice
+        slice = z
         z = i
         i = s
         s = z
         p = need(p,end,93)
     }
-    if (i<0) | (s<0) { z = fail(3) }
-    else { if (localType(i)>=2) | (localType(s)!=2) { z = fail(24) } }
+    if i<0 { z = issue(3,index,5,0,0) }
+    if s<0 { z = issue(3,slice,5,0,0) }
+    if localType(i)>=2 { z = issue(24,index,2,0,localType(i)) }
+    if localType(s)!=2 { z = issue(24,slice,2,2,localType(s)) }
     if (dst<0) | (load32(940)!=i) | (load32(944)!=s) {
         z = emitLocal(i)
         z = emitLocal(s)

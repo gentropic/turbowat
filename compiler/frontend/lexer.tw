@@ -47,7 +47,67 @@ export fn skip(p:i32, end:i32) -> i32 {
 
 // A sticky error prevents any writes after the first failure.
 export fn fail(code:i32) -> i32 {
-    if ok() { store32(16,code) }
+    if ok() {
+        // Layout and conversion helpers may have only a type ID. Keep
+        // the last responsible declaration or expression in that case.
+        if !load32(1236) & ((code==11) | (code==24) | (code==26) | (code==27)) {
+            store32(1236,load32(1336))
+        }
+        store32(16,code)
+    }
+    return 0
+}
+
+// Compare identifiers without copying either string. Allow one insertion,
+// deletion, substitution or adjacent transposition. Equal names never win.
+fn nearName(p:i32,n:i32,q:i32,m:i32) -> i32 {
+    let i = 0
+    let j = 0
+    let edits = 0
+    while (i<n) & (j<m) & (edits<2) {
+        if sourceByte(p+i)==sourceByte(q+j) { i = i+1 j = j+1 }
+        else {
+            edits = edits+1
+            if (n==m) & (i+1<n) {
+                if (sourceByte(p+i)==sourceByte(q+j+1)) & (sourceByte(p+i+1)==sourceByte(q+j)) {
+                    i = i+1
+                    j = j+1
+                }
+            }
+            if n>=m { i = i+1 }
+            if m>=n { j = j+1 }
+        }
+    }
+    return edits+(n-i)+(m-j)==1
+}
+
+// Capture the unique live spelling before the next body reuses local rows.
+fn suggest(p:i32) -> i32 {
+    const end = load32(1308)
+    let c = peek(p,end)
+    let n = 0
+    let i = 0
+    let match = 0
+    let q = 0
+    let m = 0
+    while letter(c) | digit(c) {
+        n = n+1
+        c = peek(p+n,end)
+    }
+    if n>=3 {
+        while (i<load32(1228)) & (match>=0) & ok() {
+            q = get(i,0)
+            m = get(i,4)
+            if (q>0) & (m>=n-1) & (m<=n+1) {
+                if nearName(p,n,q,m) {
+                    if match { match = -1 }
+                    else { match = q store32(1248,m) }
+                }
+            }
+            i = i+1
+        }
+    }
+    if match>0 { store32(1244,match) }
     return 0
 }
 
@@ -56,11 +116,15 @@ export fn fail(code:i32) -> i32 {
 // Kind zero keeps the default reason. Its want field may specify a
 // byte length for punctuation, escapes and other non-word ranges.
 export fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32 {
+    let z = 0
     if ok() {
         store32(1236,p)
         store32(1240,kind)
         store32(1244,want)
         store32(1248,got)
+        if (code==3) & (kind==5) & load32(1312) {
+            if p>load32(0) { if peek(p-1,load32(1308))!=46 { z = suggest(p) } }
+        }
     }
     return fail(code)
 }

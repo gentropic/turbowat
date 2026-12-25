@@ -59,15 +59,18 @@ An independent validator is still needed for targets beyond V8.
 
 ## Compiler diagnostics
 
-LEX keeps the first failure in word 16. A site with more context calls
+LEX keeps the first failure in a parsing region in word 16. A site with more context calls
 `issue` with the absolute source position, detail kind and two operands
 (words at 1236, 1240, 1244 and 1248). Kind 0 uses the default message
 and can supply an explicit byte length at 1244. Kind 2 carries the
 expected and actual type IDs, kind 3 the expected field row, and kind 4
 the destination type and rejected integer. MODULE resets the detail
 before each run and returns the negative status. Word 24 is the
-zero-based byte offset, including at EOF. Sites using plain `fail`
-still use the parser cursor. Read failures use the last refill boundary.
+zero-based byte offset of the first error, including at EOF. When a layout
+or conversion helper has no cursor, word 1336 identifies the responsible
+declaration or expression. Kind 15 carries the requested and available
+frame bytes. Other failures can use the parser cursor. Read failures use
+the last refill boundary.
 
 PREFIX selects the diagnostic, TYPES formats names and numbers and
 resident LEX appends byte chunks. On failure only, the formatter reuses bytes 32 through 767 for the message
@@ -78,8 +81,26 @@ iteratively. This costs a linear scan on failure and no line table.
 A full buffer ends in ` ...`. The input, numeric status and position are
 independent of this display space.
 
-The in-memory compiler retains this compact suffix and numeric status.
-For named sources, PREFIX renders the first failure to stderr. The
+The unnamed in-memory compiler retains the compact first error and
+numeric status. Named Node inputs and native desktop drivers enable
+recovery by setting word 1312 to one. After a valid signature and body
+setup, MODULE records the first error in that body and skips to its
+matching brace. The scan accounts for nested braces, line comments,
+quoted bytes and escapes. The signature stays visible to later callers.
+An unterminated body consumes the rest of the source. Invalid declarations,
+failed signatures, workspace errors and I/O failures stop recovery.
+A failed compilation cannot publish code or interface metadata.
+
+Each saved diagnostic uses five words in the now unused type span column
+52. Word 1316 counts those words. PREFIX renders in source order once the
+parser releases the name buckets. Words 1320 through 1332 retain the byte
+cursor, line, column and previous byte between records. An opted-in host
+accepts each preceding record via write(-6, byteCount) from byte 16384.
+The final record uses the usual buffer and length at 1260. This keeps
+the rendering workspace independent of the number of errors. The return
+status and offset identify the first error throughout.
+
+CLI diagnostics go to stderr. The
 default format includes the filename, line, column, code and a source
 excerpt with carets. Place `--diagnostics=json` before the source or
 subcommand for one JSON object per diagnostic. For example, given
@@ -104,7 +125,14 @@ range errors include the adjacent sign. A missing token still gets a
 visible caret. Tabs are copied into the caret prefix. Display
 windows keep up to 80 bytes before and 120 bytes from the cursor.
 Terminal character widths can differ from byte columns. JSON retains
-the full span even when the excerpt or message is shortened.
+the full span even when the excerpt or message is shortened. A diagnostic
+can include an optional JSON `hint` or a text hint before its excerpt.
+For unknown local names of at least three bytes, LEX suggests a spelling
+only when a single visible candidate differs by one insertion, deletion,
+substitution or adjacent transposition and the spelling fits the detail
+buffer. The source span is saved before local slots are reused. Other
+hints cover comparisons, immutable bindings, ABI types, frames and slice
+lifetimes. Hints never change the source or the status.
 
 The host selects UTF-8 text/JSON (1/2) or UTF-16 text/JSON (3/4) at
 1256. Word 1260 holds the rendered byte count at 16384. The formatter

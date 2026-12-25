@@ -682,12 +682,31 @@ See the [custom section plan](../../ROADMAP.md#wasm-custom-sections).
 
 #### Compiler diagnostics
 
-**Implemented.** The compiler reports the first failure. For example, compiling
-`const X:u8=256` produces the following message on desktop hosts.
+**Implemented.** Desktop compilers report independent errors across
+functions. Here is a source file named `bad.tw`.
+
+~~~tw
+fn first(count:i32)->i32{return coutn}
+export fn run()->i32{return first(1)+missing}
+~~~
+
+The compiler reports both errors in one run.
 
 ~~~
-Compiler error 24 at byte 11 (1:12) - 256 outside u8 range
+bad.tw:1:33: error TW0003: unknown name coutn
+hint: Did you mean count?
+fn first(count:i32)->i32{return coutn}
+                                ^^^^^
+bad.tw:2:38: error TW0003: unknown name missing
+export fn run()->i32{return first(1)+missing}
+                                     ^^^^^^^
 ~~~
+
+The compiler retains the valid signature of `first` while it checks
+`run`. It reports one error per failed body. Invalid declarations and
+unmatched braces can prevent further recovery. The first status remains
+the exit code. With `--diagnostics=json`, read one object per line on
+stderr. The optional `hint` field provides suggestions.
 
 Byte offsets start at zero. Lines and byte columns start at one. CRLF
 counts as one line break, as do CR and LF alone. Tabs occupy one byte.
@@ -698,7 +717,7 @@ codes available for small hosts and leaves room for editor integration.
 
 #### Further tooling
 
-Develop structured output and editor support. Distinguish a definite error from a retained
+Use structured output for editor support. Distinguish a definite error from a retained
 runtime guard. Explore `///` documentation, `@test` functions and a common
 annotation syntax. Separate layout obligations from optional hints.
 

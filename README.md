@@ -92,6 +92,8 @@ for cross-building and checking a rebuild.
 For [source diagnostics](docs/design/HOSTS.md#compiler-diagnostics) in
 JSON, use `./build/twc --diagnostics=json source.tw -o output.wasm` or
 `node tw.js --diagnostics=json check source.tw`. Diagnostics go to stderr.
+Read one JSON object per line. A failed function body can be followed
+by diagnostics from later functions. The first error sets the exit code.
 JSON mode also covers usage errors, file failures and unresolved imports.
 See [driver codes and source locations](docs/design/HOSTS.md#compiler-diagnostics).
 TWMAKE accepts the same flag before `--make` and includes both declarations

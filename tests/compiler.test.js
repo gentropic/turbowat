@@ -324,6 +324,64 @@ test('parser ranges survive refills and agree with source carets',()=>{
     }
 });
 
+function diagnosticsFor(source,block=1,diagnostics='json') {
+    let error;
+    try { compile(Buffer.from(source),modules,block,undefined,undefined,{file:'test.tw',diagnostics}); }
+    catch (e) { error=e; }
+    assert.ok(error?.status,source);
+    return {error,records:diagnostics==='json' ? error.message.split('\n').map(JSON.parse) : []};
+}
+
+test('function recovery keeps validated signatures, first status and local suggestions',()=>{
+    const src = "fn first(count:i32)->i32{if count {return coutn} // }\r\n return '}'}\r\n"+
+        'fn valid()->i32{return first(1)}\n'+
+        'fn other()->i32{const x=1 x=2 return x}\n'+
+        'export fn run()->i32{return valid()+unknown}';
+    for (const block of [1,7,4096,65536]) {
+        const {error,records} = diagnosticsFor(src,block);
+        assert.equal(error.status,3);
+        assert.equal(error.offset,src.indexOf('coutn'));
+        assert.deepEqual(records.map(r=>[r.code,r.line,src.slice(r.offset,r.offset+r.length)]),
+            [['TW0003',1,'coutn'],['TW0012',4,'x'],['TW0003',5,'unknown']]);
+        assert.equal(records[0].hint,'Did you mean count?');
+        assert.match(records[1].hint,/let/);
+        assert.equal(records[2].hint,undefined);
+        const text = diagnosticsFor(src,block,'text').error.message;
+        assert.equal(text.match(/: error TW/g).length,3);
+        assert.ok(text.includes('hint: '+records[0].hint));
+    }
+});
+
+test('recovery stops at unbalanced bodies and failed signatures',()=>{
+    const first='fn f()->i32{return missing';
+    const tail='export fn run()->i32{return other}';
+    for(const suffix of [' ',' // }\n'," '}",' { } '])
+        assert.equal(diagnosticsFor(first+suffix+tail).records.length,1);
+    const records = diagnosticsFor(first+'} fn g(x:Bad)->i32{return x} '+tail).records;
+    assert.deepEqual(records.map(r=>r.code),['TW0003','TW0009']);
+    assert.equal(records[1].message,'unknown type Bad');
+});
+
+test('spelling hints require one unique visible local',()=>{
+    for(const word of ['countt','cont','caunt','coutn']) {
+        const src='export fn run(count:i32)->i32{return '+word+'}';
+        assert.equal(diagnosticsFor(src).records[0].hint,'Did you mean count?');
+    }
+    const src='export fn run(cat:i32,cut:i32)->i32{return cot}';
+    assert.equal(diagnosticsFor(src).records[0].hint,undefined);
+    assert.equal(diagnosticsFor('export fn run()->i32{if 1 {let count=1} return coutn}').records[0].hint,undefined);
+});
+
+test('diagnostic streams exceed the rendering buffer without truncating records',()=>{
+    const src = Array.from({length:420},(_,i)=>'fn bad'+i+'()->i32{return missing'+i+'}\n').join('');
+    const {records} = diagnosticsFor(src,7);
+    assert.equal(records.length,420);
+    records.forEach((r,i)=>{
+        assert.equal(r.line,i+1);
+        assert.equal(r.message,'unknown name missing'+i);
+    });
+});
+
 test('EOF and long tokens retain their actual byte spans in JSON',()=>{
     const prefix = 'export fn run(n:i32)->i32{return ';
     for (const [source,offset,length] of [[prefix+'n',prefix.length+1,0],

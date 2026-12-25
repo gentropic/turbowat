@@ -176,7 +176,7 @@ fn configure(row:i32,start:i32,q:i32) -> i32 {
                 i = i+1
             }
             if matchesName {
-                if get(row,64)!=0 { z = fail(24) }
+                if get(row,64)!=0 { z = issue(24,start,2,0,get(row,64)) }
                 else { z = save(row,68,get(at+1,0)) }
                 z = save(0,0,get(0,0)-1)
                 if !get(0,0) { store32(1232,load32(1232)&2147483647) }
@@ -310,7 +310,7 @@ export fn scalarConstant(p:i32,q:i32,end:i32) -> i32 {
         row = project(row,q,end)
         q = load32(4)
         t = get(row,64)
-        if t>0 { z = fail(24) }
+        if t>0 { z = issue(24,p,2,0,t) }
         else { z = emitInit(row,-1) }
     }
     store32(4,t)

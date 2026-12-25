@@ -23,7 +23,7 @@ column and a function ID in another.
 | Columns | Contents |
 | --- | --- |
 | 0–16 | Local source span, type, array base, immutability |
-| 20–52 | Function source span, arity, export flag, two import spans. TWMAKE uses column 52 for an ordered stream of public type span pairs, with its cursor at 1264. Definitions reuse columns 36 and 40 for result type and area flag. |
+| 20–52 | Function source span, arity, export flag, two import spans. TWMAKE uses column 52 for an ordered stream of public type span pairs, with its cursor at 1264. After a recoverable failure, column 52 instead holds five words per diagnostic (code, byte offset, kind and two operands). Definitions reuse columns 36 and 40 for result type and area flag. |
 | 56–72 | Record, field or parameter span, count or type, size, offset or default, and flags |
 | 76–92 | Operator, remaining arguments, control pairs (84), local left link (88), dimension or literal stack. PREFIX reuses 76 for signature indices after parsing. |
 | 96–108 | Array element and count pairs (96), local right link (100), parenthesis pairs reused for signature arity at finalization, call ID |
@@ -36,6 +36,8 @@ The host hook retains its two-argument signature. A read uses selector
 `-5-column` with a value. The near linker uses -3 for selection because
 -2 reports unit boundaries. The compiler uses -1 to flush a prefix chunk
 and zero to read an absolute source byte outside its rolling history.
+Hosts opting into [diagnostic recovery](HOSTS.md#compiler-diagnostics)
+also accept selector -6 to flush a complete diagnostic to stderr.
 Positive output positions include the 32-byte driver header.
 
 Names consist of a source position and length. The driver needs stable,

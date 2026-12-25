@@ -261,11 +261,13 @@ fn filename(json:i32) -> i32 {
     let z = 0
     let c = 0
     let next = 0
+    let limit = 131072-8192 // leave room for escaped detail and hints
     if load32(1256)>2 {
         p = 65536
         // Escaping control bytes can expand an artificial host label.
         // Never overwrite the unread part of the UTF-16 input.
-        while (wideChar(p)!=0) & (load32(1260)<p-6) {
+        if load32(1316)>5 { limit = 65536-8192 }
+        while (wideChar(p)!=0) & (load32(1260)<p-6) & (load32(1260)<limit) {
             c = wideChar(p)
             p = p+2
             if (c>=55296) & (c<=57343) {
@@ -341,6 +343,34 @@ fn excerpt(offset:i32,col:i32,n:i32,end:i32) -> i32 {
     }
     return z
 }
+fn hint(code:i32,json:i32) -> i32 {
+    let z = 0
+    let p = load32(1244)-load32(0)
+    let n = load32(1248)
+    // Only offer a complete spelling that fits the detail buffer.
+    const typo = (code==3) & (load32(1240)==5) & (p>=0) & (n<=768-32)
+    if typo | (code==7) | (code==12) | (code==26) | (code==27) | (code==30) | (code==31) {
+        if json { z = letters(0x68222c22) z = letters(0x22746e69) z = letters(0x223a) }
+        else { z = letters(0x6e69680a) z = letters(0x203a74) }
+        if typo {
+            z = letters(0x20646944) z = letters(0x20756f79) z = letters(0x6e61656d) z = letters(0x20)
+            while n>0 {
+                z = emitByte(write(0,p))
+                p = p+1
+                n = n-1
+            }
+            z = emitByte(63)
+        }
+        if code==7 { z = letters(0x756f7247) z = letters(0x61652070) z = letters(0x63206863) z = letters(0x61706d6f) z = letters(0x6f736972) z = letters(0x6e69206e) z = letters(0x72617020) z = letters(0x68746e65) z = letters(0x73657365) z = letters(0x646e6120) z = letters(0x6d6f6320) z = letters(0x656e6962) z = letters(0x65687420) z = letters(0x6977206d) z = letters(0x26206874) z = letters(0x2e) } // Group each comparison in parentheses and combine them with &.
+        if code==12 { z = letters(0x20657355) z = letters(0x2074656c) z = letters(0x20726f66) z = letters(0x6f6c2061) z = letters(0x206c6163) z = letters(0x74616874) z = letters(0x65656e20) z = letters(0x72207364) z = letters(0x73736165) z = letters(0x6d6e6769) z = letters(0x2e746e65) } // Use let for a local that needs reassignment.
+        if code==26 { z = letters(0x6c636544) z = letters(0x20657261) z = letters(0x6d617266) z = letters(0x62207365) z = letters(0x726f6665) z = letters(0x75662065) z = letters(0x6974636e) z = letters(0x20736e6f) z = letters(0x6e656877) z = letters(0x78696d20) z = letters(0x20676e69) z = letters(0x20776172) z = letters(0x6f6d656d) z = letters(0x61207972) z = letters(0x6120646e) z = letters(0x79617272) z = letters(0x2e73) } // Declare frames before functions when mixing raw memory and arrays.
+        if code==27 { z = letters(0x63656843) z = letters(0x7261206b) z = letters(0x20796172) z = letters(0x6e756f62) z = letters(0x61207364) z = letters(0x7420646e) z = letters(0x61206568) z = letters(0x6c696176) z = letters(0x656c6261) z = letters(0x61726620) z = letters(0x6f20656d) z = letters(0x656d2072) z = letters(0x79726f6d) z = letters(0x7a697320) z = letters(0x2e65) } // Check array bounds and the available frame or memory size.
+        if code==30 { z = letters(0x20657355) z = letters(0x72702061) z = letters(0x74617669) z = letters(0x65682065) z = letters(0x7265706c) z = letters(0x20726f20) z = letters(0x61206e61) z = letters(0x33616572) z = letters(0x6e692032) z = letters(0x66726574) z = letters(0x20656361) z = letters(0x20726f66) z = letters(0x72676761) z = letters(0x74616765) z = letters(0x61762065) z = letters(0x7365756c) z = letters(0x2e) } // Use a private helper or an area32 interface for aggregate values.
+        if code==31 { z = letters(0x73736150) z = letters(0x73206120) z = letters(0x6563696c) z = letters(0x206f7420) z = letters(0x72702061) z = letters(0x74617669) z = letters(0x72662065) z = letters(0x64656d61) z = letters(0x6e756620) z = letters(0x6f697463) z = letters(0x726f206e) z = letters(0x706f6320) z = letters(0x74692079) z = letters(0x6c652073) z = letters(0x6e656d65) z = letters(0x69207374) z = letters(0x206f746e) z = letters(0x656e776f) z = letters(0x74732064) z = letters(0x6761726f) z = letters(0x2e65) } // Pass a slice to a private framed function or copy its elements into owned storage.
+    }
+    return z
+}
+
 fn report(code:i32,offset:i32,line:i32,col:i32,msg:i32) -> i32 {
     let json = (load32(1256)&1)==0
     let n = 0
@@ -391,6 +421,7 @@ fn report(code:i32,offset:i32,line:i32,col:i32,msg:i32) -> i32 {
         z = escaped(load8(msg),json)
         msg = msg+1
     }
+    z = hint(code,json)
     if json { z = letters(0x7d22) }
     else {
         z = emitByte(10)
@@ -401,24 +432,19 @@ fn report(code:i32,offset:i32,line:i32,col:i32,msg:i32) -> i32 {
     return z
 }
 
-// Hosts with large refill windows can attach the filename after parsing.
-export fn render(mode:i32) -> i32 {
-    store32(1256,mode)
-    return report(load32(16),load32(24),load32(1268),load32(1272),load32(1276))
-}
-
 // Count CRLF as one break. Only presentation needs the rest of the line.
-export fn diagnose(code:i32,offset:i32) -> i32 {
+fn detail(code:i32,offset:i32) -> i32 {
     const kind = load32(1240)
     const want = load32(1244)
     const got = load32(1248)
-    let line = 1
-    let col = 1
-    let i = 0
+    let line = load32(1324)
+    let col = load32(1328)
+    let i = load32(1320)
     let c = 0
-    let prev = 0
+    let prev = load32(1332)
     let z = 0
     let msg = 0
+    if offset<i { i = 0 line = 1 col = 1 prev = 0 }
     store32(1252,32)
     if code!=8 {
         while (i<offset) & (i<load32(1304)-load32(0)) {
@@ -430,6 +456,10 @@ export fn diagnose(code:i32,offset:i32) -> i32 {
             prev = c
             i = i+1
         }
+        store32(1320,i)
+        store32(1324,line)
+        store32(1328,col)
+        store32(1332,prev)
         z = chunk(0x2820) // (
         z = decimal(line)
         z = chunk(58)
@@ -482,7 +512,17 @@ export fn diagnose(code:i32,offset:i32) -> i32 {
         z = typeText(want)
         z = chunk(0x6e617220) z = chunk(0x6567) // range
     }
-    if kind==5 { z = reason(code) }
+    if kind==5 {
+        if code==24 { z = reason(3) } else { z = reason(code) }
+    }
+    if kind==15 {
+        z = reason(code)
+        z = chunk(0x656e202c) z = chunk(0x206465) // , need
+        z = decimal(want)
+        z = chunk(0x74796220) z = chunk(0x202c7365) // bytes,
+        z = decimal(got)
+        z = chunk(0x61766120) z = chunk(0x62616c69) z = chunk(0x656c) // available
+    }
     if kind==6 { z = chunk(0x6e6b6e75) z = chunk(0x206e776f) z = chunk(0x65707974) } // unknown type
     if kind==7 {
         z = chunk(0x65646e69) z = chunk(0x2078) // index
@@ -518,6 +558,36 @@ export fn diagnose(code:i32,offset:i32) -> i32 {
     store32(1268,line)
     store32(1272,col)
     store32(1276,msg)
+    return z
+}
+
+// Keep the last record in the usual buffer. Stream preceding records
+// individually so neither file size nor a diagnostic count sets a limit.
+export fn render(mode:i32) -> i32 {
+    const end = load32(1316)
+    let i = 0
+    let z = 0
+    store32(1256,mode)
+    if !end { z = report(load32(16),load32(24),load32(1268),load32(1272),load32(1276)) }
+    while i<end {
+        store32(1240,get(i+2,52))
+        store32(1244,get(i+3,52))
+        store32(1248,get(i+4,52))
+        z = detail(get(i,52),get(i+1,52))
+        z = report(get(i,52),get(i+1,52),load32(1268),load32(1272),load32(1276))
+        i = i+5
+        if i<end { z = write(-6,load32(1260)) }
+    }
+    return z
+}
+
+export fn diagnose(code:i32,offset:i32) -> i32 {
+    let z = 0
+    store32(1320,0)
+    store32(1324,1)
+    store32(1328,1)
+    store32(1332,0)
+    if !load32(1316) { z = detail(code,offset) }
     if load32(1256) { z = render(load32(1256)) }
     return z
 }

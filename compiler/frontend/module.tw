@@ -55,7 +55,12 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
     p = skip(p,end)
     if peek(p,end)==61 {
         valueStart = skip(p+1,end)
-        if borrowed(t) { z = issue(31,p,0,0,0) }
+        if borrowed(t) {
+            if peek(valueStart,end)==91 {
+                if peek(valueStart+1,end)==93 { z = issue(31,valueStart,0,2,0) }
+            }
+            z = issue(31,valueStart,0,0,0)
+        }
         if t>0 {
             p = initialize(p+1,end,row,t)
         } else {
@@ -141,6 +146,57 @@ fn convention(p:i32,end:i32) -> i32 {
     return k
 }
 
+// A failed unit cannot publish type metadata. Reuse its span column
+// for five words per error, leaving name buckets live until parsing ends.
+fn remember(p:i32) -> i32 {
+    const i = load32(1316)
+    let z = 0
+    if load32(1236) { p = load32(1236) }
+    if p>load32(1308) { p = load32(1308) }
+    if p<load32(0) { p = load32(0) }
+    store32(1264,0)
+    z = save(i,52,load32(16))
+    z = save(i+1,52,p-load32(0))
+    z = save(i+2,52,load32(1240))
+    z = save(i+3,52,load32(1244))
+    z = save(i+4,52,load32(1248))
+    store32(1316,i+5)
+    store32(16,0)
+    store32(1236,0)
+    store32(1240,0)
+    store32(1244,0)
+    store32(1248,0)
+    return 0
+}
+
+// Start just after a known opening brace. Ignore braces in comments
+// and quoted bytes. An unterminated body has no safe restart point.
+fn nextBody(p:i32,end:i32) -> i32 {
+    let depth = 1
+    let quote = 0
+    let c = 0
+    while (p<end) & (depth>0) & ok() {
+        p = skip(p,end)
+        c = peek(p,end)
+        if (c==39) | (c==34) {
+            quote = c
+            p = p+1
+            while (p<end) & (quote!=0) & ok() {
+                c = peek(p,end)
+                if (c==92) & (p+1<end) { p = p+1 }
+                if c==quote { quote = 0 }
+                p = p+1
+            }
+        } else {
+            depth = depth+(c==123)-(c==125)
+            if p<end { p = p+1 }
+        }
+    }
+    store32(792,0)
+    store32(796,0)
+    return p
+}
+
 fn definition(p:i32,end:i32,pub:i32) -> i32 {
     // 0 private, 1 direct export, 2 import, 3 area export.
     let area = load8(862) & (pub!=1)
@@ -157,6 +213,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     let args = 0
     let more = 0
     let body = 0
+    let opening = 0
     let ignore = 0
     store32(1224,0)
     store32(1228,0)
@@ -165,6 +222,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         if ((pub==2) & !area) | (load32(916)==-1) { ignore = issue(28,p,0,0,0) }
         store32(920,0)
     }
+    store32(1336,p)
     if pub==2 { ignore = useRawMemory() p = external(p+6,end) }
     p = requireFn(p,end)
     p = skip(p,end)
@@ -203,6 +261,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     while more & ok() {
         p = symbol(p,end,args)
         slot = skip(need(p,end,58),end)
+        store32(1336,slot)
         p = inputType(slot,end,pub)
         t = pathType()
         if t==-1 { ignore = issue(9,slot,6,0,0) }
@@ -243,6 +302,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         if peek(p,end)!=62 { ignore = issue(9,p,1,62,0) }
         else {
             slot = skip(p+1,end)
+            store32(1336,slot)
             p = resultName(slot,end,pub)
             t = pathType()
             if t==-1 { ignore = issue(9,slot,6,0,0) }
@@ -255,6 +315,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
                 args = 2
             } }
             store32(928,t)
+            store32(1336,get(f,20))
             if automatic & ok() {
                 area = planCall(args,t)
                 args = load32(12)
@@ -302,9 +363,21 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
                 store32(1224,0)
                 store32(1228,0)
             }
-            p = statements(p,end,area)
+            if ok() {
+                opening = p
+                p = statements(p,end,area)
+            }
+            // Retain a validated signature for callers of a failed body.
+            // Workspace, I/O and output capacity failures are terminal.
+            t = load32(16)
+            if load32(1312) & (opening!=0) & (t!=0) & (t!=6) & (t!=8) & (t!=19) & (t!=20) {
+                ignore = remember(p)
+                if load32(924)==f { ignore = publish(f,args) }
+                p = nextBody(opening,end)
+                body = 0
+            }
         }
-        if ok() {
+        if ok() & (body!=0) {
             ignore = patchBody(body,load32(20)-body-5)
             if load32(856)>load32(12) { store32(12,load32(856)) }
             ignore = patchBody(body+6,load32(12)-args)
@@ -350,6 +423,8 @@ export fn run(n:i32) -> i32 {
     store32(1240,0)
     store32(1244,0)
     store32(1252,0)
+    store32(1316,0)
+    store32(1336,0)
     store32(20,out)
     store32(24,out+cap)
     store32(28,2)
@@ -419,6 +494,11 @@ export fn run(n:i32) -> i32 {
         if ok() { p = skip(p,end) }
     }
     if p!=end { ignore = fail(15) }
+    if load32(1316) {
+        if !ok() { ignore = remember(p) }
+        store32(16,get(0,52))
+        store32(1236,start+get(1,52))
+    }
     if ok() { ignore = finish(out) }
     if (load32(16)==19) | (load32(16)==20) { p = load32(1304) }
     if load32(1236) { p = load32(1236) }

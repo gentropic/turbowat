@@ -125,7 +125,9 @@ function compile(input, modules, block=64, layout, onComplete, {directLimit=0,st
         return got;
     }
     const records = recordStore(stats);
+    const reports = [];
     function write(p,b) {
+        if (p===-6) { reports.push(bytes.toString('utf8',16384,16384+b)); return 0; }
         if (p===0) return input.readUInt8(b);
         if (p===-2) return records(-3,b);
         if (p<-2) return records(p,b);
@@ -161,6 +163,7 @@ function compile(input, modules, block=64, layout, onComplete, {directLimit=0,st
     }
     bytes.writeUInt32LE(directLimit+(settings.length ? 0x80000000 : 0),1232);
     bytes.writeUInt32LE(block,1296);
+    bytes.writeUInt32LE(Number(file!==undefined),1312);
     let n = imports.MODULE.run(input.length);
     if (n<0) {
         const offset = bytes.readUInt32LE(24);
@@ -172,7 +175,7 @@ function compile(input, modules, block=64, layout, onComplete, {directLimit=0,st
             imports.PREFIX.render(diagnostics==='json' ? 4 : 3);
         }
         const size = bytes.readUInt32LE(1260);
-        const message = size ? bytes.toString('utf8',16384,16384+size-1)
+        const message = size ? reports.join('')+bytes.toString('utf8',16384,16384+size-1)
             : 'Compiler error '+(-n)+' at byte '+offset+detail;
         throw Object.assign(Error(message),{status:-n,offset,renderedJSON:!!size && diagnostics==='json'});
     }

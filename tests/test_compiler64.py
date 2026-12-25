@@ -55,7 +55,7 @@ def prepare(folder, *, language_only=False):
                     catch (err) { if (err.status!==e.status) throw err; return err.message+'\n'; }
                     throw Error('Expected diagnostic');
                 }
-                cases.push({name,status:e.status,error:diagnostic('text'),json:JSON.parse(diagnostic('json'))});
+                cases.push({name,status:e.status,error:diagnostic('text'),json:diagnostic('json').trimEnd().split('\n').map(JSON.parse)});
             }
         }
         for (const [id,file] of Object.entries(c.units))
@@ -73,6 +73,13 @@ def prepare(folder, *, language_only=False):
                 'fn f(x:i32=Derived)->i32{return x} export fn run(n:i32)->i32{return f()}'));
         for (const [i,test] of require('./tests/diagnostic-spans').entries())
             add('bad-span-'+i,test.source);
+        add('bad-recovery',Buffer.from(
+            "fn first(count:i32)->i32{if count {return coutn} // }\r\n return '}'}\r\n"+
+            'fn valid()->i32{return first(1)}\n'+
+            'fn other()->i32{const x=1 x=2 return x}\n'+
+            'export fn run()->i32{return valid()+unknown}'));
+        add('bad-many',Buffer.from(Array.from({length:420},(_,i)=>
+            'fn bad'+i+'()->i32{return missing'+i+'}\n').join('')));
         add('bad-empty',Buffer.alloc(0));
         add('bad-empty-array',Buffer.from('const Missing=[]'));
         const pair='fn pair()->(i32,u8){return 1,2} export fn run(n:i32)->i32{';
@@ -521,7 +528,7 @@ def check_stream_graph(folder,tool,wd,env,fmt):
 def check_json(run, src, out, case):
     result = run('--diagnostics=json', src, '-o', out)
     assert result.returncode == case['status'] and not result.stdout, result
-    assert json.loads(result.stderr) == dict(case['json'], file=str(src)), result
+    assert [json.loads(line) for line in result.stderr.splitlines()] == [dict(item,file=str(src)) for item in case['json']], result
 
 
 def driver_error(tool, wd, env, status, *args, data=None):
@@ -589,6 +596,12 @@ def check_link_diagnostics(kit, tool, out, wd, env):
     error = json.loads(result.stderr)
     assert (error['file'],error['code'],error['line'],error['column'],error['length']) == (
         str(main),'TW0003',2,9,7), error
+    main.write_bytes(b'fn first(count:i32)->i32{return coutn}\r\n'
+                     b'export fn run(n:i32)->i32{return first(n)+missing}')
+    result = subprocess.run(cmd,cwd=kit,env=env,capture_output=True,timeout=15)
+    assert result.returncode==3 and not result.stdout and out.read_bytes()==previous, result
+    reports = [json.loads(line) for line in result.stderr.splitlines()]
+    assert [r['line'] for r in reports]==[1,2] and reports[0]['hint']=='Did you mean count?', result
     main.write_bytes(b'export fn run(n:i32)->i32{return n}')
     for _ in range(2):
         result = subprocess.run(cmd,cwd=kit,env=env,capture_output=True,timeout=15)
@@ -819,7 +832,7 @@ def verify(folder, *, language_only=False):
             out.write_bytes(previous)
             p = run(src, '-o', out, stdout=subprocess.PIPE)
             assert p.returncode == case['status'] and not p.stdout, (case, p)
-            assert p.stderr == case.get('error', '').replace('SOURCE',str(src),1).encode(), (case, p.stderr)
+            assert p.stderr == case.get('error', '').replace('SOURCE',str(src)).encode(), (case, p.stderr)
             if p.returncode:
                 check_json(run, src, out, case)
                 assert out.read_bytes() == previous
@@ -1095,7 +1108,7 @@ def verify_windows(folder):
         out.write_bytes(previous)
         proc = run(src, '-o', out)
         assert proc.returncode == case['status'] and not proc.stdout, (case, proc)
-        assert proc.stderr == case.get('error', '').replace('SOURCE',str(src),1).encode(), (case, proc.stderr)
+        assert proc.stderr == case.get('error', '').replace('SOURCE',str(src)).encode(), (case, proc.stderr)
         if proc.returncode:
             check_json(run, src, out, case)
             assert out.read_bytes() == previous

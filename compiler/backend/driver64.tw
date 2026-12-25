@@ -88,6 +88,7 @@ fn LMemoryError() -> i32 { return 1380 }
 fn LInternalError() -> i32 { return 1384 }
 fn LLinkError() -> i32 { return 1388 }
 fn LUsage() -> i32 { return 1392 }
+fn LMoreDiagnostics() -> i32 { return 1496 }
 fn LReport() -> i32 { return 1396 }
 fn LExit() -> i32 { return 1400 }
 fn LIgnoreSignal() -> i32 { return 1404 }
@@ -431,6 +432,8 @@ fn driver() -> i32 {
     z = operand(0xc74608,0x7fffffdf) // mov dword ptr [rsi+8],0x7fffffff-32
     z = operand(0xc786,0x510)
     z = word(0x1000) // mov dword ptr [rsi+1296],block
+    z = operand(0xc786,1312) // support streamed diagnostics
+    z = word(1)
     z = jump(0xe8,LInvoke()) // call invoke
     z = op(0x4889c2) // mov rdx,rax
     z = op(0x48c1ea20) // shr rdx,32
@@ -607,6 +610,8 @@ fn driver() -> i32 {
     z = jump(0x0f84,LReread()) // jz reread
     z = op(0x4183fcff) // cmp r12d,-1
     z = jump(0x0f84,LFlush()) // je flush
+    z = op(0x4183fcfa) // cmp r12d,-6
+    z = jump(0x0f84,LMoreDiagnostics())
     z = op(0x4183fcfe) // cmp r12d,-2
     z = short(0x74,LSelectRow()) // je select_row
     z = op(0x41f7dc) // neg r12d
@@ -689,6 +694,17 @@ fn driver() -> i32 {
     z = operand(0x4c8b1c25,dataTrapSp()) // mov r11,[trap_sp]
     z = op(0x31c0) // xor eax,eax
     z = op(0xc21000) // ret 16
+
+    z = mark(LMoreDiagnostics())
+    z = operand(0x4181fd,131072-16384)
+    z = jump(0x0f87,LInternalError())
+    z = op(0x4157) // save r15
+    z = operand(0x41bf,2)
+    z = operand(0xbe,dataMemory()+16384)
+    z = op(0x4489ea) // mov edx,r13d
+    z = jump(0xe8,LSend())
+    z = op(0x415f)
+    z = jump(0xe9,LZero())
 
     z = mark(LPublish())
     z = operand(0x41bf,0x1) // mov r15d,1

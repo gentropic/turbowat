@@ -13,7 +13,7 @@ import "TYPES" "reduce" fn reduce(top:i32,strength:i32,t:i32) -> i32
 import "WIDE" "convert64" fn convert64(id:i32,t:i32) -> i32
 import "LEX" "highWord" fn highWord() -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
-import "CALL" "receivers" fn receivers(top:i32,dst:i32,wanted:i32) -> i32
+import "CALL" "receivers" fn receivers(top:i32,dst:i32,wanted:i32,p:i32) -> i32
 import "CALL" "head" fn head(p:i32,end:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
@@ -115,7 +115,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
         p = skip(p,end)
         c = peek(p,end)
         prior = top
-        if operand { scalar = 0 }
+        if operand { scalar = 0 store32(1336,p) }
         if expected<0 { expected = 0 }
         wanted = expected
         if operand & !path & (letter(c) | (c==40) | digit(c) | (c==39)) {
@@ -129,7 +129,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 store32(768,0)
             }
             if load32(768) {
-                top = receivers(top,dst,wanted)
+                top = receivers(top,dst,wanted,p)
                 wanted = pathType()
                 dst = load32(4)
                 expected = wanted
