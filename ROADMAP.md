@@ -72,7 +72,9 @@ claims through reproducible tests.
    include line and column, mismatched aggregate types, fields and ranges.
    Extend precise token spans to remaining parser failures and show
    parameter names for argument errors. Track resource demand and capacity.
-   Explore array literal inference and richer index expressions.
+   [Computed paths](examples/paths.tw) now support checked index expressions,
+   returned fields, grouped method receivers and scalar compound assignments.
+   Next explore array literal inference and more general value initializers.
 2. **Everyday programs.** [Local byte strings and typed slices](examples/fields.tw),
    range and indexed iteration and a [streaming word counter](examples/words.tw)
    work today. [Borrowed inputs](examples/borrow.tw) support private

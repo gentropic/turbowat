@@ -85,7 +85,7 @@ experiments below record first demonstrations.
 | Draft sections | Working today | Boundaries and remaining decisions |
 | --- | --- | --- |
 | 2 and 3. Profiles | The frontend emits Wasm. [Memory64 tests](../../tests/memory.test.js) access bytes above 4 GiB. | Native emitters use wasm32. The three proposed profiles are design goals. Floating point and SIMD remain open. |
-| 4. Values | [Integers](../../tests/wide.test.js), bool, nested records, fixed arrays, packed layouts and [aggregate constants](../../tests/initializers.test.js). | `isize` and `usize` are 32-bit aliases. Declare array literal types explicitly. Use a local for a computed index. Enums and validated Unicode text remain open. |
+| 4. Values | [Integers](../../tests/wide.test.js), bool, nested records, fixed arrays, packed layouts and [aggregate constants](../../tests/initializers.test.js). | `isize` and `usize` are 32-bit aliases. Declare array literal types explicitly. Use a local copy to index a module constant dynamically. Enums and validated Unicode text remain open. |
 | 5. Calls | [Ordered labels, defaults, receiver calls and result lists](../../tests/memory.test.js). Private methods can receive nested values. | Labels follow declaration order. The caller supplies defaults. Multiple source results use storage and one physical Wasm result. |
 | 6. Iteration | [Byte strings, checked subslices and indexed loops](../../tests/slices.test.js), plus [private borrowed inputs](../../tests/borrow.test.js). | Borrow a named owner. Mutable, stored, returned and cross-unit slice descriptors remain open. |
 | 7. Storage | Scoped frames, fallible growth, [arenas and an optional heap](../LIBWAT.md#caller-owned-allocation). | Arena epochs are library checks. The compiler does not prove that a reset has no live borrowers. Raw operations require programmer care. |
@@ -383,6 +383,16 @@ A record constructor identifies its type. Give a module array literal an
 explicit type. Aliases and selections can infer their type. Select fields,
 `.len` and elements using decimal indices or earlier 32-bit integer constants.
 For a runtime index, first copy the array into a local with `let a=Points`.
+
+On local arrays and typed slices each index can be a 32-bit integer
+expression. Evaluate indices once, left to right, checking each bound
+before proceeding. A mutable integer place supports `+=`, `-=`, `*=`,
+`/=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=` and `>>>=`. In
+`a[next()].x += f()+g()`, select and read the destination once before
+calling `f` and then `g`. Apply the operator to the old value and the
+whole right side, then check the store as for ordinary assignment.
+See [paths.tw](../../examples/paths.tw).
+
 Function calls are runtime operations. See the
 [aggregate example](../../examples/initializers.tw).
 
@@ -435,9 +445,10 @@ ambiguous qualification. A later definition cannot retroactively change a
 call. Lower resolved calls directly. No implicit receiver conversion,
 allocation, signature search or virtual dispatch is required.
 
-Receivers currently start with a binding, a field or indexed path, or
-a named call. Keep the dot adjacent to both names. Bind an arbitrary
-expression to a local before using it as a receiver. Use an explicit
+Receivers can be bindings, paths, named calls, integer or byte literals
+and grouped expressions such as `(n+1).twice()`. Keep the dot adjacent.
+Select fields and elements directly on returned aggregates, for example
+`line(n).start.x` or `points(n)[i+1].height()`. Use an explicit
 qualified import declaration to give an imported function a local
 associated name. See [methods.tw](../../examples/methods.tw).
 
@@ -675,7 +686,7 @@ stack and time. Keep the baseline single-pass for fixed resource limits.
 | Next decision | Evidence required |
 | --- | --- |
 | Extend borrows | Specify ownership across calls and check escape, aliasing and reset failures before accepting new descriptor forms. |
-| Extend indexing | Evaluate a computed index once, preserve evaluation order and trap before an invalid access. |
+| Test indexing | Preserve order and trap timing for computed indices across optimization levels. |
 | Extend cleanup | Exercise normal exit, early return, loop control and failure in a real file utility. |
 | Extend multiple results | Compare core Wasm multi-value lowering with the existing storage convention. |
 | Extend addressing | Preserve the Wasm test above 4 GiB and demonstrate native lowering, layout checks and narrowing diagnostics. |

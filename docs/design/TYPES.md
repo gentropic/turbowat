@@ -142,7 +142,7 @@ private snapshot through two offsets regardless of argument width.
 A private function can return a record or fixed array by value. The
 declared type must match the record identity and every array dimension.
 Use the result in a binding, assignment, literal, argument or another
-return. Bind it to a name before selecting a field or indexing it.
+return. Select a field or index a returned value directly.
 See [returns.tw](../../examples/returns.tw) for a complete example.
 
 By default the callee returns one internal byte offset. It can forward a nested
@@ -171,9 +171,14 @@ In [methods.tw](../../examples/methods.tw), the expression
 `total(Point.shift(line.start, 2, 0))`. The receiver runs once, before
 the explicit arguments. Ordinary value copying, default insertion and
 calling convention selection apply at each step. Fields without
-parentheses keep their normal meaning. A receiver can be a local,
-a path including an array index, or the result of a named call.
-Bind a returned aggregate before accessing its fields directly.
+parentheses keep their normal meaning. Receivers include locals,
+indexed paths, calls, literals and grouped expressions such as
+`(n+1).twice()`. In [paths.tw](../../examples/paths.tw),
+`points[i].move(1).x` reads a field from the returned record.
+The call scanner records the selected type and the span of the path.
+The emitter keeps the result address until it selects the field. If a
+computed index could reuse that frame, copy the selected array into
+temporary storage first and release it after evaluation.
 
 ## Multiple results
 
@@ -205,9 +210,13 @@ introduce a shape without breaking the consecutive field list.
 `[3][2]i32`. A record containing an array anywhere in its fields lives
 in memory, as does every record binding in a `frames` program.
 
-Paths can alternate fields and indices. Each named index is checked
-against its own dimension before contributing its byte displacement.
-Constant indices are checked while compiling. Each aggregate binding
+Paths can alternate fields and indices. A plain decimal or named
+constant is checked against a fixed dimension at compile time. A computed
+index suspends the path on three rows of the growable operator stack.
+The partial address stays below the index on the Wasm stack, even when
+the index reads the same array. Check each dimension before starting the
+next one. Compound assignments retain the address and old scalar across
+the RHS, then use ordinary binary arithmetic and checked storage. Each aggregate binding
 has a destination address, a working address and a transfer cursor.
 The saved destination survives reads from the same binding on the right.
 `.len` selects the current dimension and remains read-only.

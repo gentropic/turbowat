@@ -406,7 +406,10 @@ export fn addIndex(i:i32,t:i32) -> i32 {
     return set68(slot)
 }
 
-export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
+// Suspend a computed subscript on the existing expression stack.
+// Keep the partially computed address below the index on the Wasm stack,
+// since even another lookup on the same array reuses its address local.
+export fn pathStep(p:i32,end:i32,i:i32,row:i32,wanted:i32,dst:i32,resume:i32) -> i32 {
     let t = localType(i)
     let q = 0
     let k = 0
@@ -415,13 +418,66 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
     let off = 0
     const root = i
     store32(956,0)
-    if memoryType(t) { z = startPath(i) i = 0 }
+    if resume<0 {
+        t = ~resume
+        store32(956,i+1)
+        if load32(856)<=i+1 { store32(856,i+2) }
+        z = set68(i+1)
+        i = 0
+    } else { if resume {
+        store32(920,get(row+2,80))
+        t = get(row,80)
+        off = get(row,108)
+        n = arrayCount(t)
+        k = load32(12)+3
+        if load32(856)<=k { store32(856,k+1) }
+        z = set68(k)
+        z = emitLocal(k)
+        if n { z = small68(n) } else { z = emitLocal(root+2) }
+        z = guard54()
+        z = emitLocal(k)
+        z = small68(storage(arrayElement(t)))
+        z = put(108)
+        z = put(106)
+        z = set68(root+1)
+        store32(956,root+1)
+        i = 0
+        t = arrayElement(t)
+    } else { if memoryType(t) { z = startPath(i) i = 0 } } }
     while ((peek(p,end)==46) | (peek(p,end)==91)) & ok() {
         if isArray(t) {
             n = arrayCount(t)
             if peek(p,end)==91 {
                 p = skip(p+1,end)
-                if letter(peek(p,end)) {
+                q = word(p,end)
+                if (q==p) | (peek(skip(q,end),end)!=93) | ((peek(p,end)==48) & (peek(p+1,end)==120)) {
+                    z = save(row+2,80,load32(920))
+                    if root==load32(12) {
+                        // A call in the index can reuse the returned frame.
+                        if off&3 {
+                            z = emitLocal(root+1)
+                            z = small68(off&3)
+                            z = put(106)
+                            z = set68(root+1)
+                        }
+                        store32(948,off>>2)
+                        k = reserveFrame(t)
+                        z = capture(k,t,-2)
+                        z = frameAddress(k)
+                        off = 0
+                    } else { z = emitLocal(root+1) }
+                    z = save(row,76,root)
+                    z = save(row,80,t)
+                    z = save(row,108,off)
+                    z = save(row+1,76,end)
+                    z = save(row+1,80,wanted)
+                    z = save(row+1,108,dst)
+                    z = save(row+2,76,0)
+                    z = save(row+2,108,-4)
+                    // Negative cursor signals that the parser owns the index.
+                    p = ~p
+                    end = p
+                } else { if letter(peek(p,end)) {
                     q = word(p,end)
                     k = lookup(p,q)
                     if k<0 {
@@ -458,6 +514,7 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
                 }
                 t = arrayElement(t)
                 p = need(p,end,93)
+                }
             } else {
                 q = word(p+1,end)
                 if (q-p!=4) | (peek(p+1,end)!=108) | (peek(p+2,end)!=101) | (peek(p+3,end)!=110) {
@@ -481,8 +538,10 @@ export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
             p = q
         }
     }
-    if isArray(t) { if !arrayCount(t) { z = fail(24) } }
-    if i>=0 {
+    if p>=0 {
+        if isArray(t) { if !arrayCount(t) { z = fail(24) } }
+    }
+    if (i>=0) & (p>=0) {
         if off&3 {
             z = emitLocal(load32(956))
             z = small68(off&3)

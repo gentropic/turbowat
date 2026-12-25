@@ -14,6 +14,7 @@ import "CALL" "head" fn head(p:i32,end:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
+import "LEX" "digit" fn digit(c:i32) -> i32
 import "LEX" "letter" fn letter(c: i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
@@ -41,7 +42,7 @@ import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
 import "LEX" "pathSlot" fn pathSlot() -> i32
 import "LEX" "pathType" fn pathType() -> i32
-import "SHAPE" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
+import "EXPR" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
 import "PCKD" "typeName" fn typeName(p:i32,end:i32) -> i32
 import "PCKD" "resultCount" fn resultCount(t:i32) -> i32
 import "VALUE" "bindResults" fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32
@@ -50,6 +51,7 @@ import "EXPR" "parse" fn parse(p:i32,end:i32,delimiter:i32) -> i32
 import "EXPR" "expression" fn expression(p:i32,end:i32) -> i32
 import "VALUE" "recordValue" fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32
 import "VALUE" "memoryValue" fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32
+import "VALUE" "compound" fn compound(p:i32,end:i32,i:i32,t:i32) -> i32
 import "VALUE" "updateArray" fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32
 import "VALUE" "returnValue" fn returnValue(p:i32,end:i32,t:i32) -> i32
 
@@ -181,11 +183,11 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
         }
         p = skip(need(p,end,61),end)
         // Consume a whole path once. A scalar leaf may start a longer expression.
-        if !t & !kind & letter(peek(p,end)) {
+        if !t & !kind & (letter(peek(p,end)) | (peek(p,end)==40) | (peek(p,end)==39) | digit(peek(p,end))) {
             stop = word(p,end)
             t = head(p,end)
-            if t>=0 { kind = resultType(t) if kind<0 { kind = 0 } }
-            else {
+            if t>=0 { kind = pathType() if kind<0 { kind = 0 } }
+            else { if letter(peek(p,end)) {
                 t = lookup(p,stop)
                 if t>=0 {
                     if isAggregate(localType(t)) {
@@ -198,7 +200,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
                     t = initialType(p,stop,end)
                     if isAggregate(t) { kind = t }
                 }
-            }
+            } }
         }
         if isAggregate(kind) {
             if resultCount(kind) { z = fail(24) }
@@ -266,11 +268,10 @@ fn assign(p:i32,stop:i32,end:i32) -> i32 {
                 if (i<0) | (peek(p,end)==91) { ignore = fail(24) }
             }
             if load32(956) {
-                p = updateArray(need(p,end,61),end,i,kind)
+                p = updateArray(p,end,i,kind)
             } else {
-                if peek(p,end)==43 {
-                    if kind>=2 { ignore = fail(24) }
-                    else { p = sliceOp(need(p+1,end,61),end,i) }
+                if peek(p,end)!=61 {
+                    p = compound(p,end,i,kind)
                 } else {
                     p = need(p,end,61)
                     if ok() {

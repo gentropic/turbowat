@@ -209,11 +209,11 @@ zero for constants 1 through 4 into small negative constant helpers.
 Expression loops preserve suspended operands so a division can appear
 inside another expression or loop condition.
 
-The current compiler process uses 22,272 of 23,504 bytes on the 48 KiB
-recovery profile. Its 15,424-byte code slot holds 8,940 resident bytes
-plus the largest overlay (EXPR, 6,483 bytes), rounded to a paragraph.
-The rest is a 256-byte PSP, 3,936-byte loader, 1,632 data bytes and
-1,024 stack bytes. This leaves 1,232 bytes outside the reserved process.
+The current compiler process uses 23,200 of 23,504 bytes on the 48 KiB
+recovery profile. Its 16,288-byte code slot holds 8,940 resident bytes
+plus the largest overlay (EXPR, 7,348 bytes), rounded to a paragraph.
+The rest is a 256-byte PSP, 4,000-byte loader, 1,632 data bytes and
+1,024 stack bytes. This leaves 304 bytes outside the reserved process.
 Keep stack margin. These samples do not establish worst-case stack use.
 Read counts include the initial resident load. They measure logical I/O,
 not physical floppy revolutions or elapsed time.
@@ -327,8 +327,8 @@ before MODULE. AWP and AWB reproduce the cross-built files from that
 plan, then the 8086 loads MODULE above 64 KiB and recompiles STREAM.
 AWL regenerates the same extended plan under DOS 2. The separate
 [floppy rehearsal](../DEVELOPMENT.md#dos-recovery-rehearsal) uses five
-extra source units. Its 96,118-byte compiler starts MODULE at 89,730
-and fits the same 15,424-byte code slot as the regular build.
+extra source units. The earlier rehearsal used a 96,118-byte compiler with MODULE at
+89,730 and a 15,424-byte code slot.
 
 TWE opens a trusted image from its working directory or from the path
 in the DOS command tail. It uses the PSP in place before switching DS

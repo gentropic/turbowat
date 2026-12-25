@@ -1,0 +1,20 @@
+frames auto
+struct Point { x:i32,y:i32 }
+struct Line { start:Point,end:Point }
+
+fn line(n:i32)->Line {
+    return Line { start:Point { x:n,y:1 },end:Point { x:20,y:2 } }
+}
+
+fn Point.move(p:Point,dx:i32)->Point {
+    return Point { x:p.x+dx,y:p.y }
+}
+
+fn twice(n:i32)->i32 { return n*2 }
+
+export fn run(n:i32)->i32 {
+    let points:[2]Point=[line(n).start,line(n).end]
+    let i=n&1
+    points[i+0].x += points[1-i].x
+    return (points[i].move(1).x-1).twice()
+}

@@ -962,7 +962,7 @@ test('associated names take precedence, fields stay distinct, and explicit free 
             program('let p=Point.new(n,1) return p.height()')),/Compiler error/);
     }
     for (const body of ['p.unknown()','p.shift().height()','p.shift(p=p,dx=1).height()',
-        'p.shift(1).x','p.new(2)','Point.shift(n,1).height()','Missing.new(n)']) {
+        'p.shift(1).missing','p.new(2)','Point.shift(n,1).height()','Missing.new(n)']) {
         assert.throws(()=>wasm(methods+program('let p=Point.new(n,1) return '+body)),/Compiler error/,body);
     }
     assert.throws(()=>wasm(methods+'fn Missing.f(p:Point)->i32 { return 1 } '+program('return n')));
@@ -995,6 +995,86 @@ test('evaluate a call receiver once before its arguments under mixed conventions
     const app = instantiate(src);
     assert.equal(app.run(0),12);
     assert.equal(app.run(0),34);
+});
+
+test('computed places check and evaluate each index once before the RHS',()=>{
+    const src = methods+`
+        fn tick()->i32 { store32(0,load32(0)+1) return load32(0) }
+        fn count()->i32 { return load32(0) }
+    `+program(`
+        if n==99 { return count() }
+        store32(0,0)
+        let ps:[2]Point=[Point.new(0,0),Point.new(20,1)]
+        let ids:[2]i32=[1,0]
+        ps[ids[tick()-1]+n].x += tick()*10
+        return ps[ids[0]+0].shift(count()).x
+    `);
+    for (const mode of ['frames','frames auto','frames area32']) {
+        const app=instantiate(mode+src);
+        assert.equal(app.run(0),42);
+        assert.throws(()=>app.run(1),WebAssembly.RuntimeError);
+        assert.equal(app.run(99),1);
+    }
+});
+
+test('projections, grouped methods and computed indices compose across conventions',()=>{
+    const source=read('../examples/paths.tw').toString().replace('frames auto','');
+    for (const mode of ['','frames','frames auto','frames area32','memory64 2 frames']) {
+        const app=instantiate(mode+source);
+        assert.equal(app.run(1),42);
+        assert.equal(app.run(2),44);
+        const src=mode+methods+`
+            fn points(n:i32)->[2]Point { return [Point.new(1,n),Point.new(n,42)] }
+            fn add(a:i32,b:i32)->i32 { return a+b }
+        `+program(`
+            let p=points(n)[points(1)[0].y+0]
+            return (p.shift(1)).height()+2.add(1)-3
+        `);
+        assert.equal(instantiate(src).run(7),42);
+    }
+});
+
+test('computed slice reads, wide receivers and logical shifts retain their types',()=>{
+    const src=`frames area32
+        fn at(a:[]i32,i:i32)->i32 { return a[i+1] }
+        fn narrow(x:i64)->i32 { return i32(x) }
+    `+program(`
+        let a:[2]i32=[1,38]
+        let x=-1
+        x >>>= 31
+        return at(a,n-1)+(n+1i64).narrow()+x+a[0x0]
+    `);
+    const app=instantiate(src);
+    assert.equal(app.run(1),42);
+    assert.throws(()=>app.run(-1),WebAssembly.RuntimeError);
+});
+
+test('nested index evaluation grows with the operator stack',()=>{
+    const depth=120;
+    const sub='a['.repeat(depth)+'n+0'+']'.repeat(depth);
+    assert.equal(instantiate(program('let a:[2]i32=[1,0] return '+sub)).run(1),1);
+});
+
+test('compound arithmetic uses ordinary promotion, precedence and checked stores',()=>{
+    for (const mode of ['','frames','frames area32','memory64 2 frames']) {
+        const app=instantiate(mode+program(`
+            let x=5
+            x *= 3+1 x -= 2 x /= 2 x %= 7
+            x <<= 4 x >>= 1 x |= 3 x ^= 1 x &= 31
+            let a:[2]u8=[0,20]
+            a[n+0] += x
+            let y:i64=1
+            y <<= 34 y >>= 33 y *= 2
+            return a[n]+i32(y)
+        `));
+        assert.equal(app.run(1),42);
+        assert.throws(()=>instantiate(mode+program('let a:[1]u8=[255] a[n+0]+=1 return a[0]')).run(0),
+            WebAssembly.RuntimeError);
+    }
+    for (const body of ['const a=1 a+=2','let a:[1]i32=[] a[n+1i64]=0','let a=1 a+=1i64',
+        'let a:[1]i32=[] a[1]+=2','let a:[1]i32=[] a[n+]=0','let a=1 a<=2']) {
+        assert.throws(()=>wasm(program(body+' return 0')),/Compiler error/,body);
+    }
 });
 
 test('method chains use growable rows and explicit calls share the lookup result',()=>{

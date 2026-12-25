@@ -449,6 +449,11 @@ def test_rebuild_overlay_units(tools,tmp_path):
         assert out.read_bytes()==(d/out.name).read_bytes()
 
 
+def test_computed_paths(tools,tmp_path):
+    src = (ROOT/'examples/paths.tw').read_bytes()
+    execute(tools,tmp_path,src,[(0,40),(1,42),(2,44),(MASK,38)])
+
+
 def test_checked_read(tools,tmp_path):
     src = program(b'let a:[3]i32 = [9,0,-5] return a.len*10+a[n]+a[n]')
     execute(tools,tmp_path,src,[(0,48),(1,30),(2,20),(3,TRAP),(MASK,TRAP),(65536,TRAP)])

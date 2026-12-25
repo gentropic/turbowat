@@ -39,10 +39,11 @@ import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "LEX" "fieldType" fn fieldType(id:i32) -> i32
 import "LEX" "lastField" fn lastField(id:i32) -> i32
 import "LEX" "pathType" fn pathType() -> i32
+import "LEX" "address69" fn address69(i:i32) -> i32
 import "LEX" "pathSlot" fn pathSlot() -> i32
 import "SHAPE" "lend" fn lend(p:i32,i:i32,t:i32,dst:i32) -> i32
-import "SHAPE" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
-import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
+import "SHAPE" "pathStep" fn pathStep(p:i32,end:i32,i:i32,row:i32,wanted:i32,dst:i32,resume:i32) -> i32
+import "PCKD" "readLeaf" fn readLeaf(i:i32,t:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
 import "LEX" "resultType" fn resultType(f:i32) -> i32
 import "LEX" "areaCall" fn areaCall(f:i32) -> i32
@@ -68,7 +69,8 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     let k = 0
     let top = 0
     // Negative delimiters describe a scalar binding. -1 resumes a
-    // consumed path, -2 infers a local and -8/-9 request a wide local.
+    // consumed path, -2 infers a local, -3 resolves a place without
+    // loading it and -8/-9 request a wide local.
     let operand = delimiter!=-1
     let done = 0
     let c = 0
@@ -81,8 +83,11 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     let area = 0
     let record = 0
     let field = 0
-    let leaf = 0
     let scalar = 0
+    // 1 starts a local path, 2 resumes after an index and a negative
+    // record type selects a path on the address returned by a call.
+    let path = 0
+    if delimiter==-3 { path = 1 id = result expected = 0 result = 0 }
     if delimiter==-1 { scalar = pathType() delimiter = -2 }
     while !done & ok() {
         p = skip(p,end)
@@ -91,10 +96,10 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
         if operand { scalar = 0 }
         if expected<0 { expected = 0 }
         wanted = expected
-        if operand & letter(c) {
+        if operand & !path & (letter(c) | (c==40) | digit(c) | (c==39)) {
             q = word(p,end)
             k = peek(q,end)
-            if (k==46) | (k==91) | (lookup(p,q)<0) {
+            if (c==40) | (c==39) | (k==46) | (k==91) | (letter(c) & (lookup(p,q)<0)) {
                 id = head(p,end)
             } else {
                 store32(780,end)
@@ -109,8 +114,62 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 if expected<0 { expected = 0 }
             }
             if load32(776)>=0 { expected = 0 }
+            else { if letter(c) {
+                id = lookup(p,q)
+                if (id>=0) & !borrowed(expected) {
+                    if isAggregate(localType(id)) { path = 1 p = q }
+                    else { if expected { ignore = issue(24,p,2,expected,localType(id)) } }
+                }
+            } }
         }
-        if operand & (expected!=0) {
+        if path {
+            if path==2 {
+                top = top-3
+                id = get(top,76)
+                store32(780,get(top+1,76))
+                expected = get(top+1,80)
+                dst = get(top+1,108)
+            } else { if delimiter==-3 { if !top { store32(780,end) } } }
+            q = pathStep(p,load32(780),id,top,expected,dst,path-1)
+            path = 0
+            if q<0 {
+                top = top+3
+                p = ~q
+                dst = -1
+                expected = 0
+                operand = 1
+                record = 0
+            } else { if (delimiter==-3) & !top {
+                done = 1
+                p = q
+            } else { if expected {
+                if pathType()!=expected { ignore = issue(24,p,2,expected,pathType()) }
+                p = q
+                arity = layoutBytes(expected)>>2
+                if !top {
+                    ignore = address69(pathSlot())
+                    arity = 0
+                } else { if dst>=0 {
+                    dst = capture(dst,expected,-2)
+                    arity = 0
+                } }
+                k = 0
+                while (k<arity) & ok() {
+                    ignore = select68(pathSlot()+k)
+                    k = k+1
+                }
+                operand = 0
+                record = 1
+                expected = 0
+            } else {
+                scalar = pathType()
+                if scalar>0 { ignore = issue(24,p,2,0,scalar) }
+                id = pathSlot()
+                ignore = readLeaf(id,scalar)
+                operand = 0
+                p = q
+            } } }
+        } else { if operand & (expected!=0) {
             if c==40 {
                 top = pushop(top,0)
                 ignore = save(top-1,108,-3)
@@ -121,23 +180,6 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 if borrowed(expected) {
                     dst = lend(p,id,expected,dst)
                     p = q
-                    operand = 0
-                    record = 1
-                    expected = 0
-                } else { if id>=0 {
-                    q = resolvePath(q,load32(780),id)
-                    if pathType()!=expected { ignore = issue(24,p,2,expected,pathType()) }
-                    p = q
-                    arity = layoutBytes(expected)>>2
-                    if dst>=0 {
-                        dst = capture(dst,expected,-2)
-                        arity = 0
-                    }
-                    leaf = 0
-                    while (leaf<arity) & ok() {
-                        ignore = select68(pathSlot()+leaf)
-                        leaf = leaf+1
-                    }
                     operand = 0
                     record = 1
                     expected = 0
@@ -171,7 +213,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     ignore = save(top-1,80,field)
                     p = fieldStart(need(q,end,123),end,field)
                     expected = fieldType(field)
-                } } } }
+                } } }
             }
         } else { if operand {
             if digit(c) | (c==39) {
@@ -191,25 +233,17 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         store32(956,0)
                         kind = localType(id)
                         if kind<0 { scalar = kind }
-                        if isAggregate(kind) {
-                            q = resolvePath(q,load32(780),id)
-                            scalar = pathType()
-                            if scalar>0 { ignore = issue(24,p,2,0,scalar) }
-                            id = pathSlot()
-                        } else {
-                            if peek(q,load32(780))==46 {
-                                p = q+1
-                                q = word(p,end)
-                                if (kind!=2) | (q-p!=3) { ignore = fail(24) }
-                                else {
-                                    if (peek(p,end)!=108) | (peek(p+1,end)!=101) | (peek(p+2,end)!=110) {
-                                        ignore = fail(24)
-                                    }
+                        if peek(q,load32(780))==46 {
+                            p = q+1
+                            q = word(p,end)
+                            if (kind!=2) | (q-p!=3) { ignore = fail(24) }
+                            else {
+                                if (peek(p,end)!=108) | (peek(p+1,end)!=101) | (peek(p+2,end)!=110) {
+                                    ignore = fail(24)
                                 }
-                            } else { if kind==2 { ignore = issue(24,p,2,0,kind) } }
-                        }
-                        if scalar< -2 { if load32(956) { ignore = readSmall(id,scalar) } else { ignore = select68(id) } }
-                        else { ignore = select68(id) }
+                            }
+                        } else { if kind==2 { ignore = issue(24,p,2,0,kind) } }
+                        ignore = select68(id)
                         if scalar< -7 { ignore = select68(id+1) }
                         operand = 0
                         p = q
@@ -260,7 +294,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                                 if area { top = top-1 }
                                 dst = emitCall(id,top,dst,area)
                                 record = wanted>0
-                                if resultType(id)<0 { scalar = resultType(id) }
+                                scalar = resultType(id)
                                 operand = 0
                             } else {
                                 top = pushop(top,0)
@@ -319,7 +353,10 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     dst = captureScalar(dst,id,top-1,scalar)
                     scalar = 0
                 }
-                if (top>0) & isArray(~id) {
+                if (top>0) & (id==-4) {
+                    p = need(p,end,93)
+                    path = 2
+                } else { if (top>0) & isArray(~id) {
                     arity = get(top-1,80)
                     if arity==1 {
                         p = need(p,end,93)
@@ -393,15 +430,25 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         }
                     }
                     if (id<0) | (c==41) { p = p+1 }
-                } } }
+                } } } }
             } else {
                 if record { ignore = fail(24) }
                 p = infix(p,end,top,scalar,c,b)
                 top = load32(4)
                 operand = 1
             }
-        } }
-        if (result>0) & (top==0) & !operand { done = 1 }
+        } } }
+        if record & (get(top-1,108)==-5) & (get(top-1,76)<=0) {
+            top = top-1
+            path = -scalar
+            expected = get(top-1,80)
+            dst = ~get(top,76)
+            store32(780,get(top,80))
+            top = top-1
+            id = load32(12)
+            record = 0
+        }
+        if (result>0) & (top==0) & !operand & !path { done = 1 }
     }
     if result< -7 { delimiter = result }
     if delimiter< -7 { scalar = convert64(delimiter-431,scalar) }
@@ -420,4 +467,8 @@ export fn parse(p:i32,end:i32,delimiter:i32) -> i32 {
 
 export fn expression(p:i32,end:i32) -> i32 {
     return parse(p,end,0)
+}
+
+export fn resolvePath(p:i32,end:i32,i:i32) -> i32 {
+    return parseValue(p,end,-3,i)
 }
