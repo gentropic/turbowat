@@ -80,8 +80,9 @@ claims through reproducible tests.
    [Named calls](docs/design/TYPES.md#named-arguments) preserve source order
    and allow required parameters after defaults. Keep public types explicit.
    [Result lists](examples/unpack.tw) support typed bindings, explicit discards
-   and simultaneous reassignment. Extend parameter and result diagnostics
-   to report both sides of a cross-unit signature mismatch.
+   and simultaneous reassignment. Native TWMAKE now reports both sides of
+   [cross-unit type mismatches](docs/design/HOSTS.md#cross-unit-type-diagnostics)
+   down to individual fields and array elements.
 2. **Everyday programs.** [Local byte strings and typed slices](examples/fields.tw),
    range and indexed iteration and a [streaming word counter](examples/words.tw)
    work today. [Borrowed inputs](examples/borrow.tw) support private

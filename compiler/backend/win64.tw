@@ -1456,6 +1456,15 @@ fn driver() -> i32 {
         else { z = jump(0xe9,Lpublish()) }
     }
     z = mark(Llinked())
+    // LINK returns -64 with a workspace span for a typed mismatch.
+    z = op(0x83f8c0) // cmp eax,-64
+    z = short(0x75,1592)
+    z = operand(0xbd,72)
+    z = op(0x8b7e08) // mov edi,[rsi+8]
+    z = op(0x8b5e04) // mov ebx,[rsi+4]
+    z = op(0x4801f3) // add rbx,rsi
+    z = jump(0xe9,Lreport())
+    z = mark(1592)
     z = op(0x85c0) // test eax,eax
     z = jump(0x0f8e,LlinkError()) // jle linkError
     z = op(0x8b5604) // mov edx,[rsi+4]

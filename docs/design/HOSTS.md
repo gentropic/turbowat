@@ -809,12 +809,36 @@ slot. LINK resolves the graph and constructs APP64's plan. Both build
 paths use the same code generator, calling adapters and ELF writer.
 
 For a clean build, JOBS writes a name and LF, followed by fresh Wasm
-and private TWI2 trailer. A blank line commits the graph after every
+and a private TWI2 or TWI3 trailer. A blank line commits the graph after every
 compile succeeds. LINK consumes through the code section of each Wasm
 and then its trailer. It rejects missing terminators, trailing data,
 duplicate units, unresolved imports and mismatched calls. Named output
-uses the same temporary file and rename as the compiler. The shared
-driver currently reports link errors with generic bundle status 72.
+uses the same temporary file and rename as the compiler.
+
+### Cross-unit type diagnostics
+
+When a resolved export disagrees with the caller, native TWMAKE prints
+the importing unit, the provider and export, and the first difference.
+For example, a signedness change inside an array of records produces
+
+~~~text
+MAIN -> DATA.pick argument 2 box.items[].value: expected i64, got u64
+~~~
+
+The expected type comes from the import. The actual type comes from the
+export. Positions start at one. Argument names are the caller's local
+labels. A result path such as `result 2.items[].value` identifies a
+component of a multiple return. The linker also distinguishes convention,
+parameter count, result count, record name, field count, field name and
+array length differences.
+
+LINK compares canonical descriptors on both clean and cached builds.
+It follows a single differing path iteratively and skips equal subtrees.
+Only a failed comparison builds text in the growable workspace. Internal
+status -64 gives the driver its offset and length in words at byte offsets
+4 and 8. The driver writes the message to stderr and exits with status 72,
+preserving the previous executable. Other bundle errors keep their
+existing failure paths.
 
 ### Incremental Linux builds
 

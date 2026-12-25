@@ -55,7 +55,8 @@ def prepare(folder, *, language_only=False):
         }
         for (const [id,file] of Object.entries(c.units))
             add(id,c.read('frontend/'+file+'.tw'),modules[id]);
-        const targets = process.argv[2]==='language' ? ['x86_64','driver64','link64'] : c.targets;
+        const targets = process.argv[2]==='language' ? ['x86_64','driver64','win64','link64'] : c.targets;
+        add('make-link',c.read('make/link.tw'));
         for (const name of targets) add(name,c.read('backend/'+name+'.tw'));
         for (const file of fs.globSync('examples/**/*.tw').sort()) add(file,fs.readFileSync(file));
         const big = Array.from({length:10000},(_,i)=>'fn f'+i+'()->i32 { return '+i+' }\n').join('');
@@ -510,6 +511,59 @@ def check_stream_graph(folder,tool,wd,env,fmt):
     assert run()==b'42\n'
 
 
+def check_link_diagnostics(kit, tool, out, wd, env):
+    lib, main = wd/'provider.tw', wd/'caller.tw'
+    cache = wd/'diagnostic-cache'
+    cache.mkdir()
+    previous = out.read_bytes()
+
+    def mismatch(expected, provided, detail, *, cached=False):
+        main.write_text(expected)
+        lib.write_text(provided)
+        args = ['--cache',cache] if cached else []
+        result = subprocess.run([tool,'--make',*args,out,f'DATA={lib}',f'MAIN={main}'],
+                                cwd=kit,env=env,capture_output=True,timeout=15)
+        assert result.returncode == 72 and not result.stdout, result
+        assert 'MAIN -> DATA.pick '+detail in result.stderr.decode().splitlines(), result
+        assert out.read_bytes() == previous
+
+    area = 'frames area32 '
+    imp = 'import "DATA" "pick" fn local'
+    exp = 'export area32 fn pick'
+    entry = ' export fn run(n:i32)->i32{return n}'
+    header = area+'struct Item { tag:u8, value:i64 } struct Box { items:[3]Item } '
+    caller = header+imp+'(n:i32,box:Box)->i32'+entry
+    provider = header+exp+'(n:i32,b:Box)->i32{return n}'
+    for cached in (False, True, True):
+        mismatch(caller,provider.replace('i64','u64'),
+                 'argument 2 box.items[].value: expected i64, got u64',cached=cached)
+    for old,new,detail in [
+        ('[3]', '[4]', 'box.items: expected [3], got [4]'),
+        ('value:', 'other:', 'box.items[] field: expected value, got other'),
+        (', value:i64', '', 'box.items[] field count: expected 2, got 1'),
+        ('Item', 'Data', 'box.items[]: expected Item, got Data'),
+    ]:
+        mismatch(caller,provider.replace(old,new),'argument 2 '+detail)
+    mismatch(caller,area+exp+'(n:i32)->i32{return n}','parameter count: expected 2, got 1')
+    # Names and defaults are caller metadata. Skip the complete default
+    # to locate the next argument, even for a long label.
+    label = 'value'+'x'*1024
+    mismatch(area+imp+'(a:i32=3,'+label+':i32)->i32'+entry,
+             area+exp+'(first:i32,second:u32)->i32{return first}',
+             'argument 2 '+label+': expected i32, got u32')
+    mismatch(header+imp+'(n:i32)->(i32,Box)'+entry,
+             header.replace('i64','u64')+exp+'(n:i32)->(i32,Box){let b:Box=Box{items:[]} return n,b}',
+             'result 2.items[].value: expected i64, got u64')
+    pair = area+imp+'(n:i32)->(i32,u8)'+entry
+    mismatch(pair,area+exp+'(n:i32)->(i32,i8){return n,1}','result 2: expected u8, got i8')
+    mismatch(pair,area+exp+'(n:i32)->i32{return n}','result count: expected 2, got 1')
+    mismatch(area+imp+'(n:i32)->i32'+entry,area+exp+'(n:i32)->u32{return 1}',
+             'result 1: expected i32, got u32')
+    mismatch(area+imp+'(n:i32)->i32'+entry,'export fn pick(n:i32)->i32{return n}',
+             'calling convention: expected area32, got direct32')
+    print('Native clean and cached cross-unit diagnostics and output preservation verified')
+
+
 def check_twmake(folder,cases,exe,wd, *, language_only=False):
     kit = folder/'kit'
     env = {'PATH':'/nonexistent'}
@@ -539,6 +593,7 @@ def check_twmake(folder,cases,exe,wd, *, language_only=False):
     build('MAIN=examples/unpack.tw')
     for n in [-20, 0, 20]:
         answer(n, 11*n+20)
+    check_link_diagnostics(kit,tool,out,wd,env)
     if language_only:
         print('Native TWMAKE ran inferred arrays, records, reordered calls and result lists')
         return
@@ -917,6 +972,7 @@ def check_windows_make(folder, parent, shell, env):
     temp.unlink()
     subprocess.run([tool, app, f'MAIN={src}'], cwd=wd, env=env, timeout=15, check=True)
     assert subprocess.check_output([app, '40'], env=env) == b'42\n'
+    check_link_diagnostics(wd, tool, app, wd, env)
     check_incremental(wd, tool, wd, env)
 
 

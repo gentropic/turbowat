@@ -436,6 +436,17 @@ fn driver() -> i32 {
     z = op(0x4889c2) // mov rdx,rax
     z = op(0x48c1ea20) // shr rdx,32
     z = jump(0x0f85,LInternalError()) // jnz internal_error
+    // LINK returns -64 with a workspace span for a typed mismatch.
+    z = op(0x83f8c0) // cmp eax,-64
+    z = short(0x75,1484)
+    z = operand(0x41bf,2) // stderr
+    z = op(0x8b5608) // mov edx,[rsi+8]
+    z = op(0x8b4604) // mov eax,[rsi+4]
+    z = op(0x4801c6) // add rsi,rax
+    z = jump(0xe8,LSend()) // retry short writes for long type paths
+    z = operand(0xbf,72)
+    z = jump(0xe9,LExit())
+    z = mark(1484)
     z = op(0x85c0) // test eax,eax
     z = jump(0x0f8e,LLinkError()) // jle link_error
     z = op(0x8b5604) // mov edx,[rsi+4]
@@ -864,7 +875,7 @@ fn driver() -> i32 {
     z = operand(0xb8,60)
     z = op(0x0f05) // exit
     z = op(0x0f0b)
-    z = octet(0x90) // align signal action to eight bytes
+    while here()&7 { z = octet(0x90) } // align signal action
     z = mark(LIgnoreSignal())
     z = word(1)
     let i = 0

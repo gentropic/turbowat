@@ -666,7 +666,9 @@ shared libraries are required by the compiler.
 For a frontend change, the focused route also builds native TWMAKE,
 compiles [inferred.tw](../examples/inferred.tw),
 [labels.tw](../examples/labels.tw) and [unpack.tw](../examples/unpack.tw),
-and runs each with three inputs. It omits the TWBox builds and application integration fixtures.
+and runs each with three inputs. It also checks [cross-unit diagnostics](design/HOSTS.md#cross-unit-type-diagnostics)
+on clean and cached builds, including preservation of a previous executable.
+It omits the TWBox builds and application integration fixtures.
 
 ~~~sh
 python tests/test_compiler64.py prepare-language build/language

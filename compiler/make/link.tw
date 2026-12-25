@@ -379,9 +379,248 @@ fn readUnit(index:i32,p:i32,n:i32) -> i32 {
     return r
 }
 
+fn append(p:i32,n:i32) -> i32 {
+    const dst = reserve(n)
+    let z = 0
+    if ok() { z = copy(dst,p,n) }
+    return z
+}
+fn put(b:i32) -> i32 {
+    const dst = reserve(1)
+    if ok() { store8(dst,b) }
+    return dst
+}
+
+// Only the failure path formats text. Write into the growable link
+// workspace, after all descriptors and the unfinished image plan.
+fn ascii(x:i32) -> i32 {
+    let z = 0
+    while x {
+        z = put(x&255)
+        x = x>>8
+    }
+    return z
+}
+fn decimal(x:i32) -> i32 {
+    let scale = 1
+    let z = 0
+    while scale<=x/10 { scale = scale*10 }
+    while scale {
+        z = put(48+x/scale)
+        x = x%scale
+        scale = scale/10
+    }
+    return z
+}
+fn spelling(p:i32) -> i32 { return append(p+4,load32(p)) }
+fn equalName(a:i32,b:i32) -> i32 {
+    let hit = load32(a)==load32(b)
+    if hit { hit = same(a+4,b+4,load32(a)) }
+    return hit
+}
+fn tag(p:i32) -> i32 {
+    let k = 0
+    if p { k = load32(p) }
+    return k
+}
+fn describe(t:i32) -> i32 {
+    let z = 0
+    const k = tag(t)
+    if !k { z = ascii(0x323369) } // i32
+    if k==1 {
+        z = put(91)
+        z = decimal(load32(t+4))
+        z = put(93)
+    }
+    if k==2 {
+        z = decimal(load32(t+4))
+        z = ascii(0x73657220) z = ascii(0x73746c75) // results
+    }
+    if k==3 { z = spelling(t+8) }
+    if k==4 {
+        const code = load32(t+4)
+        if code==1 { z = ascii(0x6c6f6f62) } // bool
+        else {
+            z = put(117-12*(code&1))
+            z = decimal(code& -2)
+        }
+    }
+    return z
+}
+fn expected() -> i32 {
+    let z = 0
+    z = ascii(0x7865203a) z = ascii(0x74636570) z = ascii(0x206465) // : expected
+    return z
+}
+fn gotText() -> i32 {
+    let z = 0
+    z = ascii(0x6f67202c) z = ascii(0x2074) // , got
+    return z
+}
+fn counts(a:i32,b:i32) -> i32 {
+    let z = expected()
+    z = decimal(a)
+    z = gotText()
+    return decimal(b)
+}
+
+// Equal names occupy equal byte spans on both sides. Return the offset
+// of the first field with different types, or diagnose the layout here.
+fn differingField(a:i32,b:i32) -> i32 {
+    let n = load32(a+4)
+    let off = 12+load32(a+8)
+    let hit = 0
+    let z = 0
+    if n!=load32(b+4) {
+        z = ascii(0x65696620) z = ascii(0x6320646c) z = ascii(0x746e756f) // field count
+        z = counts(n,load32(b+4))
+        n = 0
+    }
+    while (n>0) & !hit & ok() {
+        if !equalName(a+off,b+off) {
+            z = ascii(0x65696620) z = ascii(0x646c) // field
+            z = expected()
+            z = spelling(a+off)
+            z = gotText()
+            z = spelling(b+off)
+            n = 0
+        } else {
+            const childOffset = off+4+load32(a+off)
+            if load32(a+childOffset)!=load32(b+childOffset) {
+                z = put(46)
+                z = spelling(a+off)
+                hit = childOffset
+            }
+            off = childOffset+4
+            n = n-1
+        }
+    }
+    return hit
+}
+
+// Equal subtrees already have identical canonical pointers. Follow only
+// the first differing child. No recursion or expansion of array elements.
+fn difference(a:i32,b:i32) -> i32 {
+    let done = 0
+    let z = 0
+    while !done & ok() {
+        let off = 0
+        const k = tag(a)
+        if k==tag(b) {
+            if k==1 {
+                if load32(a+4)==load32(b+4) {
+                    z = ascii(0x5d5b) // []
+                    off = 8
+                }
+            }
+            if k==3 {
+                if equalName(a+8,b+8) {
+                    off = differingField(a,b)
+                    done = !off
+                }
+            }
+        }
+        if off {
+            a = load32(a+off)
+            b = load32(b+off)
+        } else { if !done {
+            z = expected()
+            z = describe(a)
+            z = gotText()
+            z = describe(b)
+            done = 1
+        } }
+    }
+    return z
+}
+fn convention(mode:i32) -> i32 {
+    let z = 0
+    if mode { z = ascii(0x61657261) z = ascii(0x3233) } // area32
+    else { z = ascii(0x65726964) z = ascii(0x32337463) } // direct32
+    return z
+}
+fn resultSpan(p:i32) -> i32 {
+    let n = 1
+    if tag(load32(p))==2 { n = load32(load32(p)+4) }
+    return n
+}
+fn mismatch(caller:i32,r:i32,p:i32,n:i32,a:i32,b:i32) -> i32 {
+    const start = free()
+    let z = append(load32(caller+4),load32(caller+8))
+    z = ascii(0x203e2d20) // ->
+    z = append(load32(r+4),load32(r+8))
+    z = put(46)
+    z = append(p,n)
+    const argc = load32(a+12)
+    const outputs = resultSpan(a+16)
+    if load32(a)!=load32(b) {
+        z = ascii(0x6c616320) z = ascii(0x676e696c) z = ascii(0x6e6f6320) z = ascii(0x746e6576) z = ascii(0x6e6f69) // calling convention
+        z = expected()
+        z = convention(load32(a))
+        z = gotText()
+        z = convention(load32(b))
+    } else { if argc!=load32(b+12) {
+        z = ascii(0x72617020) z = ascii(0x74656d61) z = ascii(0x63207265) z = ascii(0x746e756f) // parameter count
+        z = counts(argc,load32(b+12))
+    } else { if outputs!=resultSpan(b+16) {
+        z = ascii(0x73657220) z = ascii(0x20746c75) z = ascii(0x6e756f63) z = ascii(0x74) // result count
+        z = counts(outputs,resultSpan(b+16))
+    } else {
+        let i = 0
+        let x = a+20
+        let y = b+20
+        let label = x+4*argc
+        // Step past the caller's label and default words for each
+        // matching argument. Neither participates in ABI equality.
+        let matching = 1
+        while (i<argc) & matching {
+            matching = load32(x)==load32(y)
+            if matching {
+                label = label+4+load32(label)
+                label = label+4+4*load32(label)
+                i = i+1
+                x = x+4
+                y = y+4
+            }
+        }
+        if i<argc {
+            z = ascii(0x67726120) z = ascii(0x6e656d75) z = ascii(0x2074) // argument
+            z = decimal(i+1)
+            z = put(32)
+            z = spelling(label)
+            z = difference(load32(x),load32(y))
+        } else { if load32(a+16)!=load32(b+16) {
+            x = a+16
+            y = b+16
+            i = 0
+            if outputs>1 {
+                x = load32(x)+8
+                y = load32(y)+8
+                while (i<outputs-1) & (load32(x)==load32(y)) {
+                    i = i+1
+                    x = x+4
+                    y = y+4
+                }
+            }
+            z = ascii(0x73657220) z = ascii(0x20746c75) // result
+            z = decimal(i+1)
+            z = difference(load32(x),load32(y))
+        } else {
+            z = ascii(0x49424120) z = ascii(0x74796220) z = ascii(0x69772065) z = ascii(0x73687464) z = ascii(0x66696420) z = ascii(0x726566) // ABI byte widths differ
+        } }
+    } } }
+    z = put(10)
+    if ok() {
+        store32(4,start)
+        store32(8,free()-start)
+        z = fail(64)
+    }
+    return z
+}
+
 // Resolve against the actual Wasm export section, including forward
 // references. The zero signature requests the final direct run(i32).
-fn resolve(r:i32,p:i32,n:i32,sig:i32) -> i32 {
+fn resolve(caller:i32,r:i32,p:i32,n:i32,sig:i32) -> i32 {
     const saved = pos()
     store32(1104,load32(r+52))
     let left = leb()
@@ -400,10 +639,9 @@ fn resolve(r:i32,p:i32,n:i32,sig:i32) -> i32 {
                     if !got { z = fail(3) }
                     else {
                         if sig {
-                            if load32(got+12)!=load32(sig+12) { z = fail(3) }
-                            else {
-                                if !same(got,sig,20+4*load32(sig+12)) { z = fail(3) }
-                            }
+                            let match = load32(got+12)==load32(sig+12)
+                            if match { match = same(got,sig,20+4*load32(sig+12)) }
+                            if !match { z = mismatch(caller,r,p,n,sig,got) }
                         } else {
                             if (load32(got)!=0) | (load32(got+4)!=4) { z = fail(3) }
                             // A stream entry must be exactly run(i32) -> i32.
@@ -482,7 +720,7 @@ fn edges(r:i32) -> i32 {
             if ok() & builtin { z = serviceEdge(r,e,fnName,n,sig) }
             if ok() & !builtin {
                 store32(e,load32(dst+12))
-                store32(e+4,resolve(dst,fnName,n,sig))
+                store32(e+4,resolve(r,dst,fnName,n,sig))
                 if load32(sig) {
                     store32(e+8,load32(sig+4)+load32(sig+8))
                     store32(e+12,load32(sig+8))
@@ -565,7 +803,7 @@ fn image(count:i32,last:i32,out:i32) -> i32 {
         r = load32(r)
     }
     if ok() {
-        store32(plan+4,resolve(last,1124,3,0))
+        store32(plan+4,resolve(0,last,1124,3,0))
         // Numeric graph, compact one-unit streams or linked streams.
         store32(plan+8,1)
         if load32(1096) { store32(plan+8,2+(count>1)) }
@@ -653,17 +891,6 @@ fn link(n:i32) -> i32 {
 // Native cache services. A digest covers a snapshot in the link workspace.
 // All printable records use a double quote separator, excluded by the
 // TurboWAT import grammar. Names remain data throughout the build.
-fn append(p:i32,n:i32) -> i32 {
-    const dst = reserve(n)
-    let z = 0
-    if ok() { z = copy(dst,p,n) }
-    return z
-}
-fn put(b:i32) -> i32 {
-    const dst = reserve(1)
-    if ok() { store8(dst,b) }
-    return dst
-}
 fn hex(p:i32) -> i32 {
     let i = 0
     let z = 0
