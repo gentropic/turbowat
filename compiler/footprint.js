@@ -25,7 +25,7 @@ function facts(body,call) {
     const writes = new Set(), blocks = new Map(), bounds = new Map(), tail = [];
     let depth = 0, changed, exits = false;
     calls(body,call,(op,arg,pos)=>{
-        if (op===15 || ((op===12 || op===13) && arg===depth)) exits = true;
+        if (op===14 || op===15 || ((op===12 || op===13) && arg===depth)) exits = true;
         if (op>=2 && op<=4) {
             if (!depth) {
                 changed = new Set();
@@ -104,7 +104,7 @@ function footprint(unit,spec,graph) {
                 // if {} else { unreachable } end has only one continuation.
                 r.take(4);
                 stack.pop();
-            } else if ([2,3,4,5,11,12,13,15].includes(op)) {
+            } else if ([2,3,4,5,11,12,13,14,15].includes(op)) {
                 // Forget the entire operand prefix at joins. Subsequent
                 // pops of omitted values produce unknown.
                 const changed = info[i].blocks.get(pos);
@@ -117,6 +117,10 @@ function footprint(unit,spec,graph) {
                     depth++;
                 }
                 if (op===12 || op===13) r.number();
+                if (op===14) {
+                    for (let n=r.number();n;n--) r.number();
+                    r.number();
+                }
                 const bound = info[i].bounds.get(pos);
                 const limit = bound?.limit;
                 const max = limit?.op===32 ? upper(locals.get(limit.arg)) : limit?.arg;

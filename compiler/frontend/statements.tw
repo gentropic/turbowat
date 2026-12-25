@@ -1,3 +1,6 @@
+import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "LEX" "tree" fn tree(p:i32,q:i32,t:i32,change:i32) -> i32
+import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "LEX" "borrowed" fn borrowed(t:i32) -> i32
 import "SHAPE" "transfer" fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
@@ -127,8 +130,132 @@ fn matchWord(p:i32,end:i32) -> i32 {
     return yes
 }
 
-// Snapshot the subject once. A memory payload borrows this private copy
-// for the arm, while scalar and flat values use ordinary immutable locals.
+// Each table entry uses the width of the largest depth. Fill it when
+// its arm arrives, so reordered patterns need no source prepass.
+fn depthBytes(n:i32) -> i32 {
+    let w = 1
+    while n>=128 { n = n>>7 w = w+1 }
+    return w
+}
+
+fn dispatch(f:i32,i:i32,t:i32,known:i32) -> i32 {
+    const n = get(t,64)
+    let z = save(f+5,84,load32(920))
+    let j = 0
+    z = save(f+7,84,0)
+    if !load32(20) { known = 0 }
+    if known<0 {
+        z = frameAddress(get(f+4,84))
+        z = memory69(40)
+        z = set68(i)
+        if n>=4 {
+            known = -2
+            // Outer join, one block per arm and a depth-zero trap.
+            while (j<=n+1) & ok() { z = put(2) z = put(64) j = j+1 }
+            z = emitLocal(i)
+            z = put(14)
+            z = emitIndex(n)
+            z = save(f+8,84,load32(20))
+            j = n*depthBytes(n)
+            while (j>0) & ok() { z = put(0) j = j-1 }
+            z = put(0)
+            z = put(11)
+            z = put(0)
+        }
+    }
+    z = save(f+6,84,known)
+    return z
+}
+
+fn beginArm(f:i32,tag:i32,n:i32) -> i32 {
+    const mode = get(f+6,84)
+    const arm = get(f+7,84)+1
+    let z = save(f+7,84,arm)
+    let w = 0
+    let depth = arm
+    const resume = load32(20)
+    if mode== -2 {
+        w = depthBytes(n)
+        store32(20,get(f+8,84)+w*tag)
+        while w>1 {
+            z = put(depth|128)
+            depth = depth>>7
+            w = w-1
+        }
+        z = put(depth)
+        store32(20,resume)
+        z = put(11)
+    } else { if mode== -1 {
+        z = emitLocal(get(f+1,84))
+        z = small68(tag)
+        z = put(70)
+        z = put(4)
+        z = put(64)
+    } else {
+        // Parse and check even discarded arms. Keep only the selected code.
+        z = save(f+8,84,resume*(mode!=tag))
+        if mode!=tag { store32(20,0) }
+    } }
+    return z
+}
+
+fn endArm(f:i32,n:i32) -> i32 {
+    const mode = get(f+6,84)
+    let z = 0
+    if mode== -2 {
+        z = put(12)
+        z = emitIndex(n-get(f+7,84))
+    } else { if mode== -1 { z = put(5) }
+    else { if get(f+8,84) { store32(20,get(f+8,84)) } } }
+    return z
+}
+
+// Plain owned locals stay live throughout the match. Other paths and
+// calls still need a single evaluation and a stable payload address.
+fn subject(p:i32,end:i32,f:i32,i:i32,t:i32,call:i32) -> i32 {
+    const q = word(p,end)
+    const src = lookup(p,q)
+    let known = -1
+    let z = save(i,0,0)
+    let row = 0
+    let at = skip(q,end)
+    let empty = 0
+    if (src>=0) & (peek(at,end)==123) & (localType(src)==t) {
+        z = save(f+4,84,arrayBase(src))
+        p = at
+    } else {
+        if (call<0) & (src<0) {
+            row = constant(p,q)
+            if row {
+                if peek(at,end)==123 {
+                    known = get(get(row,68),68)
+                    if get(t+1+known,64)== -1 { empty = at }
+                }
+            } else { if (resolveType(p,q)==t) & (peek(at,end)==46) {
+                at = at+1
+                row = tree(at,word(at,end),t,0)
+                if row>t {
+                    known = row-t-1
+                    if get(row,64)== -1 { empty = variant(p,end,t,0) }
+                }
+            } }
+        }
+        if empty {
+            // Payload bindings in discarded arms still undergo type checking.
+            z = save(f+4,84,0)
+            p = empty
+        } else {
+            z = allocateArray(i,t)
+            z = save(f+4,84,arrayBase(i))
+            p = memoryValue(p,end,i,t,-1)
+        }
+    }
+    store32(12,i+3)
+    p = skip(need(p,end,123),end)
+    if ok() { z = dispatch(f,i,t,known) }
+    return p
+}
+
 fn pattern(p:i32,end:i32,f:i32) -> i32 {
     const owner = get(f+3,84)
     const offset = get(f+4,84)
@@ -144,14 +271,9 @@ fn pattern(p:i32,end:i32,f:i32) -> i32 {
     if ok() {
         field = load32(1340)
         tag = field-owner-1
-        if get(f+5+tag,84) { z = issue(33,at,5,0,0) }
-        z = save(f+5+tag,84,1)
-        z = frameAddress(offset)
-        z = memory69(40)
-        z = small68(tag)
-        z = put(70)
-        z = put(4)
-        z = put(64)
+        if get(f+9+tag,84) { z = issue(33,at,5,0,0) }
+        z = save(f+9+tag,84,1)
+        if ok() { z = beginArm(f,tag,get(owner,64)) }
         t = get(field,64)
         if t!=-1 {
             p = resultName(skip(p,end),end,slot)
@@ -182,16 +304,17 @@ fn pattern(p:i32,end:i32,f:i32) -> i32 {
 }
 
 // Column 84 extends the statement stack with a parent link, local and
-// frame cursors, type, subject offset and a coverage mark per variant.
-// Nested matches share result slots. Chained if/else keeps the operand
-// stack empty across branches, as required by the native code generator.
+// frame cursors, type, subject offset, arm allocation base, dispatch
+// mode, ordinal, patch cursor and a coverage mark per variant.
 fn matchValue(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
     const result = load32(12)
+    const start = load32(20)
     let f = base
     let state = 0
     let done = 0
     let i = 0
     let owner = 0
+    let call = 0
     let cached = 0
     let j = 0
     let z = save(result,0,0)
@@ -201,26 +324,21 @@ fn matchValue(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
         if !state {
             p = skip(p+5,end)
             i = load32(12)
-            z = head(p,end)
+            call = head(p,end)
             owner = pathType()
-            if (z<0) & (lookup(p,word(p,end))<0) { owner = initialType(p,word(p,end),end) }
+            if (call<0) & (lookup(p,word(p,end))<0) { owner = initialType(p,word(p,end),end) }
             if !sumType(owner) { z = issue(35,p,0,0,0) }
             if ok() {
                 z = save(f+1,84,i)
                 z = save(f+2,84,load32(920))
                 z = save(f+3,84,owner)
                 store32(1336,p)
-                z = allocateArray(i,owner)
-                z = save(i,0,0)
-                z = save(f+4,84,arrayBase(i))
+                p = subject(p,end,f,i,owner,call)
                 j = 0
                 while j<get(owner,64) {
-                    z = save(f+5+j,84,0)
+                    z = save(f+9+j,84,0)
                     j = j+1
                 }
-                p = memoryValue(p,end,i,owner,-1)
-                store32(12,i+3)
-                p = skip(need(p,end,123),end)
                 state = 1
             }
         } else {
@@ -228,20 +346,23 @@ fn matchValue(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
             owner = get(f+3,84)
             if load32(12)>load32(856) { store32(856,load32(12)) }
             if state==2 {
-                z = put(5)
+                z = endArm(f,get(owner,64))
                 z = releaseScope(i+3)
-                store32(920,get(f+4,84)+get(owner,68))
+                store32(920,get(f+5,84))
                 p = skip(p,end)
                 if peek(p,end)!=125 { p = skip(need(p,end,44),end) }
                 state = 1
             } else { if peek(p,end)==125 {
                 j = 0
                 while (j<get(owner,64)) & ok() {
-                    if !get(f+5+j,84) { z = issue(34,p,0,0,owner+1+j) }
+                    if !get(f+9+j,84) { z = issue(34,p,0,0,owner+1+j) }
                     j = j+1
                 }
-                z = put(0)
-                while j { z = put(11) j = j-1 }
+                if get(f+6,84)== -2 { z = put(11) }
+                if get(f+6,84)== -1 {
+                    z = put(0)
+                    while j { z = put(11) j = j-1 }
+                }
                 z = releaseScope(i)
                 store32(920,get(f+2,84))
                 p = skip(p+1,end)
@@ -251,7 +372,7 @@ fn matchValue(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
                 p = pattern(p,end,f)
                 if ok() {
                     if matchWord(p,end) {
-                        j = f+5+get(owner,64)
+                        j = f+9+get(owner,64)
                         z = save(j,84,f)
                         f = j
                         state = 0
@@ -292,6 +413,7 @@ fn matchValue(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
             } }
         }
     }
+    if !load32(20) { store32(20,start) }
     z = releaseScope(result)
     if area & (t<=0) { z = emitLocal(0) }
     z = emitLocal(result)

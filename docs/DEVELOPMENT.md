@@ -123,6 +123,16 @@ scaling, generated code and readiness for language changes. Run
 `node tools/bench_review.js` and `uv run --locked python tools/bench_review.py`
 to repeat its probes.
 
+For [enum dispatch](design/TYPES.md#tagged-enum-storage-and-dispatch),
+run `node tools/bench_match.js build/match` to generate Linux x86-64
+programs and print the mode, variant count, Wasm bytes and native code
+bytes. Run `python3 tools/bench_match.py build/match` on Linux to check
+the results and report median nanoseconds per iteration. Supply a second
+build directory to interleave comparisons. Each process cycles through
+all tags over 1,048,576 iterations. Timings include startup, indexing,
+subject copying, the chosen arm and accumulation. They are descriptive
+measurements, never test thresholds.
+
 The [compiler host review](design/HOSTS.md) records the dependency
 inventory and native migration tests. With the DOS prerequisites below,
 run `uv run --locked python tools/bench_hosts.py` to measure fresh CLI

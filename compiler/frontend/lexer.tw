@@ -132,7 +132,9 @@ export fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32 {
 export fn put(b:i32) -> i32 {
     const p = load32(20)
     let ignore = 0
-    if ok() {
+    // A zero body cursor checks an unreachable match arm without
+    // publishing bytes to the host's append-and-patch output spool.
+    if ok() & (p!=0) {
         if p < load32(24) {
             ignore = write(p,b)
             store32(20,p+1)

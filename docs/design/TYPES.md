@@ -14,14 +14,35 @@ can use these entries. Ordinary field lookup and constant projection
 reject them. The [ABI](ABI.md#tagged-enum-interfaces) fixes the layout.
 
 The statement parser extends its control stack in column 84 with a parent
-link, local and frame cursors, enum ID, snapshot offset and one coverage
-mark per variant. This costs space proportional to the open matches.
-The compiler checks coverage on the closing brace and reports the first
-missing name. Nested matches share result locals. The generated code
-copies each subject once, tests tags in arm order and traps on an invalid
-tag. Dispatch takes linear time in the worst case. Aggregate bindings
-can use the snapshot until the arm ends. A result that outlives it is
-copied into the destination before the space is reused.
+link, local and frame cursors, enum ID, subject offset, dispatch state
+and one coverage mark per variant. Nested matches share result locals.
+Coverage is checked even in arms that will never run.
+
+A plain local stays live for the entire match, so patterns can read its
+owned storage directly. More complex subjects such as indexed paths and
+calls still get a single evaluation and a stable snapshot. A result that
+outlives the arm is copied before the space is reused.
+
+* For an explicit constructor or a named module constant with a known
+  tag, emit only the chosen arm. A zero output cursor suppresses emission
+  while the other arms are checked. Payload expressions still run once.
+  A known empty variant needs no storage.
+* For one to three dynamic variants, read the tag once and compare it in
+  arm order. Four is a code generation heuristic, independent of the ABI.
+* For larger matches emit a Wasm `br_table` in nested empty blocks. The
+  default depth zero traps. Depths 1 through N select arms in source
+  order. Reserve the LEB width of N per entry and patch by tag as each
+  pattern arrives. Each arm branches to the outer join.
+
+The x86-64 emitter accepts this specific table shape. It checks the
+depth permutation and the unsigned runtime index before indexing a
+table of signed relative code offsets. Moving a whole function during
+linking preserves these distances. If every arm assigns an i32 literal
+to the same local, the emitter substitutes a table of values and one
+indexed load. Other arms retain normal decoding. Native dispatch takes
+constant time in the number of variants. The table takes four bytes per
+variant. Payload construction, copying and the arm itself have separate
+costs. See the [benchmark instructions](../DEVELOPMENT.md).
 
 ## Implemented queries
 

@@ -61,6 +61,9 @@ function calls(body,visit,instruction) {
             const start = r.pos();
             const index = r.number();
             visit(index,start,r.pos());
+        } else if (op===14) {
+            for (let n=r.number();n;n--) r.number();
+            r.number(); // default
         } else if ([2,3,4,12,13,32,33,34,63,64,65].includes(op)) {
             arg = op===65 ? r.i32() : r.number();
         } else if (op>=40 && op<=62) { r.number(); r.number(); }

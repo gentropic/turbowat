@@ -561,7 +561,7 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
                     z = expect(11)
                     z = patch(branch(0),tag)
                 } else {
-                    if (op!=11) | !tag | (tag>2) { z = fail(10) }
+                    if (op!=11) | (tag<=0) | (tag>2) { z = fail(10) }
                 }
                 z = patch(exit,load32(20))
                 next = level-1
@@ -645,6 +645,164 @@ fn epilogue(args:i32) -> i32 {
     return z
 }
 
+// Recognize the compiler's closed br_table shape. The first two
+// blocks distinguish it from the usual block/loop pair.
+fn tableStart() -> i32 {
+    const p = load32(12)
+    let yes = 0
+    if load32(24)-p>=3 { yes = (load8(p)==64) & (load8(p+1)==2) }
+    return yes
+}
+
+// Speculate only on literal arms with one common destination. On a
+// miss, restore the reader so normal decoding checks the entire arm.
+fn literalArms(base:i32,n:i32,slots:i32) -> i32 {
+    const start = load32(12)
+    const errorAt = load32(28)
+    let i = n
+    let dest = -1
+    let slot = 0
+    let z = 0
+    while (i>0) & !load32(16) {
+        z = expect(65)
+        let value = leb(1)
+        let op = read()
+        // Unary minus lowers to zero, literal, i32.sub.
+        if (op==65) & !value {
+            value = 0-leb(1)
+            z = expect(107)
+            op = read()
+        }
+        store32(base+8*i,value)
+        if op!=33 { z = fail(10) }
+        slot = bounded(slots-1)
+        if i==n { dest = slot }
+        if dest!=slot { z = fail(10) }
+        z = expect(12)
+        if bounded(n)!=i-1 { z = fail(10) }
+        z = expect(11)
+        i = i-1
+    }
+    if load32(16) {
+        store32(12,start)
+        store32(16,0)
+        store32(28,errorAt)
+        dest = -1
+    }
+    return dest
+}
+
+// The base row holds the table address and join patch chain. Rows
+// above it map reverse arm order to tag order. A negative control tag
+// counts remaining arms, including the one being emitted.
+fn table(level:i32,slots:i32) -> i32 {
+    const base = load32(172)+8*level
+    let n = -2
+    let op = 2
+    let z = 0
+    let i = 0
+    let depth = 0
+    let row = 0
+    let dest = -1
+    let data = 0
+    while (op==2) & !load32(16) {
+        z = expect(64)
+        n = n+1
+        op = read()
+    }
+    if (n<1) | (op!=32) { z = fail(10) }
+    if !load32(16) { z = reserve(load32(172),level+n+1) }
+    if !load32(16) {
+        z = put(0x8b)
+        z = atSlot(-4*(bounded(slots-1)+1))
+        z = expect(14)
+        if bounded(n)!=n { z = fail(10) }
+        while (i<n) & !load32(16) {
+            i = i+1
+            store32(base+8*i+4,-1)
+        }
+        i = 0
+        while (i<n) & !load32(16) {
+            depth = bounded(n)
+            if !depth { z = fail(10) }
+            if !load32(16) {
+                row = base+8*(n+1-depth)
+                if load32(row+4)!= -1 { z = fail(10) }
+                store32(row+4,4*i)
+            }
+            i = i+1
+        }
+        z = expect(0)
+        z = expect(11)
+        z = expect(0)
+        z = expect(11)
+    }
+    if !load32(16) {
+        dest = literalArms(base,n,slots)
+        z = put(0x3d) // cmp eax,n / jb past trap
+        z = immediate(n)
+        z = pair(0x720f)
+        z = trap()
+        z = pair(0x488d) z = put(0x15) // lea rdx,[rip+...]
+        if dest>=0 {
+            z = immediate(8)
+            z = four(0x8b0482e9) // mov eax,[rdx+rax*4] / jmp over data
+            z = immediate(4*n)
+        } else {
+            z = immediate(9)
+            z = four(0x48630482) // movsxd rax,[rdx+rax*4]
+            z = four(0x4801d0ff) z = put(0xe0) // add rax,rdx / jmp rax
+        }
+        data = load32(20)
+        store32(base,data)
+        store32(base+4,0)
+        i = 0
+        while (i<n) & !load32(16) { z = immediate(0) i = i+1 }
+        while (i>0) & !load32(16) {
+            row = base+8*i
+            if dest>=0 { store32(data+load32(row+4),load32(row)) }
+            else { store32(row,0-i) }
+            i = i-1
+        }
+        if dest>=0 {
+            z = put(0x89)
+            z = atSlot(-4*(dest+1))
+        } else { if !load32(16) {
+            level = level+n+1
+            store32(data+load32(base+8*n+4),load32(20)-data)
+        } }
+    }
+    return level
+}
+
+fn closeArm(level:i32,remaining:i32) -> i32 {
+    const base = load32(172)+8*(level-remaining-1)
+    const data = load32(base)
+    let prev = load32(base+4)
+    let addr = 0
+    let z = 0
+    if bounded(remaining)!=remaining-1 { z = fail(10) }
+    z = expect(11)
+    level = level-1
+    if remaining>1 {
+        z = put(0xe9)
+        store32(base+4,load32(20))
+        z = immediate(prev)
+        if !load32(16) {
+            addr = data+load32(base+8*(remaining-1)+4)
+            store32(addr,load32(20)-data)
+        }
+    } else {
+        while (prev!=0) & !load32(16) {
+            addr = prev
+            prev = load32(addr)
+            z = patch(addr,load32(20))
+        }
+        level = level-1
+    }
+    return level
+}
+
 fn body(f:i32) -> i32 {
     const parent = load32(24)
     const args = load32(load32(168)+8*f)
@@ -676,7 +834,16 @@ fn body(f:i32) -> i32 {
         if (op==32) | (op==33) {
             d = -4*(bounded(slots-1)+1)
         }
-        if op<=16 {
+        depth = 0
+        if op==2 { depth = tableStart() }
+        if (op==12) & (level>0) { depth = load32(load32(172)+8*level-8) }
+        if (op==2) & (depth!=0) {
+            if sp { z = fail(9) }
+            else { level = table(level,slots) }
+        } else { if (op==12) & (depth<0) {
+            if sp { z = fail(9) }
+            else { level = closeArm(level,0-depth) }
+        } else { if op<=16 {
             if !op {
                 if !level | sp { z = fail(10) }
                 z = expect(11)
@@ -774,6 +941,7 @@ fn body(f:i32) -> i32 {
                 }
             }
         }
+        } }
         if sp>load32(32) { store32(32,sp) }
     }
     if sp!=1 { z = fail(9) }

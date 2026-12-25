@@ -713,6 +713,19 @@ def check_twmake(folder,cases,exe,wd, *, language_only=False):
     build('MAIN=examples/unpack.tw')
     for n in [-20, 0, 20]:
         answer(n, 11*n+20)
+    # Reverse arm order to exercise the depth permutation, with both
+    # relative code targets and direct constant data in the same body.
+    dispatch = wd/'dispatch.tw'
+    names = [f'V{i}' for i in range(130)]
+    arms = ','.join(f'V{i}=>n+{i}' for i in reversed(range(len(names))))
+    literals = ','.join(f'V{i}=>{i*3-10}' for i in reversed(range(len(names))))
+    dispatch.write_text('frames auto enum E{'+','.join(names)+'} '
+        'fn value(x:E,n:i32)->i32{let a=match x{'+arms+'} '
+        'let b=match x{'+literals+'} return a+b} '
+        'export fn run(n:i32)->i32{let xs=[E.V0,E.V64,E.V129] return value(xs[n],n)}')
+    build(f'MAIN={dispatch}')
+    for n,tag in enumerate((0,64,129)):
+        answer(n,n+4*tag-10)
     build('MAIN=examples/enums.tw')
     for n,value in enumerate((42,-2,0)):
         answer(n,value)

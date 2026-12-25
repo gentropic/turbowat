@@ -96,8 +96,9 @@ claims through reproducible tests.
    [Tagged enums and exhaustive matching](examples/enums.tw) now carry
    values across independently built units. Use them for optional and
    error results in a real file utility. Follow with propagation, scoped
-   cleanup, text, namespaces and visibility. Consider match operands in
-   general expressions and faster dispatch for large enums.
+   cleanup, text, namespaces and visibility. [Match dispatch](docs/design/TYPES.md#tagged-enum-storage-and-dispatch)
+   uses jump tables for larger enums. Consider match operands in general
+   expressions and extending the table shape to additional backends.
 3. **Memory safety.** Keep read-only slices scoped to their owner.
    Specify cross-unit contracts and exclusive access before adding
    imported, returned or mutable borrows. Test arena resets, ownership transfer,

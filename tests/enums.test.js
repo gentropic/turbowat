@@ -104,3 +104,87 @@ test('coverage scales past a word and subjects run once',()=>{
         cases.map((name,i)=>name+'=>load32(0)+'+i).join(',')+'}}';
     assert.equal(run(src)(0),80);
 });
+
+const prune = require('../compiler/prune');
+const {calls,parse} = prune.decode;
+const {backend,filter} = require('../compiler');
+const emitter = backend('x86_64',modules);
+
+function tables(spec) {
+    const found = [];
+    for (const body of parse(spec).bodies)
+        calls(body,()=>{},(op,arg,pos)=>{ if (op===14) found.push(body.subarray(pos)); });
+    return found;
+}
+
+test('dense dispatch respects shuffled arms, LEB boundaries and the default trap',()=>{
+    for (const n of [1,3,4,127,128,129,256]) {
+        const tags=Array.from({length:n},(_,i)=>'V'+i);
+        const arms=tags.map((v,i)=>v+'=>'+(i-7)).reverse();
+        const spec=unit('DATA','frames area32 enum Tag{'+tags+'} '+
+            'export area32 fn check(t:Tag)->i32{match t{'+arms+'}}');
+        assert.equal(tables(spec).length,Number(n>=4));
+        const {check,memory}=new WebAssembly.Instance(new WebAssembly.Module(spec.wasm)).exports;
+        const words=new Int32Array(memory.buffer);
+        for (let i=0;i<n;i++) {
+            words[1]=i;
+            assert.equal(check(0,4),0);
+            assert.equal(words[0],i-7);
+        }
+        for (const tag of [-1,n]) {
+            words[1]=tag;
+            assert.throws(()=>check(0,4),WebAssembly.RuntimeError);
+        }
+        const {code}=filter(emitter,spec.wasm,'-c');
+        if (n>=4) assert.ok(code.includes(Buffer.from('8b0482e9','hex')));
+    }
+});
+
+test('nested dispatch keeps separate joins and survives pruning',()=>{
+    const spec=unit('MAIN',`frames auto enum E{A,B,C,D(i32)}
+        fn inc(n:i32)->i32{return n+1}
+        fn score(x:E,y:E)->i32{
+            match x{C=>3,B=>2,D(v)=>match y{A=>inc(v),B=>1,C=>2,D(w)=>w+v},A=>0}
+        }
+        export fn run(n:i32)->i32{return score(E.D(n),E.A)}`);
+    const compact=prune({MAIN:spec}).get('MAIN');
+    assert.equal(tables(compact).length,2);
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(compact.wasm)).exports.run(41),42);
+    assert.ok(filter(emitter,compact.wasm,'-c').code.includes(Buffer.from('486304824801d0ffe0','hex')));
+    // An out-of-profile duplicate target must never leave an unpatched slot.
+    const bad=Buffer.from(compact.wasm);
+    const pos=bad.indexOf(tables(compact)[0]);
+    assert.ok(pos>0);
+    bad[pos+2]=bad[pos+3];
+    assert.throws(()=>filter(emitter,bad,'-c'));
+});
+
+test('known tags check dead arms without emitting them or allocating empty values',()=>{
+    const src=`frames 4 enum E{A,B([100]i32),C,D} const Empty=E.A
+        export fn run(n:i32)->i32{match Empty{A=>n,B(y)=>y[0]+y[1],C=>1,D=>2}}`;
+    const spec=unit('MAIN',src);
+    assert.equal(tables(spec).length,0);
+    assert.equal(run(src)(42),42);
+    assert.equal(run(src.replace('match Empty','match E.A'))(42),42);
+    assert.throws(()=>wasm(src.replace('y[0]','unknown')),/TW0003/);
+    assert.throws(()=>wasm(src.replace(',D=>2','')),/TW0034/);
+    assert.throws(()=>wasm(src.replace('match Empty','match E.A(1)')),/TW0036/);
+    const payload=`frames auto enum E{A,B(i32),C,D}
+        fn next(n:i32)->i32{store32(0,load32(0)+1) return n}
+        export fn run(n:i32)->i32{store32(0,0)
+            let k=match E.B(next(n)){A=>next(n),D=>0,B(x)=>x,C=>next(n)}
+            return k+load32(0)}`;
+    assert.equal(run(payload)(41),42);
+    assert.equal(tables(unit('MAIN',payload)).length,0);
+});
+
+test('a local match fits exactly one enum and preserves later live locals',()=>{
+    const src=`frames 16 enum E{A,B(i32),C,D}
+        export fn run(n:i32)->i32{
+            let x=E.B(n) let y=E.B(42)
+            let z=match x{A=>1,B(a)=>a,C=>3,D=>4}
+            match y{A=>2,B(b)=>z+b,C=>3,D=>4}
+        }`;
+    assert.equal(run(src)(7),49);
+    assert.throws(()=>wasm(src.replace('frames 16','frames 12')),/TW0027/);
+});
