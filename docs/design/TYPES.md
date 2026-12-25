@@ -234,8 +234,15 @@ array dimensions, without requiring the anonymous headers to match.
 
 `let original, p, a = forward(n)` reserves fresh destinations, evaluates
 the call once and copies each result by value before exposing any names.
-`const` makes all bindings immutable. The number of names must match.
-There is no first-class tuple or assignment to a list of existing names.
+`const` makes all bindings immutable. Each position may specify its exact
+type. A discard such as `_` or `_:[2]i32` counts toward arity and skips
+the local allocation and copy. The call still produces its full result block.
+
+With `x, _, y = forward(n)`, the compiler checks distinct mutable locals
+and exact types before emitting the call. The old values remain available
+to arguments until the result block is ready. Both forms share the same
+copy logic. Diagnostics number mismatched results starting at one.
+There is no first-class tuple.
 
 Private calls use the same temporary offset or area32 output storage as
 other aggregate results. The [area32 interface](ABI.md#interface-version-2)

@@ -487,11 +487,22 @@ fn ordered(a: i32, b: i32) -> (i32, i32) {
     return a, b
 }
 
-let low, high = ordered(9, 2)
+let low:i32, high = ordered(9, 2)
+const _, largest = ordered(high, 12)
+low, high = ordered(largest, low)
 ~~~
 
-Evaluate the call once. Bind every result to a fresh name in order
-with `let` or `const`. The final return can also forward a matching call.
+A result list takes one call on the right. Give one position per result.
+Use `let` or `const` for fresh names. Each annotation checks the exact
+declared type. Within the list, `_` discards one result and can also have
+an annotation. Even `_, _ = ordered(9, 2)` evaluates the call once.
+
+Without a declaration, use distinct mutable local names or discards.
+The call sees the old values of all destinations. Assignments happen
+after the call completes. Fields and indexed elements cannot be destinations
+in a list. See [unpack.tw](../../examples/unpack.tw).
+
+The final return can also forward a matching call.
 [Result storage](../design/TYPES.md#multiple-results) keeps the core
 Wasm signature single-result. Standard Wasm multi-value lowering remains
 an option for future profiles.
@@ -499,8 +510,8 @@ an option for future profiles.
 ### Open for discussion
 
 Decide who can add associated functions to another unit's type and how to
-warn when a new associated name changes an existing fallback call. Decide whether
-to allow explicit result discards. Defer a pipeline operator while receiver
+warn when a new associated name changes an existing fallback call.
+Defer a pipeline operator while receiver
 syntax covers the same examples.
 
 ## 6. Iteration and checked access

@@ -1,0 +1,15 @@
+frames auto
+
+fn split(n:i32)->(i32,[2]i32,i32) {
+    return n,[n,n+1],n+2
+}
+
+fn swap(a:i32,b:i32)->(i32,i32) {
+    return b,a
+}
+
+export fn run(n:i32)->i32 {
+    let first:i32,_,last=split(n)
+    first,last=swap(first,last)
+    return first*10+last
+}

@@ -60,6 +60,29 @@ fn pushop(top:i32, op:i32) -> i32 {
     return top+1
 }
 
+// Enrich the first type error at a call boundary. Read the original
+// operator row, since the failing operand may have pushed a new call.
+fn argumentDetail(top:i32) -> i32 {
+    let row = top-1
+    let id = get(row,108)
+    let n = 0
+    let first = 0
+    while (row>=0) & ((id==-1) | (id==-3)) & !get(row,76) {
+        row = row-1
+        id = get(row,108)
+    }
+    if (row>=0) & (id>=0) & (get(row,76)<=0) {
+        n = get(row,80)
+        if n<0 { n = ~n }
+        first = get(id-1,120)
+        if !n { n = get(id,120)-first }
+        if (n>0) & (n<=get(id,120)-first) {
+            store32(1240,16+get(get(id,120)-n,124))
+        }
+    }
+    return 0
+}
+
 // Stop before the next statement, block delimiter or EOF.
 export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     let q = 0
@@ -74,7 +97,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     let operand = delimiter!=-1
     let done = 0
     let c = 0
-    let b = 0
+    let prior = 0
     let op = 0
     let ignore = 0
     let expected = result
@@ -92,7 +115,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     while !done & ok() {
         p = skip(p,end)
         c = peek(p,end)
-        b = peek(p+1,end)
+        prior = top
         if operand { scalar = 0 }
         if expected<0 { expected = 0 }
         wanted = expected
@@ -125,6 +148,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
         if path {
             if path==2 {
                 top = top-3
+                prior = top
                 id = get(top,76)
                 store32(780,get(top+1,76))
                 expected = get(top+1,80)
@@ -432,11 +456,12 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 } } } }
             } else {
                 if record { ignore = fail(24) }
-                p = infix(p,end,top,scalar,c,b)
+                p = infix(p,end,top,scalar,c,peek(p+1,end))
                 top = load32(4)
                 operand = 1
             }
         } } }
+        if load32(1240)==2 { ignore = argumentDetail(prior) }
         if record & (get(top-1,108)==-5) & (get(top-1,76)<=0) {
             top = top-1
             path = -scalar

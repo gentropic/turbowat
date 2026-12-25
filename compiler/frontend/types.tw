@@ -355,7 +355,12 @@ export fn typeText(t:i32) -> i32 {
         t = get(2*(2147483647-t),96)
     }
     if load32(1252)<768 {
-        if t>=3 { z = spelling(t) }
+        if t>=3 {
+            if get(t,56)==-1 {
+                z = decimal(get(t,64))
+                z = chunk(0x73657220) z = chunk(0x73746c75)
+            } else { z = spelling(t) }
+        }
         if t>=1 { if t<=2 { z = chunk(0x77656976) } } // view
         if t==0 { z = chunk(0x323369) } // i32
         if t==-1 { z = chunk(0x72707865) z = chunk(0x69737365) z = chunk(0x6e6f) } // expression

@@ -79,8 +79,9 @@ claims through reproducible tests.
    record constructors and field shorthand in local and constant values.
    [Named calls](docs/design/TYPES.md#named-arguments) preserve source order
    and allow required parameters after defaults. Keep public types explicit.
-   Explore explicit discards for individual results and better type errors
-   in calls across units.
+   [Result lists](examples/unpack.tw) support typed bindings, explicit discards
+   and simultaneous reassignment. Extend parameter and result diagnostics
+   to report both sides of a cross-unit signature mismatch.
 2. **Everyday programs.** [Local byte strings and typed slices](examples/fields.tw),
    range and indexed iteration and a [streaming word counter](examples/words.tw)
    work today. [Borrowed inputs](examples/borrow.tw) support private

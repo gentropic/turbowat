@@ -557,7 +557,51 @@ test('wide result lists use growable storage and multi-byte indices',()=>{
     assert.equal(app.run(0),397);
 });
 
-test('result lists require complete, fresh bindings and matching returns',()=>{
+test('discarded results preserve effects and leave ordinary underscore bindings alone',()=>{
+    for (const mode of ['frames','frames auto','frames area32','memory64 2 frames']) {
+        const app = instantiate(mode+' fn tick()->(i32,i32,i32){'+
+            'store32(0,load32(0)+1) return 1,2,3}'+program(
+            'let _=10 const _:i32,b,_=tick() let _,_,_=tick() _,_,_=tick() return _+b+load32(0)'));
+        assert.equal(app.run(0),15);
+    }
+});
+
+test('a discarded array needs no additional local copy',()=>{
+    const src = 'frames fn split(n:i32)->([8192]i32,i32){return [],n}';
+    assert.equal(instantiate(src+program('let _,v=split(n) return v')).run(42),42);
+    assert.throws(()=>instantiate(src+program('let a,v=split(n) return v')).run(42),WebAssembly.RuntimeError);
+});
+
+test('typed bindings and simultaneous assignment preserve packed values and input order',()=>{
+    for (const mode of ['frames','frames auto','frames area32']) {
+        const app = instantiate(mode+' fn split(n:i32)->(i32,[3]u8,i32){return n,[4,5,6],n+2}'+
+            ' fn swap(x:i32,y:i32)->(i32,i32){return y,x}'+program(
+            'let a:i32,b:[3]u8,c=split(n) a,_,c=split(c) a,c=swap(a,c) _,b,_=split(a) return a*100+c*10+b[1]'));
+        assert.equal(app.run(1),535);
+    }
+});
+
+test('result diagnostics identify the count, component or invalid destination',()=>{
+    const pair = 'fn pair()->(i32,u8){return 1,2} ';
+    for (const [body,reason] of [
+        ['let x=pair()',/expected 1 result, got 2/],
+        ['let x,_,y=pair()',/expected 3 results, got 2/],
+        ['let _,x:i32=pair()',/result 2 expected i32, got u8/],
+        ['let _:u8,x=pair()',/result 1 expected u8, got i32/],
+        ['let x=1 _,x=pair()',/result 2 expected i32, got u8/],
+    ]) assert.throws(()=>wasm(pair+program(body+' return n')),reason);
+    assert.throws(()=>wasm(pair+'fn bad()->(i32,i32){return pair()}'+program('return n')),
+        /result 2 expected i32, got u8/);
+    for (const body of ['let x=1 x,x=f()','const x=1 x,_=f()','_,missing=f()'])
+        assert.throws(()=>wasm('fn f()->(i32,i32){return 1,2}'+program(body+' return n')),undefined,body);
+});
+
+test('reordered argument errors name the declared parameter',()=>{
+    const src = 'struct P{x:i32} fn f(p:P,b:i32)->i32{return b} ';
+    assert.throws(()=>wasm(src+program('return f(b=n,p=n)')),/argument p expected P, got i32/);
+});
+
+test('result lists require complete bindings and matching returns',()=>{
     const pair = 'fn pair(n:i32)->(i32,i32) { return n,n } ';
     for (const body of ['let a=pair(n)','let a,b,c=pair(n)','let a,a=pair(n)',
         'let a,b=pair(a)','const a,b=pair(n) b=1','let a,b=n','let a,b=pair']) {
@@ -577,6 +621,9 @@ test('area32 checks result order and count across separate memories',()=>{
     const b = provider('(i32,[1]i32) { return n,[2] }');
     assert.equal(b.interface.format,'tw.interface/2.1');
     assert.equal(link({a,b}).a.run(40),42);
+    const caller = unit('a','frames area32 import "b" "split" fn split(n:i32)->(i32,[1]i32) '+
+        program('let _,y:[1]i32=split(n) n,_=split(y[0]) return n'));
+    assert.equal(link({a:caller,b}).a.run(40),2);
     assert.throws(()=>link({a,b:provider('(i32,i32) { return n,2 }')}),/result 2/);
     assert.throws(()=>link({a,b:provider('[2]i32 { return [n,2] }')}),/result count/);
     b.interface.exports[0].result = 0;

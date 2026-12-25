@@ -287,7 +287,7 @@ test('first diagnostics keep their byte column, value and shape across refills',
         ['export fn run(n:i32)->i32 {return missing}', 'missing',3,'unknown name missing'],
         ['export fn run(n:i32)->i32 {return n', '',9,"expected '}'"],
         ['struct P{x:i32} fn f(p:P)->i32{return p.x} export fn run(n:i32)->i32{return f(n)}',
-            'n)}',24,'expected P, got i32']
+            'n)}',24,'argument p expected P, got i32']
     ]) {
         for (const eol of ['\r','\n','\r\n']) {
             const prefix = ('// '+'x'.repeat(93)+eol).repeat(11)+'\t';

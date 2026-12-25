@@ -664,8 +664,9 @@ It also checks failed links against a pre-existing output file. No Node installa
 shared libraries are required by the compiler.
 
 For a frontend change, the focused route also builds native TWMAKE,
-compiles [inferred.tw](../examples/inferred.tw) and
-[labels.tw](../examples/labels.tw), and runs each with three inputs. It omits the TWBox builds and application integration fixtures.
+compiles [inferred.tw](../examples/inferred.tw),
+[labels.tw](../examples/labels.tw) and [unpack.tw](../examples/unpack.tw),
+and runs each with three inputs. It omits the TWBox builds and application integration fixtures.
 
 ~~~sh
 python tests/test_compiler64.py prepare-language build/language

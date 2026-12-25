@@ -346,36 +346,57 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
     return p
 }
 
-// Reserve all destinations before the call. Their names remain outside
-// the lookup range until the entire result has been unpacked.
+// A result plan starts as (source position, length or existing slot,
+// expected type). Replace the middle word with the final destination.
+// A zero position discards a component without reserving any storage.
 export fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32 {
     const t = resultType(head(p,end))
     const first = load32(12)
-    let dst = first
+    let base = first
+    let dst = 0
     let j = 0
     let k = 0
     let kind = 0
     let width = 0
     let z = 0
-    let base = 0
-    if resultCount(t)!=n { z = fail(24) }
+    let pos = 0
+    let want = 0
+    if resultCount(t)!=n {
+        k = resultCount(t)
+        if !k { k = 1 }
+        z = issue(24,p,14,n,k)
+    }
     while (j<n) & ok() {
         kind = fieldType(t+1+j)
-        width = localSlots(kind)
-        if width>2147483647-dst { z = fail(11) }
-        z = save(dst,0,get(2*j,92))
-        z = save(dst,4,get(2*j+1,92))
-        z = save(dst,16,fixed)
-        z = bindType(dst,kind)
-        if memoryType(kind) { z = allocateArray(dst,kind) }
-        else {
-            k = 1
-            while (k<width) & ok() { z = save(dst+k,0,0) k = k+1 }
+        pos = get(3*j,92)
+        dst = get(3*j+1,92)
+        want = get(3*j+2,92)
+        if (want!=-1) & (want!=kind) {
+            if !pos { pos = dst }
+            z = issue(24,pos,-1-j,want,kind)
         }
-        dst = dst+width
+        if (pos!=0) & ok() {
+            if fixed<0 {
+                if get(dst,76) { z = issue(10,pos,5,0,0) }
+                z = save(dst,76,1)
+            } else {
+                width = localSlots(kind)
+                if width>2147483647-base { z = fail(11) }
+                z = save(base,0,pos)
+                z = save(base,4,dst)
+                z = save(base,16,fixed)
+                z = bindType(base,kind)
+                z = save(3*j+1,92,base)
+                if memoryType(kind) { z = allocateArray(base,kind) }
+                else {
+                    k = 1
+                    while (k<width) & ok() { z = save(base+k,0,0) k = k+1 }
+                }
+                base = base+width
+            }
+        }
         j = j+1
     }
-    base = dst
     if base>2147483644 { z = fail(11) }
     if ok() {
         p = aggregateCall(p,end,t)
@@ -383,26 +404,28 @@ export fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32 {
         store32(956,base)
         if load32(856)<base+3 { store32(856,base+3) }
     }
-    dst = first
     j = 0
     while (j<n) & ok() {
-        kind = fieldType(t+1+j)
-        width = localSlots(kind)
-        store32(948,get(t+1+j,68)>>2)
-        if memoryType(kind) {
-            z = transfer(base,arrayBase(dst),-2,layoutBytes(kind))
-        } else {
-            k = 0
-            while (k<width) & ok() {
-                z = select68(pathSlot()+k)
-                z = set68(dst+k)
-                k = k+1
+        if get(3*j,92) {
+            kind = fieldType(t+1+j)
+            dst = get(3*j+1,92)
+            store32(948,get(t+1+j,68)>>2)
+            if memoryType(kind) {
+                z = transfer(base,arrayBase(dst),-2,layoutBytes(kind))
+            } else {
+                width = localSlots(kind)
+                k = 0
+                while (k<width) & ok() {
+                    z = select68(pathSlot()+k)
+                    z = set68(dst+k)
+                    k = k+1
+                }
             }
         }
-        dst = dst+width
         j = j+1
     }
-    store32(12,dst)
+    if fixed<0 { store32(940,-1) }
+    store32(12,base)
     return p
 }
 
@@ -418,10 +441,10 @@ fn returnList(p:i32,end:i32,t:i32) -> i32 {
     let base = 0
     let z = 0
     if resultCount(src) {
-        if resultCount(src)!=n { z = fail(24) }
+        if resultCount(src)!=n { z = issue(24,p,14,n,resultCount(src)) }
         while (j<n) & ok() {
             j = j+1
-            if fieldType(t+j)!=fieldType(src+j) { z = fail(24) }
+            if fieldType(t+j)!=fieldType(src+j) { z = issue(24,p,-j,fieldType(t+j),fieldType(src+j)) }
         }
         if ok() { p = aggregateCall(p,end,src) }
     } else {

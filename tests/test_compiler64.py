@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare(folder, *, language_only=False):
     folder.mkdir(parents=True, exist_ok=True)
-    for source in [ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw',
+    for source in [ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw',
                    *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
@@ -67,6 +67,11 @@ def prepare(folder, *, language_only=False):
                 'fn f(x:i32=Derived)->i32{return x} export fn run(n:i32)->i32{return f()}'));
         add('bad-empty',Buffer.alloc(0));
         add('bad-empty-array',Buffer.from('const Missing=[]'));
+        const pair='fn pair()->(i32,u8){return 1,2} export fn run(n:i32)->i32{';
+        add('bad-count',Buffer.from(pair+'let a,b,c=pair() return n}'));
+        add('bad-result',Buffer.from(pair+'let _,b:i32=pair() return n}'));
+        add('bad-type-label',Buffer.from('struct P{x:i32} fn f(p:P,b:i32)->i32{return b} '+
+            'export fn run(n:i32)->i32{return f(b=n,p=n)}'));
         const signature='fn f(a:i32=0,b:i32)->i32{return b} export fn run(n:i32)->i32{return f(';
         for (const [name,args] of [['missing','a=n'],['duplicate','b=n,b=1'],['unknown','z=n']])
             add('bad-'+name,Buffer.from(signature+args+')}'));
@@ -531,8 +536,11 @@ def check_twmake(folder,cases,exe,wd, *, language_only=False):
     build('MAIN=examples/labels.tw')
     for n in [-20, 0, 20]:
         answer(n, 2*(n+1))
+    build('MAIN=examples/unpack.tw')
+    for n in [-20, 0, 20]:
+        answer(n, 11*n+20)
     if language_only:
-        print('Native TWMAKE ran inferred arrays, records and reordered calls')
+        print('Native TWMAKE ran inferred arrays, records, reordered calls and result lists')
         return
 
     tool = check_native_kit(kit,exe,tool,wd,env)
