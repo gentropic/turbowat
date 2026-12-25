@@ -272,7 +272,11 @@ export fn diagnose(code:i32,offset:i32) -> i32 {
         z = typeText(want)
         z = chunk(0x73616820) z = chunk(0x206f6e20) z = chunk(0x6c656966) z = chunk(0x64) // has no field
     }
-    if (kind==5) | (kind==6) | (kind==8) | (kind==3) | ((kind==2) & (got==-1)) {
+    if kind==10 { z = chunk(0x7373696d) z = chunk(0x20676e69) z = chunk(0x75677261) z = chunk(0x746e656d) z = chunk(0x20) z = spelling(want) } // missing argument
+    if kind==11 { z = chunk(0x6c707564) z = chunk(0x74616369) z = chunk(0x72612065) z = chunk(0x656d7567) z = chunk(0x20746e) z = spelling(want) } // duplicate argument
+    if kind==12 { z = chunk(0x6e6b6e75) z = chunk(0x206e776f) z = chunk(0x75677261) z = chunk(0x746e656d) } // unknown argument
+    if kind==13 { z = chunk(0x65707865) z = chunk(0x64657463) z = chunk(0x6e206120) z = chunk(0x64656d61) z = chunk(0x67726120) z = chunk(0x6e656d75) z = chunk(0x74) } // expected a named argument
+    if (kind==12) | (kind==5) | (kind==6) | (kind==8) | (kind==3) | ((kind==2) & (got==-1)) {
         i = offset
         while (i<load32(1304)-load32(0)) & (load32(1252)<768) {
             c = write(0,i)

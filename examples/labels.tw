@@ -1,0 +1,16 @@
+frames auto
+
+struct Point { x:i32,y:i32 }
+
+fn direct32 Point.score(p:Point, scale:i32=1, offset:i32)->i32 {
+    return (p.x+p.y)*scale+offset
+}
+
+fn area32 total(scale:i32=1, point:Point, extra:i32=0)->i32 {
+    return point.score(offset=extra, scale=scale)
+}
+
+export fn run(n:i32)->i32 {
+    let p=Point{x:n,y:1}
+    return total(extra=p.score(offset=0), point=p)
+}

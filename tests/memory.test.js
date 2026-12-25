@@ -852,15 +852,76 @@ test('ordered labels and inserted defaults emit ordinary positional calls',()=>{
     }
 });
 
-test('reject missing, unknown, repeated, unordered and malformed arguments',()=>{
-    for (const args of ['', 'offset=1','n,x=1','x=1,4','n,offset=2,scale=3','n,scale=2,scale=3',
+test('reject missing, unknown, repeated and malformed arguments',()=>{
+    for (const args of ['', 'offset=1','n,x=1','x=1,4','n,scale=2,scale=3',
         'n,typo=2','n,','n,scale=','n,1,2,3','x=weighted(n),2','n,offset=3,4']) {
         assert.throws(()=>wasm(weighted+program('return weighted('+args+')')),/Compiler error/,args);
     }
-    for (const params of ['x:i32=1,y:i32','x:i32=2147483648','x:i32=-2147483649',
+    for (const params of ['x:i32=2147483648','x:i32=-2147483649',
         'x:i32=0x100000000','x:i32=0x','x:i32=','x:i32=1+','x:[1]i32=1','x:i32,y:i32=x']) {
         assert.throws(()=>wasm('fn bad('+params+')->i32 { return 0 } '+program('return n')),/Compiler error/,params);
     }
+});
+
+test('required parameters can follow defaults and labels can fill any remaining slot',()=>{
+    for (const mode of ['','frames','frames auto','frames area32','memory64 2 frames']) {
+        const src=mode+' fn f(x:i32=1,y:i32,z:i32=3)->i32{return x*100+y*10+z} ';
+        for(const [args,value] of [['y=2',123],['z=4,y=2',124],['2,z=3,y=1',213],
+            ['z=2,x=3,y=1',312],['2,1',213],['y=2,x=n==1',123]]) {
+            assert.equal(instantiate(src+program('return f('+args+')')).run(1),value,args);
+        }
+        assert.throws(()=>wasm(src+program('return f(2)')),/missing argument y/);
+    }
+});
+
+test('label diagnostics identify the missing, repeated or unknown argument across refills',()=>{
+    for(const [args,error] of [['offset=1',/missing argument x/],['n,x=1',/duplicate argument x/],
+        ['x=n,scale=1,scale=2',/duplicate argument scale/],['nope=n',/unknown argument nope/],
+        ['n,offset=3,4',/expected a named argument/]]) {
+        const source=weighted+program('return weighted('+args+')');
+        assert.throws(()=>wasm(source),error);
+    }
+});
+
+test('nested reordered calls preserve source effects and resume the enclosing argument list',()=>{
+    for(const mode of ['frames','frames auto','frames area32','memory64 2 frames']) {
+        const src=mode+`
+            fn tick()->i32 { store32(0,load32(0)+1) return load32(0) }
+            fn f(a:i32,b:i32,c:i32)->i32 { return a*100+b*10+c }
+        `+program('return f(c=tick(),b=f(c=tick(),a=tick(),b=tick()),a=tick())');
+        assert.equal(instantiate(src).run(0),3921);
+    }
+});
+
+test('reordered aggregates, skips and receiver calls keep value copies and source order',()=>{
+    for(const mode of ['frames','frames auto','frames area32']) {
+        const src=mode+`
+            struct P{x:i32,y:i32}
+            fn tick()->i32 { store32(0,load32(0)+1) return load32(0) }
+            fn make()->P { return {x:tick(),y:0} }
+            fn P.f(p:P,a:P=P{x:1,y:2},b:[2]i32,c:i32)->(i32,i32) {
+                return p.x*1000+a.x*100+b[0]*10+b[1],c
+            }
+        `+program(`let v,w=make().f(c=tick(), // , )
+            b=[tick(),tick()],a={x:tick(),y:','}) return v*10+w`);
+        assert.equal(instantiate(src).run(0),15342);
+    }
+});
+
+test('out-of-order borrowing, packed and wide slots use the declared layout',()=>{
+    const src=`frames area32
+        fn f(x:u8=3, a:[]i32, y:u64, z:u16)->i32 {
+            return x+a[0]+i32(y>>32)+z
+        }
+    `+program('let a=[10] return f(z=27,y=8589934592u64,a=a)');
+    assert.equal(instantiate(src).run(0),42);
+});
+
+test('reordered import labels keep the caller signature independent of the provider',()=>{
+    const a=unit('a','frames area32 import "b" "add" fn add(n:i32=10,k:i32)->i32 '+
+        program('return add(k=n,n=2)+add(k=1)'));
+    const b=unit('b','frames area32 export area32 fn add(i:i32,j:i32)->i32{return i+j}');
+    assert.equal(link({a,b}).a.run(29),42);
 });
 
 test('signed and hex defaults cover the i32 boundaries, even for empty calls',()=>{
@@ -909,6 +970,28 @@ test('source interfaces retain nested defaults independently of compiler row IDs
     assert.deepEqual(params(src),[{name:'p',default:{words:[2,2,2,40,0,1]}}]);
     assert.deepEqual(params(src),params(src.replace('struct','const X=5 struct')));
     assert.notDeepEqual(params(src),params(src.replace('40','41')));
+});
+
+test('label lookup survives collisions and growable nested argument lists',()=>{
+    const count=600;
+    const names=Array.from({length:count},(_,i)=>'v'+i);
+    const params=names.map(name=>name+':i32').join(',');
+    const args=names.map((name,i)=>name+'='+i).reverse().join(',');
+    const src='frames area32 fn f('+params+')->i32{return v0+v128+v599} ';
+    assert.equal(instantiate(src+program('return f('+args+')')).run(0),727);
+    const pair='fn pair(Ax:i32,BW:i32)->i32{return Ax+BW} ';
+    const depth=120;
+    const expr='pair(BW=1,Ax='.repeat(depth)+'n'+')'.repeat(depth);
+    assert.equal(instantiate(pair+program('return '+expr)).run(1),121);
+});
+
+test('reordered nested direct and area calls retain independent destination cursors',()=>{
+    const src=`frames auto
+        fn direct32 direct(a:i32=2,b:i32)->i32{return a*10+b}
+        fn area32 area(x:i32,y:i32=1,z:i32)->i32{return x+y+z}
+    `+program('return area(z=direct(b=1),x=direct(b=0,a=2))');
+    assert.equal(instantiate(src).run(1),42);
+    assert.throws(()=>wasm('fn zero()->i32{return 1} '+program('return zero(y=n)')),/unknown argument y/);
 });
 
 test('a late label can skip hundreds of defaults',()=>{

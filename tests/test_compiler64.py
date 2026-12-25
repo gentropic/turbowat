@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare(folder, *, language_only=False):
     folder.mkdir(parents=True, exist_ok=True)
-    for source in [ROOT/'examples/inferred.tw', *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
+    for source in [ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw',
+                   *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
                    ROOT/'compiler/backend/driver64.tw', ROOT/'compiler/backend/link64.tw',
@@ -66,6 +67,9 @@ def prepare(folder, *, language_only=False):
                 'fn f(x:i32=Derived)->i32{return x} export fn run(n:i32)->i32{return f()}'));
         add('bad-empty',Buffer.alloc(0));
         add('bad-empty-array',Buffer.from('const Missing=[]'));
+        const signature='fn f(a:i32=0,b:i32)->i32{return b} export fn run(n:i32)->i32{return f(';
+        for (const [name,args] of [['missing','a=n'],['duplicate','b=n,b=1'],['unknown','z=n']])
+            add('bad-'+name,Buffer.from(signature+args+')}'));
         add('bad-ragged',Buffer.from('export fn run(n:i32)->i32 { let a=[[n,1],[2]] return n }'));
         add('bad-field',Buffer.from('struct P{x:i32}\r\nconst C=P{y:2}'));
         add('bad-record',Buffer.from('struct A{x:i32} struct B{x:i32}\nconst V:A=B{x:2}'));
@@ -524,8 +528,11 @@ def check_twmake(folder,cases,exe,wd, *, language_only=False):
     build('MAIN=examples/inferred.tw')
     for n in [-20, 0, 100]:
         answer(n, 42+2*n)
+    build('MAIN=examples/labels.tw')
+    for n in [-20, 0, 20]:
+        answer(n, 2*(n+1))
     if language_only:
-        print('Native TWMAKE compiled and ran inferred arrays and records')
+        print('Native TWMAKE ran inferred arrays, records and reordered calls')
         return
 
     tool = check_native_kit(kit,exe,tool,wd,env)

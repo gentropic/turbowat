@@ -90,12 +90,21 @@ test('invalid aggregate declarations and unused defaults fail before use',()=>{
         'const Bad=List[2]', 'const Bad=Default.p.missing', 'const Bad=A+1',
         'const Bad:i32=List','const Point=A', 'const Bad:Point=Bad',
         'struct Other{x:i32,y:i32} const Bad:Other=A',
-        'fn f(x:Point=A,y:i32)->i32{return y}',
         'fn f(x:[2]Point=[A])->i32{return 1}',
         'fn f(x:Point=Point{x:0,y:1/0})->i32{return 1}',
         'fn f(x:i32,y:Point=Point{x:x,y:0})->i32{return x}',
         'fn f(x:Point=List)->i32{return 1}'
     ]) assert.throws(()=>wasm(points+bad+' export fn run(n:i32)->i32{return n}'),/Compiler error/,bad);
+});
+
+test('omitted aggregate defaults can precede required parameters',()=>{
+    for(const mode of ['','frames ','frames auto ','frames area32 ']) {
+        const src=mode+points+`
+            fn f(x:Point=A,y:i32,z:[2]Point=List)->i32{return x.x+y+z[1].x}
+            export fn run(n:i32)->i32{return f(y=n)+f(z=[A,A],y=n)}
+        `;
+        assert.equal(run(src)(1),52);
+    }
 });
 
 test('initialization stack survives deep records and repeated references',()=>{

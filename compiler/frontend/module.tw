@@ -43,7 +43,7 @@ import "STMT" "statements" fn statements(p:i32,end:i32,area:i32) -> i32
 
 // Keep parameter spans and checked constants in the shape table.
 // Column 124 maps a logical parameter to its row, independent of ABI.
-fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
+fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
     let valueStart = 0
     const row = load32(932)
     const t = load32(952)
@@ -72,7 +72,6 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32,first:i32) -> i32 {
         }
         z = save(row,72,1)
     } else {
-        if (i>first) & get(get(i-1,124),72) { z = fail(17) }
         z = save(row,72,0)
     }
     return p
@@ -222,7 +221,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
                 if area { width = localSlots(t) }
             }
             if width>2147483647-args { ignore = fail(11) }
-            p = parameter(p,end,param,args,get(f-1,120))
+            p = parameter(p,end,param,args)
             param = param+1
             ignore = bindType(args,t)
             args = args+1
@@ -358,6 +357,7 @@ export fn run(n:i32) -> i32 {
     store32(920,0)
     store32(924,0)
     store32(792,0)
+    store32(796,0)
     store32(1280,0)
     store32(1292,2)
     ignore = resetTypes()

@@ -281,7 +281,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                                     dst = beginArea(id,top,dst)
                                     top = top+1
                                 }
-                                if arity {
+                                if arity | (peek(skip(p,end),end)!=41) {
                                     p = argument(p,end,top,id,arity,dst)
                                     arity = get(top,80)
                                     dst = load32(4)
@@ -401,7 +401,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                                 p = skip(p+1,end)
                                 if peek(p,end)==41 { ignore = fail(17) }
                             }
-                            if (c==44) | ((arity!=0) & (arity!=-1)) {
+                            if (c==44) | (arity!=0) {
                                 p = argument(p,end,top-1,id,arity,dst)
                                 dst = load32(4)
                                 expected = pathType()

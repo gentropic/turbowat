@@ -195,6 +195,9 @@ word, returns zero for n=0 and traps on signed quotient overflow.
 to extract a byte. Try `node tw.js run examples/numbers.tw 2752512` for 42.
 [named.tw](examples/named.tw) mixes positional and named arguments and
 omits defaulted parameters. Try `node tw.js run examples/named.tw 20` for 42.
+[labels.tw](examples/labels.tw) calls a method with reversed labels and
+skips an optional parameter before a required one. Run
+`node tw.js run examples/labels.tw 20` for 42.
 [results.tw](examples/results.tw) returns an integer, a point and an array
 in one call. Try `node tw.js run examples/results.tw 20` for 42.
 [returns.tw](examples/returns.tw) returns an array of points and swaps

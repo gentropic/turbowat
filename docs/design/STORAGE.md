@@ -27,7 +27,7 @@ column and a function ID in another.
 | 56–72 | Record, field or parameter span, count or type, size, offset or default, and flags |
 | 76–92 | Operator, remaining arguments, control pairs (84), local left link (88), dimension or literal stack |
 | 96–108 | Array element and count pairs (96), local right link (100), parenthesis pairs reused for signature arity at finalization, call ID |
-| 112–116 | Previous record or function in a lookup chain. Method suffixes use 112 above the current type rows. |
+| 112–116 | Previous record or function in a lookup chain. Method suffixes use 112 above the current type rows. Reordered labels use 116 above the live function rows. |
 | 120 | Exclusive end of each function's source parameter list |
 | 124 | Shape row per source parameter across the unit |
 
@@ -183,7 +183,15 @@ default and 72 a presence flag. A zero default differs from a required
 parameter. Column 124 points to the row even after ABI planning expands
 or moves local bindings. The parser complements the remaining argument
 count in column 80 after seeing a label. Each nested call has its own
-cursor. No separate argument buffer or fixed parameter count is needed.
+cursor. Ordered calls need no extra table.
+
+For reordered labels, word 796 points to the active header in column
+116. Four rows hold the parent, operator row, first available parameter
+and next direct local. Each remaining parameter costs three rows for a
+destination, collision link and bucket storage. Complementing a destination
+marks a supplied value, including offset zero. Full names resolve hash
+collisions. Popping the header releases all of its rows for reuse.
+The [lowering rules](TYPES.md#named-arguments) preserve evaluation order.
 
 Relative to 9bc815f, frontend Wasm grew from 26,963 to 27,815 bytes
 and AWC.BIN from 40,789 to 42,238 bytes. EXPR now determines the

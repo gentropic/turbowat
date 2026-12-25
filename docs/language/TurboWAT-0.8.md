@@ -50,7 +50,7 @@ export fn run(n: i32) -> i32 {
 Use ASCII identifiers, braces, whitespace and `//` comments. Declare locals
 in the block that uses them. Parameters and `let` bindings are mutable. A `const`
 binding accepts a runtime initializer and forbids reassignment. Calls take
-positional arguments followed by optional ordered labels. Functions require a final return
+positional arguments followed by labels in any order. Functions require a final return
 with one or more results and allow earlier returns in nested blocks. Private functions can return typed integers, records or fixed arrays.
 Direct imports and exports return i32. Experimental [area32 entries](../design/ABI.md#generated-cross-unit-area32)
 can also return records, fixed arrays and result lists. A unit can export several functions.
@@ -86,7 +86,7 @@ experiments below record first demonstrations.
 | --- | --- | --- |
 | 2 and 3. Profiles | The frontend emits Wasm. [Memory64 tests](../../tests/memory.test.js) access bytes above 4 GiB. | Native emitters use wasm32. The three proposed profiles are design goals. Floating point and SIMD remain open. |
 | 4. Values | [Integers](../../tests/wide.test.js), bool, nested records, fixed arrays, packed layouts and [aggregate constants](../../tests/initializers.test.js). | `isize` and `usize` are 32-bit aliases. An empty array needs a contextual type. Use a local copy to index a module constant dynamically. Enums and validated Unicode text remain open. |
-| 5. Calls | [Ordered labels, defaults, receiver calls and result lists](../../tests/memory.test.js). Private methods can receive nested values. | Labels follow declaration order. The caller supplies defaults. Multiple source results use storage and one physical Wasm result. |
+| 5. Calls | [Named arguments, defaults, receiver calls and result lists](../../tests/memory.test.js). Private methods can receive nested values. | Positional arguments come first. The caller supplies defaults. Multiple source results use storage and one physical Wasm result. |
 | 6. Iteration | [Byte strings, checked subslices and indexed loops](../../tests/slices.test.js), plus [private borrowed inputs](../../tests/borrow.test.js). | Borrow a named owner. Mutable, stored, returned and cross-unit slice descriptors remain open. |
 | 7. Storage | Scoped frames, fallible growth, [arenas and an optional heap](../LIBWAT.md#caller-owned-allocation). | Arena epochs are library checks. The compiler does not prove that a reset has no live borrowers. Raw operations require programmer care. |
 | 8. Errors and numerics | [TWBox](../../src/twbox) uses status values and explicit handle cleanup. [Fixed-point tests](../../tests/fixed.test.js) exercise integer math. | Scoped cleanup, error propagation syntax and floating-point semantics remain open. |
@@ -309,9 +309,14 @@ fn weighted(x: i32, scale: i32 = 1, offset: i32 = 0) -> i32 {
 | `weighted(offset = 3)` | Missing required `x`. |
 | `weighted(2, x = 3)` | Duplicate `x`. |
 | `weighted(x = 2, 4)` | Positional argument after a label. |
-| `weighted(2, offset = 3, scale = 4)` | Labels out of declaration order. |
+| `weighted(2, offset = 3, scale = 4)` | `weighted(2, 4, 3)` |
 
-Required parameters precede defaulted parameters. An integer default accepts
+A required parameter can follow a defaulted one. Positional arguments
+fill consecutive parameters from the left, including optional ones.
+For `fn f(scale:i32=1, x:i32)->i32`, write `f(x=42)` to use the default.
+The call `f(42)` binds `scale` and leaves `x` missing.
+
+An integer default accepts
 a [constant expression](../../examples/constants.tw). Record and array
 defaults accept nested literals and earlier module constants. Supply all
 fields in declaration order and exactly the declared number of elements,
@@ -319,10 +324,14 @@ or use `[]` to zero the entire array. The compiler checks defaults even
 on unused functions. Each omitted argument gets a fresh value.
 An empty call is valid when every parameter
 has a default. Labels work on scalars, records and arrays.
-Use declaration order and reject unknown, repeated or backward labels.
-Emit supplied arguments once in source order. When a label skips optional
-parameters, emit their constants first. This needs only a cursor through
-the signature. There is no runtime argument dictionary.
+After the first label, every remaining argument needs a label. Labels
+can appear in any order. The receiver and positional arguments already
+occupy their slots. Unknown and repeated labels are errors.
+
+Evaluate the receiver first, then each written argument exactly once,
+left to right. In `weighted(offset=next(), x=next())` the first result
+becomes the offset and the second becomes x. The callee still receives
+x, scale and offset in declaration order. See [labels.tw](../../examples/labels.tw).
 
 Names and defaults are part of the source interface. Renaming a parameter
 can break callers. Changing a default requires rebuilding callers that
@@ -490,8 +499,7 @@ an option for future profiles.
 ### Open for discussion
 
 Decide who can add associated functions to another unit's type and how to
-warn when a new associated name changes an existing fallback call. Test
-out-of-order labels only after pricing argument temporaries. Decide whether
+warn when a new associated name changes an existing fallback call. Decide whether
 to allow explicit result discards. Defer a pipeline operator while receiver
 syntax covers the same examples.
 

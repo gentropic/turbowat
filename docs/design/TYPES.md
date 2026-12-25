@@ -127,7 +127,7 @@ aggregate, 68 points to consecutive child rows. Aliases share those
 immutable rows. Zero denotes an entire zero-filled subtree, so `[]`
 requires no descriptor per element. FOLD follows static selections.
 Parameter rows can be separated by child rows. The signature map in
-124 locates the preceding parameter for the default ordering check.
+124 maps each parameter to its descriptor independently of any default.
 
 Emission walks the descriptors iteratively. Pending sibling ranges use
 columns 56 and 60 above the permanent rows (cursor at 932). Direct calls
@@ -135,6 +135,27 @@ receive stack words. Framed calls capture packed leaves into the caller's
 argument area. Every use materializes an independent value. The compact
 zero representation saves compiler space even when the generated program
 still needs storage for every element.
+
+## Named arguments
+
+The positional prefix binds consecutive parameters. The receiver, if
+present, occupies the first one. [CALL](../../compiler/frontend/calls.tw)
+checks whether the labels follow the signature, skipping nested calls,
+byte literals, comments and aggregate literals. Ordered calls use the
+positional path and insert constants as they pass omitted parameters.
+
+For reordered labels the compiler builds a temporary lookup table
+for the remaining parameters. Each argument is evaluated once in
+source order. Each area32 argument goes directly to its aligned slot.
+Direct calls keep the supplied words on the operand stack until the
+last expression finishes, then spill them to scratch locals and reload
+in declaration order, interleaving defaults. A nested call can reuse the
+same locals. Parameter names disappear before the binary call.
+
+For a three-i32 helper computing `a*b+c`, a framed module calling
+`f(n,2,3)` or `f(a=n,b=2,c=3)` measured 120 Wasm bytes. Reversing the
+labels added three local stores and three loads, bringing it to 132 bytes.
+The area32 version measured 233 bytes for all three calls.
 
 ## Record parameters
 

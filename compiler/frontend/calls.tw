@@ -15,6 +15,7 @@ import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "LEX" "hashName" fn hashName(h:i32,p:i32,q:i32) -> i32
 import "SHAPE" "beginArea" fn beginArea(f:i32,row:i32,dst:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
+import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "LEX" "set68" fn set68(i:i32) -> i32
 import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "TYPES" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
@@ -102,7 +103,7 @@ fn method(t:i32,p:i32,q:i32) -> i32 {
     return id
 }
 
-// Match parentheses once per outer call. Column 104 is unused until
+// Match delimiters once per outer call. Column 104 is unused until
 // module finalization. A pending close links back to the enclosing pair,
 // then becomes the end offset. Nested lookups binary search the opens.
 fn afterCall(p:i32,end:i32) -> i32 {
@@ -129,13 +130,13 @@ fn afterCall(p:i32,end:i32) -> i32 {
             if (c==47) & (peek(p+1,end)==47) { p = skip(p,end) }
             else {
                 if c==39 { p = byteLiteral(p,end)-1 }
-                if (c==40) | (c==91) {
+                if (c==40) | (c==91) | (c==123) {
                     z = save(hi,104,p)
                     z = save(hi+1,104,link)
                     link = hi+1
                     hi = hi+2
                 }
-                if (c==41) | (c==93) {
+                if (c==41) | (c==93) | (c==125) {
                     prev = get(link,104)
                     z = save(link,104,p+1)
                     link = prev
@@ -315,53 +316,231 @@ export fn receivers(top:i32,dst:i32,wanted:i32) -> i32 {
     return top
 }
 
-// Advance through one source signature. Complement the remaining count
-// after a label so nested calls keep independent positional/named state.
-// Return the next token, its expected type (952) and packing cursor (4).
+fn omitted(param:i32,p:i32,dst:i32) -> i32 {
+    const t = fieldType(param)
+    let z = 0
+    if !get(param,72) { z = issue(17,p,10,param,0) }
+    else { if t>0 { dst = emitInit(param,dst) }
+    else {
+        z = small68(get(param,68))
+        if t< -7 { z = small68(get(param,112)) }
+        if dst>=0 { dst = capture(dst,t,0) }
+    } }
+    return dst
+}
+
+// Check the label sequence once, skipping nested expressions via the
+// delimiter cache. Ordered calls keep their original stack-only lowering.
+fn ordered(p:i32,end:i32,i:i32,stop:i32) -> i32 {
+    let q = 0
+    let c = 0
+    let more = 1
+    let yes = 1
+    while more & yes & ok() {
+        q = word(p,end)
+        while (i<stop) & !matches(p,q,get(i,124)) { i = i+1 }
+        if i==stop { yes = 0 }
+        else {
+            i = i+1
+            p = q
+            c = peek(p,end)
+            while (c!=41) & (c!=44) & (p<end) & ok() {
+                if (c==40) | (c==91) | (c==123) { p = afterCall(p,end) }
+                else { if c==39 { p = byteLiteral(p,end) }
+                else { if (c==47) & (peek(p+1,end)==47) { p = skip(p,end) }
+                else { p = p+1 } } }
+                c = peek(p,end)
+            }
+            more = c==44
+            if more { p = skip(p+1,end) }
+        }
+    }
+    return yes
+}
+
+// Each pending parameter has three rows: a destination, a collision
+// link and space for a bucket. Use the largest power of two that fits.
+fn labelBucket(base:i32,count:i32,p:i32,q:i32) -> i32 {
+    let size = 1
+    while size<=(count>>1) { size = size+size }
+    return base-4-2*count-(hashName(0,p,q)&(size-1))
+}
+
+fn findLabel(base:i32,id:i32,p:i32,q:i32) -> i32 {
+    const first = get(base-2,116)
+    const stop = get(id,120)
+    const count = stop-first
+    let i = -1
+    let hit = 0
+    if count { i = get(labelBucket(base,count,p,q),116)-1 }
+    while (i>=0) & !hit & ok() {
+        hit = matches(p,q,get(i,124))
+        if !hit { i = get(base-4-count-(i-first),116)-1 }
+    }
+    if !hit {
+        // Only a failed lookup needs to inspect the positional prefix.
+        i = get(id-1,120)
+        while (i<first) & !matches(p,q,get(i,124)) { i = i+1 }
+        if i==first { i = stop }
+    }
+    return i
+}
+
+// Stack above the live function chains in column 116. Each pending
+// parameter owns a destination, complemented once supplied. The header
+// holds the parent, operator row, first parameter and next direct local.
+fn beginLabels(row:i32,first:i32,stop:i32,dst:i32) -> i32 {
+    const parent = load32(796)
+    const count = stop-first
+    let base = parent
+    let i = first
+    let param = 0
+    let p = 0
+    let bucket = 0
+    let z = 0
+    if !base { base = load32(924) }
+    if count>((2147483643-base)>>1) { z = fail(11) }
+    else { if count>2147483643-base-2*count { z = fail(11) } }
+    base = base+4+3*count
+    z = save(base,116,parent)
+    z = save(base-1,116,row)
+    z = save(base-2,116,first)
+    z = save(base-3,116,load32(12)+3)
+    while (i<stop) & ok() {
+        z = save(base-4-2*count-(i-first),116,0)
+        i = i+1
+    }
+    i = first
+    while (i<stop) & ok() {
+        param = get(i,124)
+        p = get(param,56)
+        bucket = labelBucket(base,count,p,p+get(param,60))
+        z = save(base-4-count-(i-first),116,get(bucket,116))
+        z = save(bucket,116,i+1)
+        if dst>=0 {
+            dst = (dst+3)& -4
+            z = save(base-4-(i-first),116,dst)
+            dst = dst+layoutBytes(fieldType(get(i,124)))
+        } else { z = save(base-4-(i-first),116,0) }
+        i = i+1
+    }
+    store32(796,base)
+    return base
+}
+
+// Direct arguments stay on the operand stack until all source effects
+// finish. Only then spill and reload them, so nested calls and wide
+// arithmetic can reuse the same scratch locals. Area arguments are
+// already in the callee's layout and only need omitted slots filled.
+fn finishLabels(base:i32,stop:i32,p:i32,area:i32) -> i32 {
+    const first = get(base-2,116)
+    let i = first
+    let j = get(base-3,116)
+    let param = 0
+    let slot = 0
+    let limit = 0
+    let z = 0
+    if !area {
+        if load32(856)<j { store32(856,j) }
+        while (j>load32(12)+3) & ok() {
+            j = j-1
+            z = set68(j)
+        }
+    }
+    while (i<stop) & ok() {
+        param = get(i,124)
+        slot = get(base-4-(i-first),116)
+        if slot>=0 {
+            if !area { slot = -1 }
+            z = omitted(param,p,slot)
+        } else { if !area {
+            j = ~slot
+            limit = j+(layoutBytes(fieldType(param))>>2)
+            while (j<limit) & ok() { z = emitLocal(j) j = j+1 }
+        } }
+        i = i+1
+    }
+    store32(796,get(base,116))
+    return z
+}
+
+// A complemented remaining count records the current labeled parameter.
+// Its signature index also selects the scalar conversion for area calls.
 export fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
     const named = n<0
+    const stop = get(id,120)
+    const area = areaCall(id)
+    const outer = dst
+    let base = load32(796)
     let q = 0
     let eq = 0
     let label = 0
     let param = 0
     let z = 0
-    let more = 1
     let close = 0
+    let first = 0
+    let i = 0
+    let slot = 0
+    let target = 0
+    let width = 0
     if named { n = ~n }
+    if !area { dst = -1 }
     p = skip(p,end)
-    store32(952,0)
     close = peek(p,end)==41
     if letter(peek(p,end)) {
         q = word(p,end)
         eq = skip(q,end)
         label = (peek(eq,end)==61) & (peek(eq+1,end)!=61)
     }
-    if named & !label & !close { z = issue(17,p,0,0,0) }
-    while (n>0) & more & ok() {
-        if dst>=0 { dst = (dst+3)& -4 }
-        param = get(get(id,120)-n,124)
-        if label { more = !matches(p,q,param) }
-        else { more = close }
-        if !more {
-            if label { p = eq+1 n = ~n }
-            store32(952,fieldType(param))
-        } else {
-            if !get(param,72) { z = issue(17,p,0,0,0) }
+    if named & !label & !close { z = issue(17,p,13,0,0) }
+    if base { if get(base-1,116)!=row { base = 0 } }
+    first = stop-n
+    if label & !named {
+        if !ordered(p,end,first,stop) { base = beginLabels(row,first,stop,dst) }
+    }
+    store32(952,0)
+    if base {
+        if close { z = finishLabels(base,stop,p,area) n = 0 }
+        else {
+            first = get(base-2,116)
+            i = findLabel(base,id,p,q)
+            if i==stop { z = issue(17,p,12,0,0) }
             else {
-                if fieldType(param)>0 { dst = emitInit(param,dst) }
+                param = get(i,124)
+                slot = base-4-(i-first)
+                if (i<first) | (get(slot,116)<0) { z = issue(17,p,11,param,0) }
                 else {
-                    z = small68(get(param,68))
-                    if fieldType(param)< -7 {
-                        z = small68(get(param,112))
-                        if dst>=0 { dst = capture(dst,fieldType(param),0) }
-                    } else { if dst>=0 { dst = capture(dst,0,0) } }
+                    if area { dst = get(slot,116) target = dst }
+                    else {
+                        target = get(base-3,116)
+                        width = layoutBytes(fieldType(param))>>2
+                        if width>2147483647-target { z = fail(11) }
+                        z = save(base-3,116,target+width)
+                    }
+                    z = save(slot,116,~target)
+                    store32(952,fieldType(param))
+                    n = ~(stop-i)
+                    p = eq+1
                 }
             }
+        }
+    } else {
+        while (n>0) & ok() & (close | (label & !matches(p,q,get(stop-n,124)))) {
+            if dst>=0 { dst = (dst+3)& -4 }
+            dst = omitted(get(stop-n,124),p,dst)
             n = n-1
         }
+        if !close {
+            if !n { z = issue(17,p,0,0,0) }
+            else {
+                if dst>=0 { dst = (dst+3)& -4 }
+                store32(952,fieldType(get(stop-n,124)))
+                if label { p = eq+1 n = ~n }
+            }
+        }
     }
-    if !n & !close { z = issue(17,p,0,0,0) }
     z = save(row,80,n)
+    if !area & !named { dst = outer }
     store32(4,dst)
     return p
 }

@@ -29,7 +29,7 @@ sites and nested frame pressure before changing defaults. Preserve
 explicit overrides and published signatures.
 [Multiple results](docs/design/TYPES.md#multiple-results) now work in private
 calls and across Node, 8086 and x86-64 area32 links. [Named arguments and defaults](examples/named.tw)
-support ordered labels, folded integer expressions and nested record and
+support [reordered labels](examples/labels.tw), folded integer expressions and nested record and
 array defaults. [Module constants](examples/constants.tw) work in dimensions,
 static indices and function bodies. Extend evaluation to future scalar types. Native TWMAKE tracks default values when invalidating dependent builds.
 [i32 arithmetic](docs/language/TurboWAT-0.8.md#i32-operations) includes
@@ -71,13 +71,16 @@ claims through reproducible tests.
    [First-error diagnostics](docs/design/HOSTS.md#compiler-diagnostics)
    include line and column, mismatched aggregate types, fields and ranges.
    Extend precise token spans to remaining parser failures and show
-   parameter names for argument errors. Track resource demand and capacity.
+   parameter names for type errors. Missing, duplicate and unknown arguments
+   already report names. Track resource demand and capacity.
    [Computed paths](examples/paths.tw) now support checked index expressions,
    returned fields, grouped method receivers and scalar compound assignments.
    [Inferred literals](examples/inferred.tw) cover nested arrays, contextual
    record constructors and field shorthand in local and constant values.
-   Keep empty arrays type-directed. Extend call ergonomics and diagnostics
-   while preserving left-to-right evaluation and explicit public types.
+   [Named calls](docs/design/TYPES.md#named-arguments) preserve source order
+   and allow required parameters after defaults. Keep public types explicit.
+   Explore explicit discards for individual results and better type errors
+   in calls across units.
 2. **Everyday programs.** [Local byte strings and typed slices](examples/fields.tw),
    range and indexed iteration and a [streaming word counter](examples/words.tw)
    work today. [Borrowed inputs](examples/borrow.tw) support private
