@@ -57,6 +57,49 @@ generations on 48 KiB and recheck overlay traffic on record-heavy programs.
 support inferred integer constants, checked conversions and explicit
 truncation. Measure nested division code size alongside the next changes.
 
+### Writing TurboWAT
+
+Keep small programs small. Make ordinary code easy for humans and language
+models to write, read and repair using local context. Test the design with
+complete programs before committing to new syntax. Use a three-line file
+utility, a numerical kernel, an interactive application, a device driver
+and a compiler routine. For each, compare the source, diagnostics for a
+plausible mistake, and how much unrelated code a correction touches.
+Keep runnable examples and machine-readable diagnostics in sync.
+
+These are design experiments. The [language draft](docs/language/0.9/README.md)
+defines the current proposals.
+
+- Try top-level statements in the entry module of a [script](#native-scripts-and-the-gslib-port).
+  Compare with an explicit entry function. Define error reporting, exit
+  status, cleanup and allocation policy. Imports must never run a script.
+- Compare aliases with distinct scalar types using units and handles.
+  Test arithmetic syntax on STAR93 vectors with one exact, owner-defined
+  operation per operand pair. Compare diagnostics, compilation cost and
+  debugger stepping against an ordinary named call.
+- Start reflection with typed, read-only field inspection at compile time.
+  Try command-line parsing and serialization using ordinary library code.
+  Preserve field order, visibility and source locations. Measure compiler
+  work and generated size before expanding the mechanism.
+
+### Compilation speed
+
+Aim to make TurboWAT one of the fastest compiled languages to build and
+iterate with. Publish reproducible comparisons before claiming a ranking.
+
+Measure clean builds, warm no-op builds, a one-function body edit and an
+exported signature change separately. Include the compiler rebuilding
+itself, TWBox and a repeatable project scaling to a million source lines.
+Report real and generated workloads separately. Check output against a
+clean rebuild and record which units were actually rebuilt.
+
+Track wall time from invocation through linking, time to first diagnostic,
+source bytes and lines per second, peak resident memory, scratch traffic
+and output size. Break out startup, compilation and linking. Publish the
+source revision, hardware, target, optimization settings, cache state,
+parallelism and spread across repeated runs. Compare equivalent work and
+report executable performance alongside compiler speed.
+
 ### Language development sequence
 
 Use the [0.9 draft](docs/language/0.9/README.md), [compiler gap analysis](docs/language/0.9/GAPS.md)
