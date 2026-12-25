@@ -255,11 +255,32 @@ Treat section names as proposals. Prefer existing conventions where they fit. Pl
 * **Portability.** Keep [WASI](#long-term-goal--compile-prebuilt-wasi-programs-to-native-code), ARM, RISC-V and disk-equipped 8-bit hosts as distinct investigations. Separate running programs from hosting the compiler.
 * **Distribution.** Preserve the [offline disks and printed manuals](#offline-distribution-and-manuals) alongside the recovery procedure.
 
+## libwat ambitions
+
+Aim to ship **more batteries included than Python**. Judge breadth by
+the tasks people can complete from an offline installation. Keep a
+catalog of small, runnable examples showing which targets support each
+task, which host services it needs and what it costs.
+
+Start with [TWBox](#twbox) and the [workstation libraries](docs/design/WORKSTATION.md#small-libraries).
+Grow toward Unicode text processing, CSV and JSON, archives and compression,
+networking, databases, testing and numerical tools. Include facilities
+for building a workstation itself, from bitmap fonts to menus and device
+I/O. Let a full installation carry the catalog while recovery disks
+carry just the dependencies needed to rebuild offline.
+
+The first size test for [libwat](docs/LIBWAT.md) is a program that only
+writes a newline. Compare it with [double](examples/streams/double.tw)
+and full TWBox. Record linked bytes, reserved pages, peak working memory
+and required host imports separately. Adding an unrelated file routine
+should leave the newline program's costs unchanged. Check that it can
+run on a host with stdout alone.
+
 ## Workstation direction
 
 We want a compiler that people can recover, use for real programs and carry between architectures. A practical test of all three goals is to edit a program, rebuild the tools offline and produce an executable for another machine.
 
-Grow [libwat, the optional standard library](docs/design/WORKSTATION.md#small-libraries), with byte strings, conversions, formatted output and file access. Use [TWBOX](#twbox) to test these facilities in real programs.
+Use the [libwat examples](#libwat-ambitions) to check what each workstation can do out of the box.
 
 Explore sizing the DOS workspace from available memory. Account for the input history, output prefix and loader buffers together. Preserve the smallest configuration and recover code space before growing the compiler further.
 
