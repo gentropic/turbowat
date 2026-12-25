@@ -70,8 +70,8 @@ claims through reproducible tests.
    work with direct and area calls, local copies, methods and returns.
    [First-error diagnostics](docs/design/HOSTS.md#compiler-diagnostics)
    include source excerpts, carets and stable codes in text and JSON.
-   Extend precise spans to remaining parser failures and cover driver
-   and unresolved-symbol errors in JSON. Missing, duplicate and unknown arguments
+   JSON also covers driver errors and unresolved imports. Extend precise spans
+   to remaining parser failures and early cache checks. Missing, duplicate and unknown arguments
    already report names. Track resource demand and capacity.
    [Computed paths](examples/paths.tw) now support checked index expressions,
    returned fields, grouped method receivers and scalar compound assignments.

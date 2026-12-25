@@ -522,6 +522,29 @@ def check_json(run, src, out, case):
     assert json.loads(result.stderr) == dict(case['json'], file=str(src)), result
 
 
+def driver_error(tool, wd, env, status, *args, data=None):
+    result = subprocess.run([tool,'--diagnostics=json',*args],cwd=wd,env=env,
+                            input=data,capture_output=True,timeout=15)
+    assert result.returncode==status and not result.stdout, result
+    assert len(result.stderr.splitlines())==1, result
+    record = json.loads(result.stderr)
+    assert record['severity']=='error' and record['code']==f'TW{status:04d}', result
+    assert record['message'].strip(), result
+    return record
+
+
+def check_driver_diagnostics(tool, wd, env, src):
+    driver_error(tool,wd,env,64)
+    driver_error(tool,wd,env,66,'absent source.tw')
+    src.write_bytes(b'export fn run(n:i32)->i32{return n}')
+    driver_error(tool,wd,env,74,src,'-o',wd/'absent'/'out')
+    if tool.suffix=='.exe':
+        driver_error(tool,wd,env,72,'--link',src)
+    else:
+        driver_error(tool,wd,env,72,'--link',data=b'broken')
+    print('JSON usage, input, output and bundle errors verified')
+
+
 def check_link_diagnostics(kit, tool, out, wd, env):
     lib, main = wd/'provider test.tw', wd/'caller test.tw'
     if tool.suffix != '.exe':
@@ -529,6 +552,23 @@ def check_link_diagnostics(kit, tool, out, wd, env):
     cache = wd/'diagnostic-cache'
     cache.mkdir()
     previous = out.read_bytes()
+
+    if tool.suffix != '.exe':
+        driver_error(tool,kit,env,64,'--make')
+        result = subprocess.run([tool,'--make','--diagnostics=json'],cwd=kit,env=env,capture_output=True,timeout=15)
+        assert result.returncode==64 and json.loads(result.stderr)['code']=='TW0064', result
+    driver_error(tool,kit,env,64,'--make',out,'broken')
+    driver_error(tool,kit,env,74 if tool.suffix=='.exe' else 66,'--make',out,'MAIN=absent.tw')
+    main.write_bytes(b'import "LIB" "absent" fn missing(x:i32)->i32 '
+                     b'export fn run(n:i32)->i32{return missing(n)}')
+    lib.write_bytes(b'export fn other(x:i32)->i32{return x}')
+    for args in [[],['--cache',cache]]:
+        for providers in [[],[f'LIB={lib}']]:
+            err = driver_error(tool,kit,env,72,'--make',*args,out,*providers,f'MAIN={main}')
+            assert err['message']=='Unresolved import: MAIN LIB.absent', err
+            assert err['file']==str(main) and out.read_bytes()==previous, err
+            if not args:
+                assert err['offset']==main.read_bytes().index(b'missing') and err['length']==7, err
 
     # A worker error must not be followed by progress or job failure text.
     main.write_bytes(b'export fn run(n:i32)->i32{\r\n\treturn missing\r\n}')
@@ -745,6 +785,7 @@ def verify(folder, *, language_only=False):
             return subprocess.run([exe, *args], cwd=wd, env={'PATH': '/nonexistent'},
                                   stderr=subprocess.PIPE, timeout=15, **kw)
 
+        check_driver_diagnostics(exe,wd,{'PATH':'/nonexistent'},src)
         check_generations(folder, cases, exe, wd)
         if not language_only:
             app = wd/'app'
@@ -1055,6 +1096,7 @@ def verify_windows(folder):
         (folder/f'{i}.native').write_bytes(pipe.stdout)
 
     assert run().returncode == 64
+    check_driver_diagnostics(exe,folder,env,src)
     assert run('absent').returncode == run(folder).returncode == 66
     original = (folder/'0.tw').read_bytes()
     src.write_bytes(original)

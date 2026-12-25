@@ -109,10 +109,28 @@ reuses the retired input window. Node attaches the name after parsing
 and calls `PREFIX.render` using the saved line, column and message start
 at 1268 through 1276. Reads of the source use the original snapshot.
 
-The JSON contract covers frontend failures and resolved signature
-mismatches. Usage, filesystem, unresolved symbol and internal driver
-failures can still return plain text. Successful builds keep binary
-output unchanged. TWMAKE suppresses progress in JSON mode.
+Once the driver recognizes the option, reported failures use one JSON
+object per line on stderr. Each has a code, severity and message. Host
+errors can omit the file and span. Unresolved imports identify the caller,
+provider and symbol. A full link includes the declaration span when
+available. The cache planner can reject a missing provider earlier, with
+the caller file alone. TWMAKE suppresses progress and forwards worker
+diagnostics without adding a second error. Successful binary output is
+unchanged.
+
+| Driver code | Failure |
+| --- | --- |
+| TW0064 | Invalid command or arguments |
+| TW0065 | Source exceeds the compiler offset range |
+| TW0066 | Cannot read input |
+| TW0070 | Internal failure or trap |
+| TW0071 | Cannot grow compiler storage |
+| TW0072 | Build, bundle or link failure |
+| TW0073 | Cannot execute native code in memory |
+| TW0074 | Output or build I/O failure |
+
+The numeric part of a driver code matches the exit status in JSON mode.
+Frontend and signature diagnostics retain their own codes and locations.
 
 ## DOS overlay traffic
 

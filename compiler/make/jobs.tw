@@ -123,6 +123,32 @@ fn length(p:i32) -> i32 {
     return q-p
 }
 fn error(code:i32,msg:i32) -> i32 {
+    // Fixed ASCII messages fit the reserved 944..1087 error buffer.
+    // This path must also work after a failed allocation.
+    if load32(1088)==2 {
+        store32(944,0x6f63227b)
+        store32(948,0x3a226564)
+        store32(952,0x30575422)
+        store32(956,0x22323730)
+        store32(960,0x6573222c)
+        store32(964,0x69726576)
+        store32(968,0x3a227974)
+        store32(972,0x72726522)
+        store32(976,0x2c22726f)
+        store32(980,0x73656d22)
+        store32(984,0x65676173)
+        store32(988,0x223a22)
+        store8(957,48+code/10)
+        store8(958,48+code%10)
+        let dst = 991
+        while (load8(msg)!=10) & (load8(msg)!=0) {
+            store8(dst,load8(msg))
+            dst = dst+1
+            msg = msg+1
+        }
+        store32(dst,0x0a7d22)
+        msg = 944
+    }
     let z = host(1,2,-msg,length(msg))
     return host(60,code,0,0)
 }
@@ -207,7 +233,10 @@ fn job(arg:i32,dest:i32,input:i32,output:i32) -> i32 {
     if (waited!=pid) | (load32(552)!=0) {
         let status = 72
         if (waited==pid) & !(load32(552)&255) { status = load32(552)>>8 }
-        if load32(1088)==2 { z = host(60,status,0,0) }
+        if (load32(1088)==2) & (waited==pid) & !(load32(552)&255) {
+            // The child already wrote its diagnostic.
+            z = host(60,status,0,0)
+        }
         z = error(status,400)
     }
     return 0
@@ -330,6 +359,7 @@ fn parse(end:i32) -> i32 {
     let tool = 128
     let z = 0
     if equal(p,912) { store32(1088,2) p = p+19 }
+    if p>=end { z = error(64,344) }
     if equal(p,208) {
         cache = p+8
         if (host(4,-cache,-560,0)!=0) | ((load32(584)&0xf000)!=0x4000) { z = error(64,344) }
@@ -426,7 +456,7 @@ fn request(phase:i32) -> i32 {
     const out = load32(872)
     const fd = spool()
     const ready = (host(6,-out,-560,0)==0) & ((load32(584)&0xf000)==0x8000) & (host(21,-out,1,0)==0)
-    store8(888,48+phase)
+    store8(888,48+phase+4*(load32(1088)==2))
     store8(889,48+ready)
     let z = send(fd,888,2)
     z = field(fd,128)
@@ -470,7 +500,7 @@ fn report(phase:i32) -> i32 {
     z = close(fd)
     if n<2 { z = error(72,472) }
     if load8(base)==88 {
-        z = text(2,320)
+        if load32(1088)!=2 { z = text(2,320) }
         z = send(2,base+2,n-2)
         z = host(60,72,0,0)
     }

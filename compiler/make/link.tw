@@ -583,6 +583,33 @@ fn quoted(p:i32,n:i32,json:i32) -> i32 {
     }
     return z
 }
+fn jsonStart() -> i32 {
+    let z = 0
+    z = ascii(0x6f63227b) z = ascii(0x3a226564) z = ascii(0x30575422) z = ascii(0x22323730) z = ascii(0x6573222c) z = ascii(0x69726576) z = ascii(0x3a227974) z = ascii(0x72726522) z = ascii(0x2c22726f) z = ascii(0x73656d22) z = ascii(0x65676173) z = ascii(0x223a22) // {"code":"TW0072","severity":"error","message":"
+    return z
+}
+fn linkFailure(output:i32) -> i32 {
+    let z = 0
+    if ok() {
+        store32(4,output)
+        store32(8,free()-output)
+        z = fail(64)
+    }
+    return z
+}
+
+fn sourceName(r:i32,file:i32,json:i32) -> i32 {
+    let z = 0
+    if json { z = ascii(0x6c696622) z = ascii(0x223a2265) } // "file":"
+    if file {
+        let q = file
+        while load8(q) { q = q+1 }
+        z = quoted(file,q-file,json)
+    } else { z = quoted(load32(r+4),load32(r+8),json) }
+    if json { z = put(34) }
+    return z
+}
+
 // Skip validated variable-length parameter metadata on failure only.
 fn declaration(r:i32,sig:i32,part:i32,json:i32) -> i32 {
     let n = load32(sig+12)
@@ -592,15 +619,7 @@ fn declaration(r:i32,sig:i32,part:i32,json:i32) -> i32 {
         p = p+4+4*load32(p)
         n = n-1
     }
-    let z = 0
-    if json { z = ascii(0x6c696622) z = ascii(0x223a2265) } // "file":"
-    const file = load32(r+60)
-    if file {
-        let q = file
-        while load8(q) { q = q+1 }
-        z = quoted(file,q-file,json)
-    } else { z = quoted(load32(r+4),load32(r+8),json) }
-    if json { z = put(34) }
+    let z = sourceName(r,load32(r+60),json)
     if load32(r+64) {
         const count = load32(p)
         if part>=count { part = 0 }
@@ -725,7 +744,7 @@ fn mismatch(caller:i32,r:i32,p:i32,n:i32,a:i32,b:i32) -> i32 {
     let output = start
     if load32(1092)>=4 {
         output = free()
-        z = ascii(0x6f63227b) z = ascii(0x3a226564) z = ascii(0x30575422) z = ascii(0x22323730) z = ascii(0x6573222c) z = ascii(0x69726576) z = ascii(0x3a227974) z = ascii(0x72726522) z = ascii(0x2c22726f) z = ascii(0x73656d22) z = ascii(0x65676173) z = ascii(0x223a22) // {"code":"TW0072","severity":"error","message":"
+        z = jsonStart()
         z = quoted(start,output-start,1)
         z = ascii(0x2c22)
         z = declaration(caller,a,part,1)
@@ -741,11 +760,32 @@ fn mismatch(caller:i32,r:i32,p:i32,n:i32,a:i32,b:i32) -> i32 {
         z = declaration(r,b,part,0)
     }
     z = put(10)
-    if ok() {
-        store32(4,output)
-        store32(8,free()-output)
-        z = fail(64)
+    return linkFailure(output)
+}
+
+// The planner has a path and dependency names. A full link also has
+// the declaration span from the importing signature.
+fn unresolved(caller:i32,unit:i32,len:i32,p:i32,n:i32,sig:i32,json:i32) -> i32 {
+    const start = free()
+    let z = 0
+    if json { z = jsonStart() }
+    z = ascii(0x65726e55) z = ascii(0x766c6f73) z = ascii(0x69206465) z = ascii(0x726f706d) z = ascii(0x203a74)
+    z = quoted(load32(caller+4),load32(caller+8),json)
+    z = put(32)
+    z = quoted(unit,len,json)
+    z = put(46)
+    z = quoted(p,n,json)
+    if json {
+        z = ascii(0x2c22)
+        if sig { z = declaration(caller,sig,0,1) }
+        else { z = sourceName(caller,load32(caller+288),1) }
+        z = put(125)
+    } else {
+        z = put(10)
+        z = declaration(caller,sig,0,0)
     }
+    z = put(10)
+    if sig { z = linkFailure(start) }
     return z
 }
 
@@ -788,7 +828,10 @@ fn resolve(caller:i32,r:i32,p:i32,n:i32,sig:i32) -> i32 {
         left = left-1
     }
     store32(1104,saved)
-    if hit<0 { z = fail(3) }
+    if (hit<0) & ok() {
+        if sig { z = unresolved(caller,load32(r+4),load32(r+8),p,n,sig,load32(1092)>=4) }
+        else { z = fail(3) }
+    }
     return hit
 }
 
@@ -845,8 +888,10 @@ fn edges(r:i32) -> i32 {
         if ok() {
             const dst = find(unit,len)
             const builtin = !dst & platform(unit,len)
-            if (!dst & !builtin) | (dst==r) { z = fail(3) }
             const sig = load32(load32(r+56)+4*i)
+            if (!dst & !builtin) | (dst==r) {
+                z = unresolved(r,unit,len,fnName,n,sig,load32(1092)>=4)
+            }
             const e = reserve(16)
             if ok() & builtin { z = serviceEdge(r,e,fnName,n,sig) }
             if ok() & !builtin {
@@ -1257,6 +1302,7 @@ fn inspectSlot(r:i32,phase:i32) -> i32 {
         if ok() { prior = load8(ticket) }
     } else { if len { z = fail(1) } }
     store32(r+28,prior)
+    store32(r+288,pos()) // source path in the current request
     const reuse = prior==45 // '-' means untouched during this invocation
     if reuse {
         z = copy(r+32,ticket+1,192)
@@ -1424,7 +1470,9 @@ fn decision(imageKey:i32,executable:i32) -> i32 {
 }
 
 fn plan() -> i32 {
-    const phase = byte()-48
+    const request = byte()-48
+    const phase = request&3
+    const json = request>=4
     const executable = byte()-48
     let z = fileKey(1200,1)
     const imageSize = fileKey(1232,0)
@@ -1435,13 +1483,13 @@ fn plan() -> i32 {
     let done = 0
     store32(1116,0)
     store32(1460,0)
-    if (phase<0) | (phase>2) { z = fail(1) }
+    if (request<0) | (request>6) | (phase>2) { z = fail(1) }
     while !done & ok() {
         const label = path()
         const len = pos()-label-1
         if !len { done = 1 }
         else {
-            const r = reserve(288)
+            const r = reserve(292)
             if find(label,len) { z = fail(3) }
             if ok() {
                 store32(r,0)
@@ -1470,12 +1518,18 @@ fn plan() -> i32 {
         r = load32(1460)
         z = put(88)
         z = put(32)
-        z = append(load32(r+4),load32(r+8))
-        z = put(32)
-        z = append(load32(1464),load32(1468)-load32(1464))
-        z = put(46)
-        z = append(load32(1468)+1,load32(1472)-load32(1468)-1)
-        z = put(10)
+        const unit = load32(1464)
+        const sep = load32(1468)
+        const n = load32(1472)-sep-1
+        if json { z = unresolved(r,unit,sep-unit,sep+1,n,0,1) }
+        else {
+            z = append(load32(r+4),load32(r+8))
+            z = put(32)
+            z = append(unit,sep-unit)
+            z = put(46)
+            z = append(sep+1,n)
+            z = put(10)
+        }
     } else {
         const final = (stage==76) | (stage==85)
         z = put(stage)

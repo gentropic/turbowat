@@ -174,7 +174,7 @@ function compile(input, modules, block=64, layout, onComplete, {directLimit=0,st
         const size = bytes.readUInt32LE(1260);
         const message = size ? bytes.toString('utf8',16384,16384+size-1)
             : 'Compiler error '+(-n)+' at byte '+offset+detail;
-        throw Object.assign(Error(message),{status:-n,offset});
+        throw Object.assign(Error(message),{status:-n,offset,renderedJSON:!!size && diagnostics==='json'});
     }
     if (settings.length && bytes.readInt32LE(1232)<0) throw Error('Unresolved build constant');
     if (pos!==input.length) throw Error('Incomplete input');

@@ -160,7 +160,47 @@ fn Lreport() -> i32 { return 1428 }
 
 // Emit the failure status and a RIP-relative reference to the bytes
 // immediately after the jump. WriteFile failures here must not recurse.
+// Emit the JSON alternative next to each fixed, printable ASCII message.
+// No allocation or working compiler is needed on the error path.
+// The 47-byte prefix and closing quote/brace replace the final LF with
+// 50 bytes. The driver adds 49 to the original length in JSON mode.
+fn jsonMessage() -> i32 {
+    const base = load32(1204)
+    const status = load32(1212)
+    const n = load32(1216)
+    const start = base+here()-n
+    let z = word(0x6f63227b) // {"code":"TW00
+    z = word(0x3a226564)
+    z = word(0x30575422)
+    z = octet(48)
+    z = octet(48+status/10)
+    z = octet(48+status%10)
+    z = octet(34)
+    z = word(0x6573222c) // ,"severity":"error","message":"
+    z = word(0x69726576)
+    z = word(0x3a227974)
+    z = word(0x72726522)
+    z = word(0x2c22726f)
+    z = word(0x73656d22)
+    z = word(0x65676173)
+    z = op(0x223a22)
+    let i = 0
+    while i<n-1 {
+        let c = 0
+        if base {
+            c = load8(start+i)
+            if (c<32) | (c==34) | (c==92) | (c>126) { store32(1208,1) }
+        }
+        z = octet(c)
+        i = i+1
+    }
+    if base { if load8(start+i)!=10 { store32(1208,1) } }
+    return op(0x227d0a)
+}
+
 fn message(status:i32,n:i32) -> i32 {
+    store32(1212,status)
+    store32(1216,n)
     let z = operand(0xbd,status)
     z = operand(0xbf,n)
     z = operand(0x488d1d,5)
@@ -195,6 +235,14 @@ fn diagnosticCode() -> i32 {
     z = short(0x75,Ldigit()) // jnz digit
     z = jump(0xe9,Lsend()) // jmp send
     z = mark(Lreport())
+    z = op(0x4d85f6) // workspace allocation itself can fail
+    z = short(0x74,1600)
+    z = operand(0x4183be,904) // diagnostic mode survives linker scratch
+    z = octet(4)
+    z = short(0x75,1600)
+    z = op(0x4801fb) // add rbx,rdi
+    z = op(0x83c731) // add edi,49
+    z = mark(1600) // already rendered LINK records enter here
     z = op(0x4883e4f0) // and rsp,-16
     z = op(0x4883ec30) // home space, overlapped, count
     z = operand(0xb9,-12)
@@ -238,6 +286,7 @@ fn diagnosticCode() -> i32 {
         z = op(0x6f757263)
         z = op(0x65205b6e)
         z = op(0x5d0a)
+        z = jsonMessage()
     } else {
         z = message(64,71) // Usage: twc source.tw [-o output.wasm] | twc --link bundle [-o twc.exe]
         z = op(0x55736167)
@@ -258,6 +307,7 @@ fn diagnosticCode() -> i32 {
         z = op(0x6f207477)
         z = op(0x632e6578)
         z = op(0x655d0a)
+        z = jsonMessage()
     }
     z = mark(LtooLarge())
     z = message(65,39) // Source exceeds signed compiler offsets
@@ -271,6 +321,7 @@ fn diagnosticCode() -> i32 {
     z = op(0x6572206f)
     z = op(0x66667365)
     z = op(0x74730a)
+    z = jsonMessage()
     z = mark(LinputError())
     z = message(66,19) // Cannot read source
     z = op(0x43616e6e)
@@ -278,6 +329,7 @@ fn diagnosticCode() -> i32 {
     z = op(0x65616420)
     z = op(0x736f7572)
     z = op(0x63650a)
+    z = jsonMessage()
     z = mark(Linternal())
     z = message(70,35) // Invalid compiler workspace or trap
     z = op(0x496e7661)
@@ -289,6 +341,7 @@ fn diagnosticCode() -> i32 {
     z = op(0x6365206f)
     z = op(0x72207472)
     z = op(0x61700a)
+    z = jsonMessage()
     z = mark(Loom())
     z = message(71,29) // Cannot grow compiler storage
     z = op(0x43616e6e)
@@ -299,6 +352,7 @@ fn diagnosticCode() -> i32 {
     z = op(0x2073746f)
     z = op(0x72616765)
     z = op(0x0a)
+    z = jsonMessage()
     z = mark(LlinkError())
     if make() {
         z = message(72,17) // Build job failed
@@ -307,6 +361,7 @@ fn diagnosticCode() -> i32 {
         z = op(0x62206661)
         z = op(0x696c6564)
         z = octet(10)
+        z = jsonMessage()
     }
     if tool() {
         z = message(72,76) // Cannot build: expected standalone Wasm32 with direct export run(i32) -> i32
@@ -329,6 +384,7 @@ fn diagnosticCode() -> i32 {
         z = op(0x69333229)
         z = op(0x202d3e20)
         z = op(0x6933320a)
+        z = jsonMessage()
     } else {
         z = message(72,28) // Cannot link compiler bundle
         z = op(0x43616e6e)
@@ -338,6 +394,7 @@ fn diagnosticCode() -> i32 {
         z = op(0x696c6572)
         z = op(0x2062756e)
         z = op(0x646c650a)
+        z = jsonMessage()
     }
     z = mark(LoutputError())
     z = message(74,20) // Cannot write output
@@ -346,6 +403,7 @@ fn diagnosticCode() -> i32 {
     z = op(0x72697465)
     z = op(0x206f7574)
     z = op(0x7075740a)
+    z = jsonMessage()
     return here()
 }
 
@@ -837,6 +895,9 @@ fn applicationCode() -> i32 {
     z = jump(0xe8,Lsend()) // call send
     z = jump(0xe9,Lsuccess()) // jmp success
     z = mark(Ltrapped())
+    z = operand(0x4183be,904)
+    z = octet(4)
+    z = jump(0x0f84,Linternal())
     z = operand(0xb9,0x46) // mov ecx,70
     z = jump(0xe9,Lexit()) // jmp exit
     z = mark(LexecError())
@@ -850,6 +911,7 @@ fn applicationCode() -> i32 {
     z = op(0x6e206d65)
     z = op(0x6d6f7279)
     z = op(0x0a)
+    z = jsonMessage()
     return z
 }
 
@@ -998,6 +1060,8 @@ fn readHookCode() -> i32 {
     z = op(0x31c0) // xor eax,eax
     z = short(0xeb,LenterHost()) // jmp enterHost
     z = mark(LhostHook())
+    z = operand(0x8b86,1088) // JOBS diagnostic mode
+    z = operand(0x418986,904)
     z = op(0x8b442420) // mov eax,[rsp+32]
     z = mark(LenterHost())
     z = op(0x55) // push rbp
@@ -1163,6 +1227,7 @@ fn workerCode() -> i32 {
     // The immediately preceding snapshot converted this path to UTF-16.
     z = operand(0x8b96,1088) // JOBS diagnostic mode
     z = operand(0x8990,2280)
+    z = operand(0x8990,904)
     z = op(0x5750) // save source and private workspace
     z = operand(0x498db6,1024)
     z = op(0x4889f7)
@@ -1246,6 +1311,7 @@ fn driver() -> i32 {
         z = operand(0xe9,0)
     }
     z = mark(Lstart())
+    z = op(0x4531f6) // xor r14d,r14d
     z = op(0x4883ec58) // sub rsp, 88
     z = jump(0x4c8d2d,Lcompiler_run()) // lea r13,[rip+compiler_run]
     z = operand(0x4981ed,0xfc0) // sub r13,4032
@@ -1300,6 +1366,8 @@ fn driver() -> i32 {
         z = word(0x006e006f)
         z = word(0x0000)
         z = mark(1596)
+        z = operand(0x418b86,2280)
+        z = operand(0x418986,904)
         if tool() {
             z = commandCode()
         } else {
@@ -1487,7 +1555,7 @@ fn driver() -> i32 {
     z = op(0x8b7e08) // mov edi,[rsi+8]
     z = op(0x8b5e04) // mov ebx,[rsi+4]
     z = op(0x4801f3) // add rbx,rsi
-    z = jump(0xe9,Lreport())
+    z = jump(0xe9,1600)
     z = mark(1592)
     z = op(0x85c0) // test eax,eax
     z = jump(0x0f8e,LlinkError()) // jle linkError

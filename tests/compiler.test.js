@@ -1,14 +1,43 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
-const {execFileSync} = require('node:child_process');
-const {mkdtempSync,readFileSync,rmSync} = require('node:fs');
+const {execFileSync,spawnSync} = require('node:child_process');
+const {mkdtempSync,readFileSync,rmSync,writeFileSync} = require('node:fs');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {read,build,compile,units,backend,filter} = require('../compiler');
 const reference = require('./checkpoint.json');
 const modules = build();
 const source = name=>read('../examples/'+name+'.tw');
+
+test('CLI emits one JSON diagnostic for usage, I/O, link and source failures',()=>{
+    const dir = mkdtempSync(path.join(tmpdir(),'tw cli '));
+    const source = path.join(dir,'caller test.tw');
+    const out = path.join(dir,'absent','output');
+    const run = (...args)=>spawnSync(process.execPath,[path.resolve(__dirname,'../tw.js'),...args],{encoding:'utf8'});
+    function check(status,...args) {
+        const result = run('--diagnostics=json',...args);
+        assert.equal(result.status,status,result.stderr);
+        assert.equal(result.stdout,'');
+        assert.equal(result.stderr.trimEnd().split('\n').length,1);
+        const err = JSON.parse(result.stderr);
+        assert.equal(err.severity,'error');
+        assert.ok(err.message);
+        if (status>=64) assert.equal(err.code,'TW00'+status);
+        return err;
+    }
+    try {
+        check(64);
+        assert.equal(check(66,'check',source).file,source);
+        assert.equal(run('check',source).status,1);
+        writeFileSync(source,'export fn run(n:i32)->i32{return n}');
+        assert.equal(check(74,'compile',source,'-o',out).file,out);
+        writeFileSync(source,'import "LIB" "absent" fn missing(x:i32)->i32 export fn run(n:i32)->i32{return missing(n)}');
+        check(72,'build','windows',source,'-o',out);
+        writeFileSync(source,'export fn run(n:i32)->i32{return missing}');
+        assert.equal(check(3,'check',source).file,source);
+    } finally { rmSync(dir,{recursive:true,force:true}); }
+});
 
 function checkpoint(file,bytes) {
     assert.equal(createHash('sha256').update(bytes).digest('hex'),reference[file],file);

@@ -96,6 +96,32 @@ fn length(p:i32) -> i32 {
     return q-p
 }
 fn error(code:i32,msg:i32) -> i32 {
+    // Fixed ASCII messages fit the reserved 944..1087 error buffer.
+    // This path must also work after a failed allocation.
+    if load32(1088)==4 {
+        store32(944,0x6f63227b)
+        store32(948,0x3a226564)
+        store32(952,0x30575422)
+        store32(956,0x22323730)
+        store32(960,0x6573222c)
+        store32(964,0x69726576)
+        store32(968,0x3a227974)
+        store32(972,0x72726522)
+        store32(976,0x2c22726f)
+        store32(980,0x73656d22)
+        store32(984,0x65676173)
+        store32(988,0x223a22)
+        store8(957,48+code/10)
+        store8(958,48+code%10)
+        let dst = 991
+        while (load8(msg)!=10) & (load8(msg)!=0) {
+            store8(dst,load8(msg))
+            dst = dst+1
+            msg = msg+1
+        }
+        store32(dst,0x0a7d22)
+        msg = 944
+    }
     let z = host(3,msg,length(msg),0)
     return host(6,code,0,0)
 }
@@ -364,7 +390,7 @@ fn report(phase:i32,base:i32) -> i32 {
     const start = alloc(0)
     const out = load32(872)
     const ready = (host(4,out,560,0)==0) & !(load32(560)&16)
-    store8(888,48+phase)
+    store8(888,48+phase+4*(load32(1088)==4))
     store8(889,48+ready)
     let z = append(888,2)
     z = field(load32(868))
@@ -387,7 +413,7 @@ fn report(phase:i32,base:i32) -> i32 {
     const n = alloc(0)-base
     if n<2 { z = error(72,472) }
     if load8(base)==88 {
-        z = host(3,320,length(320),0)
+        if load32(1088)!=4 { z = host(3,320,length(320),0) }
         z = host(3,base+2,n-2,0)
         z = host(6,72,0,0)
     }

@@ -110,12 +110,51 @@ fn dataLinkMode() -> i32 { return 0x3203a0 }
 fn dataBssEnd() -> i32 { return 0x3203a4 }
 
 // Error record immediately precedes its diagnostic text.
-fn message(status:i32,n:i32,width:i32) -> i32 {
+// Emit the JSON alternative next to each fixed, printable ASCII message.
+// No allocation or working compiler is needed on the error path.
+// The 47-byte prefix and closing quote/brace replace the final LF with
+// 50 bytes. The driver adds 49 to the original length in JSON mode.
+fn jsonMessage() -> i32 {
+    const base = load32(1204)
+    const status = load32(1212)
+    const n = load32(1216)
+    const start = base+here()-n
+    let z = word(0x6f63227b) // {"code":"TW00
+    z = word(0x3a226564)
+    z = word(0x30575422)
+    z = octet(48)
+    z = octet(48+status/10)
+    z = octet(48+status%10)
+    z = octet(34)
+    z = word(0x6573222c) // ,"severity":"error","message":"
+    z = word(0x69726576)
+    z = word(0x3a227974)
+    z = word(0x72726522)
+    z = word(0x2c22726f)
+    z = word(0x73656d22)
+    z = word(0x65676173)
+    z = op(0x223a22)
+    let i = 0
+    while i<n-1 {
+        let c = 0
+        if base {
+            c = load8(start+i)
+            if (c<32) | (c==34) | (c==92) | (c>126) { store32(1208,1) }
+        }
+        z = octet(c)
+        i = i+1
+    }
+    if base { if load8(start+i)!=10 { store32(1208,1) } }
+    return op(0x227d0a)
+}
+
+fn message(status:i32,n:i32) -> i32 {
+    store32(1212,status)
+    store32(1216,n)
     let z = operand(0x41bc,status)
-    z = operand(0x488d3425,0x4000e8+here()+width-6)
+    z = operand(0x488d3425,0x4000e8+here()+18)
     z = operand(0xba,n)
-    if width==21 { z = short(0xeb,LReport()) }
-    else { z = jump(0xe9,LReport()) }
+    z = jump(0xe9,LReport())
     return z
 }
 
@@ -249,7 +288,7 @@ fn driver() -> i32 {
     z = op(0x48890424)
     z = mark(1488)
     z = op(0x48833c24)
-    z = octet(4)
+    z = octet(2)
     z = short(0x72,1476)
     z = op(0x488b7c24)
     z = octet(16)
@@ -260,6 +299,9 @@ fn driver() -> i32 {
     z = short(0x75,1476)
     z = op(0x807f0600)
     z = short(0x75,1476)
+    z = op(0x48833c24)
+    z = octet(3) // JOBS needs at least argv[2]
+    z = jump(0x0f82,LUsage())
     z = operand(0xc70425,dataLinkMode())
     z = word(0x656b616d)
     z = op(0x488b7424) // argv[2] through last terminator
@@ -773,15 +815,16 @@ fn driver() -> i32 {
     z = op(0x0f05) // syscall
 
     z = mark(LReportOutput())
-    z = message(74,20,24) // Cannot write output
+    z = message(74,20) // Cannot write output
     z = word(0x6e6e6143)
     z = word(0x7720746f)
     z = word(0x65746972)
     z = word(0x74756f20)
     z = word(0xa747570)
+    z = jsonMessage()
 
     z = mark(LInputError())
-    z = message(66,19,24) // Cannot read source
+    z = message(66,19) // Cannot read source
     z = word(0x6e6e6143)
     z = word(0x7220746f)
     z = word(0x20646165)
@@ -789,9 +832,10 @@ fn driver() -> i32 {
     z = octet(99)
     z = octet(101)
     z = octet(10)
+    z = jsonMessage()
 
     z = mark(LTooLarge())
-    z = message(65,39,24) // Source exceeds signed compiler offsets
+    z = message(65,39) // Source exceeds signed compiler offsets
     z = word(0x72756f53)
     z = word(0x65206563)
     z = word(0x65656378)
@@ -804,9 +848,10 @@ fn driver() -> i32 {
     z = octet(116)
     z = octet(115)
     z = octet(10)
+    z = jsonMessage()
 
     z = mark(LMemoryError())
-    z = message(71,29,24) // Cannot grow compiler storage
+    z = message(71,29) // Cannot grow compiler storage
     z = word(0x6e6e6143)
     z = word(0x6720746f)
     z = word(0x20776f72)
@@ -815,9 +860,10 @@ fn driver() -> i32 {
     z = word(0x6f747320)
     z = word(0x65676172)
     z = octet(10)
+    z = jsonMessage()
 
     z = mark(LInternalError())
-    z = message(70,35,24) // Invalid compiler workspace or trap
+    z = message(70,35) // Invalid compiler workspace or trap
     z = word(0x61766e49)
     z = word(0x2064696c)
     z = word(0x706d6f63)
@@ -829,9 +875,10 @@ fn driver() -> i32 {
     z = octet(97)
     z = octet(112)
     z = octet(10)
+    z = jsonMessage()
 
     z = mark(LLinkError())
-    z = message(72,28,21) // Cannot link compiler bundle
+    z = message(72,28) // Cannot link compiler bundle
     z = word(0x6e6e6143)
     z = word(0x6c20746f)
     z = word(0x206b6e69)
@@ -839,9 +886,10 @@ fn driver() -> i32 {
     z = word(0x72656c69)
     z = word(0x6e756220)
     z = word(0xa656c64)
+    z = jsonMessage()
 
     z = mark(LUsage())
-    z = message(64,69,21) // Usage: twc source.tw [-o output.wasm] | twc --link [-o twc] < bundle
+    z = message(64,69) // Usage: twc source.tw [-o output.wasm] | twc --link [-o twc] < bundle
     z = word(0x67617355)
     z = word(0x74203a65)
     z = word(0x73206377)
@@ -860,8 +908,15 @@ fn driver() -> i32 {
     z = word(0x7562203c)
     z = word(0x656c646e)
     z = octet(10)
+    z = jsonMessage()
 
     z = mark(LReport())
+    z = operand(0x833c25,dataMemory()+1256)
+    z = octet(2)
+    z = short(0x75,1360)
+    z = op(0x4801d6) // add rsi,rdx
+    z = op(0x83c231) // add edx,49
+    z = mark(1360)
     z = operand(0xbf,2)
     z = operand(0xb8,1)
     z = op(0x0f05) // write
