@@ -96,6 +96,28 @@ magnitudes, then restore the quotient sign and the dividend's sign for
 the remainder. Nested loops preserve surrounding operands. Packed fields
 store low then high words at offsets 0 and 4 relative to the field.
 
+## Inferred array and record literals
+
+[PCKD](../../compiler/frontend/packed.tw) scans an unannotated literal
+once to count its dimensions along the first element path. Delimiters
+inside calls, records, comments and byte literals do not add elements.
+The scanner keeps one row in column 92 per dimension. It interns the
+same array types as an explicit annotation, then releases the rows to
+the ordinary initializer. That initializer checks the remaining shape
+and emits elements in source order.
+
+For a runtime scalar, VALUE compiles the first expression once and
+saves its one or two words in the new array binding's scratch locals.
+The first store consumes those words and resumes at the separator.
+Aggregate expressions supply a type from their declaration or static
+path and execute during construction. Module constants use the constant
+evaluator. Explicitly typed arrays skip the shape scan.
+
+INIT checks the record name when present and matches each field against
+the next declared field. Shorthand leaves the source cursor at the name
+so the ordinary value parser resolves it in the current scope. The same
+helpers serve constants, defaults, direct arguments and stored records.
+
 ## Aggregate constants and defaults
 
 [INIT](../../compiler/frontend/initializers.tw) checks initializers at

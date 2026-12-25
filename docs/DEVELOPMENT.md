@@ -102,20 +102,21 @@ Record unavailable hosts explicitly. A successful cross-build establishes
 image generation only. A matching default build cannot establish support
 for a new option.
 
-Run the language suite and the relevant installed-tool tests during normal
-development. Run the dedicated DOS recovery checks separately when changing
-overlays, recovery media or compiler workspace. Both groups remain in an
-unfiltered pytest run.
+For ordinary language work, run the focused suite below and the
+[standalone compiler checks](#independent-checks). Several suites mix
+frontend and platform checks, so select the relevant cases explicitly.
 
 ~~~sh
-python -m pytest -m "not recovery48"
-python -m pytest -m recovery48 tests/test_toolchain.py tests/test_twbox.py
+node --test --test-skip-pattern='8086|nested returns, loop jumps|DOS|extended overlays|resident filter packaging|wide function indices|rebuild (dos|near|[a-z]+86$)' tests/compiler.test.js tests/initializers.test.js tests/memory.test.js tests/borrow.test.js tests/wide.test.js tests/slices.test.js tests/fixed.test.js
 ~~~
 
-The marker separates the DOS 2 rebuild and 48 KiB applet placements.
-Tests of existing DOS tools still enforce their actual loader constraints.
+Keep DOS recovery testing for work specifically targeting that platform.
+The optional command is `python -m pytest -m recovery48 tests/test_toolchain.py tests/test_twbox.py`.
+An unfiltered pytest run includes recovery and other platform checks.
 The [host inventory](design/HOSTS.md#what-still-depends-on-the-host)
-distinguishes those requirements from language support.
+distinguishes their requirements from language support.
+
+### Broader toolchain checks
 
 The [compiler review](design/REVIEW.md) covers architecture, measured
 scaling, generated code and readiness for language changes. Run
@@ -661,6 +662,18 @@ Linux x86-64. It copies the executable to a temporary directory and
 runs two native rebuilds and a reordered graph with an unusable PATH.
 It also checks failed links against a pre-existing output file. No Node installation or
 shared libraries are required by the compiler.
+
+For a frontend change, the focused route also builds native TWMAKE,
+compiles [inferred.tw](../examples/inferred.tw) and runs it with three
+inputs. It omits the TWBox builds and application integration fixtures.
+
+~~~sh
+python tests/test_compiler64.py prepare-language build/language
+python3 tests/test_compiler64.py verify-language build/language
+python tests/test_compiler64.py relink build/language
+~~~
+
+Use the full integration route for application and build-system work.
 
 ~~~sh
 python tests/test_compiler64.py prepare build/native-reference

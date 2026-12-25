@@ -143,3 +143,92 @@ test('build settings bind declared i32 constants before folding and preserve sou
     const broken = input+' ???';
     assert.throws(()=>configured(broken,settings),{offset:broken.indexOf('?')});
 });
+
+test('inferred dimensions and shorthand fields agree with explicit construction',()=>{
+    const source=require('node:fs').readFileSync(require.resolve('../examples/inferred.tw'),'utf8');
+    const explicit=source.replace('Axes =','Axes:[2]Point =')
+        .replace('rows =','rows:[2][2]Point =').replace('totals =','totals:[2]i32 =')
+        .replaceAll('{x,y}','Point{x:x,y:y}').replaceAll(', {x:',', Point{x:');
+    for(const mode of ['', 'frames', 'frames auto', 'frames area32','memory64 2 frames']) {
+        const infer=source.replace('frames auto',mode), typed=explicit.replace('frames auto',mode);
+        const actual=compile(Buffer.from(infer),modules,1);
+        assert.deepEqual(actual,wasm(infer));
+        const a=run(infer), b=run(typed);
+        for(const n of [-20,0,100]) {
+            assert.equal(a(n),42+2*n);
+            assert.equal(a(n),b(n));
+        }
+    }
+});
+
+test('the first inferred expression runs once, before the remaining elements',()=>{
+    for (const mode of ['frames', 'frames auto', 'frames area32']) {
+        const f=run(mode+`
+            fn tick()->i32 { store32(0,load32(0)+1) return load32(0) }
+            fn pair(x:i32,y:i32)->i32 { return x*10+y }
+            export fn run(n:i32)->i32 {
+                store32(0,0)
+                let a=[[pair(tick(),tick()), // , ] }
+                        tick()], [tick(),tick()]]
+                let b=[a.len,',',']']
+                return a[0][0]*1000+a[0][1]*100+a[1][0]*10+a[1][1]+b[0]
+            }`);
+        assert.equal(f(0),12347);
+    }
+});
+
+test('inferred and contextual records share the default, copy and replacement paths',()=>{
+    const src=`
+        struct Pair { x:i32,y:i32 }
+        const x=20
+        const y=22
+        const P:Pair={x,y}
+        const Grid=[[P,{x,y}],[P,P]]
+        fn pick(p:Pair={x,y})->i32{return p.x+p.y}
+        export fn run(n:i32)->i32 {
+            let src=Grid
+            let a=[src[0],src[1]]
+            let b:Pair={x,y}
+            b={x:n,y}
+            a[0][0]={x,y:n}
+            return pick()+b.x+a[0][0].y+src[0][0].y
+        }`;
+    for (const mode of ['', 'frames', 'frames area32']) assert.equal(run(mode+src)(3),70);
+});
+
+test('the inferred first leaf keeps its width and subsequent stores are checked',()=>{
+    const f=run(`frames area32
+        const Big=[4294967296i64,2]
+        export fn run(n:i32)->i32 {
+            let a=[Big[0]+n,2]
+            let small:u8=39
+            let b=[small,n]
+            return i32(a[0]>>32)+i32(a[1])+b[0]
+        }`);
+    assert.equal(f(1),42);
+    assert.throws(()=>f(256),WebAssembly.RuntimeError);
+    assert.equal(run('frames export fn run(n:i32)->i32{view v=[0,42] let a=[v.len,n] return a[0]}')(1),42);
+});
+
+test('untyped empty, ragged and mismatched literals fail at compile time',()=>{
+    for(const decl of ['const E=[]','const E=[[],[1]]'])
+        assert.throws(()=>wasm(decl+' export fn run(n:i32)->i32{return n}'),/empty array needs a type/);
+    for(const value of ['[]','[[1],[2,3]]','[[1,2],[3]]','[1,2i64]','[A,Default]',
+        '[A,{y:1,x:2}]','[A,{x,y}]','[n,]','[n','[n+1 n,2]','[1,2)']) {
+        assert.throws(()=>wasm(points+'export fn run(n:i32)->i32{let a='+value+' return n}'),
+            /Compiler error/,value);
+    }
+    assert.equal(run('export fn run(n:i32)->i32{let a=[[1,2],[]] return a[1][1]}')(0),0);
+});
+
+test('inference crosses refills with deep shapes and large element counts',()=>{
+    const depth=96;
+    const nest='['.repeat(depth)+'n'+']'.repeat(depth);
+    const path='[0]'.repeat(depth);
+    const list=Array.from({length:513},(_,i)=>i).join(',');
+    const text='const Numbers=['+list+'] export fn run(n:i32)->i32{let a='+nest+
+        ' let b=[a,a] return b[1]'+path+'+Numbers[512]}';
+    const bytes=compile(Buffer.from(text),modules,1);
+    assert.deepEqual(bytes,wasm(text));
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(1),513);
+});

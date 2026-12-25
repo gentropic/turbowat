@@ -1,3 +1,5 @@
+import "PCKD" "literalShape" fn literalShape(p:i32,end:i32) -> i32
+import "PCKD" "dimensions" fn dimensions(depth:i32,t:i32) -> i32
 import "LEX" "peek" fn peek(p:i32, end:i32) -> i32
 import "LEX" "skip" fn skip(p:i32, end:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
@@ -44,6 +46,29 @@ export fn initialType(p:i32,q:i32,end:i32) -> i32 {
     return t
 }
 
+// All record contexts share the same type check and field order.
+// An omitted constructor name needs a known record type. A bare field
+// reuses the identifier as its value, including normal scope checks.
+export fn recordStart(p:i32,q:i32,end:i32,t:i32) -> i32 {
+    let z = 0
+    if peek(p,end)!=123 {
+        if resolveType(p,q)!=t { z = issue(24,p,2,t,resolveType(p,q)) }
+    }
+    return need(q,end,123)
+}
+
+export fn fieldStart(p:i32,end:i32,field:i32) -> i32 {
+    let z = 0
+    let q = 0
+    let c = 0
+    p = skip(p,end)
+    q = word(p,end)
+    if !matches(p,q,field) { z = issue(24,p,3,field,0) }
+    c = peek(skip(q,end),end)
+    if (c!=44) & (c!=125) { p = need(q,end,58) }
+    return p
+}
+
 // The root belongs to a parameter or a named constant. Column 92
 // holds parent rows and child indices while NUM folds scalar leaves.
 export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
@@ -80,8 +105,7 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
                         next = 0
                     }
                 } else {
-                    if resolveType(p,q)!=t { z = issue(24,p,2,t,resolveType(p,q)) }
-                    p = need(q,end,123)
+                    p = recordStart(p,q,end,t)
                 }
                 if next & ok() {
                     first = load32(932)
@@ -125,10 +149,7 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
             z = save(depth-1,92,child+1)
             if isArray(t) { t = arrayElement(t) }
             else {
-                p = skip(p,end)
-                q = word(p,end)
-                if !matches(p,q,t+child+1) { z = issue(24,p,3,t+child+1,0) }
-                p = need(q,end,58)
+                p = fieldStart(p,end,t+child+1)
                 t = get(t+child+1,64)
             }
         }
@@ -170,6 +191,20 @@ fn configure(row:i32,start:i32,q:i32) -> i32 {
     return z
 }
 
+fn constantArray(p:i32,end:i32) -> i32 {
+    const depth = literalShape(p,end)
+    const first = load32(948)
+    const stop = load32(952)
+    let t = 0
+    let z = 0
+    if ok() & letter(peek(first,stop)) { t = initialType(first,word(first,stop),stop) }
+    if ok() & (t<=0) {
+        z = evaluateAs(first,stop,0)
+        t = load32(952)
+    }
+    return dimensions(depth,t)
+}
+
 export fn declareConstant(p:i32,end:i32) -> i32 {
     const row = load32(932)
     const start = skip(p,end)
@@ -186,6 +221,7 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
         if t==-1 { z = fail(24) }
     }
     p = skip(need(p,end,61),end)
+    if (t==-1) & (peek(p,end)==91) { t = constantArray(p,end) }
     if (t==-1) & letter(peek(p,end)) {
         z = initialType(p,word(p,end),end)
         if z>0 { t = z }

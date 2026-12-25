@@ -12,9 +12,9 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def prepare(folder):
+def prepare(folder, *, language_only=False):
     folder.mkdir(parents=True, exist_ok=True)
-    for source in [*ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
+    for source in [ROOT/'examples/inferred.tw', *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
                    ROOT/'compiler/backend/driver64.tw', ROOT/'compiler/backend/link64.tw',
@@ -24,31 +24,8 @@ def prepare(folder):
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, copy)
     env = dict(os.environ, AS='missing-as', LD='missing-ld')
-    subprocess.run(['node','tools/twbox.js',folder/'linked','--linked'], cwd=ROOT, check=True, env=env)
-    shutil.copyfile(ROOT/'src/libwat/stdio.tw',folder/'linked/stdio.tw')
-    subprocess.run(['node','tools/twbox.js',folder/'box'], cwd=ROOT, check=True, env=env)
-    for name, source in [('PARTS','parts'),('MAIN','combine')]:
-        subprocess.run(['node','tw.js','compile',f'examples/abi/{source}.tw',
-                        '-o',folder/(name+'.WAS'),'--unit',name], cwd=ROOT,check=True,env=env)
-    subprocess.run(['node','tw.js','compile','compiler/backend/x86_64.tw',
-                    '-o',folder/'emit.wasm'],cwd=ROOT,check=True,env=env)
-    app = subprocess.check_output(['node',ROOT/'tools/link.js','emit.wasm','--elf64'],
-                                  cwd=folder,input=b'PARTS\nMAIN\n',env=env)
-    (folder/'app').write_bytes(app)
-    for name in ('PRINT','MAIN'):
-        subprocess.run(['node','tw.js','compile',f'examples/streams/{name.lower()}.tw',
-                        '-o',folder/(name+'BOX.WAS'),'--unit',name],cwd=ROOT,check=True,env=env)
-    for fmt in ['elf','pe']:
-        image = subprocess.check_output(
-            ['node',ROOT/'tools/link.js','emit.wasm','--'+fmt+'64'],cwd=folder,
-            input=b'PRINT=PRINTBOX\nMAIN=MAINBOX\n',env=env)
-        (folder/('reverse.'+fmt)).write_bytes(image)
-    trap = folder/'trap.tw'
-    trap.write_text('export fn run(n:i32)->i32 { let a:[2]i32=[40,42] return a[n] }')
-    subprocess.run(['node','tw.js','compile',trap,'-o',folder/'TRAP.WAS','--unit','TRAP'],
-                   cwd=ROOT,check=True,env=env)
-    (folder/'trap').write_bytes(subprocess.check_output(
-        ['node',ROOT/'tools/link.js','emit.wasm','--elf64'],cwd=folder,input=b'TRAP\n',env=env))
+    if not language_only:
+        prepare_apps(folder, env)
     exe = folder/'twc'
     subprocess.run(['node', 'tw.js', 'host', 'linux', '-o', exe], cwd=ROOT, check=True, env=env)
     image = exe.read_bytes()
@@ -77,7 +54,8 @@ def prepare(folder):
         }
         for (const [id,file] of Object.entries(c.units))
             add(id,c.read('frontend/'+file+'.tw'),modules[id]);
-        for (const name of c.targets) add(name,c.read('backend/'+name+'.tw'));
+        const targets = process.argv[2]==='language' ? ['x86_64','driver64','link64'] : c.targets;
+        for (const name of targets) add(name,c.read('backend/'+name+'.tw'));
         for (const file of fs.globSync('examples/**/*.tw').sort()) add(file,fs.readFileSync(file));
         const big = Array.from({length:10000},(_,i)=>'fn f'+i+'()->i32 { return '+i+' }\n').join('');
         const long = 'x'.repeat(8193);
@@ -87,6 +65,8 @@ def prepare(folder):
             add('settings-'+size,Buffer.from('const Size='+size+' const Derived=Size+1 '+
                 'fn f(x:i32=Derived)->i32{return x} export fn run(n:i32)->i32{return f()}'));
         add('bad-empty',Buffer.alloc(0));
+        add('bad-empty-array',Buffer.from('const Missing=[]'));
+        add('bad-ragged',Buffer.from('export fn run(n:i32)->i32 { let a=[[n,1],[2]] return n }'));
         add('bad-field',Buffer.from('struct P{x:i32}\r\nconst C=P{y:2}'));
         add('bad-record',Buffer.from('struct A{x:i32} struct B{x:i32}\nconst V:A=B{x:2}'));
         add('bad-range',Buffer.from('const C:[2]u8=[2,256]'));
@@ -95,7 +75,35 @@ def prepare(folder):
         add('bad-type',Buffer.from('export fn run(n:i32)->i32 { let x:Missing=n return x }'));
         add('bad-truncated',Buffer.from(big+'export fn run(n:i32)->i32 { return '));
         fs.writeFileSync(path.join(root,'cases.json'),JSON.stringify(cases));
-    """, folder], cwd=ROOT, check=True)
+    """, folder, "language" if language_only else "full"], cwd=ROOT, check=True)
+
+
+def prepare_apps(folder, env):
+    subprocess.run(['node','tools/twbox.js',folder/'linked','--linked'], cwd=ROOT, check=True, env=env)
+    shutil.copyfile(ROOT/'src/libwat/stdio.tw',folder/'linked/stdio.tw')
+    subprocess.run(['node','tools/twbox.js',folder/'box'], cwd=ROOT, check=True, env=env)
+    for name, source in [('PARTS','parts'),('MAIN','combine')]:
+        subprocess.run(['node','tw.js','compile',f'examples/abi/{source}.tw',
+                        '-o',folder/(name+'.WAS'),'--unit',name], cwd=ROOT,check=True,env=env)
+    subprocess.run(['node','tw.js','compile','compiler/backend/x86_64.tw',
+                    '-o',folder/'emit.wasm'],cwd=ROOT,check=True,env=env)
+    app = subprocess.check_output(['node',ROOT/'tools/link.js','emit.wasm','--elf64'],
+                                  cwd=folder,input=b'PARTS\nMAIN\n',env=env)
+    (folder/'app').write_bytes(app)
+    for name in ('PRINT','MAIN'):
+        subprocess.run(['node','tw.js','compile',f'examples/streams/{name.lower()}.tw',
+                        '-o',folder/(name+'BOX.WAS'),'--unit',name],cwd=ROOT,check=True,env=env)
+    for fmt in ['elf','pe']:
+        image = subprocess.check_output(
+            ['node',ROOT/'tools/link.js','emit.wasm','--'+fmt+'64'],cwd=folder,
+            input=b'PRINT=PRINTBOX\nMAIN=MAINBOX\n',env=env)
+        (folder/('reverse.'+fmt)).write_bytes(image)
+    trap = folder/'trap.tw'
+    trap.write_text('export fn run(n:i32)->i32 { let a:[2]i32=[40,42] return a[n] }')
+    subprocess.run(['node','tw.js','compile',trap,'-o',folder/'TRAP.WAS','--unit','TRAP'],
+                   cwd=ROOT,check=True,env=env)
+    (folder/'trap').write_bytes(subprocess.check_output(
+        ['node',ROOT/'tools/link.js','emit.wasm','--elf64'],cwd=folder,input=b'TRAP\n',env=env))
 
 
 def check_generations(folder, cases, exe, wd):
@@ -493,7 +501,7 @@ def check_stream_graph(folder,tool,wd,env,fmt):
     assert run()==b'42\n'
 
 
-def check_twmake(folder,cases,exe,wd):
+def check_twmake(folder,cases,exe,wd, *, language_only=False):
     kit = folder/'kit'
     env = {'PATH':'/nonexistent'}
     tool, out = wd/'twmake', wd/'local app'
@@ -501,10 +509,6 @@ def check_twmake(folder,cases,exe,wd):
         subprocess.run(['/bin/sh','tools/rebuild-linux.sh',exe,dest,'--twmake'],
                        check=True,cwd=kit,env=env,timeout=30)
         assert dest.read_bytes() == tool.read_bytes()
-
-    tool = check_native_kit(kit,exe,tool,wd,env)
-    check_incremental(kit,tool,wd,env)
-    check_stream_graph(folder,tool,wd,env,"elf")
 
     def build(*specs,success=True):
         previous = out.read_bytes() if out.exists() else None
@@ -516,6 +520,17 @@ def check_twmake(folder,cases,exe,wd):
 
     def answer(n,value):
         assert subprocess.check_output([out,str(n)],env=env,timeout=5)==f'{value}\n'.encode()
+
+    build('MAIN=examples/inferred.tw')
+    for n in [-20, 0, 100]:
+        answer(n, 42+2*n)
+    if language_only:
+        print('Native TWMAKE compiled and ran inferred arrays and records')
+        return
+
+    tool = check_native_kit(kit,exe,tool,wd,env)
+    check_incremental(kit,tool,wd,env)
+    check_stream_graph(folder,tool,wd,env,"elf")
 
     box = folder/'box'
     spec = f"MAIN={box/'twbox.tw'}"
@@ -601,7 +616,7 @@ def check_app(app):
         assert p.returncode == 64 and not p.stdout
 
 
-def verify(folder):
+def verify(folder, *, language_only=False):
     import resource
 
     cases = json.loads((folder/'cases.json').read_text())
@@ -616,20 +631,21 @@ def verify(folder):
             return subprocess.run([exe, *args], cwd=wd, env={'PATH': '/nonexistent'},
                                   stderr=subprocess.PIPE, timeout=15, **kw)
 
-        app = wd/'app'
-        app.write_bytes((folder/'app').read_bytes())
-        app.chmod(0o700)
-        check_app(app)
-        with open('/dev/full','wb') as full:
-            assert subprocess.run([app],stdout=full).returncode == 74
-        trap = wd/'trap'
-        trap.write_bytes((folder/'trap').read_bytes())
-        trap.chmod(0o700)
-        assert subprocess.check_output([trap,'1']) == b'42\n'
-        fault = subprocess.run([trap,'2'],capture_output=True)
-        assert fault.returncode == 70 and not fault.stdout
         check_generations(folder, cases, exe, wd)
-        check_twmake(folder,cases,exe,wd)
+        if not language_only:
+            app = wd/'app'
+            app.write_bytes((folder/'app').read_bytes())
+            app.chmod(0o700)
+            check_app(app)
+            with open('/dev/full','wb') as full:
+                assert subprocess.run([app],stdout=full).returncode == 74
+            trap = wd/'trap'
+            trap.write_bytes((folder/'trap').read_bytes())
+            trap.chmod(0o700)
+            assert subprocess.check_output([trap,'1']) == b'42\n'
+            fault = subprocess.run([trap,'2'],capture_output=True)
+            assert fault.returncode == 70 and not fault.stdout
+        check_twmake(folder,cases,exe,wd,language_only=language_only)
         good = 0
         previous = b'previous build'
         for i, case in enumerate(cases):
@@ -983,7 +999,12 @@ def verify_windows(folder):
 
 if __name__ == '__main__':
     action, directory = sys.argv[1:]
-    {'prepare': prepare, 'verify': verify, 'relink': relink}[action](Path(directory).resolve())
+    folder = Path(directory).resolve()
+    if action in ('prepare-language', 'verify-language'):
+        operation = prepare if action == 'prepare-language' else verify
+        operation(folder, language_only=True)
+    else:
+        {'prepare': prepare, 'verify': verify, 'relink': relink}[action](folder)
 else:
     import pytest
 

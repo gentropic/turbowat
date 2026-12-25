@@ -308,6 +308,7 @@ export fn capture(dst:i32,t:i32,src:i32) -> i32 {
         if t< -7 { z = set68(i+2) }
         z = set68(i)
         z = frameAddress(dst)
+        if (t>=-2) & load8(863) { z = put(173) }
         z = emitLocal(i)
         if t< -7 { z = emitLocal(i+2) }
         if t< -2 { z = writeSmall(t) } else { z = memory69(54) }

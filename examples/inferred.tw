@@ -1,0 +1,21 @@
+frames auto
+
+struct Point { x:i32, y:i32 }
+
+const Axes = [Point{x:1,y:0}, {x:0,y:1}]
+
+fn point(x:i32,y:i32)->Point {
+    return {x,y}
+}
+
+fn sum(p:Point)->i32 {
+    return p.x+p.y
+}
+
+export fn run(n:i32)->i32 {
+    let x = n+Axes[0].x
+    let y = 20
+    let rows = [[point(x,y), {x:y,y:x}], [Axes[0], Axes[1]]]
+    let totals = [sum(rows[0][0]), sum({x,y})]
+    return totals[0]+totals[1]
+}

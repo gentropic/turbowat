@@ -267,6 +267,7 @@ export fn diagnose(code:i32,offset:i32) -> i32 {
         z = chunk(0x74756f20) z = chunk(0x65646973) z = chunk(0x6e656c20) z = chunk(0x20687467) // outside length
         z = decimal(want)
     }
+    if kind==9 { z = chunk(0x74706d65) z = chunk(0x72612079) z = chunk(0x20796172) z = chunk(0x6465656e) z = chunk(0x20612073) z = chunk(0x65707974) } // empty array needs a type
     if kind==8 {
         z = typeText(want)
         z = chunk(0x73616820) z = chunk(0x206f6e20) z = chunk(0x6c656966) z = chunk(0x64) // has no field

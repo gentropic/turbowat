@@ -3,7 +3,7 @@ import "INIT" "scalarConstant" fn scalarConstant(p:i32,q:i32,end:i32) -> i32
 import "SHAPE" "captureScalar" fn captureScalar(dst:i32,id:i32,row:i32,t:i32) -> i32
 import "TYPES" "infix" fn infix(p:i32,end:i32,top:i32,t:i32,c:i32,b:i32) -> i32
 import "TYPES" "query" fn query(k:i32,p:i32,end:i32) -> i32
-import "CALL" "fieldStart" fn fieldStart(p:i32,end:i32,field:i32) -> i32
+import "INIT" "fieldStart" fn fieldStart(p:i32,end:i32,field:i32) -> i32
 import "CALL" "emitCall" fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
@@ -35,7 +35,7 @@ import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
 import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
-import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "INIT" "recordStart" fn recordStart(p:i32,q:i32,end:i32,t:i32) -> i32
 import "LEX" "fieldType" fn fieldType(id:i32) -> i32
 import "LEX" "lastField" fn lastField(id:i32) -> i32
 import "LEX" "pathType" fn pathType() -> i32
@@ -206,12 +206,11 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         expected = arrayElement(expected)
                     }
                 } else {
-                    if resolveType(p,q)!=expected { ignore = issue(24,p,2,expected,resolveType(p,q)) }
                     field = expected+1
                     top = pushop(top,0)
                     ignore = save(top-1,108,-2)
                     ignore = save(top-1,80,field)
-                    p = fieldStart(need(q,end,123),end,field)
+                    p = fieldStart(recordStart(p,q,end,expected),end,field)
                     expected = fieldType(field)
                 } } }
             }

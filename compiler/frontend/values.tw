@@ -1,8 +1,12 @@
+import "PCKD" "literalShape" fn literalShape(p:i32,end:i32) -> i32
+import "PCKD" "dimensions" fn dimensions(depth:i32,t:i32) -> i32
+import "LEX" "letter" fn letter(c:i32) -> i32
 import "LEX" "localType" fn localType(i:i32) -> i32
 import "PCKD" "readLeaf" fn readLeaf(i:i32,t:i32) -> i32
 import "PCKD" "sliceOp" fn sliceOp(p:i32,end:i32,dst:i32) -> i32
 import "TYPES" "binary" fn binary(c:i32,b:i32) -> i32
 import "TYPES" "reduce" fn reduce(top:i32,strength:i32,t:i32) -> i32
+import "INIT" "initialType" fn initialType(p:i32,q:i32,end:i32) -> i32
 import "INIT" "emitNamed" fn emitNamed(row:i32,p:i32,end:i32,t:i32,dst:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "CALL" "head" fn head(p:i32,end:i32) -> i32
@@ -32,10 +36,10 @@ import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
 import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
 import "TYPES" "localSlots" fn localSlots(t:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
-import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
+import "INIT" "fieldStart" fn fieldStart(p:i32,end:i32,field:i32) -> i32
 import "LEX" "fieldType" fn fieldType(id:i32) -> i32
 import "LEX" "lastField" fn lastField(id:i32) -> i32
-import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "INIT" "recordStart" fn recordStart(p:i32,q:i32,end:i32,t:i32) -> i32
 import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
@@ -107,8 +111,7 @@ export fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
             } else { if constant(p,q) {
                 p = emitNamed(constant(p,q),q,end,t,-1)
             } else {
-                if resolveType(p,q)!=t { z = issue(24,p,2,t,resolveType(p,q)) }
-                p = need(q,end,123)
+                p = recordStart(p,q,end,t)
                 // Earlier types only. Each level costs at least two tags.
                 z = save(top,92,t+1)
                 top = top+1
@@ -131,10 +134,7 @@ export fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
         done = top==0
         if next & ok() {
             field = get(top-1,92)
-            p = skip(p,end)
-            q = word(p,end)
-            if !matches(p,q,field) { z = issue(24,p,3,field,0) }
-            p = need(q,end,58)
+            p = fieldStart(p,end,field)
             t = fieldType(field)
         }
     }
@@ -194,12 +194,43 @@ export fn materialize(args:i32) -> i32 {
     return z
 }
 
+// A scalar expression supplies its actual promoted type. Emit it once
+// into the new binding's two scratch locals. The ordinary initializer
+// consumes those words at the first leaf. Aggregate heads need no code.
+export fn inferArray(p:i32,end:i32,i:i32) -> i32 {
+    const depth = literalShape(p,end)
+    const first = load32(948)
+    const stop = load32(952)
+    const q = word(first,stop)
+    let t = 0
+    let z = 0
+    let cached = 0
+    if ok() {
+        z = head(first,stop)
+        if (z>=0) | (lookup(first,q)>=0) { t = pathType() }
+        else { if letter(peek(first,stop)) { t = initialType(first,q,stop) } }
+        if borrowed(t) { z = issue(31,first,0,0,0) }
+        if resultCount(t) { z = issue(24,first,0,0,0) }
+    }
+    if (t<3) & ok() {
+        p = parse(first,stop,-2)
+        if p!=stop { z = issue(9,p,1,44,0) }
+        t = load32(4)
+        if t< -7 { z = set68(i+2) }
+        z = set68(i+1)
+        cached = stop
+    }
+    store32(952,dimensions(depth,t))
+    return ~cached
+}
+
 // Each active literal holds its type and next child in column 92.
 // Children occupy consecutive bytes. Skip a whole subtree after a
 // path copy or an empty initializer, irrespective of the leaf count.
 export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
     let here = 0
     const bytes = layoutBytes(t)
+    let cached = 0
     let dst = arrayBase(i)
     let stage = -1
     let top = 0
@@ -211,6 +242,7 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
     let q = 0
     let z = 0
     let size = 0
+    if src< -1 { cached = ~src src = -1 }
     if i<load32(12) { dst = -1 }
     p = skip(p,end)
     while !done & ok() {
@@ -252,8 +284,7 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                         p = p+1
                     } else { next = 1 }
                 } else {
-                    if resolveType(p,q)!=t { z = issue(24,p,2,t,resolveType(p,q)) }
-                    p = need(q,end,123)
+                    p = recordStart(p,q,end,t)
                     next = 1
                 }
                 if next & ok() {
@@ -266,7 +297,12 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
         } else {
             z = frameAddress(dst)
             if (t>=-2) & load8(863) { z = put(173) }
-            p = parseValue(p,end,stop,t)
+            if cached {
+                z = emitLocal(i+1)
+                if t< -7 { z = emitLocal(i+2) }
+                p = cached
+                cached = 0
+            } else { p = parseValue(p,end,stop,t) }
             if t< -2 { z = writeSmall(t) dst = dst+storage(t) }
             else { z = memory69(54) dst = dst+4 }
         }
@@ -298,9 +334,7 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
             } else {
                 child = t+child
                 if lastField(child) { stop = 125 }
-                q = word(p,end)
-                if !matches(p,q,child) { z = issue(24,p,3,child,0) }
-                p = skip(need(q,end,58),end)
+                p = skip(fieldStart(p,end,child),end)
                 t = fieldType(child)
             }
         }

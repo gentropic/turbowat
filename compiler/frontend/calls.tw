@@ -187,10 +187,10 @@ fn suffix(p:i32,end:i32,id:i32,t:i32,more:i32) -> i32 {
                 t = resultType(id)
                 p = afterCall(field,end)
             } else {
-                if isArray(t) & projection {
+                if isArray(t) {
                     t = 0
                     p = q
-                } else { if !isAggregate(t) | isArray(t) { more = 0 }
+                } else { if !isAggregate(t) { more = 0 }
                 else {
                     field = lookupName(p+1,q,t)
                     if field<0 {
@@ -428,15 +428,4 @@ export fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
         } }
     }
     return dst
-}
-
-// Literal fields use the operator stack, so calls and literals can nest
-// without re-entering parse or disturbing a statement's literal stack.
-export fn fieldStart(p:i32,end:i32,field:i32) -> i32 {
-    let z = 0
-    let q = 0
-    p = skip(p,end)
-    q = word(p,end)
-    if !matches(p,q,field) { z = issue(24,p,3,field,0) }
-    return need(q,end,58)
 }

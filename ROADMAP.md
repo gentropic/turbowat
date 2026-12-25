@@ -74,7 +74,10 @@ claims through reproducible tests.
    parameter names for argument errors. Track resource demand and capacity.
    [Computed paths](examples/paths.tw) now support checked index expressions,
    returned fields, grouped method receivers and scalar compound assignments.
-   Next explore array literal inference and more general value initializers.
+   [Inferred literals](examples/inferred.tw) cover nested arrays, contextual
+   record constructors and field shorthand in local and constant values.
+   Keep empty arrays type-directed. Extend call ergonomics and diagnostics
+   while preserving left-to-right evaluation and explicit public types.
 2. **Everyday programs.** [Local byte strings and typed slices](examples/fields.tw),
    range and indexed iteration and a [streaming word counter](examples/words.tw)
    work today. [Borrowed inputs](examples/borrow.tw) support private

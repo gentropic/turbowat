@@ -85,7 +85,7 @@ experiments below record first demonstrations.
 | Draft sections | Working today | Boundaries and remaining decisions |
 | --- | --- | --- |
 | 2 and 3. Profiles | The frontend emits Wasm. [Memory64 tests](../../tests/memory.test.js) access bytes above 4 GiB. | Native emitters use wasm32. The three proposed profiles are design goals. Floating point and SIMD remain open. |
-| 4. Values | [Integers](../../tests/wide.test.js), bool, nested records, fixed arrays, packed layouts and [aggregate constants](../../tests/initializers.test.js). | `isize` and `usize` are 32-bit aliases. Declare array literal types explicitly. Use a local copy to index a module constant dynamically. Enums and validated Unicode text remain open. |
+| 4. Values | [Integers](../../tests/wide.test.js), bool, nested records, fixed arrays, packed layouts and [aggregate constants](../../tests/initializers.test.js). | `isize` and `usize` are 32-bit aliases. An empty array needs a contextual type. Use a local copy to index a module constant dynamically. Enums and validated Unicode text remain open. |
 | 5. Calls | [Ordered labels, defaults, receiver calls and result lists](../../tests/memory.test.js). Private methods can receive nested values. | Labels follow declaration order. The caller supplies defaults. Multiple source results use storage and one physical Wasm result. |
 | 6. Iteration | [Byte strings, checked subslices and indexed loops](../../tests/slices.test.js), plus [private borrowed inputs](../../tests/borrow.test.js). | Borrow a named owner. Mutable, stored, returned and cross-unit slice descriptors remain open. |
 | 7. Storage | Scoped frames, fallible growth, [arenas and an optional heap](../LIBWAT.md#caller-owned-allocation). | Arena epochs are library checks. The compiler does not prove that a reset has no live borrowers. Raw operations require programmer care. |
@@ -379,8 +379,22 @@ const Points:[2]Point = [Origin,Point{x:3,y:4}]
 fn height(p:Point=Points[1])->i32 { return p.y }
 ~~~
 
-A record constructor identifies its type. Give a module array literal an
-explicit type. Aliases and selections can infer their type. Select fields,
+An unannotated array binding or module constant takes its length from the
+literal and its element type from the first element. The rule applies at
+each dimension. In `let a = [[1,2],[]]` the first row determines the
+second row's type, so `[]` supplies two zeros. A bare `let a = []` or
+`let a = [[],[1,2]]` lacks that information. Specify the array type in
+those cases. Later elements use the usual assignment checks for the
+inferred type. They never widen an earlier element.
+
+Write `Point{x,y}` for `Point{x:x,y:y}` when the values are in scope.
+The constructor name can be omitted when the surrounding declaration,
+argument, return, assignment or containing value supplies the record
+type. Keep fields in declaration order. For example, in
+`let points = [Point{x,y}, {x:0,y}]` the first constructor gives both
+elements their type. See [inferred.tw](../../examples/inferred.tw).
+
+Aliases and selections can infer their type. Select fields,
 `.len` and elements using decimal indices or earlier 32-bit integer constants.
 For a runtime index, first copy the array into a local with `let a=Points`.
 

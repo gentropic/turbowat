@@ -50,6 +50,7 @@ import "SHAPE" "finishArea" fn finishArea(t:i32) -> i32
 import "EXPR" "parse" fn parse(p:i32,end:i32,delimiter:i32) -> i32
 import "EXPR" "expression" fn expression(p:i32,end:i32) -> i32
 import "VALUE" "recordValue" fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32
+import "VALUE" "inferArray" fn inferArray(p:i32,end:i32,i:i32) -> i32
 import "VALUE" "memoryValue" fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32
 import "VALUE" "compound" fn compound(p:i32,end:i32,i:i32,t:i32) -> i32
 import "VALUE" "updateArray" fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32
@@ -182,6 +183,10 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32) -> i32 {
             p = t
         }
         p = skip(need(p,end,61),end)
+        if infer & (peek(p,end)==91) {
+            src = inferArray(p,end,i)
+            kind = pathType()
+        }
         // Consume a whole path once. A scalar leaf may start a longer expression.
         if !t & !kind & (letter(peek(p,end)) | (peek(p,end)==40) | (peek(p,end)==39) | digit(peek(p,end))) {
             stop = word(p,end)
