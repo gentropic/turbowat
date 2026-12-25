@@ -1,4 +1,8 @@
 frames area32 auto
+// Build-time workspace contract. Offsets are relative to the raw page.
+// The DOS cross-builder can supply a smaller value for this declaration.
+const BufferBytes = 65536
+
 // area32 services. Only the application owns handles returned by openRead.
 // Paths carry their byte length plus a trailing NUL for native hosts.
 import "platform" "more" fn hasMore()->i32
@@ -10,13 +14,15 @@ import "platform" "write" fn write(p:i32,n:i32)->i32
 import "platform" "error" fn writeError(p:i32,n:i32)->i32
 import "platform" "arg" fn takeArg(p:i32,cap:i32)->i32
 
-// All offsets are relative to this unit's private raw page.
+// All raw accesses, including host transfers, must fit this prefix.
 fn fits(p:i32,n:i32)->i32 {
-    return (p>=0) & (p<=65536) & (n>=0) & (n<=65536-p)
+    return (p>=0) & (p<=BufferBytes) & (n>=0) & (n<=BufferBytes-p)
 }
 
 export area32 fn nextArg(p:i32,cap:i32)->i32 {
     let n = -3
+    // A request for the remaining page uses the remaining workspace.
+    if cap==65536-p { cap = BufferBytes-p }
     if fits(p,cap) { n = takeArg(p,cap) }
     return n
 }
@@ -67,9 +73,9 @@ fn checkedRead(n:i32)->i32 {
 // Reserve the top of the raw page for the current operand, leaving
 // space below it for reads and formatted output.
 export area32 fn pathOffset(n:i32)->i32 {
-    let p = 65535
+    let p = BufferBytes-1
     if n>0 { p = p-n }
-    if (n< -1) | (n>65535) { p = -1 }
+    if (n< -1) | (n>=BufferBytes) { p = -1 }
     return p
 }
 
@@ -88,7 +94,7 @@ export area32 fn beginInput(n:i32)->i32 {
             if !b { invalid = 1 }
             store8(start+i,b)
         }
-        store8(65535,0)
+        store8(BufferBytes-1,0)
         if invalid { handle = -2 }
         else {
             if (n!=1) | (load8(start)!='-') {
@@ -102,6 +108,9 @@ export area32 fn beginInput(n:i32)->i32 {
 
 export area32 fn readInput(handle:i32,n:i32,request:i32=4096)->i32 {
     let room = pathOffset(n)
+    // Implicit stdin has no path or terminator to preserve.
+    if n==-1 { room = BufferBytes }
+    if !room & (request>0) { room = -1 }
     if request>room { request = room }
     let got = -1
     if (request>=0) & (handle>= -1) {
@@ -123,7 +132,7 @@ export area32 fn endInput(handle:i32)->i32 {
 // Decimal from an argument in the raw buffer. Reject empty input and overflow.
 export area32 fn parseCount(n:i32)->i32 {
     let value = 0
-    if (n<=0) | (n>65536) { value = -1 n = 0 }
+    if (n<=0) | (n>BufferBytes) { value = -1 n = 0 }
     for i in 0..n {
         let d = load8(i)-'0'
         if (d<0) | (d>9) | (value>214748364) | ((value==214748364) & (d>7)) {
@@ -162,6 +171,7 @@ fn appendDigits(p:i32,value:i64,width:i32=0)->i32 {
 // Repeat a nonempty prefix up to target bytes, retaining whole copies.
 export area32 fn repeatPrefix(n:i32,target:i32)->i32 {
     let size = -1
+    if (target>BufferBytes) & (target<=65536) { target = BufferBytes }
     if (n>0) & fits(0,n) & fits(0,target) {
         size = n
         while size+n<=target {

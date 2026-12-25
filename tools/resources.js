@@ -8,10 +8,11 @@ const prune = require('../compiler/prune');
 const {source,images} = require('./twbox');
 const {checkUnits} = require('../compiler/interface');
 
-function measure(dir) {
+function measure(dir,bytes) {
     const modules = c.build();
     const tools = {near:c.backend('near',modules),streams86:c.backend('streams86',modules),
         x64:c.backend('x86_64',modules)};
+    tools.dosLink = require('./area86').watio(modules,bytes);
     const input = c.read('../src/libwat/stdio.tw');
     const start = performance.now();
     const WATIO = c.compileUnit('WATIO',input,modules);
@@ -24,7 +25,7 @@ function measure(dir) {
         const built = performance.now();
         const specs = {WATIO,MAIN};
         const live = prune(specs,{streams:true});
-        const {dos,linux,windows,dosLayout} = images(specs,tools,modules,live);
+        const {dos,linux,windows,dosLayout} = images(specs,tools,modules);
         const end = performance.now();
         const plan = require('./area64').makePlan(checkUnits(specs,{streams:true}),specs,tools.x64,'elf',modules);
         const units = [...live.values()];
@@ -34,6 +35,7 @@ function measure(dir) {
         results[name] = {
             wasm:units.reduce((n,u)=>n+u.wasm.length,0),
             dos:dos.length,elf:linux.length,pe:windows.length,
+            dosProcess:dos.length-32+16*dos.readUInt16LE(10)+256,
             dosLayout,dosBytes:(dos.readUInt16LE(10)-256)*16,x64Pages:pages,
             services,compileMs:built-begin,linkMs:end-built
         };

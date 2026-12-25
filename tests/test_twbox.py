@@ -22,8 +22,13 @@ def compact(tmp_path_factory):
 
 
 @pytest.fixture(scope='module', params=['single','linked'])
-def box(request, tmp_path_factory, compact):
-    return compact if request.param=='single' else build_box(tmp_path_factory, '--linked')
+def box(request, compact):
+    return compact if request.param=='single' else request.getfixturevalue('linked_box')
+
+
+@pytest.fixture(scope='module')
+def linked_box(tmp_path_factory):
+    return build_box(tmp_path_factory, '--linked')
 
 
 def build_box(tmp_path_factory, *options):
@@ -53,7 +58,7 @@ def test_assembled_adapters(compact, tmp_path):
         assert elf[232:240]==ref[232:240] and elf[244:]==ref[244:len(elf)]
 
 
-def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, usage=None, layout=None):
+def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, usage=None, layout=None, machine=None, reads=None):
     image = path.read_bytes()
     h = struct.unpack_from('<14H', image)
     assert h[0] == 0x5a4d and h[3] == 0 and h[4] == 2
@@ -61,9 +66,14 @@ def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, us
     assert len(image)-32 + 16*h[5] == h[7]*16+h[8]
     assert len(tail) <= 126
     m = uc.Uc(uc.UC_ARCH_X86, uc.UC_MODE_16)
-    base = 0x20000
+    # Place the PSP above the observed 48 KiB DOS 2 resident footprint.
+    # This models the same resident cost at 64 KiB, without booting DOS.
+    base = 0x20000 if machine is None else 49152-23504+256
     stack = base+h[7]*16
-    m.mem_map(base-4096, 4096+((stack+h[8]-base+4095)//4096)*4096)
+    low = (base-256)//4096*4096
+    top = machine or ((stack+h[8]+4095)//4096)*4096
+    assert stack+h[8] <= top
+    m.mem_map(low, top-low)
     m.mem_write(base, image[32:])
     # A DOS allocation need not start clean.
     m.mem_write(base+len(image)-32, b'\xa5'*(stack-base-len(image)+32))
@@ -117,6 +127,7 @@ def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, us
         flags = cpu.reg_read(reg.UC_X86_REG_EFLAGS) & ~1
         if op == 0x3d:
             assert cpu.reg_read(reg.UC_X86_REG_AL) == 0
+            assert addr+size < raw+layout[index]
             assert cpu.mem_read(addr+size, 1) == b'\0' and 5 not in streams
             name = bytes(cpu.mem_read(addr, size))
             if name in (files or {}):
@@ -134,6 +145,8 @@ def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, us
         elif op == 0x3f and fault == 'read':
             flags |= 1
         elif op == 0x3f:
+            if reads is not None:
+                reads.append(size)
             pos = positions[fd]
             part = streams[fd][pos:pos+n]
             if part:
@@ -400,8 +413,10 @@ def test_resource_profiles(tmp_path,target):
         row = rows[name]
         assert row['x64Pages']==3
         assert row['dosBytes']==sum(row['dosLayout'])
-        assert row['dosLayout']==dict(newline=[32,16,16], double=[48,65536,32],
-                                      twbox=[48,65536,128])[name]
+        assert row['dosProcess']==row['dos']-32+row['dosBytes']+4096+256
+        assert row['dosProcess']<=23504+16384
+        assert row['dosLayout']==dict(newline=[32,16,16], double=[48,512,32],
+                                      twbox=[48,512,128])[name]
         folder = tmp_path/name
         if target=='native':
             if sys.platform not in ('win32','linux') or platform.machine().lower() not in ('amd64','x86_64'):
@@ -412,7 +427,7 @@ def test_resource_profiles(tmp_path,target):
         usage = {}
         assert dos(folder/'dos.exe', tail, data, usage=usage, layout=row["dosLayout"])==(0,expected,b'')
         assert 0<usage['stack']<4096
-        assert 0<usage['pageEnds'][1]<=4096
+        assert 0<usage['pageEnds'][1]<=row['dosLayout'][1]
         assert all(usage['pageEnds'])
         print(name,row,usage)
         runtime = ['node',ROOT/'runtime/streams.js','--units',folder/'WATIO.WAS',folder/'MAIN.WAS','--']
@@ -466,3 +481,37 @@ def test_dos_packed_boundary(tmp_path):
     app = tmp_path/'packed.exe'
     app.write_bytes(image)
     assert dos(app,b'',layout=[65536,16])==(42,b'',b'')
+
+
+def test_dos_small_machine(linked_box):
+    box = linked_box
+    path = b'p'*120
+    data = b'ab ' * 2048 + b'c\n'
+    assert dos(box/'twbox.exe', b' cat '+path, files={path:data}, machine=65536)==(0,data,b'')
+    assert dos(box/'twbox.exe', b' wc -w', data, machine=65536)==(0,b'2049\n',b'')
+    for command,args,status,out in [('true',b'',0,b''), ('false',b'',1,b''),
+                                    ('echo',b' hello',0,b'hello\n'),
+                                    ('cat',b'',0,data), ('head',b' -n 1',0,data)]:
+        assert dos(box/(command+'.exe'),args,data,machine=49152)==(status,out,b'')
+    assert dos(box/'yes.exe',b'',limit=4,machine=49152)==(1,b'y\ny\n',b'twbox: I/O error\n')
+
+
+@pytest.mark.parametrize('capacity',[61,257,512,4096])
+def test_dos_workspace(tmp_path,capacity):
+    subprocess.run(['node',ROOT/'tools/twbox.js',tmp_path,'--linked','--dos-buffer',str(capacity)],check=True)
+    app = tmp_path/'twbox.exe'
+    layout = json.loads(app.with_suffix('.layout.json').read_text())
+    assert layout == [48, (capacity+15)//16*16, 128]
+    reads = []
+    data = bytes(range(256))*32
+    assert dos(app,b' cat',data,reads=reads)==(0,data,b'')
+    assert reads == [capacity]*((len(data)+capacity-1)//capacity+1)
+    assert dos(app,b' wc -c',data)==(0,b'8192\n',b'')
+    if capacity==61:
+        usage = (2,b'',b'twbox: invalid arguments\n')
+        assert dos(app,b' cat a',files={b'a':data})==usage
+        assert dos(app,b' yes '+b'x'*61,limit=70)==usage
+        assert dos(app,b' echo '+b'x'*62)==usage
+    else:
+        path = b'p'*110
+        assert dos(app,b' wc -c '+path,files={path:data})==(0,b'8192 '+path+b'\n',b'')

@@ -34,7 +34,7 @@ output filename to reuse compiled units in an existing private directory.
 ./twbox wc -c README.md
 ~~~
 
-The cross-builder can compile WATIO once for the dispatcher and all
+The cross-builder can compile WATIO once per buffer size for the dispatcher and all
 seven standalone programs. Omit `--all` for just the dispatcher.
 Each .WAS has a .twi sidecar. MAIN.WAS selects the dispatcher and
 the other clients use their command names, for example wc.WAS.
@@ -44,19 +44,45 @@ node tools/twbox.js build/linked --linked --all
 node runtime/streams.js --units build/linked/WATIO.WAS build/linked/MAIN.WAS -- echo Hello
 ~~~
 
-The builder keeps the 5,199-byte library and 10,557-byte client Wasm
+The builder keeps the 5,287-byte library and 10,569-byte client Wasm
 objects and writes closed Wasm graphs under `linked/<command>/`. Load
 the remaining units in dependency order, MAIN last. The pruned dispatcher
-uses 15,589 bytes of Wasm. Its DOS, Linux and Windows images are 33,504,
-63,072 and 65,536 bytes respectively. The two units declare three pages
-(192 KiB). The DOS cross-linker reserves 48 bytes for WATIO frames,
-65,536 for the raw buffer and 128 for the client frames. Including the
-4,096-byte stack, the DOS load image without its 32-byte MZ header
-and the 256-byte PSP, the dispatcher needs 103,536 bytes before DOS
-and other resident software. The [resource report](LIBWAT.md#cost-and-scope)
-covers other clients. Linked standalone echo takes 5,696 bytes on DOS,
-9,806 bytes on Linux and 11,776 on Windows.
-The offline DOS kit still uses the single-unit build below.
+uses 15,690 bytes of Wasm. Its DOS, Linux and Windows images are 33,680,
+63,366 and 66,048 bytes respectively.
+
+### Small DOS machines
+
+Linked DOS builds use a 512-byte WATIO workspace. Set `--dos-buffer BYTES`
+with `--linked` to choose 61 through 65,536 bytes. For example,
+
+~~~sh
+node tools/twbox.js build/roomy --linked --dos-buffer 4096
+~~~
+
+The builder compiles the DOS library separately. Saved Wasm, Linux and
+Windows builds retain a full raw page. For 8 KiB of stdin with full
+transfers, `cat` needs 16 data reads at 512 bytes or two at 4 KiB,
+plus an EOF probe. The 512-byte build leaves 48 bytes for library frames
+and 128 for client frames, for 688 bytes of guest RAM in total.
+
+| Linked program | DOS process bytes |
+| --- | ---: |
+| true, false | 4,896 each |
+| echo | 10,656 |
+| yes | 11,232 |
+| cat | 16,000 |
+| head | 19,680 |
+| wc | 27,568 |
+| twbox | 38,688 |
+
+Process bytes include the image without its 32-byte MZ header, the
+256-byte PSP, guest RAM and 4 KiB stack. Our [DOS 2 machine](runbooks/86BOX.md)
+reported a 23,504-byte largest block at 48 KiB. Assuming unchanged
+resident costs, 64 KiB would yield 39,888 bytes, leaving 1,200 bytes
+for differences in the DOS environment. [Unicorn tests](../tests/test_twbox.py)
+exercise these placements with simulated DOS services. Confirm the actual
+free block when booting DOS. The offline DOS kit still uses the single-unit
+build below. See the [resource report](LIBWAT.md#cost-and-scope) for other clients.
 
 ### Single-unit builds
 
@@ -137,14 +163,14 @@ builds. Every I/O client includes all of WATIO, including unused exports.
 
 | Command | Supported behaviour | Wasm | DOS MZ | Linux x86-64 ELF | Windows x64 PE |
 | --- | --- | ---: | ---: | ---: | ---: |
-| twbox | Select by exact, case-sensitive name | 15,415 | 32,816 | 59,342 | 61,952 |
+| twbox | Select by exact, case-sensitive name | 15,515 | 33,024 | 59,636 | 61,952 |
 | true | Exit 0 | 100 | 608 | 626 | 3,072 |
 | false | Exit 1 | 100 | 608 | 626 | 3,072 |
-| echo | Literal arguments separated by spaces, trailing LF | 7,434 | 15,680 | 28,498 | 30,720 |
-| yes | Repeat a line, default y | 7,712 | 16,224 | 29,566 | 32,256 |
-| cat | Concatenate inputs byte-for-byte | 7,832 | 16,480 | 30,001 | 32,256 |
-| head | First ten lines or `-n N` for 0 through 2147483647 | 8,765 | 18,464 | 33,778 | 36,352 |
-| wc | `-l`, `-w`, `-c`, combinations or all three by default | 10,973 | 24,192 | 42,205 | 44,544 |
+| echo | Literal arguments separated by spaces, trailing LF | 7,522 | 15,856 | 28,758 | 31,232 |
+| yes | Repeat a line, default y | 7,812 | 16,416 | 29,860 | 32,256 |
+| cat | Concatenate inputs byte-for-byte | 7,920 | 16,640 | 30,261 | 32,768 |
+| head | First ten lines or `-n N` for 0 through 2147483647 | 8,853 | 18,640 | 34,038 | 36,352 |
+| wc | `-l`, `-w`, `-c`, combinations or all three by default | 11,061 | 24,352 | 42,465 | 45,056 |
 
 ## Input operands
 
@@ -207,13 +233,13 @@ with synchronous `read(buffer)` and `close()` methods, or null on failure.
 The host releases outstanding handles when the instance exits or traps.
 Native executables use the process's normal file permissions.
 
-TWBox holds one path at the top of the raw page. It reserves one NUL
+TWBox holds one path at the top of the workspace. It reserves one NUL
 byte and at least 60 bytes below the path for a row of counts. This
-leaves up to 65,475 path bytes, subject to host and filesystem limits.
+leaves up to 451 path bytes at 512 bytes or 65,475 at 64 KiB, subject to host and filesystem limits.
 Input blocks use up to 4 KiB of the remaining space. [writeAll](../src/libwat/stdio.tw) handles short
 writes and rejects zero progress. Yes batches repeated lines and needs its
-entire output line, including LF, to fit in 64 KiB. Individual arguments
-must fit in the raw page and the host's command line. DOS has a much
+entire output line, including LF, to fit in the workspace. Individual arguments
+must fit in the workspace and the host's command line. DOS has a much
 shorter PSP command tail. These commands use no scratch files.
 
 The [Wasm](../runtime/streams.js), [Linux](../compiler/backend/app64.tw),
@@ -221,11 +247,8 @@ The [Wasm](../runtime/streams.js), [Linux](../compiler/backend/app64.tw),
 [DOS](../compiler/backend/streams86.tw) adapters use two 64 KiB pages
 for the unit that calls platform services. The linked client adds one
 frame page. Including the PSP and 4 KiB stack and excluding its 32-byte
-MZ header, TWBOX.EXE reserves 168,208 bytes in the single-unit build
-and 234,432 bytes in the linked build.
-This is an allocation budget. Peak live frame usage and Linux process
-RSS are separate measurements. Running these applications on the 48 KiB
-recovery PC needs a smaller application memory model.
+MZ header, TWBOX.EXE reserves 168,416 bytes in the single-unit build.
+Linked DOS builds use the smaller physical allocations described above.
 
 The single-unit Windows adapter allocates 262,208 bytes for two guest pages,
 a 65,536-unit UTF-16 scratch buffer and 64 bytes of state. Its single

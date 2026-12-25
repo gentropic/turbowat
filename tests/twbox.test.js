@@ -196,3 +196,26 @@ test('linked streams share the argument cursor and isolate raw pages',()=>{
     specs.PRINT = c.compileUnit('PRINT',Buffer.from(wrong),modules);
     assert.throws(()=>execute.units(specs,[],io),/Invalid platform signature/);
 });
+
+test('small WATIO leaves room for a private arena and heap in the same unit',()=>{
+    const {workspace} = require('../tools/area86');
+    for (const n of [0,0.5,65537,NaN]) assert.throws(()=>workspace(n));
+    const src = Buffer.concat([workspace(61),c.read('../src/libwat/arena.tw'),
+        c.read('../src/libwat/heap.tw'),Buffer.from(`
+        export fn run(seed:i32)->i32 {
+            if !arenaInit(64,128,65536) | !heapInit(128,65536,65536) { return 1 }
+            let a = arenaAlloc(64,4,4)
+            let h = heapAlloc(128,4)
+            if (a<0) | (h<0) { return 2 }
+            store32(a,123)
+            store32(h,456)
+            if (readInput(-1,-1)!=61) | (getByte(60)!=120) { return 3 }
+            if (getByte(61)!=-1) | !putByte(61,0) | !writeAll(60,2) { return 4 }
+            if (readInput(-1,60)!=-1) | (decimal(43,1)!=-1) { return 5 }
+            if (load32(a)!=123) | (load32(h)!=456) | !heapFree(128,h) { return 6 }
+            return writeAll(0,61)
+        }
+    `)]);
+    const app = c.compile(src,modules);
+    assert.deepEqual(run([], 'x'.repeat(100), {app}),ok('x'.repeat(61)));
+});

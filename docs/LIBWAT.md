@@ -48,26 +48,37 @@ Defaults are supplied by the caller. The linker checks typed edges.
 WATIO imports eight platform services. Applications such as
 [TWBox](TWBOX.md) need no direct platform imports.
 
-A WATIO instance owns **one 65,536-byte buffer** in its raw page.
+A WATIO instance owns **one reusable buffer** at the start of its raw
+page. The build-time constant `BufferBytes` defaults to 65,536. The
+linked DOS builder uses 512 by default. Implicit stdin can use every
+byte. A named file keeps its NUL-terminated path at the top while
+reads and formatted output reuse the space below.
 Every offset below addresses that buffer. A caller's own `load8(0)`
 addresses different memory. Finish using bytes before overwriting them.
 The library holds no heap allocations. Multiple callers of one instance
 share its workspace and argument cursor.
 
+When composing a single unit, set BufferBytes before compiling and start
+the caller's arena or heap at the next four-byte boundary after the
+workspace. A [test](../tests/twbox.test.js) uses 61 bytes for WATIO,
+an arena in [64,128) and a heap in [128,65536). Both use a 65,536-byte
+frame bias. Independently linked clients have separate memory and cannot
+allocate from the provider's page.
+
 | Operation | Result and ownership |
 | --- | --- |
-| `nextArg(p,cap)`, `moreArgs()` | Copy one argument or peek for another. Length zero is valid. End is -1, insufficient space -2 and invalid range or malformed input -3. |
+| `nextArg(p,cap)`, `moreArgs()` | Copy one argument or peek for another. A capacity of 65536-p requests the rest of the configured buffer. Length zero is valid. End is -1, insufficient space -2 and invalid range or malformed input -3. |
 | `getByte(p)`, `putByte(p,b)` | Read a byte or -1. Store the low byte and return zero on success, one on failure. |
 | `writeByte(b)` | Write the low byte to stdout, preserving the buffer. Return zero on success and one on failure. |
 | `writeAll(p,n,err=0)` | Write to stdout or, for nonzero err, stderr. Retry short writes. Return one on invalid range, error or stalled output, zero on success. |
-| `pathOffset(n)`, `beginInput(n)` | Move a path from offset zero to the top of the page with a trailing NUL. The offset is 65535 minus the path length. Implicit input (n = -1) and a single dash borrow stdin (handle -1). Open failure is -2. |
+| `pathOffset(n)`, `beginInput(n)` | Move a path from offset zero to the top of the buffer with a trailing NUL. The offset is BufferBytes minus one minus the path length. Implicit input (n = -1) and a single dash borrow stdin (handle -1). Open failure is -2. |
 | `readInput(handle,n,request=4096)` | Pass the original path length. Read at offset zero, preserving the path. Leave room for data below it. Returns a count, zero at EOF or for a zero-size request, negative on error. |
 | `endInput(handle)` | Close an owned handle exactly once, including handle zero. Negative handles require no close. Nonzero result means failure. |
 | `parseCount(n)` | Parse n ASCII digits from offset zero, returning -1 for invalid input or i32 overflow. |
 | `decimal(p,value,width=0)` | Append a nonnegative i64, space padded on the left. Reserve max(width,19) bytes. Returns the end offset or -1. |
 | `linePrefix(n,left)` | Return the prefix length through the requested LF and the number still needed. Invalid input gives length -1. |
 | `scanWords(n,inside)` | Return LF count, word starts and outgoing word state. Start with zero and carry the state across blocks. Invalid length gives LF count -1. |
-| `repeatPrefix(n,target)` | Extend a nonempty prefix with whole copies up to target. Always retain the original. Return length or -1 on invalid input. |
+| `repeatPrefix(n,target)` | Extend a nonempty prefix with whole copies up to target. Clamp a valid page-sized target to the buffer size. Always retain the original. Return length or -1 on invalid input. |
 
 ## Closed programs
 
@@ -110,8 +121,8 @@ WATIO owns one frame page and one raw page. The clients use
 | Client | Host services | Wasm | DOS MZ | DOS guest RAM | Linux ELF | Windows PE |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | [newline](../examples/streams/newline.tw) | 1 | 394 | 1,632 | 64 | 1,921 | 3,584 |
-| double | 3 | 2,845 | 7,488 | 65,616 | 11,775 | 13,824 |
-| TWBox | 8 | 15,589 | 33,504 | 65,712 | 63,072 | 65,536 |
+| double | 3 | 2,867 | 7,520 | 592 | 11,831 | 13,824 |
+| TWBox | 8 | 15,690 | 33,680 | 688 | 63,366 | 66,048 |
 
 The [DOS cross-linker](../compiler/footprint.js) rounds each logical
 page's reachable prefix up to a 16-byte paragraph, with at least one
@@ -127,7 +138,12 @@ that return their caller's frame address. This covers TWBox's record
 copies and string helpers. The estimate includes area32 copies and DOS
 service buffers.
 
-An unknown raw buffer keeps the whole raw page, as in double and TWBox.
+An unknown raw buffer normally keeps the whole raw page. The
+[linked DOS builder](../tools/area86.js) compiles a separate copy of
+the bundled WATIO with the chosen capacity. It relies on that library's
+range checks to bound dynamic raw accesses and host transfers. Preserve
+this invariant when adding operations. Neither a unit named WATIO nor
+interface metadata can request this optimization from the general linker.
 An unknown general address keeps all pages of its unit. Cyclic or
 out-of-order unit graphs retain full storage.
 No profiling input participates in linking. Logical bounds checks remain
@@ -144,7 +160,7 @@ They cannot establish safe memory limits for other inputs.
 | --- | ---: | ---: | ---: | ---: |
 | newline | 20 | 1 | 8 | 120 |
 | double 2147483647 | 40 | 11 | 20 | 284 |
-| twbox wc -c over 8,193 bytes | 40 | 4,096 | 92 | 568 |
+| twbox wc -c over 8,193 bytes | 40 | 512 | 92 | 568 |
 
 [Native tests](../tests/test_compiler64.py) insert an unused file routine
 and require an identical executable. [Link tests](../tests/prune.test.js)

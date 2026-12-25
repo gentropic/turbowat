@@ -23,12 +23,12 @@ function source(command='twbox',linked=false) {
     return Buffer.from(parts.join('\n')+'\n');
 }
 
-function images(specs,tools,modules,live) {
+function images(specs,tools,modules) {
     const graph = require('../compiler/interface').checkUnits(new Map(Object.entries(specs)),{streams:true});
     const link = require('./area64');
     const linux = link(graph,specs,tools.x64,'elf',modules);
     const windows = link(graph,specs,tools.x64,'pe',modules);
-    const bridge = require('./area86')(require('../compiler/interface').checkUnits(live,{streams:true}),true,live);
+    const {bridge,live} = tools.dosLink(specs.MAIN);
     const plan = Buffer.from([...live.keys()].join('\n')+'\n');
     const dos = require('./near')(tools.near,plan,{checked:Object.fromEntries(live),bridge,capacity:65536});
     return {linux,windows,dos,dosLayout:bridge.sizes};
@@ -38,8 +38,16 @@ module.exports = {source,commands,images};
 
 if (require.main===module) {
     const [dir,...opts] = process.argv.slice(2);
+    const index = opts.indexOf('--dos-buffer');
+    let bytes;
+    if (index>=0) {
+        bytes = Number(opts.splice(index,2)[1]);
+        if (!opts.includes('--linked') || opts.includes('--wasm') ||
+            !Number.isInteger(bytes) || bytes<61 || bytes>65536)
+            throw Error('--dos-buffer requires --linked and 61..65536 bytes for TWBox');
+    }
     if (!dir || opts.some(s=>!['--all','--wasm','--reference','--linked'].includes(s)))
-        throw Error('Usage: node tools/twbox.js DIR [--all] [--wasm] [--reference | --linked]');
+        throw Error('Usage: node tools/twbox.js DIR [--all] [--wasm] [--reference | --linked [--dos-buffer BYTES]]');
     fs.mkdirSync(dir,{recursive:true});
     const modules = c.build();
     const tools = opts.includes('--wasm') ? null :
@@ -47,6 +55,7 @@ if (require.main===module) {
          app64:c.backend('app64',modules),x64:c.backend('x86_64',modules),win64:c.backend('win64',modules)};
     if (tools) fs.mkdirSync(path.join(dir,'windows'),{recursive:true});
     const linked = opts.includes('--linked');
+    if (linked && tools) tools.dosLink = require('./area86').watio(modules,bytes);
     if (linked && opts.includes('--reference')) throw Error('Reference linker requires a single unit');
     function save(stem,unit) {
         fs.writeFileSync(path.join(dir,stem+'.WAS'),unit.wasm);
@@ -69,7 +78,7 @@ if (require.main===module) {
             for (const [id,spec] of live) save(path.join(folder,id),spec);
         } else fs.writeFileSync(stem+'.wasm',unit.wasm);
         if (tools) {
-            const {dos,linux,windows,dosLayout} = linked ? images({WATIO,MAIN:unit},tools,modules,live) :
+            const {dos,linux,windows,dosLayout} = linked ? images({WATIO,MAIN:unit},tools,modules) :
                 require('./stream-images')(unit,tools,opts.includes('--reference'));
             if (linked) fs.writeFileSync(stem+'.layout.json',JSON.stringify(dosLayout));
             fs.writeFileSync(stem+'.exe',dos);

@@ -1,8 +1,32 @@
 // Translate the verified interface graph and near emitter events into
 // numeric records. APP86 owns gate layout, code emission and relocation.
-const {filter,backend,build} = require('../compiler');
+const {filter,backend,build,read,compileUnit} = require('../compiler');
 
-module.exports = function area86(graph,streams=false,specs) {
+module.exports = (graph,streams=false,specs)=>area86(graph,streams,specs);
+
+// Only the bundled runtime knows how to keep all its raw accesses and
+// host transfers inside BufferBytes. Never infer that contract from a
+// unit name or a caller-supplied interface. Compile it once per profile.
+module.exports.workspace = function workspace(bytes) {
+    if (!Number.isInteger(bytes) || bytes<1 || bytes>65536)
+        throw Error('WATIO buffer must be between 1 and 65536 bytes');
+    const src = read('../src/libwat/stdio.tw').toString();
+    const declaration = /^const BufferBytes = 65536\r?$/m;
+    if (!declaration.test(src)) throw Error('Missing WATIO buffer declaration');
+    return Buffer.from(src.replace(declaration,'const BufferBytes = '+bytes));
+};
+
+module.exports.watio = function watio(modules,bytes=512) {
+    const WATIO = compileUnit('WATIO',module.exports.workspace(bytes),modules);
+    return function link(MAIN) {
+        const live = require('../compiler/prune')({WATIO,MAIN},{streams:true});
+        const graph = require('../compiler/interface').checkUnits(live,{streams:true});
+        const bridge = area86(graph,true,live,bytes);
+        return {live,bridge};
+    };
+};
+
+function area86(graph,streams=false,specs,bufferBytes) {
     const units = [...graph.values()], root = units.at(-1);
     const run = root.exports.get('run');
     if (run?.form!=='direct32' || run.arity!==1)
@@ -38,6 +62,10 @@ module.exports = function area86(graph,streams=false,specs) {
         layout = (layout | (omitted<<24))>>>0;
     }
     const sizes = streams && require('../compiler/footprint')(graph,specs);
+    if (bufferBytes && graph.has('WATIO')) {
+        // The private two-unit link above always places the provider first.
+        sizes[1] = Math.min(sizes[1],16*Math.ceil(bufferBytes/16));
+    }
     const adapter = streams && require('./stream-images').dosAdapter(
         backend('streams86',modules),layout,sizes.some(n=>n<65536) ? sizes : []);
     if (streams && (run.params.length!==1 || run.params[0]!==0 || run.result!==0))

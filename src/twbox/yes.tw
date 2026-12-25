@@ -9,7 +9,7 @@ fn yes()->i32 {
         if n==-1 { break }
         if (n<0) | (end+n>=65536) { status = usageError() break }
         end = end+n
-        ignored = putByte(end,' ')
+        if putByte(end,' ') { status = usageError() break }
         end = end+1
         first = 0
     }
