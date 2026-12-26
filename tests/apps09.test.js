@@ -1,4 +1,4 @@
-// Run the edition 0.9 wc, cat and sort as Wasm with controlled transfers and
+// Run the edition 0.9 wc, cat, sort and grep as Wasm with controlled transfers and
 // injected failures. Set TWMAKE to a native tool built from this tree.
 //
 //     TWMAKE=build/twmake.exe node --test tests/apps09.test.js
@@ -79,7 +79,7 @@ function load(name) {
             if (typed) for (const e of imports)
                 assert.ok(e.unit==='libwat.blocks' || [...e.params,e.result].every(t=>t===0));
             units[unit] = {wasm,interface:{...(typed ? blocks : library).interface,unit,wasmSHA256:digest(wasm),
-                memory:typed ? {min:2,max:16384} : {min:1,max:1},imports,exports}};
+                memory:typed ? {min:name==='grep'?4:2,max:16384} : {min:1,max:1},imports,exports}};
         }
         return units;
     } finally { fs.rmSync(out,{recursive:true}); }
@@ -101,7 +101,7 @@ function fnIndices(wasm) {
     return result;
 }
 
-const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort')} : {};
+const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep')} : {};
 
 // files maps a name to bytes, or to {data,failAt,closeFails}.
 function run(app,args,{input='',files={},read=4096,write=4096,limit=Infinity}={}) {
@@ -253,6 +253,31 @@ test('sort writes nothing when an input fails',{skip},()=>{
     same(run('sort',[],{read:-1}),1,'','twbox: I/O error\n');
     for (let limit=0;limit<6;limit++)
         same(run('sort',['a','z'],{files,limit}),1,'end\nx\n'.slice(0,limit),'twbox: I/O error\n');
+});
+
+test('grep keeps earlier matches when an input fails',{skip},()=>{
+    const files = {a:'hit 1\nmiss\n',late:{data:'hit 2\nhit 3\n',failAt:8},shut:{data:'hit 4\n',closeFails:true},z:'hit 5'};
+    for (const read of [1,2,4096]) {
+        // The unfinished line before a read failure is not reported.
+        const late = read===4096 ? 'late:hit 2\nlate:hit 3\n' : 'late:hit 2\n';
+        const got = run('grep',['hit','a','gone','late','shut','z'],{files,read});
+        same(got,2,'a:hit 1\n'+late+'shut:hit 4\nz:hit 5\n',['gone','late','shut'].map(inputError).join(''));
+        assert.deepEqual(got.closed,['a','late','shut','z']);
+    }
+    same(run('grep',['x'],{read:-1}),2,'','twbox: I/O error\n');
+    for (let limit=0;limit<6;limit++)
+        same(run('grep',['hit','a'],{files,limit,write:2}),2,'hit 1\n'.slice(0,limit),'twbox: I/O error\n');
+    // Quiet stops at the first match without opening what follows.
+    const quiet = run('grep',['-q','hit','a','gone'],{files});
+    same(quiet,0,'');
+    assert.deepEqual(quiet.closed,['a']);
+});
+
+test('grep output does not depend on transfer sizes',{skip},()=>{
+    const lines = Array.from({length:4000},(_,i)=>'n'.repeat(i%13)+(i%7 ? 'needl' : 'needle')+i);
+    const want = lines.map((x,i)=>[x,i+1]).filter(([x])=>x.includes('needle')).map(([x,i])=>i+':'+x+'\n').join('');
+    for (const [read,write] of [[1,1],[3,4096],[4095,5],[4096,4096]])
+        same(run('grep',['-n','needle'],{input:lines.join('\n'),read,write}),0,want);
 });
 
 test('both commands agree with the existing TWBox applets',{skip},()=>{

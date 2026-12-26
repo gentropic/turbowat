@@ -24,7 +24,7 @@ python tests/apps09.py TWMAKE
 TWMAKE=path/to/twmake node --test tests/apps09.test.js
 ~~~
 
-The first command checks these native programs and sort on the current
+The first command checks these native programs, sort and grep on the current
 host. The second runs the same units as Wasm with short transfers and
 failing I/O, and compares wc and cat with the applets. It is skipped
 without `TWMAKE`.
@@ -51,6 +51,25 @@ recursion. Numeric keys, fields and external merging are not implemented.
 
 [libwat.blocks](LIBWAT.md#local-project-imports) passes 4 KiB blocks by
 value, so no pointer into another unit's buffer is kept.
+
+## Standalone grep in 0.9
+
+[grep](../src/grep.tw) prints the lines containing a fixed string. It has
+no multicall applet. `-v` selects the other lines, `-n` adds line numbers,
+`-c` prints a count per input and `-q` prints nothing and stops at the
+first match. Options combine and come before the pattern. `--` ends them,
+`-` is stdin, and several inputs prefix each line with their name.
+
+Regular expressions are not implemented. A pattern containing any of
+`. * [ \ ^ $` is refused with status 2 unless `-F` says to take it
+literally, so adding expressions later cannot change an accepted command.
+A pattern cannot contain LF. Matching compares bytes, and binary input
+is treated as text.
+
+Status 0 means a line was selected and 1 none. Status 2 reports a usage
+error, failed I/O or exhausted memory, even if other inputs matched. A
+failed input is named and the rest continue. Lines completed before the
+failure still count. Memory grows with the longest line, not the input.
 
 ## Try it
 

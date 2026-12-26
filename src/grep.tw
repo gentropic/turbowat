@@ -1,0 +1,292 @@
+edition 0.9
+memory 4 16384
+frames area32 auto
+import libwat.stdio as io
+import libwat.blocks as blocks
+import messages
+
+// Standalone grep for fixed strings. Selects lines containing the pattern.
+//
+// Raw memory holds, from offset zero:
+//
+//     output staging | pattern | input name | text window
+//
+// The window holds the unfinished line and the block that follows it, so
+// memory grows with the longest line and not with the input.
+
+struct Options { fixed:bool, invert:bool, number:bool, count:bool, quiet:bool }
+
+// What the lines so far have led to. used is the staged output.
+struct Progress { used:i32, selected:i64, stop:Stop }
+enum Stop { No, Found, Input, Output, Memory }
+
+const NoInput = -1
+const OpenFailed = -2
+const ReadFailed = -1
+const NoMemory = -2
+const Capacity = 65536
+const Staging = 4096
+const PatternAt = 4096
+const NameAt = 69632
+const Window = 135168
+const Newline = 10
+
+fn reserve(end:i32) -> bool {
+    let pages = (end>>16)+2
+    let have = memsize()
+    if pages <= have { return true }
+    return memgrow(pages+(pages>>1)-have) != -1 || memgrow(pages-have) != -1
+}
+
+fn flush(count:i32) -> bool {
+    if count == 0 { return true }
+    let block:blocks.Block = blocks.Block{count:count,words:[]}
+    for i in 0..(count+3)>>2 { block.words[i] = load32(4*i) }
+    return blocks.put(block)
+}
+
+// The put functions take and return the staged length. -1 is a failure,
+// which later calls pass on.
+fn putByte(used:i32, b:i32) -> i32 {
+    if used < 0 { return used }
+    store8(used,b)
+    if used+1 < Staging { return used+1 }
+    if flush(Staging) { return 0 }
+    return -1
+}
+
+fn putBytes(used:i32, p:i32, n:i32) -> i32 {
+    for i in 0..n { used = putByte(used,load8(p+i)) }
+    return used
+}
+
+fn putNumber(used:i32, value:i64) -> i32 {
+    let scale:i64 = 1
+    while value/scale > 9 { scale *= 10 }
+    while scale > 0 {
+        used = putByte(used,'0'+i32(value/scale%10))
+        scale /= 10
+    }
+    return used
+}
+
+fn putName(used:i32, name:i32) -> i32 {
+    if name == 0 { return used }
+    return putByte(putBytes(used,NameAt,name),':')
+}
+
+fn contains(p:i32, end:i32, length:i32) -> bool {
+    if length == 0 { return true }
+    let first = load8(PatternAt)
+    while p <= end-length {
+        if load8(p) == first {
+            let k = 1
+            while k < length && load8(p+k) == load8(PatternAt+k) { k += 1 }
+            if k == length { return true }
+        }
+        p += 1
+    }
+    return false
+}
+
+// Move [from,end) down to the start of the window.
+fn compact(from:i32, end:i32) {
+    let i = 0
+    while from+i < end {
+        store32(Window+i,load32(from+i))
+        i += 4
+    }
+}
+
+// Append one block at end. The result is the new end or NoMemory.
+fn fill(handle:i32, end:i32) -> Result(i32,blocks.ReadError) {
+    let block = try blocks.next(handle)
+    // A whole block, a final newline and a word of slack for compact.
+    if !reserve(end+Staging+8) { return Ok(NoMemory) }
+    for i in 0..(block.count+3)>>2 { store32(end+4*i,block.words[i]) }
+    return Ok(end+block.count)
+}
+
+// name is the length of the prefix at NameAt, zero for none. Lines found
+// before a failure stay in the progress returned with it.
+fn search(handle:i32, options:Options, length:i32, name:i32, used:i32) -> Progress {
+    let progress = Progress{used:used,selected:0,stop:Stop.No}
+    let line = Window
+    let end = Window
+    let number:i64 = 0
+    let more = true
+    while more {
+        let filled = fill(handle,end)
+        let next = match filled { Ok(n) => n, Err(e) => ReadFailed }
+        if next == ReadFailed {
+            progress.stop = Stop.Input
+            return progress
+        }
+        if next == NoMemory {
+            progress.stop = Stop.Memory
+            return progress
+        }
+        let fresh = end
+        more = next > end
+        end = next
+        if !more && end > line {
+            store8(end,Newline)
+            end += 1
+        }
+        for p in fresh..end {
+            if load8(p) != Newline { continue }
+            number += 1
+            if contains(line,p,length) != options.invert {
+                progress.selected += 1
+                if options.quiet {
+                    progress.stop = Stop.Found
+                    return progress
+                }
+                if !options.count {
+                    let at = putName(progress.used,name)
+                    if options.number { at = putByte(putNumber(at,number),':') }
+                    progress.used = putBytes(at,line,p+1-line)
+                }
+                if progress.used < 0 {
+                    progress.stop = Stop.Output
+                    return progress
+                }
+            }
+            line = p+1
+        }
+        if line > Window {
+            compact(line,end)
+            end = Window+end-line
+            line = Window
+        }
+    }
+    if options.count {
+        progress.used = putByte(putNumber(putName(progress.used,name),progress.selected),Newline)
+        if progress.used < 0 { progress.stop = Stop.Output }
+    }
+    return progress
+}
+
+fn isOption(n:i32) -> bool { return n > 1 && io.getByte(0) == '-' }
+
+// Read a cluster such as -vn. None rejects it.
+fn select(options:Options, n:i32) -> ?Options {
+    for i in 1..n {
+        let c = io.getByte(i)
+        let known = false
+        if c == 'F' {
+            options.fixed = true
+            known = true
+        }
+        if c == 'v' {
+            options.invert = true
+            known = true
+        }
+        if c == 'n' {
+            options.number = true
+            known = true
+        }
+        if c == 'c' {
+            options.count = true
+            known = true
+        }
+        if c == 'q' {
+            options.quiet = true
+            known = true
+        }
+        if !known { return None }
+    }
+    return Some(options)
+}
+
+// Copy the pattern out of libwat. Without -F accept only text that means
+// the same as a basic regular expression, so adding those later cannot
+// change what an accepted command does.
+fn keep(n:i32, fixed:bool) -> bool {
+    for i in 0..n {
+        let c = io.getByte(i)
+        if c == Newline { return false }
+        if !fixed {
+            if c == '.' || c == '*' || c == '[' || c == '\\' || c == '^' || c == '$' { return false }
+        }
+        store8(PatternAt+i,c)
+    }
+    return true
+}
+
+// Copy the operand to the prefix used with several inputs.
+fn label(name:i32) -> i32 {
+    let start = io.pathOffset(name)
+    if name == 1 && io.getByte(start) == '-' {
+        let text = "(standard input)"
+        for i,b in text { store8(NameAt+i,b) }
+        return text.len
+    }
+    for i in 0..name { store8(NameAt+i,io.getByte(start+i)) }
+    return name
+}
+
+// Status 0 means a line was selected, 1 none, 2 that something failed.
+fn grep(options:Options, length:i32) -> i32 {
+    let name = io.nextArg(0,Capacity)
+    let many = name != NoInput && io.moreArgs() != 0
+    let used = 0
+    let found = false
+    let failed = false
+    while true {
+        if name < NoInput || io.pathOffset(name) < 0 { return messages.usage() }
+        let handle = io.beginInput(name)
+        let bad = handle == OpenFailed
+        if !bad {
+            let prefix = 0
+            if many { prefix = label(name) }
+            let progress = search(handle,options,length,prefix,used)
+            let closed = io.endInput(handle) == 0
+            let code = match progress.stop { No => 0, Found => 1, Output => 2, Memory => 3, Input => 4 }
+            if code == 1 { return 0 }
+            if code == 2 {
+                let _ = messages.outputError()
+                return 2
+            }
+            if code == 3 {
+                let _ = messages.memoryError()
+                return 2
+            }
+            if progress.selected > 0 { found = true }
+            used = progress.used
+            bad = code == 4 || !closed
+        }
+        if bad {
+            let _ = messages.inputError(name)
+            failed = true
+        }
+        name = io.nextArg(0,Capacity)
+        if name == NoInput { break }
+    }
+    if !flush(used) {
+        let _ = messages.outputError()
+        return 2
+    }
+    if failed { return 2 }
+    return i32(!found)
+}
+
+// Options come before the pattern. -- ends them.
+export fn run(seed:i32) -> i32 {
+    let options = Options{fixed:false,invert:false,number:false,count:false,quiet:false}
+    let n = io.nextArg(0,Capacity)
+    while isOption(n) {
+        if n == 2 && io.getByte(1) == '-' {
+            n = io.nextArg(0,Capacity)
+            break
+        }
+        let chosen = select(options,n)
+        let known = match chosen { Some(o) => true, None => false }
+        if !known { return messages.usage() }
+        let next = match chosen { Some(o) => o, None => options }
+        options = next
+        n = io.nextArg(0,Capacity)
+    }
+    if n < 0 || !keep(n,options.fixed) { return messages.usage() }
+    return grep(options,n)
+}

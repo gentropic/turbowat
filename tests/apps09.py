@@ -1,4 +1,4 @@
-"""Exercise the native edition 0.9 wc, cat and sort on the current host.
+"""Exercise the native edition 0.9 wc, cat, sort and grep on the current host.
 
     python tests/apps09.py TWMAKE
 
@@ -64,17 +64,44 @@ def ordered(parts, options=''):
     return b''.join(line + b'\n' for line in sorted(lines, reverse='r' in options))
 
 
-def limited(temp, pages):
-    """A source tree whose sort may only grow to the given page count."""
-    tree = temp/'limited'
+def limited(temp, app, pages):
+    """A source tree whose program may only grow to the given page count."""
+    tree = temp/f'limited-{app}'
     (tree/'libwat').mkdir(parents=True)
     for name in ('messages.tw', 'libwat/blocks.tw', 'libwat/stdio.tw'):
         shutil.copyfile(ROOT/'src'/name, tree/name)
-    text = (ROOT/'src/sort.tw').read_text(encoding='utf-8')
-    assert text.count('memory 2 16384\n') == 1
-    (tree/'sort.tw').write_text(text.replace('memory 2 16384\n', f'memory 2 {pages}\n'),
-                                encoding='utf-8', newline='\n')
-    return tree/'sort.tw'
+    text = (ROOT/f'src/{app}.tw').read_text(encoding='utf-8')
+    assert text.count(' 16384\n') == 1
+    (tree/f'{app}.tw').write_text(text.replace(' 16384\n', f' {pages}\n'), encoding='utf-8', newline='\n')
+    return tree/f'{app}.tw'
+
+
+def grep(options, pattern, operands, files, stdin):
+    """Expected grep result. Any failed input makes the status 2."""
+    names, out, err, found = operands or [None], b'', b'', False
+    for name in names:
+        if name in (None, '-'):
+            data, stdin = stdin, b''
+        else:
+            data = files.get(name)
+        if data is None:
+            err += bad(name)
+            continue
+        prefix = b''
+        if len(names) > 1:
+            prefix = (b'(standard input)' if name == '-' else name.encode()) + b':'
+        lines = (data[:-1] if data[-1:] == b'\n' else data).split(b'\n') if data else []
+        chosen = [(i, line) for i, line in enumerate(lines, 1) if (pattern in line) != ('v' in options)]
+        found = found or bool(chosen)
+        if 'q' in options:
+            if found:
+                return 0, b'', err
+        elif 'c' in options:
+            out += prefix + b'%d\n' % len(chosen)
+        else:
+            for i, line in chosen:
+                out += prefix + (b'%d:' % i if 'n' in options else b'') + line + b'\n'
+    return (2 if err else 0 if found else 1), out, err
 
 
 def main(tool):
@@ -84,9 +111,11 @@ def main(tool):
     with tempfile.TemporaryDirectory() as temp:
         temp = Path(temp)
         apps = {}
-        for name in ('wc', 'cat', 'sort', 'limited'):
+        for name in ('wc', 'cat', 'sort', 'grep', 'limited', 'limited-grep'):
             apps[name] = temp/(name + '.exe')
-            entry = limited(temp, 8) if name == 'limited' else ROOT/f'src/{name}.tw'
+            entry = ROOT/f'src/{name}.tw'
+            if name.startswith('limited'):
+                entry = limited(temp, 'grep' if name.endswith('grep') else 'sort', 8)
             subprocess.run([tool, '--make', apps[name], entry],
                            cwd=ROOT, env=env, check=True, timeout=60)
         text = 'h\u00e9llo \u6f22\u5b57 \U0001f600\n'.encode()
@@ -151,11 +180,34 @@ def main(tool):
         check('limited', [], full, b'\n'*60000)
         check('limited', [], (0, b'\n'*40000, b''), b'\n'*40000)
         check('limited', [], (0, b'x'*400000 + b'\n', b''), b'x'*400000)
+        for name, data in files.items():
+            for pattern in ('o', 'word', 'no newline', 'zzz', '\u6f22'):
+                for options in ('', 'v', 'n', 'c', 'vn', 'vc', 'q'):
+                    option = ['-' + options] if options else []
+                    check('grep', [*option, pattern], grep(options, pattern.encode(), [], files, data), data)
+        # Matches and line ends on each side of the block boundaries.
+        for at in (*range(4090, 4099), 8191, 8192):
+            for tail in (b'', b'\n', b'x\nneedle'):
+                for lead in (b'.'*at, b'.\n'*(at//2) + b'.'*(at % 2)):
+                    data = lead + b'needle' + tail
+                    check('grep', ['-n', 'needle'], grep('n', b'needle', [], files, data), data)
+        names = ['plain', 'missing', '-', 'tail', '-', 'empty', 'caf\u00e9']
+        for options in ('n', 'c', 'v', 'q'):
+            check('grep', ['-' + options, 'e', *names], grep(options, b'e', names, files, b'one\ntwo'), b'one\ntwo')
+        check('grep', ['two', 'missing', 'plain'], grep('', b'two', ['missing', 'plain'], files, b''))
+        check('grep', ['', 'plain'], grep('', b'', ['plain'], files, b''))
+        check('grep', ['-F', 'a.*[\\^$', '-'], (0, b'a.*[\\^$\n', b''), b'abc\na.*[\\^$')
+        check('grep', ['--', '-dash', '-'], (0, b'a-dash\n', b''), b'a-dash\nb')
+        for args in ([], ['-F'], ['-z', 'a'], ['a.c'], ['^a'], ['a*'], ['a\\b'], ['a$'], ['[a'], ['a\nb']):
+            check('grep', args, (2, b'', USAGE))
+        # Memory follows the longest line, not the input.
+        check('limited-grep', ['-c', 'x'], (0, b'500000\n', b''), b'x\n'*500000)
+        check('limited-grep', ['-c', 'x'], (2, b'', b'twbox: out of memory\n'), b'x'*600000)
         for app in ('wc', 'cat'):
             check(app, ['', 'plain'] if app == 'cat' else ['-l', ''],
                   (1, files['plain'] if app == 'cat' else b'', bad('')))
             check(app, ['.'], (1, b'', bad('.')))
-    print(f'{checked} native wc, cat and sort cases passed on {sys.platform}')
+    print(f'{checked} native wc, cat, sort and grep cases passed on {sys.platform}')
 
 
 if __name__ == '__main__':
