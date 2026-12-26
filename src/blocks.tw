@@ -19,16 +19,16 @@ export enum ReadError { ReadFailed }
 // Bytes are packed low byte first. Those past count are unspecified.
 export struct Block { count:i32, words:[1024]i32 }
 
-// handle comes from libwat beginInput, where -1 is stdin. None is the end.
-export area32 fn next(handle:i32) -> Result(?Block,ReadError) {
+// handle comes from libwat beginInput, where -1 is stdin. A block with
+// count zero is the end. An option here would cost another copy.
+export area32 fn next(handle:i32) -> Result(Block,ReadError) {
     let got = -1
     if handle == -1 { got = read(0,Bytes) }
     if handle >= 0 { got = readFile(0,Bytes,handle) }
     if got < 0 || got > Bytes { return Err(ReadError.ReadFailed) }
-    if got == 0 { return Ok(None) }
     let block:Block = Block{count:got,words:[]}
     for i in 0..(got+3)>>2 { block.words[i] = load32(4*i) }
-    return Ok(Some(block))
+    return Ok(block)
 }
 
 // Write the whole block to stdout. A stalled stream is a failure.

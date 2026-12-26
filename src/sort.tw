@@ -11,7 +11,7 @@ import messages
 //
 //     output staging | text | line starts | merge space
 //
-// All input is read before the tables are placed, so only the end moves.
+// Each region is complete before the next is placed, so only the end moves.
 // Every line in text ends with LF, which makes a start offset enough to
 // identify a line.
 
@@ -22,6 +22,8 @@ struct Request { order:Order, name:i32 }
 
 const NoInput = -1
 const OpenFailed = -2
+const ReadFailed = -1
+const NoMemory = -2
 const Capacity = 65536
 const Staging = 4096
 const Newline = 10
@@ -35,21 +37,16 @@ fn reserve(end:i32) -> bool {
     return memgrow(pages+(pages>>1)-have) != -1 || memgrow(pages-have) != -1
 }
 
-fn flatten(got:Result(?blocks.Block,blocks.ReadError)) -> Result(?blocks.Block,Fault) {
-    return match got { Ok(block) => Ok(block), Err(e) => Err(Fault.Input) }
-}
-
-// Append the rest of an input at end. The result is the new end.
-fn load(handle:i32, end:i32) -> Result(i32,Fault) {
+// Append the rest of an input at end. The result is the new end, or
+// NoMemory. Passing the read error through as it is avoids copying the block.
+fn load(handle:i32, end:i32) -> Result(i32,blocks.ReadError) {
     let start = end
     while true {
-        let next = try flatten(blocks.next(handle))
-        let count = match next { Some(block) => block.count, None => 0 }
+        let block = try blocks.next(handle)
+        let count = block.count
         if count == 0 { break }
-        // Leave room for a whole block and a final newline.
-        if !reserve(end+Staging+1) { return Err(Fault.Memory) }
-        let words:[1024]i32 = match next { Some(block) => block.words, None => [] }
-        for i in 0..(count+3)>>2 { store32(end+4*i,words[i]) }
+        if !reserve(end+Staging+1) { return Ok(NoMemory) }
+        for i in 0..(count+3)>>2 { store32(end+4*i,block.words[i]) }
         end += count
     }
     if end > start && load8(end-1) != Newline {
@@ -65,7 +62,9 @@ fn read(name:i32, end:i32) -> Result(i32,Fault) {
     if handle == OpenFailed { return Err(Fault.Input) }
     let loaded = load(handle,end)
     let closed = io.endInput(handle) == 0
-    let last = try loaded
+    let last = match loaded { Ok(n) => n, Err(e) => ReadFailed }
+    if last == ReadFailed { return Err(Fault.Input) }
+    if last == NoMemory { return Err(Fault.Memory) }
     if !closed { return Err(Fault.Input) }
     return Ok(last)
 }
@@ -162,22 +161,21 @@ fn write(table:i32, lines:i32, unique:bool) -> bool {
 }
 
 fn emit(end:i32, order:Order) -> i32 {
-    let lines = 0
-    for p in Staging..end { if load8(p) == Newline { lines += 1 } }
+    // Text and one table fit in 1 GiB, so adding the second cannot wrap.
     let table = (end+3)&-4
-    // Two tables of four-byte offsets. Divide first so the sum cannot wrap.
-    if lines > (0x3fff0000-table)/8 { return messages.memoryError() }
-    let spare = table+4*lines
-    if !reserve(spare+4*lines) { return messages.memoryError() }
+    let lines = 0
     let start = Staging
-    let line = 0
     for p in Staging..end {
         if load8(p) == Newline {
-            store32(table+4*line,start)
-            line += 1
+            let entry = table+4*lines
+            if !reserve(entry+4) { return messages.memoryError() }
+            store32(entry,start)
+            lines += 1
             start = p+1
         }
     }
+    let spare = table+4*lines
+    if !reserve(spare+4*lines) { return messages.memoryError() }
     let sorted = arrange(table,spare,lines,order.reverse)
     if !write(sorted,lines,order.unique) { return messages.outputError() }
     return 0
