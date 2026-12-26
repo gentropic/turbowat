@@ -70,7 +70,7 @@ def limited(temp, app, pages):
     """A source tree whose program may only grow to the given page count."""
     tree = temp/f'limited-{app}'
     (tree/'libwat').mkdir(parents=True)
-    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw', 'libwat/blockio.tw', 'libwat/pathio.tw', 'libwat/memory.tw', 'libwat/fs.tw', 'staging.tw', 'output.tw', 'order.tw'):
+    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw', 'libwat/blockio.tw', 'libwat/pathio.tw', 'libwat/memory.tw', 'libwat/fs.tw', 'staging.tw', 'output.tw', 'order.tw', 'paths.tw'):
         shutil.copyfile(ROOT/'src'/name, tree/name)
     text = (ROOT/f'src/{app}.tw').read_text(encoding='utf-8')
     assert text.count(' 16384\n') == 1
@@ -403,8 +403,8 @@ def main(tool):
         check_helpers(tool, temp, env)
         check_filesystem(tool, temp, env)
         apps = {}
-        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'uniq', 'cut', 'ls', 'limited', 'limited-grep', 'limited-tail', 'limited-uniq',
-                     'limited-cut'):
+        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'uniq', 'cut', 'ls', 'find', 'limited', 'limited-grep', 'limited-tail', 'limited-uniq',
+                     'limited-cut', 'limited-find'):
             apps[name] = temp/(name + '.exe')
             entry = ROOT/f'src/{name}.tw'
             if name.startswith('limited'):
@@ -860,6 +860,45 @@ def main(tool):
         want = ''.join('\n'*(i > 0) + '/'.join(['deep'] + deep[:i]) + ':\n' + (deep[0] + '\n' if i < len(deep) else '')
                        for i in range(len(deep)+1))
         check('ls', ['-R', 'deep'], (0, want.encode(), b''))
+        # find: the same crowd and depth, then a tree with a way out of it.
+        lines = ''.join(f'crowd/{n}\n' for n in crowded)
+        check('find', ['crowd'], (0, ('crowd\n' + lines).encode(), b''))
+        check('find', ['deep'], (0, ''.join('/'.join(['deep'] + deep[:i]) + '\n' for i in range(len(deep)+1)).encode(), b''))
+        got = subprocess.run([apps['limited-find'], 'crowd'], capture_output=True, cwd=temp, env=env, timeout=60)
+        assert got.returncode == 1 and got.stderr == b'twbox: out of memory\n', got
+        outside, inside = temp/'outside', temp/'inside'
+        (outside/'secret').mkdir(parents=True)
+        (inside/'k\u00e9y/b').mkdir(parents=True)
+        for name, size, when in (('a.txt', 1025, 5), ('k\u00e9y/z', 0, 9), ('k\u00e9y/b/a.txt', 512, 1), ('.h', 2, 7)):
+            (inside/name).write_bytes(b'x'*size)
+            os.utime(inside/name, (when, when))
+        if sys.platform == 'win32':
+            subprocess.run([os.environ['COMSPEC'], '/d', '/c', 'mklink', '/J', 'way', outside],
+                           cwd=inside, check=True, capture_output=True)
+        else:
+            os.symlink(outside, inside/'way')
+            os.symlink('gone', inside/'broken')
+        everything = ['.', './.h', './a.txt', './k\u00e9y', './k\u00e9y/b', './k\u00e9y/b/a.txt', './k\u00e9y/z', './way']
+        if sys.platform != 'win32':
+            everything.insert(3, './broken')
+        links = [x for x in everything if x in ('./way', './broken')]
+        files_only = ['./.h', './a.txt', './k\u00e9y/b/a.txt', './k\u00e9y/z']
+        for args, want in (
+                ([], everything), (['.'], everything), (['-type', 'l'], links), (['-type', 'f'], files_only),
+                (['way'], ['way']), (['way/'], ['way/']), (['way/', '-name', 'way'], ['way/']),
+                (['k\u00e9y//', '-maxdepth', '0', '-name', 'k?y'], ['k\u00e9y//']),
+                (['-type', 'd'], ['.', './k\u00e9y', './k\u00e9y/b']), (['-name', '*.txt'], ['./a.txt', './k\u00e9y/b/a.txt']),
+                (['-path', './k*b*'], ['./k\u00e9y/b', './k\u00e9y/b/a.txt']), (['-type', 'f', '-size', '1'], ['./.h', './k\u00e9y/b/a.txt']),
+                (['-type', 'f', '-size', '+1k'], ['./a.txt']), (['-type', 'f', '-newer', 'a.txt'], ['./.h', './k\u00e9y/z']),
+                (['-name', 'k*', '-prune', '-o', '-type', 'f', '-print'], ['./.h', './a.txt']),
+                (['a.txt', '.h', '-mindepth', '1'], []), (['a.txt', '.h'], ['a.txt', '.h'])):
+            def compare_find(args, want):
+                got = subprocess.run([apps['find'], *args], capture_output=True, cwd=inside, env=env, timeout=60)
+                assert (got.returncode, got.stdout, got.stderr) == (0, ''.join(x + '\n' for x in want).encode(), b''), (args, got)
+            pending.append(pool.submit(compare_find, args, want))
+        check('find', ['gone', 'plain'], (1, b'plain\n', bad('gone')))
+        check('find', ['plain', '-newer', 'gone'], (1, b'', bad('gone')))
+        check('find', ['plain', '-delete'], (2, b'', USAGE))
         for app in ('wc', 'cat', 'uniq'):
             if app == 'uniq':
                 check(app, [''], (1, b'', bad('')))

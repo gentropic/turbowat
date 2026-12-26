@@ -1,0 +1,633 @@
+edition 0.9
+memory 2 16384
+frames area32 auto
+import libwat.stdio as io
+import libwat.blocks as blocks
+import libwat.fs as fs
+import messages
+include staging
+include order
+include libwat.pathio
+include paths
+
+// Standalone find. Walks directory trees and prints the paths that satisfy
+// an expression. It never changes a file and never descends through a link.
+//
+// Raw memory holds, from offset zero:
+//
+//     output staging | cells | operands | compiled expression |
+//     waiting paths | names in one directory
+//
+// Waiting paths form a stack. Each is examined when it reaches the top, and
+// the sorted contents of a directory then replace it there.
+
+const NoInput = -1
+const Capacity = 65536
+
+const UsedAt = 4096
+const StatusAt = 4100
+// Length of the argument libwat holds.
+const TokenAt = 4104
+const LeastAt = 4108
+const MostAt = 4112
+const ActsAt = 4116
+const PruneAt = 4120
+const Work = 8192
+
+const Unlimited = 0x7fffffff
+// Parentheses use the call stack while the expression is compiled.
+const Deepest = 64
+
+// One instruction: operation, its size, two words and a long, then any text
+// padded to eight bytes. There is one current result. Jumps end the
+// evaluation of -a and -o early, and x is where they lead.
+const First = 8
+const Second = 12
+const Long = 16
+const Text = 24
+
+const IfFalse = 1
+const IfTrue = 2
+const Not = 3
+const NameIs = 4
+const PathIs = 5
+const TypeIs = 6
+const SizeIs = 7
+const Newer = 8
+const Prune = 9
+const Print = 10
+const Always = 11
+
+// A waiting path: its length, its depth and the length of its last
+// component, the padded path, and the size of all this.
+const Depth = 4
+const LeafSize = 8
+const PathText = 16
+
+struct Entry { path:Span, leaf:Span, depth:i32, kind:i32, mode:i32, size:i64, seconds:i64, nanoseconds:i32 }
+
+fn flush(count:i32) -> bool { return writeBlockAt(0,count) }
+
+// Names in a directory: length, four unused bytes and the padded name.
+fn compare(a:i32, b:i32) -> i32 {
+    let m = load32(a)
+    let n = load32(b)
+    let i = 0
+    while i < m && i < n {
+        let order = load8(a+8+i)-load8(b+8+i)
+        if order != 0 { return order }
+        i += 1
+    }
+    return m-n
+}
+
+fn advance() { store32(TokenAt,io.nextArg(0,Capacity)) }
+
+fn isToken(text:[]u8) -> bool {
+    if load32(TokenAt) != text.len { return false }
+    for i,b in text { if io.getByte(i) != b { return false } }
+    return true
+}
+
+// Append an instruction carrying the first count bytes of the argument.
+fn emit(end:i32, operation:i32, x:i32, y:i32, count:i32=0) -> ?i32 {
+    let size = Text+padded(count)
+    let next = try reserveSpan(end,size)
+    store32(end,operation)
+    store32(end+4,size)
+    store32(end+First,x)
+    store32(end+Second,y)
+    storeLong(end+Long,0)
+    for i in 0..count { store8(end+Text+i,io.getByte(i)) }
+    return Some(next)
+}
+
+enum Fault { Usage, Memory, Reported }
+
+fn need(end:?i32) -> Result(i32,Fault) {
+    return match end { Some(n) => Ok(n), None => Err(Fault.Memory) }
+}
+
+// A decimal count in the argument bytes [p,n).
+fn number(p:i32, n:i32) -> ?i64 {
+    // Eighteen digits cannot overflow.
+    if p >= n || n-p > 18 { return None }
+    let value:i64 = 0
+    for i in p..n {
+        let digit = io.getByte(i)-'0'
+        if digit < 0 || digit > 9 { return None }
+        value = 10*value+digit
+    }
+    return Some(value)
+}
+
+// [+-]N with a unit. The size is rounded up to whole units and compared.
+fn sizeTest(end:i32) -> Result(i32,Fault) {
+    let n = load32(TokenAt)
+    let sign = io.getByte(0)
+    let p = 0
+    let order = 0
+    if n > 1 && sign == '+' { order = 1; p = 1 }
+    if n > 1 && sign == '-' { order = -1; p = 1 }
+    let unit = 512
+    if n > 0 {
+        let c = io.getByte(n-1)
+        if c == 'c' { unit = 1 }
+        if c == 'k' { unit = 1024 }
+        if c == 'M' { unit = 1048576 }
+        if c == 'G' { unit = 1073741824 }
+        if c == 'c' || c == 'k' || c == 'M' || c == 'G' { n -= 1 }
+    }
+    let value = number(p,n) orelse return Err(Fault.Usage)
+    let next = try need(emit(end,SizeIs,unit,order))
+    storeLong(end+Long,value)
+    return Ok(next)
+}
+
+fn newerTest(end:i32) -> Result(i32,Fault) {
+    let size = load32(TokenAt)
+    let next = try need(emit(end,Newer,0,0,size))
+    let about = fs.statLink(stagePath(Span{at:end+Text,size:size})) catch _ {
+        complain(Span{at:0,size:0},Span{at:end+Text,size:size})
+        return Err(Fault.Reported)
+    }
+    storeLong(end+Long,about.modified)
+    store32(end+First,about.modifiedNs)
+    return Ok(next)
+}
+
+fn limitTest(end:i32, cell:i32) -> Result(i32,Fault) {
+    let value = number(0,load32(TokenAt)) orelse return Err(Fault.Usage)
+    if value > Unlimited { value = Unlimited }
+    store32(cell,i32(value))
+    return need(emit(end,Always,0,0))
+}
+
+fn typeTest(end:i32) -> Result(i32,Fault) {
+    if load32(TokenAt) != 1 { return Err(Fault.Usage) }
+    let c = io.getByte(0)
+    if c != 'f' && c != 'd' && c != 'l' && c != 'p' && c != 'c' && c != 'b' && c != 's' { return Err(Fault.Usage) }
+    return need(emit(end,TypeIs,c,0))
+}
+
+// A pattern with a character class such as [:alpha:] is refused, since it
+// would otherwise quietly mean something else.
+fn patternTest(end:i32, operation:i32) -> Result(i32,Fault) {
+    let n = load32(TokenAt)
+    let next = try need(emit(end,operation,n,0,n))
+    let p = end+Text
+    let stop = p+n
+    while p < stop {
+        if load8(p) == '\\' { p += 2; continue }
+        if load8(p) == '[' {
+            let close = bracketEnd(p,stop)
+            for i in p+1..close-1 {
+                let c = load8(i+1)
+                if load8(i) == '[' && (c == ':' || c == '.' || c == '=') { return Err(Fault.Usage) }
+            }
+            if close > p { p = close; continue }
+        }
+        p += 1
+    }
+    return Ok(next)
+}
+
+// One test or action. Its name is the current argument.
+fn primary(end:i32) -> Result(i32,Fault) {
+    let prune = "-prune"
+    let print = "-print"
+    let zero = "-print0"
+    if isToken(prune) {
+        advance()
+        return need(emit(end,Prune,0,0))
+    }
+    let nul = isToken(zero)
+    if nul || isToken(print) {
+        let last = Newline
+        if nul { last = 0 }
+        store32(ActsAt,1)
+        advance()
+        return need(emit(end,Print,last,0))
+    }
+    let nameWord = "-name"
+    let pathWord = "-path"
+    let typeWord = "-type"
+    let sizeWord = "-size"
+    let newerWord = "-newer"
+    let maxdepthWord = "-maxdepth"
+    let mindepthWord = "-mindepth"
+    let which = -1
+    if isToken(nameWord) { which = 0 }
+    if isToken(pathWord) { which = 1 }
+    if isToken(typeWord) { which = 2 }
+    if isToken(sizeWord) { which = 3 }
+    if isToken(newerWord) { which = 4 }
+    if isToken(maxdepthWord) { which = 5 }
+    if isToken(mindepthWord) { which = 6 }
+    if which < 0 { return Err(Fault.Usage) }
+    advance()
+    if load32(TokenAt) < 0 { return Err(Fault.Usage) }
+    let next = end
+    if which == 0 { next = try patternTest(end,NameIs) }
+    if which == 1 { next = try patternTest(end,PathIs) }
+    if which == 2 { next = try typeTest(end) }
+    if which == 3 { next = try sizeTest(end) }
+    if which == 4 { next = try newerTest(end) }
+    if which == 5 { next = try limitTest(end,MostAt) }
+    if which == 6 { next = try limitTest(end,LeastAt) }
+    advance()
+    return Ok(next)
+}
+
+fn unary(end:i32, depth:i32) -> Result(i32,Fault) {
+    let bang = "!"
+    let open = "("
+    let close = ")"
+    let negate = false
+    while isToken(bang) {
+        negate = !negate
+        advance()
+    }
+    if isToken(open) {
+        if depth == Deepest { return Err(Fault.Usage) }
+        advance()
+        end = try either(end,depth+1)
+        if !isToken(close) { return Err(Fault.Usage) }
+        advance()
+    } else {
+        end = try primary(end)
+    }
+    if negate { return need(emit(end,Not,0,0)) }
+    return Ok(end)
+}
+
+// Tests side by side or joined by -a.
+fn both(end:i32, depth:i32) -> Result(i32,Fault) {
+    let word = "-a"
+    let other = "-o"
+    let close = ")"
+    end = try unary(end,depth)
+    while load32(TokenAt) != NoInput && !isToken(other) && !isToken(close) {
+        if isToken(word) { advance() }
+        let jump = end
+        end = try need(emit(end,IfFalse,0,0))
+        end = try unary(end,depth)
+        store32(jump+First,end)
+    }
+    return Ok(end)
+}
+
+fn either(end:i32, depth:i32) -> Result(i32,Fault) {
+    let word = "-o"
+    end = try both(end,depth)
+    while isToken(word) {
+        advance()
+        let jump = end
+        end = try need(emit(end,IfTrue,0,0))
+        end = try both(end,depth)
+        store32(jump+First,end)
+    }
+    return Ok(end)
+}
+
+// Compile the rest of the arguments. Without an action, print what matches.
+fn compile(start:i32) -> Result(i32,Fault) {
+    let end = start
+    if load32(TokenAt) != NoInput {
+        end = try either(end,0)
+        // Such as a closing parenthesis too many.
+        if load32(TokenAt) != NoInput { return Err(Fault.Usage) }
+    }
+    if load32(ActsAt) != 0 { return Ok(end) }
+    let jump = end
+    end = try need(emit(end,IfFalse,0,0))
+    end = try need(emit(end,Print,Newline,0))
+    store32(jump+First,end)
+    return Ok(end)
+}
+
+// The end of the UTF-8 character at p. Any other byte stands alone.
+fn characterEnd(p:i32, end:i32) -> i32 {
+    let lead = load8(p)
+    let size = 1
+    if lead >= 0xc2 { size = 2 }
+    if lead >= 0xe0 { size = 3 }
+    if lead >= 0xf0 { size = 4 }
+    if lead > 0xf4 || size > end-p { return p+1 }
+    for i in 1..size { if (load8(p+i)&0xc0) != 0x80 { return p+1 } }
+    return p+size
+}
+
+// Its bytes as one number, which keeps the order of characters.
+fn character(p:i32, end:i32) -> i64 {
+    let value:i64 = 0
+    for i in p..end { value = 256*value+load8(i) }
+    return value
+}
+
+// Just after the bracket expression at p, or p if nothing closes it.
+fn bracketEnd(p:i32, end:i32) -> i32 {
+    let q = p+1
+    if q < end && (load8(q) == '!' || load8(q) == '^') { q += 1 }
+    // A closing bracket in front is a member.
+    let start = q
+    while q < end {
+        if load8(q) == ']' && q > start { return q+1 }
+        if load8(q) == '\\' { q += 1 }
+        q += 1
+    }
+    return p
+}
+
+// Whether the bracket expression [p,end) has the character.
+fn hasMember(p:i32, end:i32, c:i64) -> bool {
+    p += 1
+    end -= 1
+    let negate = load8(p) == '!' || load8(p) == '^'
+    if negate { p += 1 }
+    let found = false
+    while p < end {
+        if load8(p) == '\\' && p+1 < end { p += 1 }
+        let q = characterEnd(p,end)
+        let low = character(p,q)
+        let high = low
+        p = q
+        // A dash at the end is a member.
+        if p+1 < end && load8(p) == '-' {
+            p += 1
+            if load8(p) == '\\' && p+1 < end { p += 1 }
+            q = characterEnd(p,end)
+            high = character(p,q)
+            p = q
+        }
+        if c >= low && c <= high { found = true }
+    }
+    return found != negate
+}
+
+// Match all of the text. Only the last star can need another try.
+fn matches(pattern:Span, text:Span) -> bool {
+    let p = pattern.at
+    let end = p+pattern.size
+    let t = text.at
+    let stop = t+text.size
+    let star = -1
+    let resume = t
+    while true {
+        if p < end && load8(p) == '*' {
+            p += 1
+            star = p
+            resume = t
+            continue
+        }
+        if t == stop { return p == end }
+        let next = characterEnd(t,stop)
+        let hit = false
+        if p < end {
+            let c = load8(p)
+            let after = p+1
+            if c == '?' { hit = true }
+            else {
+                let close = p
+                if c == '[' { close = bracketEnd(p,end) }
+                if close > p {
+                    hit = hasMember(p,close,character(t,next))
+                    after = close
+                } else {
+                    // A final backslash matches nothing.
+                    if c == '\\' && after == end { return false }
+                    if c == '\\' {
+                        c = load8(after)
+                        after += 1
+                    }
+                    hit = c == load8(t)
+                    next = t+1
+                }
+            }
+            if hit { p = after }
+        }
+        if hit {
+            t = next
+            continue
+        }
+        if star < 0 { return false }
+        p = star
+        resume = characterEnd(resume,stop)
+        t = resume
+    }
+    return false
+}
+
+fn hasType(entry:Entry, c:i32) -> bool {
+    if c == 'f' { return entry.kind == 1 }
+    if c == 'd' { return entry.kind == 2 }
+    if c == 'l' { return entry.kind == 4 }
+    if entry.kind != 3 || fs.windowsPaths() { return false }
+    let type = (entry.mode>>12)&15
+    return (c == 'p' && type == 1) || (c == 'c' && type == 2) || (c == 'b' && type == 6) || (c == 's' && type == 12)
+}
+
+fn hasSize(entry:Entry, unit:i32, order:i32, value:i64) -> bool {
+    let units = entry.size/unit
+    if entry.size%unit != 0 { units += 1 }
+    if order > 0 { return units > value }
+    if order < 0 { return units < value }
+    return units == value
+}
+
+fn printPath(path:Span, last:i32) {
+    store32(UsedAt,putByte(putBytes(load32(UsedAt),path.at,path.size),last))
+}
+
+fn evaluate(code:i32, end:i32, entry:Entry) {
+    let result = true
+    let at = code
+    while at < end {
+        let operation = load32(at)
+        let x = load32(at+First)
+        let text = Span{at:at+Text,size:x}
+        let next = at+load32(at+4)
+        if (operation == IfFalse && !result) || (operation == IfTrue && result) {
+            at = x
+            continue
+        }
+        if operation == Not { result = !result }
+        if operation == NameIs { result = matches(text,entry.leaf) }
+        if operation == PathIs { result = matches(text,entry.path) }
+        if operation == TypeIs { result = hasType(entry,x) }
+        if operation == SizeIs { result = hasSize(entry,x,load32(at+Second),loadLong(at+Long)) }
+        if operation == Newer {
+            let than = loadLong(at+Long)
+            result = entry.seconds > than || (entry.seconds == than && entry.nanoseconds > x)
+        }
+        if operation == Prune {
+            store32(PruneAt,1)
+            result = true
+        }
+        if operation == Print {
+            printPath(entry.path,x)
+            result = true
+        }
+        if operation == Always { result = true }
+        at = next
+    }
+}
+
+// Begin a waiting path whose text the caller writes.
+fn await(end:i32, size:i32, depth:i32, leaf:i32) -> ?i32 {
+    let whole = PathText+padded(size)+8
+    let next = try reserveSpan(end,whole)
+    store32(end,size)
+    store32(end+Depth,depth)
+    store32(end+LeafSize,leaf)
+    store32(next-8,whole)
+    return Some(next)
+}
+
+// The last component of an operand, without separators after it.
+fn operandLeaf(path:Span) -> Span {
+    let size = fs.basename(stagePath(path)) catch _ { return path }
+    let end = path.size
+    let windows = fs.windowsPaths()
+    while end > size && (load8(path.at+end-1) == '/' || (windows && load8(path.at+end-1) == '\\')) { end -= 1 }
+    return Span{at:path.at+end-size,size:size}
+}
+
+// Read the names in a directory to end. None means out of memory, and an
+// unchanged end that there are none.
+fn scan(path:Span, end:i32) -> ?i32 {
+    let nothing = Span{at:0,size:0}
+    let start = end
+    let opened = fs.openDir(stagePath(path)) catch _ {
+        complain(nothing,path)
+        return Some(start)
+    }
+    let size = opened.length
+    let full = false
+    while size > 0 {
+        let next = reserveSpan(end,8+padded(size)) orelse -1
+        if next < 0 || !fetchPathBytes(end+8,0,size) {
+            full = true
+            break
+        }
+        store32(end,size)
+        end = next
+        size = fs.nextDir(opened.handle) catch _ {
+            complain(nothing,path)
+            break
+        }
+    }
+    if !shut(opened.handle) { complain(nothing,path) }
+    if full { return None }
+    return Some(end)
+}
+
+// Replace the directory at below with its contents. Returns the new top.
+fn expand(below:i32, top:i32, path:Span, depth:i32) -> ?i32 {
+    let end = try scan(path,top)
+    let count = 0
+    let p = top
+    while p < end {
+        count += 1
+        p += 8+padded(load32(p))
+    }
+    if count == 0 { return Some(below) }
+    let spare = try reserveSpan(end,4*count)
+    let start = padded(try reserveSpan(spare,4*count))
+    p = top
+    for i in 0..count {
+        store32(end+4*i,p)
+        p += 8+padded(load32(p))
+    }
+    let sorted = arrange(end,spare,count,false)
+    // Last first, so that the first is on top.
+    let next = start
+    let i = count
+    while i > 0 {
+        i -= 1
+        let name = load32(sorted+4*i)
+        let leaf = Span{at:name+8,size:load32(name)}
+        let size = stageChild(path,leaf) orelse 0
+        if size == 0 {
+            // The path is too long, so name the directory.
+            complain(Span{at:0,size:0},path)
+            continue
+        }
+        let at = next
+        next = try await(at,size,depth+1,leaf.size)
+        if !fetchPathBytes(at+PathText,0,size) { return None }
+    }
+    if !moveBytes(below,start,next-start) { return None }
+    return Some(below+next-start)
+}
+
+// Examine every waiting path in [base,top). False means out of memory.
+fn walk(base:i32, top:i32, code:i32, end:i32) -> bool {
+    while top > base && load32(UsedAt) >= 0 {
+        let below = top-load32(top-8)
+        let path = Span{at:below+PathText,size:load32(below)}
+        let depth = load32(below+Depth)
+        let about = fs.statLink(stagePath(path)) catch _ {
+            complain(Span{at:0,size:0},path)
+            top = below
+            continue
+        }
+        let leaf = Span{at:path.at+path.size-load32(below+LeafSize),size:load32(below+LeafSize)}
+        if depth == 0 { leaf = operandLeaf(path) }
+        store32(PruneAt,0)
+        if depth >= load32(LeastAt) {
+            evaluate(code,end,Entry{path:path,leaf:leaf,depth:depth,kind:about.kind,mode:about.mode,
+                size:i64(about.size),seconds:about.modified,nanoseconds:about.modifiedNs})
+        }
+        if !fs.isDirectory(about) || load32(PruneAt) != 0 || depth >= load32(MostAt) {
+            top = below
+            continue
+        }
+        top = expand(below,top,path,depth) orelse return false
+    }
+    return true
+}
+
+fn startsExpression() -> bool {
+    let c = io.getByte(0)
+    let n = load32(TokenAt)
+    return n == NoInput || (n > 1 && c == '-') || (n == 1 && (c == '(' || c == ')' || c == '!'))
+}
+
+export fn run(seed:i32) -> i32 {
+    store32(MostAt,Unlimited)
+    advance()
+    // Operands, first to last, in the form of waiting paths.
+    let end = Work
+    while !startsExpression() {
+        let size = load32(TokenAt)
+        if size < 0 { return messages.usage() }
+        let at = end
+        end = await(at,size,0,size) orelse return messages.memoryError()
+        for i in 0..size { store8(at+PathText+i,io.getByte(i)) }
+        advance()
+    }
+    if end == Work {
+        end = await(Work,1,0,1) orelse return messages.memoryError()
+        store8(Work+PathText,'.')
+    }
+    let code = end
+    let base = compile(code) catch e {
+        return match e { Usage => messages.usage(), Memory => messages.memoryError(), Reported => 1 }
+    }
+    // Stack the operands, last first.
+    let top = base
+    let at = code
+    while at > Work {
+        let whole = load32(at-8)
+        at -= whole
+        let next = reserveSpan(top,whole) orelse return messages.memoryError()
+        if !moveBytes(top,at,whole) { return messages.memoryError() }
+        top = next
+    }
+    let complete = walk(base,top,code,base)
+    let used = load32(UsedAt)
+    if used < 0 || !flush(used) { return messages.outputError() }
+    if !complete { return messages.memoryError() }
+    return load32(StatusAt)
+}

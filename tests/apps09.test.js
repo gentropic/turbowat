@@ -200,7 +200,7 @@ test('public interfaces retain signed defaults, wide values and packed records',
     } finally { fs.rmSync(dir,{recursive:true}); }
 });
 
-const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp'),uniq:load('uniq'),cut:load('cut'),ls:load('ls')} : {};
+const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp'),uniq:load('uniq'),cut:load('cut'),ls:load('ls'),find:load('find')} : {};
 
 // files maps a name to bytes, or to {data,failAt,closeFails}. outputs does the
 // same for created files, with {limit,closeFails,refuse}, and collects results.
@@ -880,8 +880,9 @@ test('no single failure loses the old contents and the new',{skip},()=>{
     }
 });
 
-// A tree is an object for a directory and a number for a file of that size.
-function listing(args,tree,{failAt=Infinity,limit=Infinity}={}) {
+// A tree is an object for a directory, a number for a file of that size and
+// null for a link, which nothing may open.
+function listing(args,tree,{failAt=Infinity,limit=Infinity,app='ls'}={}) {
     const ops = [], out = [], err = [], ids = new Map();
     let written = 0;
     function find(p) {
@@ -901,12 +902,14 @@ function listing(args,tree,{failAt=Infinity,limit=Infinity}={}) {
             step('stat',p);
             const node = find(p);
             if (node===undefined) return null;
+            if (node===null) return {kind:4,dev:1,ino:999,mode:0o120777,size:1,mtimeNs:-1n};
             if (!ids.has(node) || typeof node!=='object') ids.set(node,ids.size+1);
             return {kind:typeof node==='object' ? 2 : 1,dev:1,ino:ids.get(node),mode:0o644+(typeof node==='object' ? 0o40000 : 0o100000),
                 size:typeof node==='object' ? 0 : node,mtimeNs:-1n};
         },
         openDir(p) {
             step('open',p);
+            assert.notEqual(find(p),null,'opened a link');
             const names = Object.keys(find(p)).reverse();
             return {read(){ step('next',p); return names.pop() ?? null; },close(){ step('close',p); }};
         },
@@ -919,7 +922,7 @@ function listing(args,tree,{failAt=Infinity,limit=Infinity}={}) {
         },
         error(b) { err.push(b[0]); return 1; }
     };
-    const status = execute.units(apps.ls,args,io);
+    const status = execute.units(apps[app],args,io);
     return {status,ops,out:Buffer.concat(out).toString(),err:Buffer.from(err).toString()};
 }
 
@@ -947,6 +950,52 @@ test('ls lists trees, stops at loops and survives any failure',{skip},()=>{
         }
         for (let limit=0;limit<clean.out.length;limit++)
             same(listing(args,tree,{limit}),1,clean.out.slice(0,limit),'twbox: I/O error\n');
+    }
+});
+
+test('find walks trees, passes over links and survives any failure',{skip},()=>{
+    const app = 'find', tree = {b:5,a:1025,d:{y:1,out:null,x:{deep:7,'\u00e9':1}},'.h':1};
+    const all = '.\n./.h\n./a\n./b\n./d\n./d/out\n./d/x\n./d/x/deep\n./d/x/\u00e9\n./d/y\n';
+    const cases = [
+        [[],all],
+        [['b','d/out','-print'],'b\nd/out\n'],
+        [['-type','l'],'./d/out\n'],
+        [['-name','?'],'.\n./a\n./b\n./d\n./d/x\n./d/x/\u00e9\n./d/y\n'],
+        [['-name','??'],'./.h\n'],
+        [['-name','[\u00e0-\u00ff]'],'./d/x/\u00e9\n'],
+        [['-size','+2k','-o','-name','x','-prune','-o','-name','*e*','-print'],''],
+        [['d','-name','x','-prune','-o','-print'],'d\nd/out\nd/y\n'],
+        [['-size','-6c','-type','f','-print0'],'./.h\0./b\0./d/x/\u00e9\0./d/y\0'],
+        [['-size','2k'],'./a\n'],
+        [['-mindepth','1','-maxdepth','1','!','(','-name','a','-o','-name','.*',')'],'./b\n./d\n']
+    ];
+    const tally = (g,op)=>g.ops.filter(x=>x.startsWith(op+' ')).length;
+    for (const [args,want] of cases) {
+        const clean = listing(args,tree,{app});
+        same(clean,0,want);
+        assert.equal(tally(clean,'open'),tally(clean,'close'));
+        for (let k=0;k<clean.ops.length;k++) {
+            const bad = listing(args,tree,{app,failAt:k}), what = args.join(' ')+' '+clean.ops[k];
+            assert.equal(bad.status,1,what);
+            assert.ok(bad.err.startsWith('twbox: ') && bad.err.endsWith(': input error\n'),what);
+            assert.equal(tally(bad,'open')-(clean.ops[k].startsWith('open')?1:0),tally(bad,'close'),what);
+            // What remains is part of the full answer, in the same order.
+            let at = 0;
+            const lines = want.split('\n');
+            for (const line of bad.out.split('\n')) { at = lines.indexOf(line,at); assert.ok(at>=0 || args.includes('-print0'),what); at++; }
+        }
+        for (let limit=0;limit<want.length;limit++) {
+            const cut = listing(args,tree,{app,limit});
+            assert.deepEqual([cut.status,cut.err],[1,'twbox: I/O error\n']);
+        }
+    }
+    // Nothing is examined before the whole expression is accepted.
+    for (const args of [['-name'],['-bad'],['('],[')'],['(',')'],['!'],['-a','-print'],['-print','-o'],['a','-print','b'],['-type','x'],['-type','ff'],
+        ['-size',''],['-size','k'],['-size','+'],['-size','1x'],['-size','1kk'],['-maxdepth','-1'],['-maxdepth','x'],['-name','[[:alpha:]]'],
+        ['-delete'],['-exec','x',';'],['-L'],Array(65).fill('(').concat('-print',Array(65).fill(')'))]) {
+        const got = listing(args,tree,{app});
+        same(got,2,'','twbox: invalid arguments\n');
+        assert.deepEqual(got.ops,[]);
     }
 });
 

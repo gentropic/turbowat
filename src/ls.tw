@@ -8,6 +8,7 @@ import messages
 include staging
 include order
 include libwat.pathio
+include paths
 
 // Standalone ls. Lists directories one name per line, sorted by byte value.
 //
@@ -49,20 +50,12 @@ const Refused = -1
 const PathName = 8
 
 struct Options { all:bool, almost:bool, directory:bool, long:bool, recursive:bool, reverse:bool }
-struct Span { at:i32, size:i32 }
 
 fn flush(count:i32) -> bool { return writeBlockAt(0,count) }
 
 fn put(b:i32) { store32(UsedAt,putByte(load32(UsedAt),b)) }
 fn putSpan(p:i32, n:i32) { store32(UsedAt,putBytes(load32(UsedAt),p,n)) }
 fn putPadded(value:i32) { store32(UsedAt,putSmall(load32(UsedAt),value,2,'0')) }
-
-fn padded(n:i32) -> i32 { return (n+7)&-8 }
-fn loadLong(p:i32) -> i64 { return i64(u64(u32(load32(p)))|(u64(u32(load32(p+4)))<<32)) }
-fn storeLong(p:i32, value:i64) {
-    store32(p,wrap32(value))
-    store32(p+4,wrap32(value>>32))
-}
 
 // The order of two entries under the chosen key, then by name.
 fn compare(a:i32, b:i32) -> i32 {
@@ -91,29 +84,6 @@ fn compare(a:i32, b:i32) -> i32 {
     return m-n
 }
 
-fn stagePath(path:Span) -> i32 {
-    if !stagePathBytes(0,path.at,path.size) { return 0 }
-    return path.size
-}
-
-// Stage a name inside a directory, or alone if the directory is empty.
-fn stageChild(directory:Span, name:Span) -> ?i32 {
-    if directory.size == 0 { return Some(stagePath(name)) }
-    if directory.size+1+name.size >= Capacity { return None }
-    let left = stagePath(directory)
-    if !stagePathBytes(left+1,name.at,name.size) { return None }
-    return match fs.join(left,name.size) { Ok(n) => Some(n), Err(_) => None }
-}
-
-// Report a path that could not be read and carry on.
-fn complain(directory:Span, name:Span) {
-    store32(StatusAt,1)
-    let size = stageChild(directory,name) orelse 0
-    let at = io.pathOffset(size)
-    for i in 0..size { _ = io.putByte(at+i,fs.getByte(i)) }
-    _ = messages.inputError(size)
-}
-
 // Begin an entry whose name follows. None means out of memory.
 fn reserveEntry(end:i32, size:i32) -> ?i32 {
     _ = try reserveSpan(end,Name+padded(size))
@@ -136,11 +106,6 @@ fn examine(entry:i32, directory:Span) -> bool {
 fn isDots(entry:i32) -> bool {
     let size = load32(entry+Length)
     return load8(entry+Name) == '.' && (size == 1 || (size == 2 && load8(entry+Name+1) == '.'))
-}
-
-fn shut(handle:i32) -> bool {
-    fs.closeDir(handle) catch _ { return false }
-    return true
 }
 
 // Read the names in a directory to end. None means out of memory.

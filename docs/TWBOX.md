@@ -31,7 +31,7 @@ TWMAKE=path/to/twmake node --test tests/apps09.test.js
 ~~~
 
 The first command checks these native programs, sort, grep, uniq, cut,
-ls, tail, tee and cp on the current host. The second runs the same units as Wasm with short transfers and
+ls, find, tail, tee and cp on the current host. The second runs the same units as Wasm with short transfers and
 failing I/O, and compares wc and cat with the applets. It reads
 [public Wasm project output](design/HOSTS.md#portable-wasm-projects)
 from `twmake --make --wasm`. It is skipped without `TWMAKE`.
@@ -177,6 +177,49 @@ checks assume a stable directory tree.
 A name that cannot be read is reported, the rest is listed and the final
 status is 1. Memory follows the largest directory and the names of the
 directories still waiting.
+
+## Standalone find in 0.9
+
+[find](../src/find.tw) walks directory trees and prints the paths that
+satisfy an expression. It only reads. There is no `-delete` or `-exec`.
+
+    find [PATH...] [EXPRESSION]
+
+| Test or action | True when |
+| --- | --- |
+| `-name GLOB`, `-path GLOB` | The last component, or the whole path, matches. |
+| `-type f`, `d`, `l`, `p`, `c`, `b`, `s` | It is a file, directory, link, pipe, device or socket. |
+| `-size [+-]N[ckMG]` | The size, rounded up to 512-byte blocks or the given unit, is N, more (`+`) or less (`-`). |
+| `-newer FILE` | It was modified after FILE. |
+| `-prune` | Always. Do not descend into this directory. |
+| `-print`, `-print0` | Always. Print the path with a newline or a NUL. |
+| `-maxdepth N`, `-mindepth N` | Always. Limit the depth for the whole command. |
+
+Tests combine with `!`, `-a` (or nothing), `-o` and parentheses. Without a
+print action, every path that satisfies the expression is printed. The path
+defaults to `.`. Each directory's names are visited in order of unsigned byte
+value, so the output does not depend on the host.
+
+Links are listed and never followed, including operands and Windows
+junctions, and including a link written with a trailing separator. Links
+inside an operand's path are followed. A directory replaced by a link while
+find is running is outside this guarantee.
+
+In a GLOB, `*` and `?` also match a leading dot and `/`, a character is one
+UTF-8 character, and an invalid byte stands alone. Case matters on every
+host. Classes such as `[[:alpha:]]` are refused.
+
+The whole expression is checked before anything is read. A path that cannot
+be read is reported, the rest is visited and the final status is 1. Memory
+follows the largest directory and the paths still waiting.
+
+`tests/find09.py TWMAKE` compares it with GNU find on Linux using random
+trees and expressions. GNU find also accepts a name that matches byte by
+byte, so `??` finds `é` there but not here. It follows a link operand
+written with a trailing separator, and refuses a file written that way.
+
+ls and find share [paths.tw](../src/paths.tw) for walking and
+[order.tw](../src/order.tw) for sorting.
 
 ## Standalone tail in 0.9
 

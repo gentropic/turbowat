@@ -1,0 +1,41 @@
+// Paths in raw memory for programs that walk directories. Include after
+// importing libwat.fs as fs, libwat.stdio as io and messages, and after
+// libwat.pathio. The including unit supplies StatusAt, a raw cell for its
+// exit status.
+
+struct Span { at:i32, size:i32 }
+
+fn padded(n:i32) -> i32 { return (n+7)&-8 }
+fn loadLong(p:i32) -> i64 { return i64(u64(u32(load32(p)))|(u64(u32(load32(p+4)))<<32)) }
+fn storeLong(p:i32, value:i64) {
+    store32(p,wrap32(value))
+    store32(p+4,wrap32(value>>32))
+}
+
+fn stagePath(path:Span) -> i32 {
+    if !stagePathBytes(0,path.at,path.size) { return 0 }
+    return path.size
+}
+
+// Stage a name inside a directory, or alone if the directory is empty.
+fn stageChild(directory:Span, name:Span) -> ?i32 {
+    if directory.size == 0 { return Some(stagePath(name)) }
+    if directory.size+1+name.size >= Capacity { return None }
+    let left = stagePath(directory)
+    if !stagePathBytes(left+1,name.at,name.size) { return None }
+    return match fs.join(left,name.size) { Ok(n) => Some(n), Err(_) => None }
+}
+
+// Report a path that could not be read and carry on.
+fn complain(directory:Span, name:Span) {
+    store32(StatusAt,1)
+    let size = stageChild(directory,name) orelse 0
+    let at = io.pathOffset(size)
+    for i in 0..size { _ = io.putByte(at+i,fs.getByte(i)) }
+    _ = messages.inputError(size)
+}
+
+fn shut(handle:i32) -> bool {
+    fs.closeDir(handle) catch _ { return false }
+    return true
+}
