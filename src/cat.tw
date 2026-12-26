@@ -37,18 +37,20 @@ export fn run(seed:i32) -> i32 {
         if name != 2 || io.getByte(1) != '-' { return messages.usage() }
         name = io.nextArg(0,Capacity)
     }
-    while true {
+    let more = true
+    while more {
+        // Runs however the iteration ends, including continue.
+        defer {
+            name = io.nextArg(0,Capacity)
+            more = name != NoInput
+        }
         if name < NoInput || io.pathOffset(name) < Reserved { return messages.usage() }
         show(name) catch e {
             let output = match e { OpenFailed => false, ReadFailed => false, CloseFailed => false, WriteFailed => true }
             if output { return messages.outputError() }
             status = messages.inputError(name)
-            name = io.nextArg(0,Capacity)
-            if name == NoInput { break }
             continue
         }
-        name = io.nextArg(0,Capacity)
-        if name == NoInput { break }
     }
     return status
 }

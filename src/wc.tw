@@ -164,20 +164,22 @@ fn report(request:Request) -> i32 {
     if many || (name == NoInput && several(show)) { width = 7 }
     let total = Empty
     let status = 0
-    while true {
+    let more = true
+    while more {
+        // Runs however the iteration ends, including continue.
+        defer {
+            name = io.nextArg(0,Capacity)
+            more = name != NoInput
+        }
         if name < NoInput || io.pathOffset(name) < Reserved { return messages.usage() }
         let sum = process(name,show,width) catch e {
             let code = match e { Input => 1, Encoding => 2, Output => 3 }
             if code == 3 { return messages.outputError() }
             if code == 2 { status = messages.encodingError(name) }
             if code == 1 { status = messages.inputError(name) }
-            name = io.nextArg(0,Capacity)
-            if name == NoInput { break }
             continue
         }
         total = add(total,sum)
-        name = io.nextArg(0,Capacity)
-        if name == NoInput { break }
     }
     if many {
         let text = " total\n"
