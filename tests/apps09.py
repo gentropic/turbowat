@@ -486,11 +486,19 @@ def main(tool):
                     data = lead + b'needle' + rest
                     check('grep', ['-n', 'needle'], grep('n', b'needle', [], files, data), data)
         names = ['plain', 'missing', '-', 'tail', '-', 'empty', 'caf\u00e9']
-        for options in ('n', 'c', 'v', 'q'):
+        for options in ('n', 'c', 'v', 'q', 'cq', 'cqv'):
             check('grep', ['-' + options, 'e', *names], grep(options, b'e', names, files, b'one\ntwo'), b'one\ntwo')
         check('grep', ['two', 'missing', 'plain'], grep('', b'two', ['missing', 'plain'], files, b''))
         check('grep', ['', 'plain'], grep('', b'', ['plain'], files, b''))
         check('grep', ['-F', 'a.*[\\^$', '-'], (0, b'a.*[\\^$\n', b''), b'abc\na.*[\\^$')
+        check('grep', ['-cq', 'absent', 'plain', 'tail'], (1, b'', b''))
+        check('grep', ['-cq', 'one', 'plain', 'tail'], (0, b'', b''))
+        # Long repetitive patterns switch to a second search method.
+        for size in (1, 2, 9, 1000, 20000):
+            fixed, line = b'a'*size + b'b', b'a'*400000
+            for data in (line, line + b'b', line + b'b' + line, b'a'*size, fixed, line + b'c\n' + fixed):
+                want = b''.join(b'%d:%s\n' % (i, x) for i, x in enumerate(data.split(b'\n'), 1) if fixed in x)
+                check('grep', ['-nF', fixed.decode(), '-'], (0 if want else 1, want, b''), data)
         check('grep', ['--', '-dash', '-'], (0, b'a-dash\n', b''), b'a-dash\nb')
         for args in ([], ['-F'], ['-z', 'a'], ['-EF', 'a'], ['a\nb']):
             check('grep', args, (2, b'', USAGE))

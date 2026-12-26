@@ -50,6 +50,7 @@ const NewSet = 160768
 const Matched = 0
 const Unknown = -1
 const StatesAt = 163836
+const Factor = 16777619
 
 fn flush(count:i32) -> bool { return writeBlockAt(0,count) }
 
@@ -58,14 +59,44 @@ fn putName(used:i32, name:i32) -> i32 {
     return putByte(putBytes(used,NameAt,name),':')
 }
 
+// Search by rolling hash, for text where many partial matches begin. The time
+// no longer depends on the length of the pattern.
+fn containsHashed(p:i32, end:i32, length:i32) -> bool {
+    if length > end-p { return false }
+    let wanted = 0
+    let hash = 0
+    // Factor^(length-1), to take the oldest byte out again.
+    let weight = 1
+    for i in 0..length {
+        wanted = wanted*Factor+load8(PatternAt+i)
+        hash = hash*Factor+load8(p+i)
+        if i > 0 { weight *= Factor }
+    }
+    while true {
+        if hash == wanted {
+            let k = 0
+            while k < length && load8(p+k) == load8(PatternAt+k) { k += 1 }
+            if k == length { return true }
+        }
+        if p+length >= end { return false }
+        hash = (hash-load8(p)*weight)*Factor+load8(p+length)
+        p += 1
+    }
+    return false
+}
+
 fn contains(p:i32, end:i32, length:i32) -> bool {
     if length == 0 { return true }
     let first = load8(PatternAt)
+    // Comparisons that may be wasted before changing method.
+    let budget = 4*length+(end-p)
     while p <= end-length {
         if load8(p) == first {
             let k = 1
             while k < length && load8(p+k) == load8(PatternAt+k) { k += 1 }
             if k == length { return true }
+            budget -= k
+            if budget < 0 { return containsHashed(p+1,end,length) }
         }
         p += 1
     }
@@ -239,7 +270,7 @@ fn search(handle:i32, options:Options, length:i32, nodes:i32, name:i32, used:i32
             line = Window
         }
     }
-    if options.count {
+    if options.count && !options.quiet {
         progress.used = putByte(putNumber(putName(progress.used,name),progress.selected),Newline)
         if progress.used < 0 { progress.stop = Stop.Output }
     }
