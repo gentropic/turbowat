@@ -66,6 +66,13 @@ The [project tests](../../../tests/test_compiler64.py) exercise alias
 translation through three modules, same-shape nominal rejection, missing
 imports, cycles and edits to both bodies and defaults.
 
+[Storage reuse cases](../../../tests/reuse09.test.js) compare self-assignment,
+error paths and loop-carried records with independent value copies. Two
+related source forms still need work. Iteration currently requires a named
+array or slice, so `for i,x in r.w` needs a range and an indexed read.
+Multiple assignment accepts a function returning several values. Swapping
+records with `a,b = b,a` still needs a temporary.
+
 ## First delivery — editions and source boundaries
 
 A developer can build old and new files side by side, get useful diagnostics for new syntax, switch editions in a cached build and recover the existing compiler unchanged. This delivery establishes an opt-in 0.9 parsing path. Report missing semantic features individually. Keep current projects on their recorded edition.
