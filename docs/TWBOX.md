@@ -29,6 +29,9 @@ host. The second runs the same units as Wasm with short transfers and
 failing I/O, and compares wc and cat with the applets. It is skipped
 without `TWMAKE`.
 
+To compare two compilers, `python tests/bench09.py TWMAKE OTHER_TWMAKE`
+builds the programs with each and times them in turn on the same inputs.
+
 ## Standalone sort in 0.9
 
 [sort](../src/sort.tw) has no multicall applet. It writes the lines of
