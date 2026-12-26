@@ -6,7 +6,7 @@ Builds the programs with the given native TWMAKE and an empty PATH, then
 compares stdout bytes, stderr and status with expectations computed here.
 Uses the standard library alone so the same file runs on Windows and Linux.
 """
-import codecs, os, random, re, shutil, stat, subprocess, sys, tempfile
+import codecs, os, random, re, shutil, stat, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -715,6 +715,32 @@ def main(tool):
             for app, args in (('sort', ['-o', '/dev/null', 'x']), ('uniq', ['x', '/dev/null'])):
                 output(app, args, {'x': done})
             output('sort', ['-o', '/dev/full', 'x'], {'x': lines}, {}, 1, bad('/dev/full', 'output error'))
+            def compare_private(number, app, args, before, swap):
+                # Hold the program halfway and look at its temporary file.
+                home = temp/f'private-{number}'
+                home.mkdir()
+                (home/'out').write_bytes(b'old')
+                os.chmod(home/'out', before)
+                data = b''.join(b'secret %d\n' % i for i in range(3000))
+                with subprocess.Popen([apps[app], *args], stdin=subprocess.PIPE, cwd=home, env=env, umask=0o022) as p:
+                    p.stdin.write(data)
+                    p.stdin.flush()
+                    scratch, limit = home/'.twbox-00', time.monotonic() + 20
+                    while not (scratch.exists() and scratch.stat().st_size):
+                        assert time.monotonic() < limit and p.poll() is None
+                        time.sleep(.01)
+                    assert scratch.stat().st_mode & 0o777 == 0o600
+                    assert (home/'out').read_bytes() == b'old'
+                    if swap:
+                        scratch.rename(home/'moved')
+                        scratch.write_bytes(b'decoy')
+                    p.stdin.close()
+                    assert p.wait(20) == 0
+                assert (home/'out').read_bytes() == data and (home/'out').stat().st_mode & 0o777 == before
+                assert {x.name for x in home.iterdir()} == ({'out', 'moved', '.twbox-00'} if swap else {'out'})
+            for before in (0o600, 0o644):
+                for swap in (False, True):
+                    pending.append(pool.submit(compare_private, len(pending), 'uniq', ['-', 'out'], before, swap))
         # Root may write to anything.
         if sys.platform == 'win32' or os.geteuid():
             output('sort', ['-o', 'x', 'x'], {'x': lines}, {}, 1, bad('x', 'output error'),

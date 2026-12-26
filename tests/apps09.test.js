@@ -695,7 +695,7 @@ test('cut reports failures once and keeps finished lines',{skip},()=>{
 
 // A small disk that can refuse any one operation, or every write from one on.
 // Names in links share one file, so writing through either changes both.
-function onDisk(app,args,names,{input='',failAt=Infinity,full=Infinity,read=4096}={}) {
+function onDisk(app,args,names,{input='',failAt=Infinity,full=Infinity,read=4096,swap=false}={}) {
     const disk = new Map(), ops = [];
     for (const [name,data] of Object.entries(names)) disk.set(name.split('=')[0],{data:Buffer.from(data)});
     for (const name of Object.keys(names)) if (name.includes('=')) for (const x of name.split('=')) disk.set(x,disk.get(name.split('=')[0]));
@@ -708,7 +708,7 @@ function onDisk(app,args,names,{input='',failAt=Infinity,full=Infinity,read=4096
     function handle(name,file,writable) {
         let at = 0;
         return {
-            stat() { step('info',name); return {kind:name==='null' ? 3 : 1,dev:1,ino:id(file)}; },
+            stat() { step('info',name); return {kind:name==='null' ? 3 : 1,dev:1,ino:id(file),size:file.data.length}; },
             read(b) {
                 step('read',name);
                 const n = file.data.copy(b,0,at,at+Math.min(read,b.length));
@@ -717,12 +717,17 @@ function onDisk(app,args,names,{input='',failAt=Infinity,full=Infinity,read=4096
             },
             write(b) {
                 assert.ok(writable);
+                // Results pass only through files nobody else can open.
+                assert.ok(file.private || !name.includes('.twbox-'),name);
                 step('write',name);
                 if (ops.filter(x=>x.startsWith('write')).length>full) fail('ENOSPC');
                 file.data = Buffer.concat([file.data.subarray(0,at),b,file.data.subarray(at+b.length)]);
                 at += b.length;
+                // Someone else moves the temporary file and takes its name.
+                if (swap && name.includes('.twbox-')) disk.set(name,{data:Buffer.from('decoy')});
                 return b.length;
             },
+            rewind() { step('rewind',name); at = 0; },
             truncate() { step('truncate',name); file.data = Buffer.alloc(0); at = 0; },
             close() { step('close',name); }
         };
@@ -735,6 +740,18 @@ function onDisk(app,args,names,{input='',failAt=Infinity,full=Infinity,read=4096
             step('update',p);
             const name = p.toString();
             if (!disk.has(name)) disk.set(name,{data:Buffer.alloc(0)});
+            return handle(name,disk.get(name),true);
+        },
+        stat(p) {
+            step('stat',p);
+            const file = disk.get(p.toString());
+            return file ? {kind:1,dev:1,ino:id(file),size:file.data.length} : null;
+        },
+        createPrivate(p) {
+            step('private',p);
+            const name = p.toString();
+            if (disk.has(name)) fail('EEXIST');
+            disk.set(name,{data:Buffer.alloc(0),private:true});
             return handle(name,disk.get(name),true);
         },
         createExclusive(p) {
@@ -791,6 +808,22 @@ test('sort and uniq can write over their own input',{skip},()=>{
     assert.deepEqual([got.status,got.out,got.files],[0,'b\n',{x:'b\nb\n'}]);
 });
 
+test('a replaced temporary name is neither trusted nor removed',{skip},()=>{
+    for (const [app,args,names,to] of placements) {
+        const clean = onDisk(app,args,names);
+        if (!clean.ops.some(x=>x.startsWith('private'))) continue;
+        let got = onDisk(app,args,names,{swap:true});
+        assert.deepEqual([got.status,got.err],[0,'']);
+        const {'./.twbox-00':decoy,...rest} = got.files;
+        assert.equal(decoy,'decoy');
+        assert.deepEqual(rest,clean.files);
+        // When the final copy fails, the decoy is not called the result.
+        got = onDisk(app,args,names,{swap:true,failAt:clean.ops.findIndex(x=>x==='write '+to)});
+        assert.deepEqual([got.status,got.err],[1,outputError(to)]);
+        assert.equal(got.files['./.twbox-00'],'decoy');
+    }
+});
+
 test('no single failure loses the old contents and the new',{skip},()=>{
     for (const [app,args,names,to] of placements) {
         const clean = onDisk(app,args,names), before = onDisk('cat',[],names).files;
@@ -800,9 +833,9 @@ test('no single failure loses the old contents and the new',{skip},()=>{
             const got = onDisk(app,args,names,{[key]:k}), what = `${app} ${args.join(' ')} ${key} ${k}: ${got.ops.at(-1)}`;
             const extra = Object.keys(got.files).filter(x=>x.includes('.twbox-'));
             if (got.status===0) {
-                // Only an unremoved temporary file is forgiven, or a refused removal.
+                // The result is in place. At worst a temporary file remains.
                 assert.equal(got.files[to],clean.files[to],what);
-                assert.ok(got.ops[k].startsWith('remove'),what);
+                assert.ok(key==='failAt' && got.ops.slice(0,k).includes('close '+to),what);
                 continue;
             }
             assert.equal(got.status,1,what);

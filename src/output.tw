@@ -7,6 +7,10 @@
 // by rename. The whole result first goes to a temporary file beside it. Until
 // that is complete the old contents are untouched, and if the final copy
 // fails the temporary file is kept and named.
+//
+// Others may be able to change that directory. The temporary file is private
+// from the start, since the old file may be, and its contents are only ever
+// read back through the handle that wrote them.
 include staging
 
 const HandleAt = 4096
@@ -59,7 +63,7 @@ fn createTemporary() -> bool {
     for i in 0..Attempts {
         store32(AttemptAt,i)
         let size = stageTemporary() catch _ { return false }
-        let handle = fs.createExclusive(size) catch e {
+        let handle = fs.createPrivate(size) catch e {
             if taken(e) { continue }
             return false
         }
@@ -69,14 +73,26 @@ fn createTemporary() -> bool {
     return false
 }
 
-fn removeTemporary() {
-    let size = stageTemporary() catch _ { return }
-    fs.remove(size) catch _ { return }
+// Whether the temporary name still leads to the file behind the handle.
+fn stillNamed(own:fs.Metadata) -> bool {
+    let size = stageTemporary() catch _ { return false }
+    let now = fs.stat(size) catch _ { return false }
+    return fs.sameFile(own,now)
 }
 
 fn released(handle:i32) -> bool {
     fs.close(handle) catch _ { return false }
     return true
+}
+
+// Close the temporary file and remove it, but nothing put in its place.
+fn discard(handle:i32) {
+    let own = fs.info(handle)
+    _ = released(handle)
+    let known = own catch _ { return }
+    if !stillNamed(known) { return }
+    let size = stageTemporary() catch _ { return }
+    fs.remove(size) catch _ { return }
 }
 
 // Prepare the destination without changing an existing file.
@@ -121,27 +137,37 @@ fn dropOutput() {
     let target = load32(TargetAt)
     store32(HandleAt,Unopened)
     store32(TargetAt,Unopened)
-    if handle >= 0 { _ = released(handle) }
     if target >= 0 {
         _ = released(target)
-        if handle >= 0 { removeTemporary() }
-    } else {
-        if handle >= 0 && load32(FreshAt) != 0 { fs.remove(stageName()) catch _ { return } }
+        if handle >= 0 { discard(handle) }
+        return
     }
+    if handle < 0 { return }
+    _ = released(handle)
+    if load32(FreshAt) != 0 { fs.remove(stageName()) catch _ { return } }
 }
 
-fn pour(from:i32, to:i32) -> bool {
+// Copy the finished temporary file over the target. The size guards against
+// a read that ends early.
+fn pour(from:i32, to:i32, size:u64) -> bool {
     fs.truncate(to) catch _ { return false }
+    let left = size
     while true {
         let chunk = io.readChunk(from,-1) catch _ { return false }
         let count = chunk orelse break
+        if u64(count) > left { return false }
         _ = io.writeOutput(to,0,count) catch _ { return false }
+        left -= u64(count)
     }
-    return true
+    return left == 0u64
 }
 
 // Tell where the complete result is when the final copy failed.
-fn keepTemporary() {
+fn keepTemporary(handle:i32) {
+    let own = fs.info(handle)
+    if !released(handle) { return }
+    let known = own catch _ { return }
+    if !stillNamed(known) { return }
     let size = stageTemporary() catch _ { return }
     let at = io.pathOffset(size)
     for i in 0..size { _ = io.putByte(at+i,fs.getByte(i)) }
@@ -159,29 +185,22 @@ fn closeOutput() -> bool {
         if load32(FreshAt) != 0 { fs.remove(stageName()) catch _ { return false } }
         return false
     }
+    let about = fs.info(handle) catch _ {
+        dropOutput()
+        return false
+    }
+    fs.rewind(handle) catch _ {
+        dropOutput()
+        return false
+    }
     store32(HandleAt,Unopened)
     store32(TargetAt,Unopened)
-    if !released(handle) {
-        _ = released(target)
-        removeTemporary()
+    let poured = pour(handle,target,about.size)
+    if !released(target) || !poured {
+        keepTemporary(handle)
         return false
     }
-    let size = stageTemporary() catch _ {
-        _ = released(target)
-        return false
-    }
-    let from = fs.openRead(size) catch _ {
-        _ = released(target)
-        removeTemporary()
-        return false
-    }
-    let poured = pour(from,target)
-    let ended = released(from)
-    if !released(target) || !poured || !ended {
-        keepTemporary()
-        return false
-    }
-    removeTemporary()
+    discard(handle)
     return true
 }
 

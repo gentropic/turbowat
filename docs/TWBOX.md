@@ -104,6 +104,11 @@ are untouched until it is complete. If the final copy then fails, the
 temporary file is kept and named as holding the complete result.
 Devices and pipes are written directly.
 
+Only the current user can open the temporary file, whatever the permissions
+of the target or the umask. The result is read back through the handle that
+wrote it, and the name is removed or reported only while it still leads to
+that file, so others who can change the directory cannot substitute theirs.
+
 This costs a second write and needs permission to create files in that
 directory. Other programs can see the file partly rewritten. Killing the
 program can leave a temporary file behind, which later runs skip. Data is
