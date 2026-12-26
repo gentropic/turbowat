@@ -1038,46 +1038,57 @@ compares hashes against Python's hashlib across padding boundaries.
 ### Local project input
 
 In entry-file mode LINK walks imports iteratively, snapshots each source
-and orders providers before consumers. A per-consumer index of dotted
-references selects exported function headers. Exported data declarations
-travel in dependency order. The coordinator still copies signature and
-type declaration spans, qualifying type and constant references. For 0.9
-providers exporting constants, array bounds or functions with defaults,
-it requests a header pass in the provider's own scope. This pass runs once per such
-provider per invocation, including on warm builds. It skips function
-bodies. Normal compilation still checks the implementation.
-
-The header request uses the ordinary worker input with a `TWV9` footer.
-The result is an ordered list of exported initializer records and one
-terminating zero byte. Each record has three little-endian u32 fields
-giving the opening token offset, the parser's resume offset and the payload
-length. LINK indexes those offsets and substitutes only the payload for
-the original expression. A private name used in a default never enters
-the consumer namespace. An equivalent edit to the private expression
-therefore leaves the consumer key unchanged.
-
-Each payload describes a value tree in preorder. Scalar tags precede
-one or two words. Composite tag 1 precedes a child count. A zero count
-preserves a compact zero array. The consumer checks the shape against its
-own types and allocates its own rows. For inferred composite constants,
-tag 2 introduces dimensions and the leaf type. Tag 3 records the checked
-array bound for a public type or signature. LINK translates a nominal
-source span into a qualified name before sending the payload. Only the
-binding region accepts the internal dollar marker and binary payload.
-These records are private build traffic for matching workers.
+and orders providers before consumers. The provider frontend checks its
+declarations in its own scope. A header job skips bodies. Normal compilation
+still validates the implementation. LINK indexes dotted references once per
+consumer to select functions and includes all exported data in dependency
+order. It converts the typed records to the private binding grammar,
+substituting the consumer's aliases. It never copies a signature, layout
+or initializer expression from the provider's source.
 
 The private worker stream contains the original source, NUL, file and
 logical owner as NUL-terminated strings, alias and owner pairs, an empty
-alias, declaration bytes, the original length as a little-endian u32 and
-`TWI9`. This footer is separate from the TWI5 linker format. Nominal TWI5
-names use the logical owner even when different clients choose different
-aliases. The project cache fingerprints the actual worker input. Changing
-a selected default changes the caller key. Changing only a function body
-leaves that key alone. Every exported data declaration currently enters
-the key, so an unrelated data edit can also invalidate callers.
-Providers exporting only data are checked in an independent worker on
-every invocation, including cache hits. Their output is discarded before
-native linking because they provide no executable exports.
+alias, binding bytes, the original length as a little-endian u32 and
+`TWI9` for compilation or `TWH9` for a header. This footer is separate
+from the TWI5 positional linker interface. Nominal TWI5 names use the
+logical owner even when different clients choose different aliases.
+
+#### Typed headers
+
+A header contains length-prefixed exports followed by one zero byte.
+Lengths and tags are little-endian 32-bit words. Each export starts with
+a kind and a counted name. Records and variants carry ordered, named
+members. Functions carry their calling convention, named parameters,
+optional default values and ordered results. Constants carry a type and
+a value. The frontend recomputes byte offsets from member types.
+
+Type streams use signed scalar tags, 2 for a counted nominal reference,
+3 for an array with its evaluated count, 4 for an option and 5 for a
+Result. Tags 6 and 7 separate and close Result arguments. Tag 8 ends
+the type. Compiler-local row numbers never leave the worker.
+
+Values are preorder trees. Scalar tags precede one or two words.
+Composite tag 1 precedes a child count. A zero count preserves a compact
+zero array. The consumer checks each shape against its types and allocates
+its own rows. Only the binding region accepts the internal dollar marker
+and binary payload. Use matching trusted tools for these private records.
+
+#### Header cache
+
+With `--cache`, each provider path has a SHA-256-named `.thi` slot.
+A hit requires a matching digest of the tool and complete worker input,
+including the provider's edition, identity and selected upstream bindings.
+A second digest covers the header bytes and that key. These checks detect
+accidental corruption. Keep cache directories private to the builder.
+TWMAKE installs new headers after a successful build. A hit bypasses
+header evaluation and also skips repeated validation of data-only units.
+Project plans reuse the tool digest from the header lookup.
+
+A body-only edit still refreshes that provider's header. The consumer key
+depends on the resulting bindings. A changed default invalidates the
+caller. Equivalent private expressions and signature whitespace leave
+the caller key intact. Every exported data declaration contributes to
+the key, so unrelated data edits can also invalidate callers.
 
 ### Private interface and limits
 

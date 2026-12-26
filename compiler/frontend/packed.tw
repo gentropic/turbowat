@@ -1,4 +1,3 @@
-import "LEX" "valueWord" fn valueWord(x:i32) -> i32
 import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
 import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
@@ -209,20 +208,11 @@ export fn typeName(p:i32,end:i32) -> i32 {
             if peek(p,end)==91 {
                 q = skip(p+1,end)
                 if peek(q,end)==93 { z = issue(31,p,0,q-p+1,0) }
-                if load32(800) & load32(808) { z = valueWord(p-load32(0)) }
                 p = evaluate(q,end)
                 if position69()<=0 { z = issue(25,q,0,0,0) }
                 z = save(depth,92,position69())
                 depth = depth+1
                 p = skip(need(p,end,93),end)
-                if load32(800) & load32(808) & ok() {
-                    // Canonicalize array bounds before the consumer sees
-                    // a private name or a provider-specific expression.
-                    z = valueWord(p-load32(0))
-                    z = valueWord(8)
-                    z = valueWord(3)
-                    z = valueWord(get(depth-1,92))
-                }
             } else { if peek(p,end)==63 {
                 z = save(depth,92,-1)
                 depth = depth+1

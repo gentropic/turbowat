@@ -24,6 +24,27 @@ test('x86-64 does not read an absent control frame at the memory boundary',()=>{
     assert.equal(memory.buffer.byteLength,room);
 });
 
+test('0.9 orders type and constant dependencies on demand',()=>{
+    const declarations = [
+        'const Answer=Origin.inner.values[1]',
+        'const Origin:Outer=Outer{inner:Inner{values:[1,Later]}}',
+        'struct Outer{inner:Inner}',
+        'struct Inner{values:[Size]i32}',
+        'const Later=40+Size',
+        'const Size=2',
+    ];
+    const main = xs=>'edition 0.9\n'+xs.join('\n')+'\nexport fn run(n:i32)->i32{return Answer}';
+    assert.equal(run(main(declarations)),42);
+    assert.equal(run(main(declarations.reverse())),42);
+    const chain=Array.from({length:600},(_,i)=>'const V'+i+'=V'+(i+1)+'+1');
+    assert.equal(run(main(['const Answer=V0',...chain,'const V600=0'])),600);
+    for (const cycle of ['const Answer=B\nconst B=Answer','struct Node{child:Node}',
+                         'struct X{y:Y}\nstruct Y{x:X}','const N=sizeof(Box)\nstruct Box{v:[N]i32}']) {
+        assert.throws(()=>translate(main([cycle])),/error 50.*cyclic/);
+    }
+    assert.throws(()=>translate('const Answer=B\nconst B=42\nexport fn run(n:i32)->i32{return Answer}'));
+});
+
 test('edition selection has no legacy retry',()=>{
     const legacy = 'export fn run(n:i32)->i32 {let x=n return x}';
     assert.deepEqual(translate(legacy),translate('edition 0.8\n'+legacy));

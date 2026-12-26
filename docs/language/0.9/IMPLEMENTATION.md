@@ -16,13 +16,18 @@ with the old grammar. See [the running example](../../../examples/edition09.tw).
 | Area | Exercised | Still open |
 | --- | --- | --- |
 | Source | Newline and semicolon boundaries, comments, CRLF, parenthesized continuations, byte strings, decoded UTF-8 checks, integer bases, separators and suffixes. Invalid postfix dereferences report TW0048. | Project and driver selection, full token validation in all contexts, reference execution and the complete chapter F matrix. |
-| Declarations | Function headers before bodies, later calls, mutual recursion, rejection of numeric intrinsic function names, ordinary identifiers named `private` and `namespace`. | Unified declaration and shadowing checks across all kinds, forward type and constant dependencies, private dependencies in exported type layouts. Quoted imports still require signatures. |
+| Declarations | Forward type and constant dependencies, cycle diagnostics, function headers before bodies, later calls, mutual recursion, rejection of numeric intrinsic function names, ordinary identifiers named `private` and `namespace`. | Unified declaration and shadowing checks across all kinds. Quoted imports still require signatures. |
 | Arithmetic | Shared domain selection for constant and runtime expressions, explicit modular casts including exact literal magnitudes through u64, range checks on implicit scalar assignments and calls, narrow wrapping, checked signed division, mixed signed widths, boolean conditions, short circuit and eager logic. | Contextual magnitudes beyond i32 outside direct conversions, all aggregate and destructuring contexts, checked/saturating/overflowing function families and a full layout arithmetic audit. |
-| Local modules | Native entry discovery, aliases, qualified functions, methods, records, enums and constants, generated bindings, provider-evaluated constants and defaults, nominal identities, cycle reports and cached dependency changes. | Fully typed function and layout records, reusable header results and project builds in the single-file driver. |
+| Local modules | Native entry discovery, aliases, qualified functions, methods, records, enums and constants, cached typed headers, generated bindings, provider-evaluated constants and defaults, nominal identities, cycle reports and cached dependency changes. | Project builds in the single-file driver and finer cache invalidation for unrelated data exports. |
 | Native tools | Standalone compilation, execution and rebuilds, cached edition changes, failed-build preservation, 0.9 JSON and text diagnostics, mixed-edition linking through explicit imports. | Public interface edition negotiation, a measured bound on scratch traffic. |
 
 The legacy path reads declarations in their original order. The 0.9 path
-scans function signatures and skips balanced bodies before replaying the
+indexes the data declaration region before functions. It follows type and
+constant dependencies iteratively, borrowing function columns for the
+name table, cursors and parent links. Each declaration is checked after
+its dependencies. A back edge reports TW0050 at the reference. Imported
+data arrives in dependency order from [typed headers](../../design/HOSTS.md#typed-headers).
+The frontend then scans function signatures and skips balanced bodies before replaying the
 function region. The second pass reuses the name chains. Column 116
 reserves all function rows before it hosts named argument scratch. Word
 1392 selects the edition, 1396 holds zero for legacy, one during collection

@@ -319,6 +319,7 @@ fn parse(end:i32) -> i32 {
         const src = p+1
         if !validPath(src) | sameFile(src,out) { z = error(64,344) }
         const r = alloc(36)
+        store32(r,0)
         store32(r+32,node)
         if node { node = load32(node+52) }
         store32(tail,r)
@@ -381,12 +382,17 @@ fn compileSource(node:i32,path:i32,dest:i32) -> i32 {
 }
 // Evaluate exported bindings in a private provider worker before
 // constructing consumer inputs. Nothing is published by this job.
+export fn toolPath() -> i32 { return 4096 }
 export fn values(node:i32,start:i32,json:i32) -> i32 {
     let z = init()
     store32(864,start)
     store32(868,4096)
     store32(1088,3+json)
     z = compileSource(node,load32(node+12),0)
+    // The worker result reuses the input buffer. Restore the zeroed
+    // arena beyond it before JOBS allocates linked-list sentinels.
+    let p = alloc(0)
+    while p<start+load32(node+48) { store8(p,0) p = p+1 }
     return alloc(0)
 }
 
@@ -431,10 +437,11 @@ fn report(phase:i32,base:i32) -> i32 {
     const start = alloc(0)
     const out = load32(872)
     const ready = (host(4,out,560,0)==0) & !(load32(560)&16)
-    store8(888,48+phase+8*(load32(1612)!=0)+4*(load32(1088)==4))
+    store8(888,48+phase+16*load32(1656)+8*(load32(1612)!=0)+4*(load32(1088)==4))
     store8(889,48+ready)
     let z = append(888,2)
-    z = field(load32(868))
+    if load32(1656) { z = append(1200,32) }
+    else { z = field(load32(868)) }
     z = field(out)
     z = field(load32(880))
     let r = load32(884)
@@ -547,5 +554,17 @@ export fn run(n:i32) -> i32 {
     }
     if load32(876) { z = incremental() }
     else { z = build() }
+    // Only successful builds can install headers, including providers
+    // without code. Hits leave the previous file untouched.
+    if load32(1652) {
+        data = load32(1600)
+        while data {
+            const slot = load32(data+108)
+            if slot {
+                z = publish(slot,load32(data+112),load32(data+116))
+            }
+            data = load32(data)
+        }
+    }
     return z
 }

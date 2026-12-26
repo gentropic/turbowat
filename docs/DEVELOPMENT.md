@@ -480,6 +480,10 @@ mkdir -p build/echo-cache
 ```
 
 Both print `hello two words`. Omit the cache option to build cleanly.
+The cache also holds [typed provider headers](design/HOSTS.md#header-cache)
+in `.thi` files. TWMAKE regenerates missing, stale or damaged headers.
+In the 0.9 declaration region before functions, types and constants may
+refer to later declarations. TW0050 identifies the reference closing a cycle.
 The entry directory is the root for the entire graph. In a 0.9 file,
 place local imports after memory and frame declarations and before data
 declarations and quoted host imports. For example, `import geometry.point`

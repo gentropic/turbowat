@@ -412,6 +412,7 @@ fn parse(end:i32) -> i32 {
             cmd = cmd+8
         }
         const r = alloc(36)
+        store32(r,0)
         store32(r+32,node)
         if node { node = load32(node+52) }
         store32(tail,r)
@@ -453,6 +454,10 @@ fn compileSource(node:i32,path:i32,dest:i32,out:i32) -> i32 {
 }
 // Evaluate exported bindings in a private provider worker before
 // constructing consumer inputs. Nothing is published by this job.
+export fn toolPath() -> i32 {
+    let z = init()
+    return 128
+}
 export fn values(node:i32,start:i32,json:i32) -> i32 {
     let z = init()
     store32(864,start)
@@ -512,10 +517,11 @@ fn request(phase:i32) -> i32 {
     const out = load32(872)
     const fd = spool()
     const ready = (host(6,-out,-560,0)==0) & ((load32(584)&0xf000)==0x8000) & (host(21,-out,1,0)==0)
-    store8(888,48+phase+8*(load32(1612)!=0)+4*(load32(1088)==2))
+    store8(888,48+phase+16*load32(1656)+8*(load32(1612)!=0)+4*(load32(1088)==2))
     store8(889,48+ready)
     let z = send(fd,888,2)
-    z = field(fd,128)
+    if load32(1656) { z = send(fd,1200,32) }
+    else { z = field(fd,128) }
     z = field(fd,out)
     z = field(fd,load32(880))
     let r = load32(884)
@@ -655,5 +661,19 @@ export fn run(n:i32) -> i32 {
     }
     if load32(876) { z = incremental() }
     else { z = build() }
+    // Only successful builds can install headers, including providers
+    // without code. Hits leave the previous file untouched.
+    if load32(1652) {
+        data = load32(1600)
+        while data {
+            const slot = load32(data+108)
+            if slot {
+                const fd = spool()
+                z = send(fd,load32(data+112),load32(data+116))
+                z = publish(fd,slot)
+            }
+            data = load32(data)
+        }
+    }
     return z
 }

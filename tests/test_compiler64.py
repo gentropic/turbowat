@@ -789,6 +789,18 @@ def check_project(kit,tool,out,env):
         invoke(*args)
         assert out.read_bytes()==clean
         assert b'up to date' in invoke(*args)
+        header, = cache.glob('*.thi')
+        saved = header.read_bytes()
+        assert b'hidden' not in saved and b'Point' in saved and b'add' in saved
+        # A cache hit consumes the existing record without replacing it.
+        os.utime(header,(1000000000,1000000000))
+        stamp = header.stat().st_mtime_ns
+        assert b'up to date' in invoke(*args)
+        assert header.stat().st_mtime_ns==stamp
+        for damaged in (saved[:13], bytes([saved[0]^1])+saved[1:]):
+            header.write_bytes(damaged)
+            invoke(*args)
+            assert header.read_bytes()==saved and answer('40')==b'45\n'
         point.write_bytes(source.replace('p.y+k','p.y+k+1').encode())
         report = invoke(*args)
         assert b'compile geometry.point' in report and b'compile MAIN' not in report, report
@@ -864,6 +876,37 @@ def check_project(kit,tool,out,env):
         other.write_text(bounds.replace('Size=2','Size=3'))
         invoke(*args,success=False)
         assert answer('0')==b'42\n'
+        forward = ('edition 0.9\nframes area32 auto\n'
+                   'export struct Box{item:Pair}\n'
+                   'export const Bias=Extra+1\n'
+                   'export struct Pair{values:[Size]i32}\n'
+                   'const Extra=Size\nconst Size=2\n'
+                   'export area32 fn total(b:Box,k:i32=Bias)->i32'
+                   '{return b.item.values[1]+k}\n')
+        other.write_text(forward)
+        main.write_text('edition 0.9\nframes area32 auto\nimport other as o\n'
+                        'export fn run(n:i32)->i32{\n'
+                        'let b=o.Box{item:o.Pair{values:[0,39]}}\nreturn o.total(b)\n}')
+        invoke(out,main)
+        assert answer('0')==b'42\n'
+        invoke(*args)
+        assert answer('0')==b'42\n'
+        other.write_text(forward.replace('total(b:Box,k:i32=Bias)', 'total( b : Box, k : i32 = Bias )'))
+        assert b'compile MAIN' not in invoke(*args)
+        assert answer('0')==b'42\n'
+        other.write_text(forward.replace('const Size=2','const Size=Extra'))
+        err = json.loads(invoke('--diagnostics=json',*args,success=False))
+        assert 'cyclic' in err['message'] and err['file']==str(other),err
+        other.write_text('edition 0.9\nframes area32 auto\nexport enum Oops{Missing,Other}\n'
+                         'export area32 fn take(p:Result(?i32,Oops))->i32 {\n'
+                         'let a:?i32=match p {Ok(v)=>v, Err(_)=>None}\n'
+                         'return match a {Some(v)=>v,None=>0}\n}')
+        main.write_text('edition 0.9\nframes area32 auto\nimport other as o\n'
+                        'export fn run(n:i32)->i32 {\nlet y:?i32=Some(42)\n'
+                        'let arg:Result(?i32,o.Oops)=Ok(y)\nreturn o.take(arg)\n}')
+        invoke(*args)
+        assert answer('0')==b'42\n'
+        assert b'up to date' in invoke(*args)
         other.write_text('edition 0.9\nexport struct Point{x:i32,y:i32}\n')
         bad = entry.replace('import geometry','import other\nimport geometry')
         main.write_text(bad.replace('let p:vec.Point=vec.Point','let p=other.Point'))

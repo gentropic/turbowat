@@ -1,3 +1,5 @@
+import "PCKD" "resultCount" fn resultCount(t:i32) -> i32
+import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "valueWord" fn valueWord(x:i32) -> i32
 import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
@@ -278,8 +280,7 @@ fn constantArray(p:i32,end:i32) -> i32 {
     return dimensions(depth,t)
 }
 
-// TWV9 header jobs send provider-evaluated initializers. Each item
-// carries the original equals offset, resume offset and payload length.
+// TWH9 header jobs send provider-evaluated initializers.
 // Only the trusted binding region can consume this binary representation.
 fn readValue(p:i32,end:i32) -> i32 {
     let x = 0
@@ -373,67 +374,121 @@ export fn transfer(row:i32,t:i32,p:i32,end:i32,param:i32,send:i32) -> i32 {
     return p
 }
 
-// Inferred composite constants need a shape in addition to their
-// leaves. Encode dimensions followed by a scalar tag or a name span.
-// LINK substitutes the consumer's qualified name for a nominal span.
-fn inferredShape(t:i32) -> i32 {
-    let z = valueWord(2)
-    while isArray(t) & ok() {
-        z = valueWord(arrayCount(t))
-        t = arrayElement(t)
+// Each TWH9 export is a length, a kind and a counted identifier.
+fn identifier(p:i32,n:i32) -> i32 {
+    let z = valueWord(n)
+    while (n>0) & ok() {
+        z = put(sourceByte(p))
+        n = n-1
+        p = p+1
     }
-    z = valueWord(0)
-    if t>0 {
-        z = valueWord(get(t,60))
-        z = valueWord(get(t,56)-load32(0))
-    } else { z = valueWord(t) }
     return z
 }
-fn importedConstant(row:i32,t:i32,p:i32,end:i32) -> i32 {
-    let depth = 0
-    let n = 0
+fn patchLength(mark:i32) -> i32 {
+    const last = load32(20)
     let z = 0
-    if (t==-1) & (readValue(p,end)==2) {
-        p = p+4
-        n = readValue(p,end)
-        while (n>0) & ok() {
-            z = save(depth,92,n)
-            depth = depth+1
-            p = p+4
-            n = readValue(p,end)
-        }
-        n = readValue(p+4,end)
-        p = p+8
-        t = n
-        if n>0 {
-            if n>end-p { z = fail(22) }
-            else {
-                t = resolveType(p,p+n)
-                if t<=0 { z = issue(24,p,0,0,0) }
-                p = p+n
-            }
-        }
-        t = dimensions(depth,t)
-    }
-    return skip(transfer(row,t,p,end,0,0),end)
-}
-export fn publishValue(row:i32,start:i32,stop:i32,param:i32) -> i32 {
-    let mark = 0
-    let last = 0
-    let z = valueWord(start-load32(0))
-    z = valueWord(stop-load32(0))
-    mark = load32(20)
-    z = valueWord(0)
-    if param==2 {
-        z = inferredShape(get(row,64))
-        param = 0
-    }
-    z = transfer(row,0,0,0,param,1)
-    last = load32(20)
     store32(20,mark)
     z = valueWord(last-mark-4)
     store32(20,last)
     return z
+}
+
+// Type records contain no local row numbers. Arrays and wrappers
+// carry their children in preorder. Column 92 holds pending Results.
+fn wireType(t:i32) -> i32 {
+    let depth = 0
+    let more = 1
+    let z = 0
+    let nameAt = 0
+    while more & ok() {
+        more = 0
+        if t<=1 { z = valueWord(t) }
+        else { if isArray(t) {
+            z = valueWord(3)
+            z = valueWord(arrayCount(t))
+            t = arrayElement(t)
+            more = 1
+        } else {
+            nameAt = get(t,56)
+            if nameAt==1400 {
+                z = valueWord(4)
+                t = get(t+2,64)
+                more = 1
+            } else { if nameAt==1408 {
+                z = valueWord(5)
+                z = save(depth,92,get(t+2,64))
+                depth = depth+1
+                t = get(t+1,64)
+                more = 1
+            } else {
+                z = valueWord(2)
+                z = identifier(nameAt,get(t,60))
+            } }
+        } }
+        while !more & (depth>0) & ok() {
+            depth = depth-1
+            t = get(depth,92)
+            if t!= -10 {
+                more = 1
+                z = valueWord(6)
+                z = save(depth,92,-10)
+                depth = depth+1
+            } else { z = valueWord(7) }
+        }
+    }
+    return valueWord(8)
+}
+fn wireValue(row:i32,param:i32) -> i32 {
+    const mark = load32(20)
+    let z = valueWord(0)
+    z = transfer(row,0,0,0,param,1)
+    return patchLength(mark)
+}
+export fn wireData(row:i32,kind:i32) -> i32 {
+    const mark = load32(20)
+    let z = valueWord(0)
+    let i = 0
+    z = valueWord(kind)
+    z = identifier(get(row,56),get(row,60))
+    if kind==2 {
+        z = wireType(get(row,64))
+        z = wireValue(row,0)
+    } else {
+        z = valueWord(get(row,64))
+        while (i<get(row,64)) & ok() {
+            i = i+1
+            z = identifier(get(row+i,56),get(row+i,60))
+            z = wireType(get(row+i,64))
+        }
+    }
+    return patchLength(mark)
+}
+export fn wireFunction(f:i32) -> i32 {
+    const mark = load32(20)
+    let z = valueWord(0)
+    let i = get(f-1,120)
+    let row = 0
+    const result = get(f,36)
+    const n = resultCount(result)
+    z = valueWord(8+get(f,32))
+    z = identifier(get(f,20),get(f,24))
+    z = valueWord(get(f,120)-i)
+    while (i<get(f,120)) & ok() {
+        row = get(i,124)
+        z = identifier(get(row,56),get(row,60))
+        z = wireType(get(row,64))
+        if get(row,72) { z = wireValue(row,1) }
+        else { z = valueWord(0) }
+        i = i+1
+    }
+    z = valueWord(n+!n)
+    if !n { z = wireType(result) }
+    i = 0
+    while (i<n) & ok() {
+        i = i+1
+        z = wireType(get(result+i,64))
+    }
+    return patchLength(mark)
 }
 
 export fn declareConstant(p:i32,end:i32) -> i32 {
@@ -443,8 +498,6 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     const chain = 160+(bucket(start,q)&63)
     let z = 0
     let t = -1
-    let equals = 0
-    let declared = 0
     let typePos = 0
     if !letter(peek(start,end)) | keyword(start,q) { z = issue(9,start,0,0,0) }
     if constant(start,q) | (lookupName(start,q,0)>=0) { z = issue(10,start,5,0,0) }
@@ -455,9 +508,7 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
         t = load32(952)
         if t==-1 { z = issue(24,typePos,6,0,0) }
     }
-    equals = skip(p,end)
     p = skip(need(p,end,61),end)
-    declared = t
     if (t==-1) & (peek(p,end)==91) { t = constantArray(p,end) }
     if (t==-1) & letter(peek(p,end)) {
         z = initialType(p,word(p,end),end)
@@ -467,12 +518,9 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     store32(932,row+1)
     if ok() {
         if (p>load32(804)) & (peek(p,end)==36) {
-            p = importedConstant(row,t,p+1,end)
+            p = skip(transfer(row,t,p+1,end,0,0),end)
         } else {
             p = initialize(p,end,row,t)
-            if load32(800) & load32(808) & ok() {
-                z = publishValue(row,equals,p,2*((declared==-1) & (get(row,64)>0)))
-            }
         }
     }
     if (load32(1232)<0) & ok() { z = configure(row,start,q) }
@@ -480,6 +528,7 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     z = save(row,60,q-start)
     z = save(row,112,load32(chain))
     store32(chain,row)
+    if load32(800) & load32(808) & ok() { z = wireData(row,2) }
     return p
 }
 

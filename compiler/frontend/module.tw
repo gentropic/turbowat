@@ -1,5 +1,8 @@
+import "INIT" "wireFunction" fn wireFunction(f:i32) -> i32
+import "INIT" "wireData" fn wireData(row:i32,kind:i32) -> i32
+import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
+import "LEX" "hashName" fn hashName(h:i32,p:i32,q:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
-import "INIT" "publishValue" fn publishValue(row:i32,start:i32,stop:i32,param:i32) -> i32
 import "INIT" "transfer" fn transfer(row:i32,t:i32,p:i32,end:i32,param:i32,send:i32) -> i32
 import "STREAM" "write" fn write(p:i32,b:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
@@ -52,7 +55,6 @@ import "STMT" "statements" fn statements(p:i32,end:i32,area:i32) -> i32
 // Keep parameter spans and checked constants in the shape table.
 // Column 124 maps a logical parameter to its row, independent of ABI.
 fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
-    let equals = 0
     let valueStart = 0
     const row = load32(932)
     const t = load32(952)
@@ -62,7 +64,6 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
     z = save(row,60,get(slot,4))
     z = save(row,64,t)
     p = skip(p,end)
-    equals = p
     if peek(p,end)==61 {
         valueStart = skip(p+1,end)
         if borrowed(t) {
@@ -88,7 +89,6 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
             }
             z = save(row,68,load32(4))
         } }
-        if load32(800) & load32(808) & ok() { z = publishValue(row,equals,p,1) }
         z = save(row,72,1)
     } else {
         z = save(row,72,0)
@@ -344,6 +344,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             if area & (pub!=2) { ignore = save(f,40,1) }
         }
     }
+    if load32(800) & (pub&1) & ok() { ignore = wireFunction(f) }
     if pub!=2 {
         p = need(p,end,123)
         if load32(916) {
@@ -478,6 +479,7 @@ fn declarations(p:i32,end:i32) -> i32 {
     let k = 0
     let q = 0
     let more = 1
+    let row = 0
     while more & ok() {
         q = p
         k = convention(p,end)
@@ -491,10 +493,161 @@ fn declarations(p:i32,end:i32) -> i32 {
             else {
                 store32(808,p!=q)
                 if k==2 { p = declareConstant(q+5,end) }
-                else { p = skip(declareType(q+6-2*(k==48),end,k==48),end) }
+                else {
+                    row = load32(932)
+                    p = skip(declareType(q+6-2*(k==48),end,k==48),end)
+                    if load32(800) & load32(808) & ok() { q = wireData(row,k) }
+                }
             }
             p = boundary(p,end)
         }
+    }
+    return p
+}
+
+// Source declarations use the function columns until signature collection.
+// Index names once, then walk dependencies with explicit parent cursors.
+// Bindings from provider workers have already been sorted and may contain
+// binary values, so only the original source goes through this scanner.
+fn afterQuote(p:i32,end:i32) -> i32 {
+    const quote = peek(p,end)
+    let more = 1
+    p = p+1
+    while (p<end) & more & ok() {
+        if peek(p,end)==92 { if p+1<end { p = p+1 } }
+        else { more = peek(p,end)!=quote }
+        p = p+1
+    }
+    return p
+}
+
+fn dataEnd(p:i32,end:i32,k:i32) -> i32 {
+    let depth = 0
+    let more = 1
+    let c = 0
+    while more & (p<end) & ok() {
+        p = skip(p,end)
+        c = peek(p,end)
+        if (p==end) | ((depth==0) & ((c==59) | ((k==2) & lineBefore(p)))) { more = 0 }
+        else {
+            if (c==34) | (c==39) { p = afterQuote(p,end) }
+            else {
+                depth = depth+(c==40)+(c==91)+(c==123)-(c==41)-(c==93)-(c==125)
+                if (c==125) & !depth & (k!=2) { more = 0 }
+                p = p+1
+            }
+        }
+    }
+    return p
+}
+
+fn dataBucket(p:i32,q:i32,n:i32) -> i32 {
+    let mask = n
+    mask = mask|(mask>>1)
+    mask = mask|(mask>>2)
+    mask = mask|(mask>>4)
+    mask = mask|(mask>>8)
+    mask = mask|(mask>>16)
+    return 1+(hashName(0,p,q)&(mask>>1))
+}
+fn dependency(row:i32,n:i32) -> i32 {
+    let p = get(row,32)
+    const end = get(row,24)
+    let c = 0
+    let q = 0
+    let i = 0
+    let found = 0
+    let z = 0
+    let prev = 0
+    while (p<end) & !found & ok() {
+        p = skip(p,end)
+        c = peek(p,end)
+        if (c==34) | (c==39) { p = afterQuote(p,end) }
+        else { if letter(c) | digit(c) {
+            q = word(p,end)
+            if letter(c) & (prev!=46) & (peek(skip(q,end),end)!=58) {
+                // A variant label is not a type reference.
+                if (get(row,36)!=48) | ((prev!=123) & (prev!=44)) {
+                    i = get(dataBucket(p,q,n),104)
+                    while (i!=0) & !found & ok() {
+                        if (get(i,48)==q-p) & (get(i,40)!=2) {
+                            if same(p,get(i,28),q-p) {
+                                if get(i,40)==1 { z = issue(50,p,0,q-p,0) }
+                                found = i
+                            }
+                        }
+                        i = get(i,116)
+                    }
+                }
+            }
+            p = q
+        } else { if p<end { p = p+1 } } }
+        prev = c
+    }
+    z = save(row,32,p)
+    return found
+}
+
+fn orderedData(p:i32,end:i32) -> i32 {
+    let n = 0
+    let i = 0
+    let j = 0
+    let q = 0
+    let k = 0
+    let z = 0
+    let first = 0
+    let more = 1
+    let row = 0
+    while more & ok() {
+        q = p
+        k = convention(p,end)
+        if k==9 { q = skip(p+6,end) k = convention(q,end) }
+        more = (k==2) | (k==18) | (k==48)
+        if more {
+            n = n+1
+            z = save(n,20,p)
+            first = skip(word(q,end),end)
+            q = word(first,end)
+            if first==q { z = issue(10,first,0,1,0) }
+            z = save(n,28,first)
+            z = save(n,48,q-first)
+            z = save(n,32,q)
+            z = save(n,36,k)
+            z = save(n,40,0)
+            z = save(n,104,0)
+            p = dataEnd(q,end,k)
+            z = save(n,24,p)
+            p = boundary(p,end)
+        }
+    }
+    i = 1
+    while (i<=n) & ok() {
+        first = get(i,28)
+        j = dataBucket(first,first+get(i,48),n)
+        z = save(i,116,get(j,104))
+        z = save(j,104,i)
+        i = i+1
+    }
+    i = 1
+    while (i<=n) & ok() {
+        if !get(i,40) {
+            j = i
+            z = save(j,44,0)
+            while (j!=0) & ok() {
+                z = save(j,40,1)
+                q = dependency(j,n)
+                if q {
+                    z = save(q,44,j)
+                    j = q
+                } else { if ok() {
+                    q = declarations(get(j,20),get(j,24))
+                    if ok() & (q!=get(j,24)) { z = issue(15,q,0,1,0) }
+                    z = save(j,40,2)
+                    j = get(j,44)
+                } }
+            }
+        }
+        i = i+1
     }
     return p
 }
@@ -582,13 +735,13 @@ export fn run(n:i32) -> i32 {
     ignore = streamLayout(n)
     if ok() & (n>=9) & (load32(1264)!=0) {
         mode = trailerWord(n-4)
-        if (mode==0x39495754) | (mode==0x39565754) {
+        if (mode==0x39495754) | (mode==0x39485754) {
             k = trailerWord(n-8)
             if (k>=0) & (k<=n-9) {
                 if !write(0,k) {
                     end = start+k
                     store32(804,end)
-                    store32(800,mode==0x39565754)
+                    store32(800,mode==0x39485754)
                 }
             }
         }
@@ -641,10 +794,11 @@ export fn run(n:i32) -> i32 {
         if bindings>=start+n-8 { ignore = fail(22) }
         else { bindings = declarations(bindings+1,start+n-8) }
     }
-    p = declarations(p,end)
+    if load32(1392) { p = orderedData(p,end) }
+    else { p = declarations(p,end) }
     // Unmatched build constants must fail before locals reuse column zero.
     if load32(1232)<0 { ignore = fail(3) }
-    if load32(1392) & ok() {
+    if (load32(1392) | load32(800)) & ok() {
         // Collect signatures in source order. Replay reuses the original
         // name chains, even for calls to functions later in the file.
         sizePos = load32(916)
