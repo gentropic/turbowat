@@ -31,7 +31,7 @@ TWMAKE=path/to/twmake node --test tests/apps09.test.js
 ~~~
 
 The first command checks these native programs, sort, grep, uniq, cut,
-tail, tee and cp on the current host. The second runs the same units as Wasm with short transfers and
+ls, tail, tee and cp on the current host. The second runs the same units as Wasm with short transfers and
 failing I/O, and compares wc and cat with the applets. It reads
 [public Wasm project output](design/HOSTS.md#portable-wasm-projects)
 from `twmake --make --wasm`. It is skipped without `TWMAKE`.
@@ -43,7 +43,8 @@ builds the programs with each and times them in turn on the same inputs.
 
 [sort](../src/sort.tw) has no multicall applet. It writes the lines of
 all its inputs in order of unsigned byte value, like other tools in the C
-locale. `-r` reverses the order and `-u` keeps one of each line. Options
+locale. `-r` reverses the order and `-u` keeps one of each line.
+`-o FILE` writes to [a file](#named-output-in-sort-and-uniq) that may be an input. Options
 combine and come before the first file. `--` ends them and `-` is stdin.
 Each input's last line gains an LF if it lacks one. NUL is ordinary data.
 
@@ -90,6 +91,32 @@ error, failed I/O or exhausted memory, even if other inputs matched. A
 failed input is named and the rest continue. Lines completed before the
 failure still count. Memory grows with the longest line, not the input.
 
+## Named output in sort and uniq
+
+`sort -o FILE` and `uniq INPUT OUTPUT` share [output](../src/output.tw).
+The file may be one of the inputs, under any name or link.
+
+A new file is written directly and removed if that fails. An existing
+regular file is rewritten in place, so its links, owner and permissions
+stay and a read-only file is refused. The complete result first goes to a
+temporary `.twbox-NN` in the directory of the given name. The old contents
+are untouched until it is complete. If the final copy then fails, the
+temporary file is kept and named as holding the complete result.
+Devices and pipes are written directly.
+
+[Private creation](LIBWAT.md#no-follow-metadata-and-private-files)
+restricts access at creation time. The writer flushes and rewinds its
+own handle and checks the total bytes copied against the file size. A
+different file under the same name cannot supply the result. Cleanup
+and recovery messages check the name's identity without following links.
+A concurrent rename between that check and removal is still possible.
+
+This costs a second write and needs permission to create files in that
+directory. Other programs can see the file partly rewritten. Killing the
+program can leave a temporary file behind, which later runs skip. Data is
+not guaranteed durable after a crash. Name storage grows with the
+operands, subject to the host and libwat path limits.
+
 ## Standalone uniq in 0.9
 
 [uniq](../src/uniq.tw) writes the first line of each run of equal lines
@@ -101,8 +128,8 @@ and tabs followed by other bytes. The last line always gets an LF.
 Memory follows the longest lines, not the input or the length of a run. If
 a read fails, the runs already finished are written and the last is not.
 
-There is no output operand. Opening it would empty the input if both name
-the same file, so redirect stdout instead.
+A second operand names the output, which may be the input itself. `-` is
+stdout. See [named output](#named-output-in-sort-and-uniq).
 
 uniq, cut and grep share [output staging](../src/staging.tw), a fragment
 that each unit includes to work on its own memory.
@@ -122,6 +149,34 @@ A character is a byte with any UTF-8 continuation bytes after it, so `-c`
 never splits one and invalid text passes through. GNU 9.7 counts bytes for
 `-c` and accepts only a single byte for `-d`. The POSIX option `-n` is not
 implemented. Memory follows the longest line.
+
+## Standalone ls in 0.9
+
+[ls](../src/ls.tw) lists files and directories, one name per line, in order
+of unsigned byte value. Files named as operands come first.
+
+| Option | Effect |
+| --- | --- |
+| `-a`, `-A` | Include names starting with a dot, with or without `.` and `..`. |
+| `-d` | List a directory itself, not its contents. |
+| `-l` | Add mode, size in bytes and modification time. |
+| `-R` | List subdirectories too. |
+| `-t`, `-S`, `-r` | Newest first, largest first, reverse the order. |
+| `-1` | Accepted, since it is always on. |
+
+Times are UTC in ISO form, because the host's time zone is not available.
+On Windows the mode shows the type and whether the file is read-only.
+Owners, link counts and link targets are not available either. Names are
+written as they are, including any control characters.
+
+`-l` marks a symbolic link or Windows reparse point with `l`, even
+for a dangling link. `-R` skips these entries and checks ancestor
+identities for cycles. Ancestor storage grows with actual depth. These
+checks assume a stable directory tree.
+
+A name that cannot be read is reported, the rest is listed and the final
+status is 1. Memory follows the largest directory and the names of the
+directories still waiting.
 
 ## Standalone tail in 0.9
 

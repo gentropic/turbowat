@@ -61,7 +61,7 @@ test('libwat.fs requires capabilities and reports errors without losing handles'
     let units;
     try {
         fs.mkdirSync(path.join(dir,'libwat'));
-        for (const name of ['fs.tw','stdio.tw'])
+        for (const name of ['fs.tw','stdio.tw','pathio.tw','blocks.tw','blockio.tw','memory.tw'])
             fs.copyFileSync(path.join(root,'src/libwat',name),path.join(dir,'libwat',name));
         fs.copyFileSync(path.join(__dirname,'filesystem.tw'),path.join(dir,'filesystem.tw'));
         execFileSync(tool,['--make','--wasm','fs.wasm','filesystem.tw'],{cwd:dir});
@@ -75,7 +75,7 @@ test('libwat.fs requires capabilities and reports errors without losing handles'
         assert.equal(result,status,args.join(' '));
         assert.deepEqual(Buffer.concat(bytes),Buffer.from(output));
     }
-    for (const op of 'msclruov') call([op,'x','y'],{},20);
+    for (const op of 'msclruovpk') call([op,'x','y'],{},20);
     call(['b','x\\y'],{},0,'x\\y');
     call(['b','x\\y'],{windowsPaths:true},0,'y');
     call(['d','C:\\a'],{windowsPaths:true},0,'C:\\');
@@ -86,6 +86,23 @@ test('libwat.fs requires capabilities and reports errors without losing handles'
     const fail = code=>{throw Object.assign(Error(),{code});};
     call(['o','x'],{open:()=>fail('EACCES')},13);
     call(['o','x'],{open:()=>null},11);
+    call(['P','paths']);
+    call(['k','link'],{statLink:()=>({kind:4,dev:1,ino:6n})},4);
+    call(['k','link'],{stat:()=>({kind:1,dev:1,ino:6n})},20);
+    call(['p','private'],{createExclusive:()=>fail('EACCES')},20);
+    const parts=[];
+    call(['B','blocks'],{createExclusive:()=>({
+        write(b) { parts.push(Buffer.from(b.subarray(0,3))); return Math.min(3,b.length); },
+        close() {}
+    })});
+    assert.deepEqual(Buffer.concat(parts),Buffer.from(Array.from({length:4099},(_,i)=>i&255)));
+    for (const written of [0,-1,4097]) {
+        let closes=0;
+        call(['B','blocks'],{createExclusive:()=>({
+            write(){ return written; },close(){ closes++; }
+        })},71);
+        assert.equal(closes,1);
+    }
     call(['s','x'],{stat:()=>({kind:1,dev:12,ino:5n,size:1n<<45n})},4);
     call(['s','x'],{stat:()=>({kind:1,dev:12,ino:5n,size:1,mode:420,
         mtimeNs:1234567890123456789n,atimeNs:2000000000n})});
@@ -183,7 +200,7 @@ test('public interfaces retain signed defaults, wide values and packed records',
     } finally { fs.rmSync(dir,{recursive:true}); }
 });
 
-const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp'),uniq:load('uniq'),cut:load('cut')} : {};
+const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp'),uniq:load('uniq'),cut:load('cut'),ls:load('ls')} : {};
 
 // files maps a name to bytes, or to {data,failAt,closeFails}. outputs does the
 // same for created files, with {limit,closeFails,refuse}, and collects results.
@@ -690,6 +707,246 @@ test('cut reports failures once and keeps finished lines',{skip},()=>{
         const cut = run('cut',['-b2','a','z'],{files,limit});
         same(cut,1,'2\n4\n'.slice(0,limit),'twbox: I/O error\n');
         assert.deepEqual(cut.closed,['a']);
+    }
+});
+
+// A small disk that can refuse any one operation, or every write from one on.
+// Names in links share one file, so writing through either changes both.
+function onDisk(app,args,names,{input='',failAt=Infinity,full=Infinity,read=4096,swap=false,short=false}={}) {
+    const disk = new Map(), ops = [];
+    for (const [name,data] of Object.entries(names)) disk.set(name.split('=')[0],{data:Buffer.from(data)});
+    for (const name of Object.keys(names)) if (name.includes('=')) for (const x of name.split('=')) disk.set(x,disk.get(name.split('=')[0]));
+    const ids = new Map(), id = f=>ids.get(f) ?? (ids.set(f,ids.size+1),ids.get(f));
+    const fail = code=>{ throw Object.assign(Error(code),{code}); };
+    function step(op,name) {
+        ops.push(op+' '+name);
+        if (ops.length-1===failAt) fail('EIO');
+    }
+    function handle(name,file,writable) {
+        let at = 0;
+        return {
+            stat() { step('info',name); return {kind:name==='null' ? 3 : 1,dev:1,ino:id(file),size:file.data.length}; },
+            read(b) {
+                step('read',name);
+                if (short && name.includes('.twbox-') && at>0) return 0;
+                const n = file.data.copy(b,0,at,at+Math.min(read,b.length));
+                at += n;
+                return n;
+            },
+            write(b) {
+                assert.ok(writable);
+                // Results pass only through files nobody else can open.
+                assert.ok(file.private || !name.includes('.twbox-'),name);
+                step('write',name);
+                if (ops.filter(x=>x.startsWith('write')).length>full) fail('ENOSPC');
+                file.data = Buffer.concat([file.data.subarray(0,at),b,file.data.subarray(at+b.length)]);
+                at += b.length;
+                // Someone else moves the temporary file and takes its name.
+                if (swap && name.includes('.twbox-')) disk.set(name,{data:Buffer.from('decoy')});
+                return b.length;
+            },
+            rewind() { step('rewind',name); at = 0; },
+            truncate() { step('truncate',name); file.data = Buffer.alloc(0); at = 0; },
+            close() { step('close',name); }
+        };
+    }
+    const err = [], out = [];
+    let pos = 0;
+    const io = {
+        open(p) { step('open',p); return disk.has(p.toString()) ? handle(p.toString(),disk.get(p.toString()),false) : null; },
+        openUpdate(p) {
+            step('update',p);
+            const name = p.toString();
+            if (!disk.has(name)) disk.set(name,{data:Buffer.alloc(0)});
+            return handle(name,disk.get(name),true);
+        },
+        statLink(p) {
+            step('stat',p);
+            const file = disk.get(p.toString());
+            return file ? {kind:1,dev:1,ino:id(file),size:file.data.length} : null;
+        },
+        createPrivate(p) {
+            step('private',p);
+            const name = p.toString();
+            if (disk.has(name)) fail('EEXIST');
+            disk.set(name,{data:Buffer.alloc(0),private:true});
+            return handle(name,disk.get(name),true);
+        },
+        createExclusive(p) {
+            step('create',p);
+            const name = p.toString();
+            if (disk.has(name)) fail('EEXIST');
+            disk.set(name,{data:Buffer.alloc(0)});
+            return handle(name,disk.get(name),true);
+        },
+        remove(p) { step('remove',p); if (!disk.delete(p.toString())) fail('ENOENT'); },
+        read(b) { const n = Buffer.from(input).copy(b,0,pos,pos+b.length); pos += n; return n; },
+        write(b) { out.push(Buffer.from(b)); return b.length; },
+        error(b) { err.push(b[0]); return 1; }
+    };
+    const status = execute.units(apps[app],args,io);
+    const files = Object.fromEntries([...disk].map(([k,f])=>[k,f.data.toString('latin1')]));
+    return {status,files,ops,err:Buffer.from(err).toString(),out:Buffer.concat(out).toString('latin1')};
+}
+
+const manyLines = Array.from({length:900},(_,i)=>'line '+(i*7919%450>>1)+'\n').join('');
+const sortedLines = manyLines.split('\n').slice(0,-1).sort().map(x=>x+'\n').join('');
+const uniqLines = sortedLines.split('\n').filter((x,i,a)=>x && x!==a[i-1]).map(x=>x+'\n').join('');
+const placements = [
+    ['sort',['-o','x','x'],{x:manyLines},'x',sortedLines],
+    ['sort',['-o','d/new','x'],{x:manyLines},'d/new',sortedLines],
+    ['sort',['-o','y','x','y'],{x:manyLines.slice(0,3500),y:manyLines.slice(3500)},'y',null],
+    ['uniq',['x','x'],{x:sortedLines},'x',uniqLines],
+    ['uniq',['x','new'],{x:sortedLines},'new',uniqLines],
+    ['uniq',['x','link'],{'x=link':sortedLines},'link',uniqLines],
+];
+
+test('sort and uniq can write over their own input',{skip},()=>{
+    for (const [app,args,names,to,want] of placements) for (const read of [1000,4096]) {
+        const got = onDisk(app,args,names,{read});
+        assert.deepEqual([got.status,got.err,got.out],[0,'',''],args.join(' '));
+        if (want!==null) assert.equal(got.files[to],want);
+        // No temporary file remains, and links still share one file.
+        assert.ok(!Object.keys(got.files).some(x=>x.includes('.twbox-')));
+        if ('link' in got.files) assert.equal(got.files.x,want);
+    }
+    // Temporary names already in use are somebody else's.
+    const busy = {x:'b\na\n','./.twbox-00':'mine','./.twbox-01':'also mine'};
+    let got = onDisk('sort',['-o','x','x'],busy);
+    assert.deepEqual([got.status,got.files],[0,{...busy,x:'a\nb\n'}]);
+    const all = {x:'b\na\n'};
+    for (let i=0;i<100;i++) all['./.twbox-'+String(i).padStart(2,'0')] = 'busy';
+    got = onDisk('sort',['-o','x','x'],all);
+    assert.deepEqual([got.status,got.err,got.files],[0,'',{...all,x:'a\nb\n'}]);
+    const longName = 'n'.repeat(5000);
+    got = onDisk('sort',['-o',longName,'x'],{x:'b\na\n',[longName]:'old'});
+    assert.equal(got.status,0);
+    assert.equal(got.files[longName],'a\nb\n');
+    // A device gets the bytes directly.
+    got = onDisk('sort',['-o','null','x'],{x:'b\na\n',null:''});
+    assert.equal(got.status,0);
+    assert.ok(!got.ops.some(x=>/twbox|truncate/.test(x)));
+    got = onDisk('uniq',['x','-'],{x:'b\nb\n'});
+    assert.deepEqual([got.status,got.out,got.files],[0,'b\n',{x:'b\nb\n'}]);
+});
+
+test('a replaced temporary name is neither trusted nor removed',{skip},()=>{
+    for (const [app,args,names,to] of placements) {
+        const clean = onDisk(app,args,names);
+        if (!clean.ops.some(x=>x.startsWith('private'))) continue;
+        let got = onDisk(app,args,names,{swap:true});
+        assert.deepEqual([got.status,got.err],[0,'']);
+        const {'./.twbox-00':decoy,...rest} = got.files;
+        assert.equal(decoy,'decoy');
+        assert.deepEqual(rest,clean.files);
+        // When the final copy fails, the decoy is not called the result.
+        got = onDisk(app,args,names,{swap:true,failAt:clean.ops.findIndex(x=>x==='write '+to)});
+        assert.deepEqual([got.status,got.err],[1,outputError(to)]);
+        assert.equal(got.files['./.twbox-00'],'decoy');
+    }
+});
+
+test('a result that reads back short is kept and reported',{skip},()=>{
+    const got = onDisk('uniq',['x','x'],{x:sortedLines+'more\n'.padStart(5000,'m')},{short:true});
+    const kept = './.twbox-00', want = uniqLines+'more\n'.padStart(5000,'m');
+    assert.deepEqual([got.status,got.err],[1,'twbox: '+kept+': complete result kept here\n'+outputError('x')]);
+    assert.equal(got.files[kept],want);
+});
+
+test('no single failure loses the old contents and the new',{skip},()=>{
+    for (const [app,args,names,to] of placements) {
+        const clean = onDisk(app,args,names), before = onDisk('cat',[],names).files;
+        const count = clean.ops.length;
+        assert.ok(count>5);
+        for (const [key,limit] of [['failAt',count],['full',clean.ops.filter(x=>x.startsWith('write')).length]]) for (let k=0;k<limit;k++) {
+            const got = onDisk(app,args,names,{[key]:k}), what = `${app} ${args.join(' ')} ${key} ${k}: ${got.ops.at(-1)}`;
+            const extra = Object.keys(got.files).filter(x=>x.includes('.twbox-'));
+            if (got.status===0) {
+                // The result is in place. At worst a temporary file remains.
+                assert.equal(got.files[to],clean.files[to],what);
+                assert.ok(key==='failAt' && got.ops.slice(0,k).includes('close '+to),what);
+                continue;
+            }
+            assert.equal(got.status,1,what);
+            assert.ok(got.err.length>0,what);
+            const kept = extra.find(x=>got.err.includes('twbox: '+x+': complete result kept here\n'));
+            if (kept) {
+                assert.equal(got.files[kept],clean.files[to],what);
+                continue;
+            }
+            assert.deepEqual(extra,[],what);
+            assert.deepEqual(got.files,before,what);
+        }
+    }
+});
+
+// A tree is an object for a directory and a number for a file of that size.
+function listing(args,tree,{failAt=Infinity,limit=Infinity}={}) {
+    const ops = [], out = [], err = [], ids = new Map();
+    let written = 0;
+    function find(p) {
+        const trail = [tree];
+        for (const x of p.toString().split('/')) {
+            if (x==='..') { if (trail.length>1) trail.pop(); }
+            else if (x && x!=='.') trail.push(trail.at(-1)?.[x]);
+        }
+        return trail.at(-1);
+    }
+    function step(op,p) {
+        ops.push(op+' '+p);
+        if (ops.length-1===failAt) throw Object.assign(Error(op),{code:'EACCES'});
+    }
+    const io = {
+        statLink(p) {
+            step('stat',p);
+            const node = find(p);
+            if (node===undefined) return null;
+            if (!ids.has(node) || typeof node!=='object') ids.set(node,ids.size+1);
+            return {kind:typeof node==='object' ? 2 : 1,dev:1,ino:ids.get(node),mode:0o644+(typeof node==='object' ? 0o40000 : 0o100000),
+                size:typeof node==='object' ? 0 : node,mtimeNs:-1n};
+        },
+        openDir(p) {
+            step('open',p);
+            const names = Object.keys(find(p)).reverse();
+            return {read(){ step('next',p); return names.pop() ?? null; },close(){ step('close',p); }};
+        },
+        write(b) {
+            if (written>=limit) return -1;
+            const n = Math.min(b.length,limit-written);
+            out.push(Buffer.from(b.subarray(0,n)));
+            written += n;
+            return n;
+        },
+        error(b) { err.push(b[0]); return 1; }
+    };
+    const status = execute.units(apps.ls,args,io);
+    return {status,ops,out:Buffer.concat(out).toString(),err:Buffer.from(err).toString()};
+}
+
+test('ls lists trees, stops at loops and survives any failure',{skip},()=>{
+    const tree = {b:5,a:12345,d:{y:1,x:{deep:7}},'.h':1};
+    tree.d.loop = tree;
+    tree.d.x.up = tree.d;
+    const whole = './d:\nloop\nx\ny\n\n./d/x:\ndeep\nup\n';
+    let got = listing(['-R'],tree);
+    same(got,0,'.:\na\nb\nd\n\n'+whole);
+    // Every directory opened is closed.
+    const tally = (g,op)=>g.ops.filter(x=>x.startsWith(op+' ')).length;
+    assert.equal(tally(got,'open'),tally(got,'close'));
+    assert.equal(tally(listing([],tree),'stat'),1);
+    got = listing(['-l','a','b'],tree);
+    same(got,0,'-rw-r--r-- 12345 1969-12-31T23:59:59Z a\n-rw-r--r--     5 1969-12-31T23:59:59Z b\n');
+    for (const args of [['-R'],['-laR','d','b'],['-t'],['d','a']]) {
+        const clean = listing(args,tree);
+        for (let k=0;k<clean.ops.length;k++) {
+            const bad = listing(args,tree,{failAt:k}), what = args.join(' ')+' '+clean.ops[k];
+            assert.equal(bad.status,1,what);
+            assert.equal(bad.status===1,bad.err.includes(': input error\n'),what);
+            // A cursor whose close failed was still consumed.
+            assert.equal(tally(bad,'open')-(clean.ops[k].startsWith('open')?1:0),tally(bad,'close'),what);
+        }
+        for (let limit=0;limit<clean.out.length;limit++)
+            same(listing(args,tree,{limit}),1,clean.out.slice(0,limit),'twbox: I/O error\n');
     }
 });
 

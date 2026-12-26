@@ -46,6 +46,12 @@ export area32 fn destinationError(name:i32) -> i32 {
     return named(name,reason)
 }
 
+// The file holding a complete result that could not be copied further.
+export area32 fn resultKept(name:i32) -> i32 {
+    let reason = ": complete result kept here\n"
+    return named(name,reason)
+}
+
 export area32 fn encodingError(name:i32) -> i32 {
     let reason = ": invalid UTF-8\n"
     return named(name,reason)

@@ -1,0 +1,34 @@
+// Include alongside libwat.memory (or libwat.blockio) and import libwat.fs
+// as fs. Check both complete spans before transferring the first chunk.
+fn stagePathBytes(dst:i32,src:i32,n:i32,framesBytes:i32=65536)->bool {
+    if !rawFits(src,n,framesBytes) || dst<0 || dst>65536-n { return false }
+    while n>0 {
+        let size=n
+        if size>64 { size=64 }
+        let part:fs.PathBlock=fs.PathBlock{words:[]}
+        let whole=size>>2
+        for i in 0..whole { part.words[i]=load32(src+4*i) }
+        for i in (whole*4)..size { part.words[whole]|=load8(src+i)<<((i&3)*8) }
+        if !fs.putBlock(dst,size,part) { return false }
+        n-=size
+        src+=size
+        dst+=size
+    }
+    return true
+}
+
+fn fetchPathBytes(dst:i32,src:i32,n:i32,framesBytes:i32=65536)->bool {
+    if !rawFits(dst,n,framesBytes) || src<0 || src>65536-n { return false }
+    while n>0 {
+        let size=n
+        if size>64 { size=64 }
+        let part=fs.getBlock(src,size) orelse return false
+        let whole=size>>2
+        for i in 0..whole { store32(dst+4*i,part.words[i]) }
+        for i in (whole*4)..size { store8(dst+i,part.words[whole]>>((i&3)*8)) }
+        n-=size
+        src+=size
+        dst+=size
+    }
+    return true
+}

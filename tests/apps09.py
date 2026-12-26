@@ -6,8 +6,9 @@ Builds the programs with the given native TWMAKE and an empty PATH, then
 compares stdout bytes, stderr and status with expectations computed here.
 Uses the standard library alone so the same file runs on Windows and Linux.
 """
-import codecs, os, random, re, shutil, subprocess, sys, tempfile
+import codecs, os, random, re, shutil, stat, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,7 +70,7 @@ def limited(temp, app, pages):
     """A source tree whose program may only grow to the given page count."""
     tree = temp/f'limited-{app}'
     (tree/'libwat').mkdir(parents=True)
-    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw', 'libwat/blockio.tw', 'libwat/memory.tw', 'staging.tw'):
+    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw', 'libwat/blockio.tw', 'libwat/pathio.tw', 'libwat/memory.tw', 'libwat/fs.tw', 'staging.tw', 'output.tw', 'order.tw'):
         shutil.copyfile(ROOT/'src'/name, tree/name)
     text = (ROOT/f'src/{app}.tw').read_text(encoding='utf-8')
     assert text.count(' 16384\n') == 1
@@ -146,6 +147,74 @@ def cut(kind, chosen, data, mark=b'\t', only=False):
     return out
 
 
+def ls(home, options, operands):
+    """Expected ls output for a tree that nothing else is changing."""
+    out, err, printed = [], b'', False
+    windows = sys.platform == 'win32'
+
+    def about(path):
+        try:
+            return os.lstat(home/path if path else '')
+        except OSError:
+            return None
+
+    def arrange(names, where):
+        info = {n: about(where(n)) for n in names}
+        names = sorted(names, key=os.fsencode)
+        if 't' in options or 'S' in options:
+            last = max(options.rfind('t'), options.rfind('S'))
+            field = (lambda i: (i.st_mtime_ns if options[last] == 't' else i.st_size) if i else 0)
+            names.sort(key=lambda n: -field(info[n]))
+        # Only a tie in every key, so names never tie, keeps its order.
+        return names[::-1] if 'r' in options else names, info
+
+    def lines(names, info, width):
+        for n in names:
+            if 'l' in options:
+                i = info[n]
+                if i is None:
+                    out.append('?'*10 + ' ' + '?'.rjust(width) + ' ? ')
+                else:
+                    when = datetime.fromtimestamp(0, timezone.utc) + timedelta(seconds=i.st_mtime_ns//10**9)
+                    mode = stat.filemode(i.st_mode)
+                    if windows:
+                        mode = mode[0] + 'r' + '-w'[not i.st_file_attributes & 1]
+                    out.append(f'{mode} {str(i.st_size).rjust(width)} {when:%Y-%m-%dT%H:%M:%SZ} ')
+            else:
+                out.append('')
+            out[-1] = out[-1].encode() + os.fsencode(n) + b'\n'
+
+    def wide(info):
+        return max([len(str(i.st_size)) for i in info.values() if i] + [1])
+
+    names, info = arrange(operands or ['.'], lambda n: n)
+    for n in names:
+        if info[n] is None:
+            err += bad(n)
+    flat = [n for n in names if info[n] and ('d' in options or not stat.S_ISDIR(info[n].st_mode))]
+    lines(flat, info, wide(info))
+    waiting = [(n, ()) for n in names if info[n] and n not in flat]
+    while waiting:
+        path, above = waiting.pop(0)
+        here = about(path)
+        if 'R' in options and (here.st_dev, here.st_ino) in above:
+            continue
+        above += ((here.st_dev, here.st_ino),)
+        join = lambda n: path + ('' if path[-1] == '/' else '/') + n
+        names = [n for n in os.listdir(home/path) if n[0] != '.' or 'a' in options or 'A' in options]
+        names, info = arrange(names + ['.', '..']*('a' in options), join)
+        if len(operands) > 1 or 'R' in options:
+            out.append((b'\n' if out else b'') + os.fsencode(path) + b':\n')
+        lines(names, info, wide(info))
+        if any(c in options for c in 'ltS'):
+            for n in sorted(names, key=os.fsencode):
+                if info[n] is None:
+                    err += bad(join(n))
+        if 'R' in options:
+            waiting[:0] = [(join(n), above) for n in names if n not in ('.', '..') and info[n] and stat.S_ISDIR(info[n].st_mode)]
+    return (1 if err else 0), b''.join(out), err
+
+
 def tail(option, operands, files, stdin):
     """Expected tail result for an option such as '-n5' or '-c+3'."""
     names, out, err, headed = operands or [None], b'', b'', False
@@ -218,9 +287,27 @@ export fn run(n:i32)->i32 {
     assert out.read_bytes() == original
 
 
+def check_private_acl(path):
+    # Inspect the file's protected DACL without depending on localized names.
+    import ctypes as c
+    security = c.WinDLL('advapi32', use_last_error=True)
+    local_free = c.WinDLL('kernel32').LocalFree
+    descriptor, text = c.c_void_p(), c.c_wchar_p()
+    status = security.GetNamedSecurityInfoW(str(path), 1, 4, None, None, None, None, c.byref(descriptor))
+    assert status == 0, status
+    try:
+        if not security.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor, 1, 4, c.byref(text), None):
+            raise c.WinError(c.get_last_error())
+        assert text.value in ('D:P(A;;FA;;;OW)', 'D:P(A;;FA;;;S-1-3-4)'), text.value
+    finally:
+        local_free(text)
+        local_free(descriptor)
+
+
 def check_filesystem(tool, root, env):
     lib = root/'libwat'
-    for name in ('fs.tw', 'stdio.tw'):
+    for name in ('fs.tw', 'stdio.tw', 'pathio.tw', 'blocks.tw', 'blockio.tw', 'memory.tw'):
         shutil.copyfile(ROOT/'src/libwat'/name, lib/name)
     src = root/'filesystem.tw'
     shutil.copyfile(ROOT/'tests/filesystem.tw', src)
@@ -240,9 +327,37 @@ def check_filesystem(tool, root, env):
     call('d', '/a', expected=b'/')
     call('j', 'a/', '/b', expected=b'a/b')
     call('b', 'a\\b', expected=b'b' if sys.platform == 'win32' else b'a\\b')
+    call('P', 'paths')
+    call('B', 'block-out')
+    assert (root/'block-out').read_bytes() == bytes(range(256))*16 + bytes(range(3))
+    call('u', 'block-out')
     call('c', '', status=10)
     folder = 'dir \u03c0'
     call('m', folder)
+    call('p', folder+'/scratch')
+    call('p', folder+'/scratch', status=12)
+    call('k', folder+'/scratch', status=1)
+    call('k', folder, status=2)
+    if sys.platform != 'win32':
+        assert (root/folder/'scratch').stat().st_mode & 0o077 == 0
+        os.symlink(folder,root/'linked')
+        os.symlink('no-target',root/'broken')
+        call('k', 'broken', status=4)
+        call('s', 'broken', status=11)
+        call('p', 'broken', status=12)
+        (root/'broken').unlink()
+    else:
+        check_private_acl(root/folder/'scratch')
+        subprocess.run([os.environ['COMSPEC'], '/d', '/c', 'mklink', '/J', 'linked', folder],
+                       cwd=root, check=True, capture_output=True)
+    call('k', 'linked', status=4)
+    call('k', 'linked/', status=4)
+    call('s', 'linked', status=2)
+    if sys.platform == 'win32':
+        (root/'linked').rmdir()
+    else:
+        (root/'linked').unlink()
+    call('u', folder+'/scratch')
     call('m', folder, status=12)
     call('s', folder, status=2)
     call('l', folder)
@@ -288,7 +403,7 @@ def main(tool):
         check_helpers(tool, temp, env)
         check_filesystem(tool, temp, env)
         apps = {}
-        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'uniq', 'cut', 'limited', 'limited-grep', 'limited-tail', 'limited-uniq',
+        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'uniq', 'cut', 'ls', 'limited', 'limited-grep', 'limited-tail', 'limited-uniq',
                      'limited-cut'):
             apps[name] = temp/(name + '.exe')
             entry = ROOT/f'src/{name}.tw'
@@ -439,8 +554,8 @@ def main(tool):
             tee(['a', '/dev/full', 'b'], (1, data, b'twbox: /dev/full: output error\n'), data, {}, {'a': data, 'b': data})
             home = temp/'full'
             home.mkdir()
-            with open('/dev/full', 'wb') as full:
-                got = subprocess.run([apps['tee'], 'a'], input=data, stdout=full, stderr=subprocess.PIPE,
+            with open('/dev/full', 'wb') as device:
+                got = subprocess.run([apps['tee'], 'a'], input=data, stdout=device, stderr=subprocess.PIPE,
                                      cwd=home, env=env, timeout=60)
             assert (got.returncode, got.stderr) == (1, b'twbox: I/O error\n'), got
             assert (home/'a').read_bytes() == data
@@ -540,7 +655,7 @@ def main(tool):
                 check('uniq', ['-c'], (0, uniq('c', data), b''), data)
         check('uniq', ['-cs99999999999999999999'], (0, b'      2 a\n', b''), b'a\nb')
         check('uniq', ['-c'], (0, b'10000000 \n', b''), b'\n'*10000000)
-        for args in (['-x'], ['-f'], ['-f', ''], ['-fx'], ['-s-1'], ['-c1'], ['plain', 'out'], ['--count'], ['-', '-c']):
+        for args in (['-x'], ['-f'], ['-f', ''], ['-fx'], ['-s-1'], ['-c1'], ['plain', 'out', 'more'], ['--count']):
             check('uniq', args, (2, b'', USAGE))
             assert not (temp/'out').exists()
         # Memory follows the longest lines, not a run or the input.
@@ -591,6 +706,160 @@ def main(tool):
         # Memory follows the longest line.
         check('limited-cut', ['-b1'], (0, b'x\n'*1000000, b''), b'x\n'*1000000)
         check('limited-cut', ['-b1'], (1, b'', b'twbox: out of memory\n'), b'z'*600000)
+
+        def compare_output(number, app, args, before, changed, status, err, setup, verify, stdin):
+            home = temp/f'output-{number}'
+            (home/'folder').mkdir(parents=True)
+            for name, data in before.items():
+                (home/name).write_bytes(data)
+            if setup:
+                setup(home)
+            before = {p.relative_to(home).as_posix(): p.read_bytes() for p in home.rglob('*') if p.is_file()}
+            try:
+                got = subprocess.run([apps[app], *args], input=stdin, capture_output=True, cwd=home, env=env, timeout=60)
+                assert (got.returncode, got.stdout, got.stderr) == (status, b'', err), (app, args, got)
+                # Nothing else changes and no temporary file stays behind.
+                found = {p.relative_to(home).as_posix(): p.read_bytes() for p in home.rglob('*') if p.is_file()}
+                assert found == before | changed, (app, args, sorted(found), sorted(before | changed))
+                if verify:
+                    verify(home)
+            finally:
+                for p in home.iterdir():
+                    os.chmod(p, 0o700)
+
+        def output(app, args, before, changed={}, status=0, err=b'', setup=None, verify=None, stdin=b''):
+            pending.append(pool.submit(compare_output, len(pending), app, args, before, changed, status, err, setup, verify, stdin))
+
+        lines = b''.join(b'%d\n' % rng.randrange(500) for _ in range(30000))
+        done = ordered([lines])
+        for args in (['-o', 'x', 'x'], ['-ox', 'x'], ['-uox', 'x'], ['-r', '-o', './x', 'x'], ['-o', 'x', '--', 'folder/../x']):
+            want = ordered([lines], 'u' if '-uox' in args else 'r' if '-r' in args else '')
+            output('sort', args, {'x': lines}, {'x': want})
+        output('sort', ['-o', 'x', 'y', 'x', 'y'], {'x': lines, 'y': b'7\n8'}, {'x': ordered([b'7\n8', lines, b'7\n8'])})
+        output('sort', ['-o', 'new'], {}, {'new': done}, stdin=lines)
+        output('sort', ['-o', 'folder/caf\u00e9', 'x'], {'x': lines}, {'folder/caf\u00e9': done})
+        output('sort', ['-o', 'x'], {'x': lines}, {'x': b''})
+        output('sort', ['-o', '-', 'x'], {'x': lines}, {'-': done})
+        output('uniq', ['x', 'x'], {'x': done}, {'x': uniq('', done)})
+        output('uniq', ['-c', 'x', 'new'], {'x': done}, {'new': uniq('c', done)})
+        output('uniq', ['-', 'x'], {'x': b'longer than the result'}, {'x': b'a\n'}, stdin=b'a\na')
+        check('uniq', ['plain', '-'], (0, files['plain'], b''))
+        # An existing file stays the same file, seen through every link.
+        def linked(home):
+            assert (home/'link').read_bytes() == done and os.path.samefile(home/'x', home/'link')
+        output('sort', ['-o', 'link', 'x'], {'x': lines}, {'x': done, 'link': done},
+               setup=lambda home: os.link(home/'x', home/'link'), verify=linked)
+        if sys.platform != 'win32':
+            def symbolic(home):
+                assert (home/'link').is_symlink() and (home/'x').read_bytes() == done
+            output('sort', ['-o', 'link', 'x'], {'x': lines}, {'x': done, 'link': done},
+                   setup=lambda home: os.symlink('x', home/'link'), verify=symbolic)
+            def private(home):
+                assert (home/'x').stat().st_mode & 0o7777 == 0o640
+            output('sort', ['-o', 'x', 'x'], {'x': lines}, {'x': done},
+                   setup=lambda home: os.chmod(home/'x', 0o640), verify=private)
+            for app, args in (('sort', ['-o', '/dev/null', 'x']), ('uniq', ['x', '/dev/null'])):
+                output(app, args, {'x': done})
+            output('sort', ['-o', '/dev/full', 'x'], {'x': lines}, {}, 1, bad('/dev/full', 'output error'))
+            def compare_private(number, app, args, before, swap):
+                # Hold the program halfway and look at its temporary file.
+                home = temp/f'private-{number}'
+                home.mkdir()
+                (home/'out').write_bytes(b'old')
+                os.chmod(home/'out', before)
+                data = b''.join(b'secret %d\n' % i for i in range(3000))
+                with subprocess.Popen([apps[app], *args], stdin=subprocess.PIPE, cwd=home, env=env, umask=0o022) as p:
+                    p.stdin.write(data)
+                    p.stdin.flush()
+                    scratch, limit = home/'.twbox-00', time.monotonic() + 20
+                    while not (scratch.exists() and scratch.stat().st_size):
+                        assert time.monotonic() < limit and p.poll() is None
+                        time.sleep(.01)
+                    assert scratch.stat().st_mode & 0o777 == 0o600
+                    assert (home/'out').read_bytes() == b'old'
+                    if swap:
+                        scratch.rename(home/'moved')
+                        scratch.write_bytes(b'decoy')
+                    p.stdin.close()
+                    assert p.wait(20) == 0
+                assert (home/'out').read_bytes() == data and (home/'out').stat().st_mode & 0o777 == before
+                assert {x.name for x in home.iterdir()} == ({'out', 'moved', '.twbox-00'} if swap else {'out'})
+            for before in (0o600, 0o644):
+                for swap in (False, True):
+                    pending.append(pool.submit(compare_private, len(pending), 'uniq', ['-', 'out'], before, swap))
+        # Root may write to anything.
+        if sys.platform == 'win32' or os.geteuid():
+            output('sort', ['-o', 'x', 'x'], {'x': lines}, {}, 1, bad('x', 'output error'),
+                   setup=lambda home: os.chmod(home/'x', 0o444))
+        # A failure changes nothing, and a failed input creates nothing.
+        for app, args in (('sort', ['-o', 'folder', 'x']), ('sort', ['-ogone/new', 'x']), ('sort', ['-o', '', 'x']),
+                          ('uniq', ['x', 'folder']), ('uniq', ['x', 'gone/new']), ('uniq', ['x', ''])):
+            name = args[1] if app == 'uniq' or args[0] == '-o' else args[0][2:]
+            output(app, args, {'x': lines}, {}, 1, bad(name, 'output error'))
+        for name in ('x', 'new'):
+            output('sort', ['-o', name, 'x', 'gone'], {'x': lines}, {}, 1, bad('gone'))
+            output('sort', ['-o', name, 'x', 'folder'], {'x': lines}, {}, 1, bad('folder'))
+            output('uniq', ['gone', name], {'x': lines}, {}, 1, bad('gone'))
+            output('uniq', ['folder', name], {'x': lines}, {}, 1, bad('folder'))
+            output('limited', ['-o', name, 'x'], {'x': b'\n'*60000}, {}, 1, full[2])
+            output('limited-uniq', ['x', name], {'x': b'a\nb\n' + b'z'*600000}, {}, 1, full[2])
+        busy = {f'.twbox-0{i}': b'mine' for i in range(3)}
+        output('sort', ['-o', 'x', 'x'], {'x': lines} | busy, {'x': done})
+        for args in (['-o'], ['-o', 'a', '-o', 'b', 'x'], ['-oa', '-ob', 'x']):
+            output('sort', args, {'x': lines}, {}, 2, USAGE)
+        output('uniq', ['x', 'new', 'more'], {'x': lines}, {}, 2, USAGE)
+
+        # One tree that every ls case only reads.
+        tree = temp/'tree'
+        for i, name in enumerate(['b', 'a', 'B', 'a.txt', '.hidden', 'caf\u00e9', '\u6f22', 'sub/x', 'sub/y y', 'sub/deep/er/z', '.dot/in',
+                                  '-l', 'Sub2/one', 'same1', 'same2']):
+            path = tree/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'.'*(i*i*37 % 1201))
+            seconds = [-14182940, 0, 951782399, 951782400, 951868800, 1e9, 4102444799, 1703980800][i % 8]
+            os.utime(path, ns=(0, int(seconds)*10**9 + i*100))
+        for name in ('same1', 'same2'):
+            (tree/name).write_bytes(b'')
+            os.utime(tree/name, (5, 5))
+        (tree/'empty').mkdir()
+        os.chmod(tree/'b', 0o444)
+        if sys.platform != 'win32':
+            os.mkfifo(tree/'fifo')
+            for i, mode in enumerate((0o4755, 0o2644, 0o1777, 0o7000)):
+                (tree/f'mode{i}').write_bytes(b'')
+                os.chmod(tree/f'mode{i}', mode)
+            os.symlink('gone', tree/'broken')
+            os.symlink('.', tree/'sub/loop')
+            os.symlink('../sub', tree/'Sub2/across')
+            (tree/'new\nline').write_bytes(b'')
+
+        def compare_ls(options, operands):
+            args = (['-' + options] if options else []) + (['--'] if operands and operands[0].startswith('-') else []) + operands
+            got = subprocess.run([apps['ls'], *args], capture_output=True, cwd=tree, env=env, timeout=60)
+            code, out, err = ls(tree, options, operands)
+            # Errors for one listing come in reading order, which the host decides.
+            assert (got.returncode, got.stdout, sorted(got.stderr.splitlines())) == (code, out, sorted(err.splitlines())), (args, got, out, err)
+
+        for options in ('', '1', 'a', 'A', 'l', 'la', 'r', 't', 'tr', 'S', 'Sr', 'tS', 'St', 'R', 'Ra', 'RA', 'lR', 'lRAt', 'd', 'ld', 'dR', 'lSr'):
+            for operands in ([], ['sub'], ['b'], ['sub', 'b', 'Sub2', 'a'], ['sub/'], ['gone', 'a', '.'], ['-l'], ['empty'],
+                             ['./sub/../sub'], ['caf\u00e9', '\u6f22'], ['a', 'a'], ['', 'a']):
+                pending.append(pool.submit(compare_ls, options, operands))
+        for args in (['-x'], ['-lx'], ['--all'], ['-']):
+            check('ls', args, (2, b'', USAGE) if args != ['-'] else (1, b'', bad('-')))
+        # Many entries, and a path deeper than one component name can be long.
+        crowd = temp/'crowd'
+        crowd.mkdir()
+        crowded = sorted(f'{rng.randrange(10**9)}-{"n"*(i % 90)}' for i in range(3000))
+        for name in crowded:
+            (crowd/name).touch()
+        check('ls', ['crowd'], (0, ''.join(n + '\n' for n in crowded).encode(), b''))
+        check('ls', ['-r', 'crowd'], (0, ''.join(n + '\n' for n in crowded[::-1]).encode(), b''))
+        deep = ['d'*20]*(9 if sys.platform == 'win32' else 150)
+        (temp/'deep').mkdir()
+        os.makedirs(temp/'deep'/'/'.join(deep))
+        want = ''.join('\n'*(i > 0) + '/'.join(['deep'] + deep[:i]) + ':\n' + (deep[0] + '\n' if i < len(deep) else '')
+                       for i in range(len(deep)+1))
+        check('ls', ['-R', 'deep'], (0, want.encode(), b''))
         for app in ('wc', 'cat', 'uniq'):
             if app == 'uniq':
                 check(app, [''], (1, b'', bad('')))

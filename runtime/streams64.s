@@ -176,6 +176,8 @@ host_fs:
     je fs_handle
     cmp eax,5
     je fs_reset
+    cmp eax,16
+    je fs_rewind
     cmp eax,11
     je fs_read
     cmp eax,12
@@ -190,6 +192,10 @@ host_fs:
     mov rdi,r12
     cmp eax,1
     je fs_stat
+    cmp eax,14
+    je fs_lstat
+    cmp eax,15
+    je fs_private
     cmp eax,6
     je fs_rename
     cmp eax,7
@@ -210,9 +216,25 @@ host_fs:
     cmp eax,4
     jne fs_invalid
     mov esi,65
+    jmp fs_open
+fs_private:
+    mov esi,524482            # O_CLOEXEC | O_CREAT | O_EXCL | O_RDWR
+    mov edx,384               # 0600 before umask
+    jmp fs_create
 fs_open:
     mov edx,438
+fs_create:
     mov eax,2
+    syscall
+    jmp fs_done
+fs_rewind:
+    mov eax,74                 # fsync completed scratch before changing target
+    syscall
+    test rax,rax
+    js fs_done
+    xor esi,esi
+    xor edx,edx
+    mov eax,8
     syscall
     jmp fs_done
 fs_reset:
@@ -280,6 +302,9 @@ fs_name:
     movsb
     inc eax
     jmp fs_name
+fs_lstat:
+    mov eax,6
+    jmp fs_info
 fs_stat:
     mov eax,4
     jmp fs_info
@@ -301,6 +326,9 @@ fs_info:
     inc ecx
     cmp edx,16384
     je fs_kind
+    inc ecx
+    cmp edx,40960
+    jne fs_kind
     inc ecx
 fs_kind:
     mov [r12],ecx

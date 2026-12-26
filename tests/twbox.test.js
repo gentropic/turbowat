@@ -18,7 +18,8 @@ test('libwat.blocks owns input tails and handles short or failed transfers',()=>
         return (out,args)=>{
             const p=memory.readUInt32LE(args), n=memory.readUInt32LE(args+4);
             const buffer=memory.subarray(65536+p,65536+p+n);
-            if (name==='write') {
+            if (name==='write' || name==='putFile') {
+                if (name==='putFile') assert.equal(memory.readInt32LE(args+8),handle);
                 writes.push(Buffer.from(buffer));
                 memory.writeInt32LE(sent,out);
             } else {
@@ -31,7 +32,7 @@ test('libwat.blocks owns input tails and handles short or failed transfers',()=>
             return 0;
         };
     }
-    const platform=Object.fromEntries(['read','readFile','write'].map(k=>[k,transfer(k)]));
+    const platform=Object.fromEntries(['read','readFile','write','putFile'].map(k=>[k,transfer(k)]));
     const api=new WebAssembly.Instance(new WebAssembly.Module(wasm),{platform}).exports;
     memory=Buffer.from(api.memory.buffer);
     // area32 next writes tag, count and 1024 words. Reuse that Block as put's input.
@@ -53,9 +54,19 @@ test('libwat.blocks owns input tails and handles short or failed transfers',()=>
             memory.writeInt32LE(size,4);
             memory.write('abc',8);
             assert.equal(api.put(0,4),0);
-            assert.equal(memory.readInt32LE(0),Number(size===0 || (size===3 && sent===1)));
-            assert.deepEqual(writes.map(b=>b.toString()),size!==3 ? [] :
-                sent===1 ? ['abc','bc','c'] : ['abc']);
+            const success=Number(size===0 || (size===3 && sent===1));
+            const bytes=size!==3 ? [] : sent===1 ? ['abc','bc','c'] : ['abc'];
+            assert.equal(memory.readInt32LE(0),success);
+            assert.deepEqual(writes.map(b=>b.toString()),bytes);
+            for (handle of [0,7,-1,-2]) {
+                writes=[];
+                memory.writeInt32LE(handle,4);
+                memory.writeInt32LE(size,8);
+                memory.write('abc',12);
+                assert.equal(api.putTo(0,4),0);
+                assert.equal(memory.readInt32LE(0),handle< -1 ? 0 : success);
+                assert.deepEqual(writes.map(b=>b.toString()),handle< -1 ? [] : bytes);
+            }
         }
     }
 });

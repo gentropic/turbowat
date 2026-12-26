@@ -1,0 +1,202 @@
+// Include with stdio as io, fs, blocks and messages. Build a complete
+// private sibling before changing an existing regular file. The original
+// destination handle preserves links and permissions. Keep the scratch
+// handle open across write, flush, rewind and copy.
+include staging
+include libwat.pathio
+
+const HandleAt = 4096
+const TargetAt = 4100
+const FreshAt = 4104
+const TempAt = 4108
+const TempSize = 4112
+const LengthAt = 4116
+const NameAt = 4120
+const Stdout = -1
+const Unopened = -2
+
+fn useStdout() {
+    store32(HandleAt,Stdout)
+    store32(TargetAt,Unopened)
+    store32(LengthAt,-1)
+    store32(TempAt,NameAt)
+    store32(TempSize,0)
+}
+
+// Text can follow the names, or sort can place scratch after its tables.
+fn outputWork() -> i32 {
+    return (load32(TempAt)+load32(TempSize)+3)&-4
+}
+
+fn useFile(p:i32, n:i32) -> bool {
+    useStdout()
+    if n<p || n-p>=65536 || !reserveBytes(NameAt+n-p) { return false }
+    for i in p..n { store8(NameAt+i-p,io.getByte(i)) }
+    store32(LengthAt,n-p)
+    store32(TempAt,NameAt+n-p)
+    store32(HandleAt,Unopened)
+    return true
+}
+
+fn stageName() -> i32 {
+    let n=load32(LengthAt)
+    if !stagePathBytes(0,NameAt,n) { return 0 }
+    return n
+}
+
+fn taken(e:fs.FileError) -> bool { return match e { Exists => true, _ => false } }
+
+fn released(handle:i32) -> bool {
+    fs.close(handle) catch _ { return false }
+    return true
+}
+
+fn newSibling(after:i32) -> Result(fs.Temporary,fs.FileError) {
+    let room=(memsize()-1)*65536-after
+    let tmp=fs.createTemp(stageName(),room) catch e {
+        if room>=65535 || match e { NoSpace=>false, _=>true } { return Err(e) }
+        if !reserveBytes(after+65535) { return Err(e) }
+        return fs.createTemp(stageName())
+    }
+    return Ok(tmp)
+}
+
+fn openOutput(after:i32=0) -> bool {
+    if load32(HandleAt) == Stdout { return true }
+    let created = fs.createExclusive(stageName()) catch e {
+        if !taken(e) { return false }
+        let target = fs.openUpdate(stageName()) catch _ { return false }
+        store32(FreshAt,0)
+        let about = fs.info(target) catch _ {
+            _ = released(target)
+            return false
+        }
+        if !fs.isRegular(about) {
+            store32(HandleAt,target)
+            return true
+        }
+        // Keep the scratch name after the live input and sort tables.
+        // Start with room for the parent and suffix. If a collision
+        // extends the suffix past the page, retry with more room.
+        if after < outputWork() { after=outputWork() }
+        _ = reserveBytes(after+load32(LengthAt)+12)
+        let tmp = newSibling(after) catch _ {
+            _ = released(target)
+            return false
+        }
+        _ = fetchPathBytes(after,0,tmp.length)
+        store32(TempAt,after)
+        store32(TempSize,tmp.length)
+        store32(TargetAt,target)
+        store32(HandleAt,tmp.handle)
+        return true
+    }
+    store32(FreshAt,1)
+    store32(HandleAt,created)
+    return true
+}
+
+fn flush(count:i32) -> bool {
+    return writeBlockTo(load32(HandleAt),0,count)
+}
+
+fn stageOwned() -> i32 {
+    if load32(FreshAt)!=0 { return stageName() }
+    let n=load32(TempSize)
+    if !stagePathBytes(0,load32(TempAt),n) { return 0 }
+    return n
+}
+
+// Refuse to clean up a substituted name. Like other path operations,
+// unlink assumes a stable parent between this comparison and removal.
+fn stillNamed(owned:fs.Metadata) -> bool {
+    let now=fs.statLink(stageOwned()) catch _ { return false }
+    if !fs.sameFile(now,owned) || fs.isLink(now) { return false }
+    return true
+}
+
+fn discard(owned:fs.Metadata) {
+    if !stillNamed(owned) { return }
+    fs.remove(stageOwned()) catch _ { return }
+}
+
+fn abandon(handle:i32) {
+    let owned=fs.info(handle) catch _ {
+        _ = released(handle)
+        return
+    }
+    _ = released(handle)
+    discard(owned)
+}
+
+fn dropOutput() {
+    let handle=load32(HandleAt)
+    let target=load32(TargetAt)
+    store32(HandleAt,Unopened)
+    store32(TargetAt,Unopened)
+    if target>=0 { _ = released(target) }
+    if handle>=0 {
+        if target>=0 || load32(FreshAt)!=0 { abandon(handle) }
+        else { _ = released(handle) }
+    }
+}
+
+// Copy the finished temporary file over the target. The size guards against
+// a read that ends early.
+fn pour(from:i32, to:i32, size:u64) -> bool {
+    fs.truncate(to) catch _ { return false }
+    let left = size
+    while true {
+        let chunk = io.readChunk(from,-1) catch _ { return false }
+        let count = chunk orelse break
+        if u64(count) > left { return false }
+        _ = io.writeOutput(to,0,count) catch _ { return false }
+        left -= u64(count)
+    }
+    return left == 0u64
+}
+
+fn keepTemporary() {
+    let size=load32(TempSize)
+    let at=io.pathOffset(size)
+    if at<5 { return }
+    for i in 0..size { _ = io.putByte(at+i,load8(load32(TempAt)+i)) }
+    _ = messages.resultKept(size)
+}
+
+fn closeOutput() -> bool {
+    let handle=load32(HandleAt)
+    let target=load32(TargetAt)
+    if handle==Stdout { return true }
+    if target<0 && load32(FreshAt)==0 { return released(handle) }
+    let owned=fs.info(handle) catch _ {
+        dropOutput()
+        return false
+    }
+    if target<0 {
+        if released(handle) { return true }
+        discard(owned)
+        return false
+    }
+    fs.rewind(handle) catch _ {
+        dropOutput()
+        return false
+    }
+    let poured=pour(handle,target,owned.size)
+    let ended=released(target)
+    _ = released(handle)
+    if !poured || !ended {
+        if stillNamed(owned) { keepTemporary() }
+        return false
+    }
+    discard(owned)
+    return true
+}
+
+fn outputFailed() -> i32 {
+    let size = load32(LengthAt)
+    let at = io.pathOffset(size)
+    if size < 0 || at<5 { return messages.outputError() }
+    for i in 0..size { _ = io.putByte(at+i,load8(NameAt+i)) }
+    return messages.destinationError(size)
+}

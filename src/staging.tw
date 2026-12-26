@@ -1,11 +1,10 @@
 // Include after importing libwat.blocks as blocks. Output is staged in the
 // raw bytes [0,Staging), which the including unit must leave free.
+// That unit also supplies flush(count) -> bool to send the staged bytes on.
 include libwat.blockio
 
 const Staging = 4096
 const Newline = 10
-
-fn flush(count:i32) -> bool { return writeBlockAt(0,count) }
 
 // The put functions take and return the staged length. -1 is a failure,
 // which later calls pass on.

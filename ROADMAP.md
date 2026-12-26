@@ -489,13 +489,18 @@ helpers](docs/LIBWAT.md#caller-local-growth-and-block-transfers) with
 `sort`, `grep`, `tail` and standalone [cp](src/cp.tw). [libwat.fs](docs/LIBWAT.md#filesystem)
 now supplies open-file identity, metadata, host-aware paths, directory
 iteration and mutation on Windows x64, Linux x64 and opt-in Wasm hosts.
-Use exclusive sibling creation, checked close, rename and failure cleanup
-in `sort -o` and the output operand of [uniq](src/uniq.tw). Exercise
-directory traversal with `ls` and directory creation with `mkdir`.
+[sort -o and uniq output](docs/TWBOX.md#named-output-in-sort-and-uniq)
+use private scratch and handle-based copying to preserve destination
+links and permissions. [ls](src/ls.tw) exercises directory enumeration,
+no-follow metadata and block transfers. Next use no-follow metadata in
+`find`, and exercise directory creation with `mkdir`. For safe mutation in
+changing trees, investigate handle-relative traversal and removal. Measure
+directory batching, add time zone conversion, and evaluate wide memory
+loads and stores without changing the pair ABI.
 
 | Next commands | What they exercise |
 | --- | --- |
-| `ls`, `mkdir`, `find` | File handles, paths, directory iteration, metadata and error reporting |
+| `mkdir`, `find` | File handles, paths, directory iteration, metadata and error reporting |
 | `grep`, `sed`, `sort`, `uniq` | Pattern matching, text processing and external merge sorting with bounded RAM |
 | `tar`, `gzip` | Binary formats, streaming compression and large file offsets |
 | `sh`, `ps`, networking tools | Processes, pipes, signals and sockets on hosts that provide them |

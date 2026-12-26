@@ -16,13 +16,13 @@ const errors = new Map(Object.entries({
 // Accept either a numeric kind or a Node bigint Stats object.
 function metadata(raw,stat) {
     if (!stat) return -2;
-    const kind = stat.kind ?? (stat.isDirectory?.() ? 2 : stat.isFile?.() ? 1 : 3);
+    const kind = stat.kind ?? (stat.isSymbolicLink?.() ? 4 : stat.isDirectory?.() ? 2 : stat.isFile?.() ? 1 : 3);
     function integer(value) {
         if (typeof value==='bigint' || Number.isSafeInteger(value)) return BigInt(value);
         throw Object.assign(Error('inexact metadata'),{code:'EINVAL'});
     }
     const volume = integer(stat.dev), id = integer(stat.ino);
-    if (volume<0n || volume>=1n<<64n || id<0n || id>=1n<<128n || ![1,2,3].includes(kind)) return -22;
+    if (volume<0n || volume>=1n<<64n || id<0n || id>=1n<<128n || ![1,2,3,4].includes(kind)) return -22;
     function time(value,offset) {
         const ns = integer(value);
         const fraction = (ns%1000000000n+1000000000n)%1000000000n;
@@ -55,9 +55,13 @@ function session(args,io,start) {
         const file = files.get(a);
         const dir = directories.has(a);
         if (op===0) return io.windowsPaths ? 2 : 0;
-        if (op===2 || op===5 || op===11 || op===12) {
-            if (!file || dir!==(op>=11)) return -9;
+        if (op===2 || op===5 || op===11 || op===12 || op===16) {
+            if (!file || dir!==(op===11 || op===12)) return -9;
             if (op===2) return file.stat ? metadata(raw,file.stat()) : -38;
+            if (op===16) {
+                if (!file.rewind) return -38;
+                return file.rewind()===false ? -5 : 0;
+            }
             if (op===5) {
                 if (!file.truncate) return -38;
                 return file.truncate()===false ? -5 : 0;
@@ -80,9 +84,10 @@ function session(args,io,start) {
         }
         const first = path(0,a);
         if (!first) return -22;
+        if (op===14) return io.statLink ? metadata(raw,io.statLink(first)) : -38;
         if (op===1) return io.stat ? metadata(raw,io.stat(first)) : -38;
         const method = [null,null,null,'createExclusive','openUpdate',null,'rename',
-            'remove','mkdir','rmdir','openDir',null,null,'open'][op];
+            'remove','mkdir','rmdir','openDir',null,null,'open',null,'createPrivate'][op];
         if (!method || !io[method]) return -38;
         if (op===6) {
             const second = path(a+1,b);
@@ -91,7 +96,7 @@ function session(args,io,start) {
         }
         const result = io[method](first);
         if (op===13) return result ? acquire(result) : -2;
-        if (op===3 || op===4 || op===10) return acquire(result,op===10);
+        if (op===3 || op===4 || op===10 || op===15) return acquire(result,op===10);
         return result===false ? -5 : 0;
     }
     function transfer(memory,name,input) {

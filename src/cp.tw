@@ -6,6 +6,7 @@ import libwat.blocks as blocks
 import libwat.fs as fs
 import messages
 include libwat.blockio
+include libwat.pathio
 
 // Standalone cp. Copies one file to another, or several into a directory.
 //
@@ -36,23 +37,17 @@ fn named(record:i32) -> Path {
 }
 
 fn stage(path:Path) {
-    for i in 0..path.size { _ = fs.putByte(i,load8(path.at+i)) }
+    _ = stagePathBytes(0,path.at,path.size)
 }
 
-fn send(output:i32, count:i32) -> Result(void,Fault) {
-    _ = io.writeOutput(output,0,count) catch _ { return Err(Fault.Output) }
-    return Ok
-}
-
-// first bytes of the source are already at raw offset zero.
+// Reuse the first block that was read before opening the destination.
 fn transfer(source:i32, output:i32, first:i32) -> Result(void,Fault) {
-    if first == 0 { return Ok }
-    for i in 0..first { _ = io.putByte(i,load8(i)) }
-    try send(output,first)
-    while true {
-        let chunk = io.readChunk(source,NoInput) catch _ { return Err(Fault.Input) }
-        let count = chunk orelse break
-        try send(output,count)
+    let count=first
+    while count>0 {
+        if !writeBlockTo(output,0,count) { return Err(Fault.Output) }
+        count=readBlockAt(source,0) catch e {
+            return Err(match e { Input=>Fault.Input, Memory=>Fault.Memory })
+        }
     }
     return Ok
 }
@@ -107,12 +102,12 @@ fn inside(from:Path,to:Path,end:i32) -> Result(Path,Fault) {
     let leaf=fs.basename(from.size) catch _ { return Err(Fault.Input) }
     if leaf+to.size+1>=Capacity { return Err(Fault.TooLong) }
     if !reserveBytes(end+leaf) { return Err(Fault.Memory) }
-    for i in 0..leaf { store8(end+i,fs.getByte(i)) }
+    if !fetchPathBytes(end,0,leaf) { return Err(Fault.Input) }
     stage(to)
-    for i in 0..leaf { _ = fs.putByte(to.size+1+i,load8(end+i)) }
+    if !stagePathBytes(to.size+1,end,leaf) { return Err(Fault.Output) }
     let size=fs.join(to.size,leaf) catch _ { return Err(Fault.Output) }
     if !reserveBytes(end+size) { return Err(Fault.Memory) }
-    for i in 0..size { store8(end+i,fs.getByte(i)) }
+    if !fetchPathBytes(end,0,size) { return Err(Fault.Output) }
     return Ok(Path{at:end,size:size})
 }
 

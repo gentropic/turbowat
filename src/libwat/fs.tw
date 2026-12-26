@@ -62,6 +62,27 @@ export area32 fn getByte(p:i32)->i32 {
     return load8(p)
 }
 
+// Directory entries are usually short. Transfer a bounded chunk by value,
+// even at an unaligned offset. Never return stale bytes from the raw page.
+export struct PathBlock { words:[16]i32 }
+
+export area32 fn getBlock(at:i32,n:i32)->?PathBlock {
+    if n<0 || n>64 || at<0 || at>Capacity-n { return None }
+    let part:PathBlock=PathBlock{words:[]}
+    let whole=n>>2
+    for i in 0..whole { part.words[i]=load32(at+4*i) }
+    for i in (whole*4)..n { part.words[whole]|=load8(at+i)<<((i&3)*8) }
+    return Some(part)
+}
+
+export area32 fn putBlock(at:i32,n:i32,part:PathBlock)->bool {
+    if n<0 || n>64 || at<0 || at>Capacity-n { return false }
+    let whole=n>>2
+    for i in 0..whole { store32(at+4*i,part.words[i]) }
+    for i in (whole*4)..n { store8(at+i,part.words[whole]>>((i&3)*8)) }
+    return true
+}
+
 fn path(p:i32,n:i32)->bool {
     if p<0 || p>=Capacity || n<=0 || n>=Capacity-p { return false }
     for i in 0..n { if load8(p+i)==0 { return false } }
@@ -97,6 +118,18 @@ export area32 fn stat(n:i32)->Result(Metadata,FileError) {
     return Ok(metadata())
 }
 
+// Inspect the last component itself. Intermediate links still resolve.
+export area32 fn statLink(n:i32)->Result(Metadata,FileError) {
+    if !path(0,n) { return Err(FileError.InvalidPath) }
+    let win=windowsPaths()
+    let floor=root(n,win)
+    while n>floor && separator(load8(n-1),win) { n-=1 }
+    _ = try named(14,n)
+    return Ok(metadata())
+}
+
+export area32 fn isLink(m:Metadata)->bool { return m.kind==4 }
+
 export area32 fn info(handle:i32)->Result(Metadata,FileError) {
     if handle<0 { return Err(FileError.BadHandle) }
     try result(service(2,handle,0))
@@ -116,6 +149,15 @@ export area32 fn openRead(n:i32)->Result(i32,FileError) {
 
 export area32 fn createExclusive(n:i32)->Result(i32,FileError) { return named(3,n) }
 export area32 fn openUpdate(n:i32)->Result(i32,FileError) { return named(4,n) }
+
+// Exclusive read/write scratch. A host must provide private permissions
+// at creation. Use the same handle for writing and subsequent reading.
+export area32 fn createPrivate(n:i32)->Result(i32,FileError) { return named(15,n) }
+
+export area32 fn rewind(handle:i32)->Result(void,FileError) {
+    if handle<0 { return Err(FileError.BadHandle) }
+    return result(service(16,handle,0))
+}
 
 export area32 fn truncate(handle:i32)->Result(void,FileError) {
     if handle<0 { return Err(FileError.BadHandle) }
@@ -200,6 +242,41 @@ export area32 fn join(left:i32,right:i32)->Result(i32,FileError) {
     if !drive && !separator(load8(n-1),win) { store8(n,47); n+=1 }
     while p<end { store8(n,load8(p)); n+=1; p+=1 }
     return Ok(n)
+}
+
+export struct Temporary { handle:i32, length:i32 }
+
+// Create a sibling of the staged destination. On success the raw page
+// holds its actual name. Exclusivity, not secrecy of the suffix, protects
+// existing names. Extend the decimal suffix in place on collisions.
+export area32 fn createTemp(n:i32,room:i32=65535)->Result(Temporary,FileError) {
+    let left=try dirname(n)
+    let stem=".twbox-00"
+    if left+1+stem.len>=Capacity { return Err(FileError.InvalidPath) }
+    for i,b in stem { store8(left+1+i,b) }
+    let size=try join(left,stem.len)
+    let digits=size-2
+    while true {
+        // A caller saving the name can bound it by actual available space.
+        if size>room { return Err(FileError.NoSpace) }
+        let h=createPrivate(size) catch e {
+            if match e { Exists=>false, _=>true } { return Err(e) }
+            let i=size
+            while i>digits && load8(i-1)=='9' {
+                i-=1
+                store8(i,'0')
+            }
+            if i==digits {
+                if size>=Capacity-1 { return Err(FileError.InvalidPath) }
+                store8(digits,'1')
+                store8(size,'0')
+                size+=1
+            } else { store8(i-1,load8(i-1)+1) }
+            continue
+        }
+        return Ok(Temporary{handle:h,length:size})
+    }
+    return Err(FileError.Failed)
 }
 
 // A cursor owns its handle until closeDir, even at EOF. Copy the name

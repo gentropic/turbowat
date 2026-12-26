@@ -1068,6 +1068,19 @@ mapping. Nonnegative status means success.
 | 10 | path length | directory token, plus first entry on native Windows |
 | 11 | directory token | next byte count or zero at EOF |
 | 12 | directory token | release cursor |
+| 14 | path length | metadata without following the final link |
+| 15 | path length | exclusive private read/write token |
+| 16 | file token | flush writes and seek to zero |
+
+The Linux adapter uses lstat and [exclusive open](https://man7.org/linux/man-pages/man2/open.2.html)
+with mode 0600. Windows uses [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
+with OPEN_REPARSE_POINT for no-follow queries. Private creation supplies
+a self-relative protected security descriptor with one
+[OWNER RIGHTS](https://learn.microsoft.com/en-us/windows/security/identity-protection/access-control/special-identities#owner-rights)
+allow entry. A [volume capability check](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationbyhandlew)
+rejects filesystems without persistent ACLs before any scratch data is
+written. The native rewind operation calls fsync or FlushFileBuffers
+before seeking. The final destination has no crash durability guarantee.
 
 Metadata is little endian. Offsets 0 and 4 are kind and mode (32 bits).
 Size at 8, modification seconds at 16, volume at 32, file ID halves at

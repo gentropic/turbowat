@@ -3,10 +3,11 @@ memory 2 2
 frames area32 auto
 import "platform" "read" fn read(p:i32,n:i32)->i32
 import "platform" "readFile" fn readFile(p:i32,n:i32,handle:i32)->i32
+import "platform" "putFile" fn putFile(p:i32,n:i32,handle:i32)->i32
 import "platform" "write" fn write(p:i32,n:i32)->i32
 
 // Value transfers keep the fixed platform buffer private to this unit.
-// Clients can grow their own memory independently. stdio owns handle I/O.
+// Clients can grow their own memory independently. Handles are shared with stdio.
 const Bytes = 4096
 
 export enum ReadError { ReadFailed }
@@ -32,15 +33,22 @@ export area32 fn next(handle:i32) -> Result(Block,ReadError) {
     return Ok(block)
 }
 
-// Write the whole block to stdout. A stalled stream is a failure.
-export area32 fn put(block:Block) -> bool {
+// Handle -1 borrows stdout, as in next() for stdin.
+export area32 fn putTo(handle:i32,block:Block) -> bool {
+    if handle < -1 { return false }
     if block.count < 0 || block.count > Bytes { return false }
     for i in 0..(block.count+3)>>2 { store32(4*i,block.words[i]) }
     let p = 0
     while p < block.count {
-        let sent = write(p,block.count-p)
+        let sent = 0
+        if handle == -1 { sent = write(p,block.count-p) }
+        else { sent = putFile(p,block.count-p,handle) }
         if sent <= 0 || sent > block.count-p { return false }
         p += sent
     }
     return true
+}
+
+export area32 fn put(block:Block) -> bool {
+    return putTo(-1,block)
 }

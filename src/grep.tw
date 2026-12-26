@@ -51,6 +51,8 @@ const Matched = 0
 const Unknown = -1
 const StatesAt = 163836
 
+fn flush(count:i32) -> bool { return writeBlockAt(0,count) }
+
 fn putName(used:i32, name:i32) -> i32 {
     if name == 0 { return used }
     return putByte(putBytes(used,NameAt,name),':')

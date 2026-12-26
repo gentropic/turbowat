@@ -1,7 +1,11 @@
 edition 0.9
+memory 2 2
 frames area32 auto
 import libwat.fs as fs
 import libwat.stdio as io
+import libwat.blocks as blocks
+include libwat.blockio
+include libwat.pathio
 
 // Test client shared by the native and Wasm suites. Exit codes let the
 // caller distinguish a typed file error from a trap or internal failure.
@@ -48,6 +52,52 @@ fn create(n:i32)->i32 {
     return 0
 }
 
+fn privateFile(n:i32)->i32 {
+    let h=fs.createPrivate(n) catch e { return code(e) }
+    let status=checkPrivate(h)
+    fs.close(h) catch e { return code(e) }
+    return status
+}
+
+fn checkPrivate(h:i32)->i32 {
+    _ = io.putByte(0,65)
+    _ = io.writeOutput(h,0,1) catch _ { return 53 }
+    fs.rewind(h) catch e { return code(e) }
+    let count=io.readChunk(h,-1) catch _ { return 59 }
+    let read=count orelse return 60
+    if read!=1 || io.getByte(0)!=65 { return 61 }
+    return 0
+}
+
+fn paths()->i32 {
+    for n in 0..131 {
+        let at=65536-n
+        for i in 0..n { store8(at+i,i+1) }
+        _ = fs.putByte(at-1,77)
+        if !stagePathBytes(at,at,n) || fs.getByte(at-1)!=77 { return 62 }
+        store8(2,99)
+        store8(3+n,99)
+        if !fetchPathBytes(3,at,n) || load8(2)!=99 || load8(3+n)!=99 { return 63 }
+        for i in 0..n { if load8(3+i)!=i+1 { return 64 } }
+    }
+    if stagePathBytes(65535,0,2) || fetchPathBytes(0,65535,2) { return 65 }
+    if stagePathBytes(0,-1,1) || fetchPathBytes(2147483647,0,2) { return 66 }
+    let part=fs.getBlock(65535,1) orelse return 67
+    if part.words[0]!=130 || part.words[1]!=0 { return 68 }
+    if fs.putBlock(65535,2,part) || fs.putBlock(0,65,part) { return 69 }
+    return 0
+}
+
+fn fileBlock(n:i32)->i32 {
+    let h=fs.createExclusive(n) catch e { return code(e) }
+    for i in 0..4096 { store8(i+1,i&255) }
+    let success=writeBlockTo(h,1,4096) && writeBlockTo(h,1,3) &&
+        !writeBlockTo(h,1,4097) && !writeBlockTo(h,65535,2) && !writeBlockTo(-2,0,0)
+    fs.close(h) catch e { return code(e) }
+    if !success { return 71 }
+    return 0
+}
+
 fn report(n:i32)->i32 {
     let m=fs.stat(n) catch e { return code(e) }
     if fs.isDirectory(m) { return 2 }
@@ -62,6 +112,14 @@ export fn run(seed:i32)->i32 {
     if io.nextArg(0,65536)!=1 { return 50 }
     let op=io.getByte(0)
     let n=arg(0)
+    if op=='B' { return fileBlock(n) }
+    if op=='P' { return paths() }
+    if op=='p' { return privateFile(n) }
+    if op=='k' {
+        let m=fs.statLink(n) catch e { return code(e) }
+        if fs.isLink(m) { return 4 }
+        return m.kind
+    }
     if op=='m' { fs.mkdir(n) catch e { return code(e) }; return 0 }
     if op=='r' { fs.rmdir(n) catch e { return code(e) }; return 0 }
     if op=='u' { fs.remove(n) catch e { return code(e) }; return 0 }

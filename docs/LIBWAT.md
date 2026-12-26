@@ -225,9 +225,13 @@ paths too. Treat the page as scratch across calls.
 | `basename(n)`, `dirname(n)` | Return the length of the final component or its parent at zero. They skip trailing separators and preserve roots. A plain filename has parent dot. |
 | `join(left,right)` | Append a child, skipping its leading separators. Return the new length at zero. |
 | `stat(n)`, `info(h)` | Return metadata for a path (following links) or an open file. |
+| `statLink(n)` | Inspect the final component itself, including a dangling link. |
 | `openRead(n)` | Open an existing input. |
 | `openUpdate(n)` | Open for writing from offset zero, creating if missing. Preserve existing contents until a write or explicit truncate. |
 | `createExclusive(n)` | Create a new writable file. An existing name fails with `Exists`. |
+| `createPrivate(n)` | Create a private read/write file at this exact name, exclusively. |
+| `createTemp(n,room=65535)` | Create a private sibling of the staged path. Return a `Temporary` with an open handle and the new name's byte length at offset zero. Limit that name to the caller's available `room`. |
+| `rewind(h)` | Flush a writable scratch file and reset its position to byte zero, keeping its contents. |
 | `truncate(h)` | Rewind and empty a writable regular file. |
 | `close(h)` | Consume an owned file handle, including zero. |
 | `rename(from,to)` | Move to the second name, requesting replacement of an existing file. |
@@ -252,10 +256,35 @@ before reusing the workspace. A zero length means EOF, including on
 the first call. Close even an empty directory. A failed `openDir`
 releases any cursor it acquired. See the [shared client](../tests/filesystem.tw).
 
+### No-follow metadata and private files
+
+`statLink` strips trailing separators beyond the root and inspects the
+last component. `isLink(m)` recognizes kind 4. Linux uses lstat. Windows
+opens the reparse point itself and treats all reparse points as opaque,
+including junctions. [ls](../src/ls.tw) uses this distinction for
+recursion. Earlier components can still resolve links. Inspecting a
+path and opening it later cannot enforce containment against concurrent
+changes. Destructive traversal needs further handle-relative operations.
+
+`createPrivate` requests mode 0600 on Linux, subject to umask. Windows
+creates the file with a protected DACL granting full access to OWNER
+RIGHTS, denies sharing while open, and requires persistent ACL support.
+`createTemp` tries sibling names starting at `.twbox-00`, extending the
+decimal suffix on collision. The security properties come from exclusive
+creation and access restrictions. The names are predictable.
+
+Check every transfer. Before modifying a destination, get the scratch
+size from `info` and call `rewind` on that same handle. Compare the read
+count with the size. Never reopen the file by name to copy the result.
+Close the handle and check the saved identity against `statLink` before
+removing or reporting a scratch path. Removal assumes the parent stays
+stable between that check and unlink. See [output](../src/output.tw).
+
 ### Metadata and replacement
 
 `Metadata.kind` is 1 for regular files, 2 for directories and 3 for
-other objects. Use `isRegular(m)` and `isDirectory(m)`. `size` holds
+other objects, or 4 for a link inspected with `statLink`. Use
+`isRegular(m)`, `isDirectory(m)` and `isLink(m)`. `size` holds
 an unsigned 64-bit byte count. `modified` and `accessed` are signed
 Unix seconds plus `modifiedNs` and `accessedNs` in 0 through 999,999,999.
 Resolution depends on the host filesystem. Linux `mode` is st_mode,
@@ -268,8 +297,7 @@ For overwrite decisions compare two live handles, as in
 may be reused after deletion. Linux creates files with mode 0666 and
 directories with 0777 subject to umask. Windows uses host defaults.
 
-For replacement, create a fresh sibling with `createExclusive`, retrying
-only name collisions. Write and check close before calling `rename`.
+For rename-based replacement, create a private sibling with `createTemp`. Write and check close before calling `rename`.
 On failure remove only the temporary name you created. Never delete
 the old destination first. Rename uses the host operation without a
 cross-volume copy fallback. This pattern assumes control of the parent
@@ -293,6 +321,13 @@ access restrictions.
   file objects with `close()` and the appropriate stdio `read(buffer)`
   or `write(buffer)`. For copying provide `stat()` on both handles and
   `truncate()` on the destination. Truncate must reset the position.
+- `statLink(path)` is a separate capability. Use no-follow metadata such
+  as bigint lstat, including for a dangling link. The adapter never falls
+  back to a following stat.
+- `createPrivate(path)` must enforce exclusive creation and private access
+  from the start. Provide `read`, `write`, `stat` with a correct byte size,
+  `rewind` and `close`. Rewind must make writes available for reading at
+  position zero on that same file. There is no fallback to ordinary creation.
 - `openDir(path)` returns an object with `read()` yielding one name as
   bytes or a string, null at EOF, and `close()`.
 - `rename(from,to)`, `remove(path)`, `mkdir(path)` and `rmdir(path)`
@@ -340,6 +375,20 @@ Pass the actual frame partition when it differs.
 * `writeBlockAt(start,count)` sends exactly 0 through 4,096 bytes to stdout
   via the independent blocks provider. It returns false on a bad span,
   oversized count or output failure.
+
+* `writeBlockTo(handle,start,count)` uses `blocks.putTo(handle,block)`
+  for the same ranges, retrying short writes. Handle -1 borrows stdout.
+  Nonnegative handles are owned by the caller. A failed or stalled write
+  returns false without closing the handle.
+
+For filesystem names, include [libwat.pathio](../src/libwat/pathio.tw)
+with libwat.memory or libwat.blockio and import libwat.fs as fs.
+`stagePathBytes(dst,src,n)` copies caller bytes to the fs page.
+`fetchPathBytes(dst,src,n)` copies back. Both check the entire span
+before copying and accept the same optional frame size. Each transfer
+uses 64-byte `fs.PathBlock` chunks through `putBlock` and `getBlock`.
+Offsets may be unaligned. The final chunk writes only the requested
+bytes, and unused bytes returned by `getBlock` are zero.
 
 ## UTF-8 services
 

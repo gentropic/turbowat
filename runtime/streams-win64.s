@@ -19,7 +19,7 @@ start:
     api 0                          # GetCommandLineW
     mov rcx,rax
     lea rdx,[rsi-20]
-    api 28                         # CommandLineToArgvW
+    api 30                         # CommandLineToArgvW
     test rax,rax
     jz startup_failed
     add rax,8
@@ -341,6 +341,8 @@ service fs
     je fs_token
     cmp eax,5
     je fs_token
+    cmp eax,16
+    je fs_token
     cmp eax,11
     je fs_token
     cmp eax,12
@@ -380,6 +382,8 @@ fs_decode:
     mov rcx,r12
     xor edx,edx
     cmp eax,1
+    je fs_stat
+    cmp eax,14
     je fs_stat
     cmp eax,6
     je fs_move
@@ -431,6 +435,8 @@ fs_ready:
     mov eax,3
     jmp fs_open
 fs_write:
+    cmp dword ptr [rdi],15
+    je fs_private
     mov edx,0x40000000
     mov eax,1
     cmp dword ptr [rdi],3
@@ -448,12 +454,69 @@ fs_open:
     mov [rsp+32],rax
     mov qword ptr [rsp+40],0x02000000
     mov qword ptr [rsp+48],0
+    cmp dword ptr [rdi],14
+    jne fs_create
+    or dword ptr [rsp+40],0x00200000  # FILE_FLAG_OPEN_REPARSE_POINT
+    jmp fs_create
+fs_private:
+    # SECURITY_ATTRIBUTES at +64. Self-relative protected DACL at +88
+    # with one allow ACE for OWNER RIGHTS (S-1-3-4), no inheritance.
+    lea r9,[rsp+64]
+    mov qword ptr [r9],24
+    lea rax,[r9+24]
+    mov [r9+8],rax
+    mov qword ptr [r9+16],0
+    mov dword ptr [rax],0x90040001
+    mov qword ptr [rax+4],0
+    mov dword ptr [rax+12],0
+    mov dword ptr [rax+16],20
+    mov dword ptr [rax+20],0x001c0002
+    mov dword ptr [rax+24],1
+    mov dword ptr [rax+28],0x00140000
+    mov dword ptr [rax+32],0x001f01ff
+    mov dword ptr [rax+36],0x101
+    mov dword ptr [rax+40],0x03000000
+    mov dword ptr [rax+44],4
+    mov rcx,r12
+    mov edx,0xc0000000
+    xor r8d,r8d
+    mov qword ptr [rsp+32],1
+    mov qword ptr [rsp+40],128
+    mov qword ptr [rsp+48],0
+fs_create:
     call [r13+40]
     cmp rax,-1
     je fs_error
     mov rcx,rax
     cmp dword ptr [rdi],1
     je fs_info
+    cmp dword ptr [rdi],14
+    je fs_info
+    cmp dword ptr [rdi],15
+    jne fs_save
+    # Fail before returning a writable token on filesystems without ACLs.
+    mov [rsp+672],rax
+    xor edx,edx
+    xor r8d,r8d
+    xor r9d,r9d
+    mov qword ptr [rsp+32],0
+    lea rax,[rsp+64]
+    mov [rsp+40],rax
+    mov qword ptr [rsp+48],0
+    mov qword ptr [rsp+56],0
+    call [r13+224]
+    mov rcx,[rsp+672]
+    test eax,eax
+    jz fs_unprotected
+    mov rax,rcx
+    test dword ptr [rsp+64],8
+    jnz fs_save
+fs_unprotected:
+    call [r13+64]
+    mov rcx,r12
+    call [r13+144]
+    mov eax,-50
+    jmp fs_done
 fs_save:
     mov rdx,[rsi-32]
     mov [rdx+r14*8],rax
@@ -494,15 +557,22 @@ fs_token:
     je fs_next
     cmp eax,12
     je fs_close
-    cmp eax,5
-    jne fs_invalid
     mov r14,rcx
+    cmp eax,16
+    jne fs_seek
+    call [r13+216]
+    test eax,eax
+    jz fs_error
+    mov rcx,r14
+fs_seek:
     xor edx,edx
     xor r8d,r8d
     xor r9d,r9d
     call [r13+208]
     test eax,eax
     jz fs_error
+    cmp dword ptr [rdi],16
+    je fs_ok
     mov rcx,r14
     call [r13+152]
     jmp fs_check
@@ -544,6 +614,12 @@ fs_details:
     and eax,16
     shr eax,4
     inc eax
+    cmp dword ptr [rdi],14
+    jne fs_kind
+    test dword ptr [rsp+64],1024
+    jz fs_kind
+    mov eax,4
+fs_kind:
     mov [rbx],eax
     mov eax,[rsp+100]
     mov [rbx+8],eax
@@ -561,8 +637,8 @@ fs_info_error:
     call [r13+48]
     neg eax
 fs_info_done:
-    cmp dword ptr [rdi],1
-    jne fs_done
+    cmp dword ptr [rdi],2
+    je fs_done
     mov ebx,eax
     mov rcx,r14
     call [r13+64]

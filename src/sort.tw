@@ -3,8 +3,10 @@ memory 2 16384
 frames area32 auto
 import libwat.stdio as io
 import libwat.blocks as blocks
+import libwat.fs as fs
 import messages
-include libwat.blockio
+include output
+include order
 
 // Standalone sort. Orders the lines of every input by unsigned byte value.
 //
@@ -23,8 +25,6 @@ struct Request { order:Order, name:i32 }
 
 const NoInput = -1
 const Capacity = 65536
-const Staging = 4096
-const Newline = 10
 
 // Append one input. Preserve the distinction between read and allocation failures.
 fn load(handle:i32, end:i32) -> Result(i32,Fault) {
@@ -72,53 +72,6 @@ fn compare(a:i32, b:i32) -> i32 {
     return 0
 }
 
-// Merge the sorted runs [low,middle) and [middle,high) of one table.
-fn merge(from:i32, to:i32, low:i32, middle:i32, high:i32, reverse:bool) {
-    let left = low
-    let right = middle
-    for at in low..high {
-        let takeLeft = right == high
-        if left < middle && right < high {
-            let order = compare(load32(from+4*left),load32(from+4*right))
-            if reverse { order = -order }
-            takeLeft = order <= 0
-        }
-        if takeLeft {
-            store32(to+4*at,load32(from+4*left))
-            left += 1
-        } else {
-            store32(to+4*at,load32(from+4*right))
-            right += 1
-        }
-    }
-}
-
-fn smaller(a:i32, b:i32) -> i32 {
-    if a < b { return a }
-    return b
-}
-
-// Merge ever longer runs between the two tables. Returns the sorted one.
-fn arrange(table:i32, spare:i32, lines:i32, reverse:bool) -> i32 {
-    let span = 1
-    while span < lines {
-        let low = 0
-        while low < lines {
-            let middle = smaller(low+span,lines)
-            let high = smaller(middle+span,lines)
-            merge(table,spare,low,middle,high,reverse)
-            low = high
-        }
-        let swap = table
-        table = spare
-        spare = swap
-        span *= 2
-    }
-    return table
-}
-
-fn flush(count:i32) -> bool { return writeBlockAt(0,count) }
-
 fn write(table:i32, lines:i32, unique:bool) -> bool {
     let used = 0
     for i in 0..lines {
@@ -144,8 +97,8 @@ fn emit(end:i32, order:Order) -> i32 {
     // Text and one table fit in 1 GiB, so adding the second cannot wrap.
     let table = (end+3)&-4
     let lines = 0
-    let start = Staging
-    for p in Staging..end {
+    let start = outputWork()
+    for p in outputWork()..end {
         if load8(p) == Newline {
             let entry = table+4*lines
             if !reserveBytes(entry+4) { return messages.memoryError() }
@@ -157,16 +110,33 @@ fn emit(end:i32, order:Order) -> i32 {
     let spare = table+4*lines
     if !reserveBytes(spare+4*lines) { return messages.memoryError() }
     let sorted = arrange(table,spare,lines,order.reverse)
-    if !write(sorted,lines,order.unique) { return messages.outputError() }
+    if !openOutput(spare+4*lines) { return outputFailed() }
+    if !write(sorted,lines,order.unique) {
+        dropOutput()
+        return outputFailed()
+    }
+    if !closeOutput() { return outputFailed() }
     return 0
 }
 
 fn isOption(n:i32) -> bool { return n > 1 && io.getByte(0) == '-' }
 
-// Read a cluster such as -ru. None rejects it.
+// Read a cluster such as -ru. The rest of it after o, or the next argument,
+// names the output. None rejects it.
 fn select(order:Order, n:i32) -> ?Order {
     for i in 1..n {
         let c = io.getByte(i)
+        if c == 'o' {
+            let from = i+1
+            let to = n
+            if from == n {
+                from = 0
+                to = io.nextArg(0,Capacity)
+            }
+            // One output only.
+            if to < from || load32(LengthAt) >= 0 || !useFile(from,to) { return None }
+            break
+        }
         if c != 'r' && c != 'u' { return None }
         if c == 'r' { order.reverse = true }
         if c == 'u' { order.unique = true }
@@ -176,6 +146,7 @@ fn select(order:Order, n:i32) -> ?Order {
 
 // Options come before the first operand. -- ends them.
 fn parse() -> ?Request {
+    useStdout()
     let order = Order{reverse:false,unique:false}
     let name = io.nextArg(0,Capacity)
     while isOption(name) {
@@ -193,7 +164,7 @@ fn parse() -> ?Request {
 // look complete to whatever consumes it.
 fn sort(request:Request) -> i32 {
     let name = request.name
-    let end = Staging
+    let end = outputWork()
     while true {
         if name < NoInput || io.pathOffset(name) < 0 { return messages.usage() }
         let last = read(name,end) catch e {
