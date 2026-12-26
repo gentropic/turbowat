@@ -97,6 +97,32 @@ def prepare(folder, *, language_only=False, all_backends=False):
             add('settings-'+size,Buffer.from('const Size='+size+' const Derived=Size+1 '+
                 'fn f(x:i32=Derived)->i32{return x} export fn run(n:i32)->i32{return f()}'));
         add('edition09',fs.readFileSync('examples/edition09.tw'));
+        const recovery = 'edition 0.9\nframes area32 auto\n';
+        add('recover-values',Buffer.from(recovery+`
+            enum E { A, B }
+            const Values = [None,Some(9u64)]
+            fn find(n:i32)->Result(i32,i32) {
+                if n==0 {return Err(7)}
+                return Ok(n)
+            }
+            export fn run(n:i32)->i32 {
+                let scan = find(n) catch e { return e }
+                let _ = find(n)
+                let _ = n
+                let a = match E.A {A=>[Some(3)],B=>[None]}
+                let x = Values[1] orelse 0u64
+                if match find(n) {Ok(v)=>v==scan,Err(e)=>false} {
+                    return i32(x)+(a[0] orelse 1)+scan
+                }
+                return 0
+            }`));
+        for (const [name,body] of [
+            ['missing-payload','let a=[None]'],
+            ['borrowed-array','let a=[n,n]\nlet s:[]i32=a\na[0]=3'],
+            ['zero-result','let a:[1]Result(i32,i32)=[]'],
+            ['mask','let a:i32=0x80808080'],
+            ['handler','let r:Result(i32,i32)=Ok(n)\nlet x=r catch e {let y=e}']
+        ]) add('bad-recovery-'+name,Buffer.from(recovery+'export fn run(n:i32)->i32 {\n'+body+'\nreturn n\n}'));
         for (const [name,source] of [
             ['overflow','edition 0.9\nframes area32 auto\nimport "U" "f" fn f(a:[2147483641]u8)->i32\nexport fn run(n:i32)->i32{return n}'],
             ['void','edition 0.9\r\nfn f() {\r\nlet x = q }'],
@@ -1254,6 +1280,10 @@ def check_twmake(folder,cases,exe,wd, *, language_only=False):
     def answer(n,value):
         assert subprocess.check_output([out,str(n)],env=env,timeout=5)==f'{value}\n'.encode()
 
+    recovery = next(i for i,case in enumerate(cases) if case['name']=='recover-values')
+    build(f'MAIN={folder}/{recovery}.tw')
+    answer(0,7)
+    answer(5,17)
     build('MAIN=examples/edition09.tw')
     for n in (0, 1, 2):
         answer(n, 88 if n < 2 else n)
@@ -1599,6 +1629,9 @@ def check_tw(folder, parent, shell, env, cases, *, language_only=False):
         data = run('compile', src, status=case['status'])
         if not case['status']:
             assert data == (folder/f'{i}.wasm').read_bytes(), case
+        if case['name'] == 'recover-values':
+            assert run('run', src, '0') == b'7\n'
+            assert run('run', src, '5') == b'17\n'
         if case['name'] == 'wide':
             assert run('run', src, '1') == b'10000\n'
     for example,arg,result in [('edition09',0,88),('edition09',1,88),('edition09',2,2),('text',0,9),('text',1,18),('scoped',0,30),('scoped',41,42)]:

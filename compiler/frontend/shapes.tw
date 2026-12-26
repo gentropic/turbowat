@@ -69,6 +69,7 @@ export fn reserveFrame(t:i32) -> i32 {
 export fn allocateArray(i:i32,t:i32) -> i32 {
     let z = save(i+1,0,0)
     z = save(i+2,0,0)
+    z = save(i+1,4,0)
     z = save(i,12,reserveFrame(t))
     return 0
 }
@@ -291,7 +292,12 @@ export fn beginArea(f:i32,row:i32,dst:i32) -> i32 {
     let param = get(f-1,120)
     let z = save(row,80,dst)
     let args = 0
-    z = save(row,108,reserveFrame(resultType(f)))
+    const t = resultType(f)
+    // Reuse an unpublished destination only at the frame frontier.
+    // area32 requires contiguous out/args, and even a nullary callee
+    // can use all the bytes following its result for scratch.
+    z = save(row,108,load32(920))
+    if (t<=0) | (dst<0) | (dst!=load32(920)-areaEnd(0,t)) { z = reserveFrame(t) }
     args = load32(920)
     while (param<get(f,120)) & ok() {
         z = reserveFrame(get(get(param,124),64))
@@ -323,16 +329,23 @@ export fn endArea(f:i32,row:i32) -> i32 {
     const out = get(row,108)
     const t = resultType(f)
     let dst = get(row,80)
-    let z = frameAddress(out)
+    const direct = (t>0) & (dst>=0) & (dst==out-areaEnd(0,t))
+    let args = out
+    let z = 0
+    if direct { z = frameAddress(dst) }
+    else { z = frameAddress(out) args = areaEnd(out,t) }
     if get(f,120)==get(f-1,120) { z = small68(0) }
-    else { z = frameAddress(areaEnd(out,t)) }
+    else { z = frameAddress(args) }
     store32(940,-1)
     z = put(16)
     z = emitIndex(f)
     z = small68(1)
     z = guard54()
     store32(920,out)
-    if (t>0) & (dst>=0) { dst = capture(dst,t,out) }
+    if (t>0) & (dst>=0) {
+        if direct { dst = dst+storage(t) }
+        else { dst = capture(dst,t,out) }
+    }
     else {
         z = frameAddress(out)
         if t<=0 { z = memory69(40) }

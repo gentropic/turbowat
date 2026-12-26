@@ -1,3 +1,13 @@
+import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
+import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
+import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
+import "TYPES" "localSlots" fn localSlots(t:i32) -> i32
+import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
+import "LEX" "memoryType" fn memoryType(t:i32) -> i32
+import "LEX" "syncNames" fn syncNames(stop:i32) -> i32
+import "TYPES" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
+import "LEX" "memory69" fn memory69(op:i32) -> i32
+import "INIT" "variant" fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "INIT" "emitInit" fn emitInit(row:i32,dst:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
@@ -625,4 +635,229 @@ export fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
         } }
     }
     return dst
+}
+
+// Discard the first array leaving scope and everything above it.
+// Hidden names have a zero source pointer and may carry stale tags.
+export fn releaseScope(first:i32) -> i32 {
+    let i = first
+    let root = 0
+    let z = 0
+    let reset = 1
+    if load32(916) {
+        while i<load32(12) {
+            if (get(i,0)!=0) & memoryType(localType(i)) {
+                if reset {
+                    // A promoted success payload keeps its four-byte tag below it.
+                    store32(920,arrayBase(i)-4*(get(i+1,4)== -1))
+                    reset = 0
+                }
+                if load32(1392) & borrowed(localType(i)) {
+                    root = get(i+1,4)-1
+                    if root>=0 { z = save(root,16,get(root,16)-2) }
+                }
+            }
+            i = i+1
+        }
+    }
+    i = syncNames(first)
+    store32(12,first)
+    return 0
+}
+
+// A lone underscore in a result list has no name-table entry.
+// Keep its source position for diagnostics about any explicit type.
+export fn resultName(p:i32,end:i32,i:i32) -> i32 {
+    let q = word(p,end)
+    let z = 0
+    if (q==p+1) & (peek(p,end)==95) {
+        z = save(i,0,0)
+        z = save(i,4,p)
+    } else { q = symbol(p,end,i) }
+    return q
+}
+
+export fn matchWord(p:i32,end:i32) -> i32 {
+    let yes = 0
+    if word(p,end)==p+5 {
+        if (peek(p,end)==109) & (peek(p+1,end)==97) & (peek(p+2,end)==116) & (peek(p+3,end)==99) & (peek(p+4,end)==104) {
+            p = skip(p+5,end)
+            yes = letter(peek(p,end))
+            if load32(1392) & (peek(p,end)==40) {
+                yes = peek(skip(afterCall(p,end),end),end)==123
+            }
+        }
+    }
+    return yes
+}
+
+// Each table entry uses the width of the largest depth. Fill it when
+// its arm arrives, so reordered patterns need no source prepass.
+fn depthBytes(n:i32) -> i32 {
+    let w = 1
+    while n>=128 { n = n>>7 w = w+1 }
+    return w
+}
+
+export fn dispatch(f:i32,i:i32,t:i32,known:i32) -> i32 {
+    const n = get(t,64)
+    let z = save(f+5,84,load32(920))
+    let j = 0
+    z = save(f+7,84,0)
+    if !load32(20) { known = 0 }
+    if known<0 {
+        z = frameAddress(get(f+4,84))
+        z = memory69(40)
+        z = set68(i)
+        if n>=4 {
+            known = -2
+            // Outer join, one block per arm and a depth-zero trap.
+            while (j<=n+1) & ok() { z = put(2) z = put(64) j = j+1 }
+            z = emitLocal(i)
+            z = put(14)
+            z = emitIndex(n)
+            z = save(f+8,84,load32(20))
+            j = n*depthBytes(n)
+            while (j>0) & ok() { z = put(0) j = j-1 }
+            z = put(0)
+            z = put(11)
+            z = put(0)
+        }
+    }
+    z = save(f+6,84,known)
+    return z
+}
+
+fn beginArm(f:i32,tag:i32,n:i32) -> i32 {
+    const mode = get(f+6,84)
+    const arm = get(f+7,84)+1
+    let z = save(f+7,84,arm)
+    let w = 0
+    let depth = arm
+    const resume = load32(20)
+    if mode== -2 {
+        w = depthBytes(n)
+        store32(20,get(f+8,84)+w*tag)
+        while w>1 {
+            z = put(depth|128)
+            depth = depth>>7
+            w = w-1
+        }
+        z = put(depth)
+        store32(20,resume)
+        z = put(11)
+    } else { if mode== -1 {
+        z = emitLocal(get(f+1,84))
+        z = small68(tag)
+        z = put(70)
+        z = put(4)
+        z = put(64)
+    } else {
+        // Parse and check even discarded arms. Keep only the selected code.
+        z = save(f+8,84,resume*(mode!=tag))
+        if mode!=tag { store32(20,0) }
+    } }
+    return z
+}
+
+export fn endArm(f:i32,n:i32) -> i32 {
+    const mode = get(f+6,84)
+    let z = 0
+    if mode== -2 {
+        z = put(12)
+        z = emitIndex(n-get(f+7,84))
+    } else { if mode== -1 { z = put(5) }
+    else { if get(f+8,84) { store32(20,get(f+8,84)) } } }
+    return z
+}
+
+export fn payload(slot:i32,t:i32,offset:i32,fixed:i32) -> i32 {
+    let n = 0
+    let j = 0
+    let z = 0
+    z = bindType(slot,t)
+    z = save(slot,16,fixed)
+    n = localSlots(t)
+    if memoryType(t) { z = save(slot,12,offset+4) }
+    while j<n {
+        if j { z = save(slot+j,0,0) }
+        if !memoryType(t) {
+            z = frameAddress(offset+4+4*j)
+            if (t< -2) & (t>= -7) {
+                z = set68(slot)
+                store32(956,slot)
+                z = readSmall(0,t)
+                store32(956,0)
+            } else { z = memory69(40) }
+            z = set68(slot+j)
+        }
+        j = j+1
+    }
+    store32(12,slot+n)
+    return z
+}
+
+export fn pattern(p:i32,end:i32,f:i32) -> i32 {
+    const owner = get(f+3,84)
+    const offset = get(f+4,84)
+    const slot = load32(12)
+    const at = p
+    let field = 0
+    let tag = 0
+    let t = 0
+    let z = 0
+    p = variant(p,end,owner,1)
+    if ok() {
+        field = load32(1340)
+        tag = field-owner-1
+        if get(f+9+tag,84) { z = issue(33,at,5,0,0) }
+        z = save(f+9+tag,84,1)
+        if ok() { z = beginArm(f,tag,get(owner,64)) }
+        t = get(field,64)
+        if t!=-1 {
+            p = resultName(skip(p,end),end,slot)
+            p = need(p,end,41)
+            z = payload(slot,t,offset,1)
+        }
+        p = skip(need(need(p,end,61),end,62),end)
+    }
+    return p
+}
+
+export fn closeMatch(f:i32,owner:i32,p:i32) -> i32 {
+    let j = 0
+    let z = 0
+    while (j<get(owner,64)) & ok() {
+        if !get(f+9+j,84) { z = issue(34,p,0,0,owner+1+j) }
+        j = j+1
+    }
+    if get(f+6,84)== -2 { z = put(11) }
+    if get(f+6,84)== -1 {
+        z = put(0)
+        while j { z = put(11) j = j-1 }
+    }
+    return z
+}
+
+// Positive catch position, negative orelse position, or zero.
+export fn recoveryAt(p:i32,end:i32) -> i32 {
+    let more = letter(peek(p,end))
+    let q = 0
+    let at = 0
+    while more & ok() {
+        q = skip(word(p,end),end)
+        if peek(q,end)==40 { q = skip(afterCall(q,end),end) }
+        while (peek(q,end)==91) & ok() { q = skip(afterCall(q,end),end) }
+        more = (peek(q,end)==46) & letter(peek(q+1,end))
+        p = q+1
+    }
+    if !q & (peek(p,end)==40) { q = skip(afterCall(p,end),end) }
+    if (q!=0) & !lineBefore(q) {
+        if (peek(q,end)==99) & (peek(q+1,end)==97) & (peek(q+2,end)==116) &
+           (peek(q+3,end)==99) & (peek(q+4,end)==104) & (word(q,end)==q+5) { at = q }
+        if (peek(q,end)==111) & (peek(q+1,end)==114) & (peek(q+2,end)==101) &
+           (peek(q+3,end)==108) & (peek(q+4,end)==115) & (peek(q+5,end)==101) &
+           (word(q,end)==q+6) { at = -q }
+    }
+    return at
 }

@@ -28,7 +28,7 @@ fn bad() -> []u8 {
 
 **Proposed.** Moving an affine value consumes its binding. Use, copy or a second move requires definite reinitialization on every incoming path. Initially move whole bindings only, including whole products during destructuring and whole subjects during matching. Do not implicitly move out of indexed storage. Ending a loan costs no runtime operation. Ending ownership has the explicit obligations of [14](14-allocation.md).
 
-**Implemented.** [Borrow regressions](../../../tests/borrow.test.js) cover existing slice restrictions. This broader analysis needs independent tests for loops, stored descriptors, cross-module return origins and deferred uses. Small compilers can spill control-flow facts and revisit loops.
+**Implemented.** [Borrow regressions](../../../tests/borrow.test.js) cover existing slice restrictions. In 0.9 a named local shared slice prevents writes to its source array through the end of its scope. Nested scopes release only their own loans. Array iteration also protects its source for the loop body. [TW0053 tests](../../../tests/recovery09.test.js) check rejection inside the scope and allow writes afterwards. This broader analysis needs independent tests for loops, stored descriptors, cross-module return origins and deferred uses. Small compilers can spill control-flow facts and revisit loops.
 
 ---
 

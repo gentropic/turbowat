@@ -1,3 +1,18 @@
+import "CALL" "afterCall" fn afterCall(p:i32,end:i32) -> i32
+import "LEX" "boundary" fn boundary(p:i32,end:i32) -> i32
+import "SHAPE" "finishArea" fn finishArea(t:i32) -> i32
+import "CALL" "resultName" fn resultName(p:i32,end:i32,i:i32) -> i32
+import "CALL" "payload" fn payload(slot:i32,t:i32,offset:i32,fixed:i32) -> i32
+import "CALL" "recoveryAt" fn recoveryAt(p:i32,end:i32) -> i32
+import "LEX" "syncNames" fn syncNames(stop:i32) -> i32
+import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
+import "CALL" "releaseScope" fn releaseScope(first:i32) -> i32
+import "CALL" "endArm" fn endArm(f:i32,n:i32) -> i32
+import "CALL" "closeMatch" fn closeMatch(f:i32,owner:i32,p:i32) -> i32
+import "CALL" "dispatch" fn dispatch(f:i32,i:i32,t:i32,known:i32) -> i32
+import "CALL" "pattern" fn pattern(p:i32,end:i32,f:i32) -> i32
+import "CALL" "matchWord" fn matchWord(p:i32,end:i32) -> i32
+import "LEX" "requireZero" fn requireZero(t:i32,p:i32) -> i32
 import "PCKD" "policyType" fn policyType(t:i32,report:i32) -> i32
 import "LEX" "domain" fn domain(rank:i32,op:i32,l:i32,r:i32,a:i32,b:i32,p:i32) -> i32
 import "LEX" "context" fn context(t:i32,dst:i32,p:i32) -> i32
@@ -17,7 +32,7 @@ import "LEX" "set68" fn set68(i:i32) -> i32
 import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "INIT" "afterPayload" fn afterPayload(dst:i32,field:i32) -> i32
 import "INIT" "tagValue" fn tagValue(dst:i32,t:i32,field:i32) -> i32
-import "INIT" "variant" fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32
+import "INIT" "variant" fn variant(p:i32,end:i32,t:i32,isPattern:i32) -> i32
 import "LEX" "sumType" fn sumType(t:i32) -> i32
 import "INIT" "emitNamed" fn emitNamed(row:i32,p:i32,end:i32,t:i32,dst:i32) -> i32
 import "INIT" "scalarConstant" fn scalarConstant(p:i32,q:i32,end:i32) -> i32
@@ -160,11 +175,12 @@ export fn cleanups(depth:i32,mode:i32,partial:i32) -> i32 {
 
 // Only the error payload crosses the failure edge. The success type can
 // change in size, so rebuild the caller's representation in its out area.
-export fn propagate(i:i32,src:i32,out:i32,kind:i32) -> i32 {
+export fn propagate(i:i32,src:i32,out:i32,kind:i32,dynamic:i32) -> i32 {
     const tag = kind-1
     const offset = arrayBase(i)
     let dst = 0
-    let z = frameAddress(offset)
+    let z = 0
+    if dynamic { z = emitLocal(i+1) } else { z = frameAddress(offset) }
     z = memory69(40)
     z = set68(i)
     z = emitLocal(i)
@@ -175,6 +191,13 @@ export fn propagate(i:i32,src:i32,out:i32,kind:i32) -> i32 {
     z = put(70)
     z = put(4)
     z = put(64)
+    // Preserve only the error before reusing the temporary result area.
+    // Success reads its payload directly at the original address.
+    if dynamic & tag {
+        store32(948,1)
+        z = transfer(i,offset+4,-2,storage(get(src+2,64)))
+        store32(948,0)
+    }
     if load32(1360) { z = emitLocal(0) }
     else { if load32(1352) { dst = load32(1380) } else { dst = reserveFrame(out) } z = frameAddress(dst) }
     z = set68(i)
@@ -247,7 +270,10 @@ fn specialize(id:i32,row:i32,r:i32,p:i32,dst:i32) -> i32 {
             z = storePolicy(addr+4*!report,v,0)
             if t< -7 { z = storePolicy(addr+4*!report+4,v+1,0) }
             store32(920,addr)
-            if dst>=0 { dst = capture(dst,result,addr) }
+            if dst>=0 {
+                if dst==addr { dst = dst+layoutBytes(result) }
+                else { dst = capture(dst,result,addr) }
+            }
             else {
                 z = frameAddress(addr)
                 if !needsAddress(row) { z = unpack(result) }
@@ -294,10 +320,9 @@ fn unwrap(src:i32,t:i32,top:i32,dst:i32) -> i32 {
     store32(948,0)
     z = allocateArray(i,src)
     if load32(856)<i+3 { store32(856,i+3) }
-    z = transfer(i,frame,-2,layoutBytes(src))
-    z = propagate(i,src,load32(928),family(src))
+    z = propagate(i,src,load32(928),family(src),1)
     store32(920,frame)
-    z = frameAddress(frame+4)
+    z = address69(1)
     if t>0 {
         if top {
             if dst>=0 {
@@ -314,7 +339,7 @@ fn unwrap(src:i32,t:i32,top:i32,dst:i32) -> i32 {
             z = readSmall(0,t)
         } else {
             z = memory69(40)
-            if t< -7 { z = frameAddress(frame+8) z = memory69(40) }
+            if t< -7 { z = address69(2) z = memory69(40) }
         }
     }
     store32(956,0)
@@ -340,7 +365,143 @@ fn magnitude(t:i32,result:i32,delimiter:i32,top:i32) -> i32 {
     return context(t,result,load32(1336))
 }
 
-// Stop before the next statement, block delimiter or EOF.
+// Inline matches suspend the operator stack at a subject (-8) or
+// arm (-9) boundary. The same control rows serve statement matches.
+// The six scratch locals above the active scope can include an
+// unpublished initializer. Hide their names until the match ends.
+fn inlineSubject(p:i32,end:i32,f:i32,want:i32,dst:i32) -> i32 {
+    const i = load32(12)+6
+    let j = 0
+    let at = p
+    let z = 0
+    let t = 0
+    while (peek(at,end)==40) & ok() { at = skip(at+1,end) }
+    z = head(at,end)
+    t = pathType()
+    // Checked arithmetic supplies the option type only after reduction.
+    if (z<= -500) & (z>= -502) { t = 0 }
+    else {
+        if (z<0) & (lookup(at,word(at,end))<0) { t = initialType(at,word(at,end),end) }
+        if !sumType(t) { z = issue(35,at,0,0,0) }
+    }
+    if ok() {
+        while j<6 {
+            z = save(f-12+j,84,get(i-6+j,0))
+            z = save(i-6+j,0,0)
+            j = j+1
+        }
+        z = save(f-6,84,dst)
+        z = save(f-5,84,want)
+        z = save(f-3,84,-1)
+        z = save(f-2,84,0)
+        z = save(f+1,84,i)
+        z = save(f+2,84,load32(920))
+        z = save(f+3,84,t)
+        if t {
+            z = save(f+4,84,reserveFrame(t))
+            store32(1440,f+9+get(t,64))
+        } else {
+            z = save(f+4,84,load32(920))
+            store32(1440,f+9)
+        }
+        z = save(i,0,0)
+        z = save(i+1,0,0)
+        z = save(i+2,0,0)
+        store32(12,i+3)
+    }
+    return t
+}
+
+fn inlineDispatch(f:i32,p:i32) -> i32 {
+    const t = get(f+3,84)
+    let j = 0
+    let z = save(f-4,84,p)
+    while (j<get(t,64)) & ok() {
+        z = save(f+9+j,84,0)
+        j = j+1
+    }
+    return dispatch(f,get(f+1,84),t,-1)
+}
+
+fn leaveInline(f:i32) -> i32 {
+    const i = get(f+1,84)-6
+    let z = 0
+    let j = 0
+    if load32(12)>load32(856) { store32(856,load32(12)) }
+    z = releaseScope(i)
+    while j<6 {
+        z = save(i+j,0,get(f-12+j,84))
+        j = j+1
+    }
+    store32(920,get(f+2,84))
+    store32(1440,f-12)
+    return z
+}
+
+// Evaluate a recovery operand once. Save the success value before
+// opening the lazy alternate. Both arms use the same destination.
+fn alternate(f:i32,p:i32,end:i32) -> i32 {
+    const src = get(f+3,84)
+    const i = get(f+1,84)
+    const kind = family(src)
+    const t = get(src+3-kind,64)
+    const offset = get(f+4,84)
+    const dst = get(f-6,84)
+    let z = 0
+    if (kind!=1+(get(f-4,84)>0)) | (t== -1) { z = issue(55,p,0,0,0) }
+    if (t!=get(f-5,84)) & ((t>0) | (get(f-5,84)>0)) { z = issue(24,p,2,get(f-5,84),t) }
+    if ok() {
+        z = frameAddress(offset)
+        z = memory69(40)
+        z = set68(i)
+        z = emitLocal(i)
+        z = small68(2)
+        z = guard54()
+        z = emitLocal(i)
+        if kind==2 { z = put(69) }
+        z = put(4)
+        z = put(64)
+        if t>0 {
+            if dst>=0 { z = transfer(i,dst,offset+4,layoutBytes(t)) }
+        } else {
+            z = payload(i,t,offset,0)
+            store32(12,i+3)
+        }
+        z = put(5)
+        if kind==2 {
+            p = resultName(skip(p+5,end),end,i+3)
+            p = skip(need(p,end,123),end)
+            z = payload(i+3,get(src+2,64),offset,1)
+        } else { p = skip(p+6,end) }
+        z = save(f-5,84,t)
+        store32(940,-1)
+    }
+    return p
+}
+
+fn earlyReturn(t:i32,dst:i32) -> i32 {
+    const join = load32(1388)
+    let z = 0
+    if t>0 { z = frameAddress(dst) }
+    if load32(1360) { z = finishArea(t) }
+    if load32(1352) {
+        if !load32(1360) & (t>0) {
+            z = set68(load32(12)+1)
+            store32(956,load32(12)+1)
+            store32(948,0)
+            z = transfer(load32(12),load32(1380),-2,layoutBytes(t))
+            z = frameAddress(load32(1380))
+            if load32(856)<load32(12)+3 { store32(856,load32(12)+3) }
+        }
+        z = set68(load32(1376))
+        store32(1388,0)
+        z = cleanups(0,1,0)
+        store32(1388,join)
+        z = emitLocal(load32(1376))
+    }
+    return put(15)
+}
+
 export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
     let q = 0
     let kind = 0
@@ -376,6 +537,30 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
         prior = top
         if operand { scalar = 0 store32(1336,p) }
         if expected<0 { expected = 0 }
+        if operand & !path & load32(1392) & (letter(c) | (c==40)) {
+            q = recoveryAt(p,end)
+            if q {
+                field = load32(1440)+12
+                expected = inlineSubject(p,end,field,expected,dst)
+                ignore = save(field-4,84,q)
+                dst = get(field+4,84)
+                top = pushop(top,0)
+                ignore = save(top-1,108,-10)
+                ignore = save(top-1,80,field)
+            }
+        }
+        if operand & !path & (c==109) & load32(1392) {
+            if matchWord(p,end) {
+                field = load32(1440)+12
+                expected = inlineSubject(skip(p+5,end),end,field,expected,dst)
+                dst = get(field+4,84)
+                top = pushop(top,0)
+                ignore = save(top-1,108,-8)
+                ignore = save(top-1,80,field)
+                p = skip(p+5,end)
+                c = peek(p,end)
+            }
+        }
         if operand & !path & (c==116) {
             if keyword(p,word(p,end))==49 {
                 p = skip(p+3,end)
@@ -497,6 +682,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     if c!=91 { ignore = issue(24,p,0,0,0) }
                     p = skip(p+1,end)
                     if peek(p,end)==93 {
+                        ignore = requireZero(expected,p)
                         dst = zeroArgument(dst,expected)
                         p = p+1
                         expected = 0
@@ -600,7 +786,9 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             arity = 1
                             if (k==26) | (k==27) | ((id< -300) & (id> -428)) { arity = 2 }
                             if id==-255 { arity = 0 }
-                            if (resultType(id)==1) & ((result!=1) | (top!=0)) { ignore = issue(40,p,0,0,0) }
+                            if (resultType(id)==1) & ((result!=1) | (top!=0)) {
+                                if !top | (get(top-1,108)!= -13) { ignore = issue(40,p,0,0,0) }
+                            }
                             area = areaCall(id)
                             if id>=0 {
                                 if (resultType(id)!=wanted) & ((resultType(id)>0) | (wanted>0)) { ignore = issue(24,p,2,wanted,resultType(id)) }
@@ -619,6 +807,9 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             if policyCall(id) {
                                 // One extra row holds the destination and left operand.
                                 if (delimiter== -6) & !top { wanted = -1 }
+                                if (top>0) & !wanted {
+                                    if (get(top-1,108)== -8) | (get(top-1,108)== -10) { wanted = -1 }
+                                }
                                 if top { if (get(top-1,108)== -6) & (get(top-1,76)<=0) { wanted = -1 } }
                                 ignore = save(top,76,wanted)
                                 top = top+1
@@ -681,6 +872,193 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     }
                 }
                 id = get(top-1,108)
+                if (top>0) & ((id== -10) | (id== -8)) & record {
+                    field = get(top-1,80)
+                    if !get(field+3,84) {
+                        if !sumType(scalar) { ignore = issue(35,p,0,0,0) }
+                        ignore = save(field+3,84,scalar)
+                        ignore = reserveFrame(scalar)
+                        store32(1440,field+9+get(scalar,64))
+                    }
+                }
+                if (top>0) & (id<= -10) & (id>= -13) {
+                    field = get(top-1,80)
+                    arity = get(field+1,84)
+                    if (id== -10) | (id== -13) {
+                        if id== -10 {
+                            if !record { ignore = issue(55,p,0,0,0) }
+                            p = alternate(field,p,end)
+                        } else {
+                            // A void call in an inline handler has completed.
+                            if (p!=skip(get(field-1,84),end)) | !record { ignore = issue(38,p,0,0,0) }
+                            ignore = set68(arity)
+                            p = boundary(p,end)
+                        }
+                        operand = 1
+                        record = 0
+                        expected = get(field-5,84)
+                        dst = get(field-6,84)
+                        if keyword(p,word(p,end))==6 {
+                            if load32(1364) { ignore = issue(41,p,0,0,0) }
+                            p = skip(p+6,end)
+                            expected = load32(928)
+                            dst = -1
+                            if expected>1 { dst = reserveFrame(expected) }
+                            else {
+                                if load32(1360) { ignore = emitLocal(0) }
+                                if expected==1 {
+                                    ignore = small68(0)
+                                    operand = 0
+                                }
+                            }
+                            if (expected!=1) & lineBefore(p) { ignore = issue(46,p,0,0,0) }
+                            ignore = save(field-1,84,dst)
+                            ignore = save(top-1,108,-12)
+                        } else {
+                            if get(field-4,84)>0 {
+                                k = head(p,end)
+                                q = skip(load32(772),end)
+                                if (k<0) | (peek(q,end)!=40) | (pathType()!=1) { ignore = issue(56,p,0,0,0) }
+                                if ok() { ignore = save(field-1,84,afterCall(q,end)) }
+                                expected = 1
+                                dst = -1
+                                ignore = save(top-1,108,-13)
+                            } else {
+                                if (expected>0) & (dst<0) { dst = get(field+4,84)+4 }
+                                ignore = save(top-1,108,-11)
+                            }
+                        }
+                    } else {
+                        wanted = get(field-5,84)
+                        if id== -12 { wanted = load32(928) }
+                        if record!=(wanted>1) { ignore = issue(24,p,0,0,0) }
+                        if !record & (wanted!=1) {
+                            scalar = context(scalar,wanted,load32(1336))
+                            store32(1436,scalar==2)
+                            if scalar==2 { scalar = 0 }
+                            ignore = assignable(wanted,scalar,load32(1336))
+                            if wanted< -7 { scalar = convert64(wanted-431,scalar) }
+                        }
+                        if id== -12 {
+                            if wanted==1 { wanted = 0 }
+                            ignore = earlyReturn(wanted,get(field-1,84))
+                            if get(field-4,84)>0 {
+                                if c==59 { p = skip(p+1,end) }
+                                p = need(p,end,125)
+                            }
+                        } else { if !record {
+                            if wanted< -7 { ignore = set68(arity+1) }
+                            ignore = set68(arity)
+                        } }
+                        ignore = put(11)
+                        store32(940,-1)
+                        scalar = get(field-5,84)
+                        dst = get(field-6,84)
+                        record = scalar>0
+                        if record {
+                            if dst>=0 { dst = dst+layoutBytes(scalar) }
+                            else {
+                                ignore = frameAddress(get(field+4,84)+4)
+                                if !needsAddress(top-1) { ignore = unpack(scalar) }
+                            }
+                        } else {
+                            ignore = emitLocal(arity)
+                            if scalar< -7 { ignore = emitLocal(arity+1) }
+                        }
+                        ignore = leaveInline(field)
+                        top = top-1
+                        expected = 0
+                        operand = 0
+                        store32(1436,0)
+                    }
+                } else { if (top>0) & ((id== -8) | (id== -9)) {
+                    field = get(top-1,80)
+                    arity = get(field+1,84)
+                    wanted = get(field-5,84)
+                    dst = get(field-6,84)
+                    if id== -8 {
+                        if !record { ignore = issue(35,p,0,0,0) }
+                        p = skip(need(p,end,123),end)
+                        // Direct arguments need leaves, but each branch must
+                        // join with the same empty operand stack. Stage the
+                        // selected value once and unpack after the join.
+                        ignore = save(field,84,(wanted>0) & (dst<0))
+                        if get(field,84) {
+                            dst = reserveFrame(wanted)
+                            ignore = save(field-6,84,dst)
+                        }
+                        if (wanted<=0) & (load32(20)!=0) {
+                            ignore = save(field-2,84,load32(20))
+                            store32(20,0)
+                        }
+                        ignore = inlineDispatch(field,p)
+                        ignore = save(top-1,108,-9)
+                    } else {
+                        if record!=(wanted>0) { ignore = issue(24,p,0,0,0) }
+                        if !record {
+                            if (get(field-2,84)!=0) | !load32(20) {
+                                if (scalar!=2) & (scalar!=3) & (scalar>= -9) {
+                                    k = get(field-3,84)
+                                    if k!= -1 { scalar = domain(1,70,k,scalar,0,0,p) }
+                                    ignore = save(field-3,84,scalar)
+                                }
+                            } else {
+                                scalar = context(scalar,wanted,load32(1336))
+                                store32(1436,scalar==2)
+                                if scalar==2 { scalar = 0 }
+                                ignore = assignable(wanted,scalar,load32(1336))
+                                if wanted< -7 { scalar = convert64(wanted-431,scalar) }
+                                if wanted< -7 { ignore = set68(arity+1) }
+                                ignore = set68(arity)
+                            }
+                        }
+                        ignore = endArm(field,get(get(field+3,84),64))
+                        if load32(12)>load32(856) { store32(856,load32(12)) }
+                        ignore = releaseScope(arity+3)
+                        store32(920,get(field+5,84))
+                        if peek(p,end)!=125 { p = skip(need(p,end,44),end) }
+                    }
+                    if (peek(p,end)==125) & ok() {
+                        ignore = closeMatch(field,get(field+3,84),p)
+                        if wanted<=0 {
+                            wanted = get(field-3,84)
+                            if wanted== -1 { wanted = 0 }
+                        }
+                        if get(field-2,84) {
+                            store32(20,get(field-2,84))
+                            ignore = save(field-2,84,0)
+                            ignore = save(field-5,84,wanted)
+                            p = get(field-4,84)
+                            ignore = inlineDispatch(field,p)
+                        }
+                    }
+                    if peek(p,end)==125 {
+                        ignore = leaveInline(field)
+                        top = top-1
+                        p = p+1
+                        scalar = wanted
+                        record = wanted>0
+                        if record {
+                            if get(field,84) {
+                                ignore = frameAddress(dst)
+                                if !needsAddress(top) { ignore = unpack(wanted) }
+                                dst = -1
+                            } else { dst = dst+layoutBytes(wanted) }
+                        }
+                        else {
+                            ignore = emitLocal(arity)
+                            if scalar< -7 { ignore = emitLocal(arity+1) }
+                        }
+                        expected = 0
+                        operand = 0
+                        store32(1436,0)
+                    } else {
+                        p = pattern(p,end,field)
+                        expected = wanted
+                        operand = 1
+                        record = 0
+                    }
+                } else {
                 if load32(1392) & !record & (!top | ((id!=-1) & (id!=-3) & !policyCall(id))) {
                     if ((scalar==3) | (scalar< -9)) & ((delimiter!=-5) | (top!=0)) {
                         scalar = magnitude(scalar,result,delimiter,top)
@@ -823,6 +1201,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     }
                     if (id<0) | (c==41) { p = p+1 }
                 } } } } }
+                } }
             } else {
                 if record { ignore = issue(24,p,0,0,0) }
                 p = infix(p,end,top,scalar,c,peek(p+1,end))

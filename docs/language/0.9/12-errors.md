@@ -12,6 +12,10 @@ A standalone `try f()` explicitly discards the successful value if discardable. 
 
 **Proposed grammar.** Support `port orelse 8080`, `lookup(k) orelse return None` and `read() catch e { report(e); return Err(e) }`. In the initial block form every reachable handler path must exit. Use `match` to recover with an alternative success value from a result.
 
+**Implemented in 0.9.** [wc](../../../src/wc.tw) translates an input error and continues with the next file. [grep](../../../src/grep.tw) uses `options = select(options,n) orelse return messages.usage()`. A binding, simple local assignment or call statement can use a handler with local variables, nested handlers, both branches of an `if`, and exits to an enclosing loop. A failed assignment leaves the destination unchanged. A handler that can fall through is rejected with TW0056.
+
+Inside a larger expression, including a call argument or return, the implemented handler form is a sequence of zero or more void calls followed by a return. Arbitrary nested statements in that position remain open. The [executable cases](../../../tests/recovery09.test.js) check effect order, cleanup and traps. Explicit discards `_ = expr` and `let _ = expr` evaluate once and introduce no name. Unused stored errors and release obligations still need analysis.
+
 ## Exit protocol
 
 **Specified.** Register a cleanup only when execution reaches it. It belongs to the innermost lexical block. On every structured exit execute eligible registrations in reverse order, inner scopes first. `defer` always qualifies. `errdefer` qualifies only for a function exit delivering outermost `Err` or `None`, including explicit returns. A normal inner block exit retires its actions permanently. `break` and `continue` are normal exits.

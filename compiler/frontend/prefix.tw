@@ -210,6 +210,11 @@ fn reason(code:i32) -> i32 {
     if code==45 { z = chunk(0x65707865) z = chunk(0x64657463) z = chunk(0x77656e20) z = chunk(0x656e696c) z = chunk(0x20726f20) z = chunk(0x696d6573) z = chunk(0x6f6c6f63) z = chunk(0x6e) } // expected newline or semicolon
     if code==46 { z = chunk(0x75746572) z = chunk(0x6e206e72) z = chunk(0x73646565) z = chunk(0x76206120) z = chunk(0x65756c61) z = chunk(0x206e6f20) z = chunk(0x73696874) z = chunk(0x6e696c20) z = chunk(0x65) } // return needs a value on this line
     if code==47 { z = chunk(0x65707865) z = chunk(0x64657463) z = chunk(0x6f6f6220) z = chunk(0x6e61656c) z = chunk(0x6e6f6320) z = chunk(0x69746964) z = chunk(0x6e6f) } // expected boolean condition
+    if code==52 { z = chunk(0x61727261) z = chunk(0x6c652079) z = chunk(0x6e656d65) z = chunk(0x61682074) z = chunk(0x6f6e2073) z = chunk(0x706d6920) z = chunk(0x6963696c) z = chunk(0x657a2074) z = chunk(0x76206f72) z = chunk(0x65756c61) } // array element has no implicit zero value
+    if code==53 { z = chunk(0x6e6e6163) z = chunk(0x7720746f) z = chunk(0x65746972) z = chunk(0x69687720) z = chunk(0x6120656c) z = chunk(0x61687320) z = chunk(0x20646572) z = chunk(0x63696c73) z = chunk(0x6f622065) z = chunk(0x776f7272) z = chunk(0x68742073) z = chunk(0x61207369) z = chunk(0x79617272) } // cannot write while a shared slice borrows this array
+    if code==54 { z = chunk(0x6e6e6163) z = chunk(0x6920746f) z = chunk(0x7265666e) z = chunk(0x79617020) z = chunk(0x64616f6c) z = chunk(0x70797420) z = chunk(0x61202c65) z = chunk(0x61206464) z = chunk(0x70797420) z = chunk(0x6e612065) z = chunk(0x61746f6e) z = chunk(0x6e6f6974) } // cannot infer payload type
+    if code==55 { z = chunk(0x63746163) z = chunk(0x65722068) z = chunk(0x72697571) z = chunk(0x61207365) z = chunk(0x73655220) z = chunk(0x746c75) } // catch requires a Result
+    if code==56 { z = chunk(0x63746163) z = chunk(0x61682068) z = chunk(0x656c646e) z = chunk(0x756d2072) z = chunk(0x65207473) z = chunk(0x746978) } // catch handler must exit
     if code==51 { z = chunk(0x6c627570) z = chunk(0x69206369) z = chunk(0x7265746e) z = chunk(0x65636166) z = chunk(0x71657220) z = chunk(0x65726975) z = chunk(0x78652073) z = chunk(0x74726f70) z = chunk(0x20666f20) z = chunk(0x65707974) } // public interface requires export of type
     if code==50 { z = chunk(0x6c637963) z = chunk(0x74206369) z = chunk(0x20657079) z = chunk(0x6320726f) z = chunk(0x74736e6f) z = chunk(0x20746e61) z = chunk(0x65706564) z = chunk(0x6e65646e) z = chunk(0x7963) }
     if code==49 { z = chunk(0x61636f6c) z = chunk(0x6d69206c) z = chunk(0x74726f70) z = chunk(0x71657220) z = chunk(0x65726975) z = chunk(0x57542073) z = chunk(0x454b414d) z = chunk(0x6f727020) z = chunk(0x7463656a) z = chunk(0x706e6920) z = chunk(0x7475) }
@@ -545,6 +550,9 @@ fn detail(code:i32,offset:i32) -> i32 {
         z = chunk(0x6e617220) z = chunk(0x6567) // range
     }
     if (code==34) & (kind==0) { z = chunk(32) z = spelling(got) }
+    if (code==4) & (kind==0) & (got==1) & load32(1392) {
+        z = chunk(0x7865202c) z = chunk(0x64656563) z = chunk(0x33692073) z = chunk(0x616d2032) z = chunk(0x756d6978) z = chunk(0x3132206d) z = chunk(0x38343734) z = chunk(0x37343633) z = chunk(0x7375202c) z = chunk(0x33752065) z = chunk(0x726f2032) z = chunk(0x32336920) z = chunk(0x2e783028) z = chunk(0x20292e2e) z = chunk(0x20726f66) z = chunk(0x616d2061) z = chunk(0x6b73)
+    }
     if kind==5 {
         if code==24 { z = reason(3) } else { z = reason(code) }
     }

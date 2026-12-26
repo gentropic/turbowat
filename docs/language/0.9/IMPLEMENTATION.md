@@ -16,10 +16,30 @@ with the old grammar. See [the running example](../../../examples/edition09.tw).
 | Area | Exercised | Still open |
 | --- | --- | --- |
 | Source | Newline and semicolon boundaries, comments, CRLF, parenthesized continuations, byte strings, decoded UTF-8 checks, integer bases, separators and suffixes. Invalid postfix dereferences report TW0048. | Project and driver selection, full token validation in all contexts, reference execution and the complete chapter F matrix. |
-| Declarations | Forward type and constant dependencies, cycle diagnostics, function headers before bodies, later calls, mutual recursion, rejection of numeric intrinsic function names, ordinary identifiers named `private` and `namespace`. | Unified declaration and shadowing checks across all kinds. Quoted imports still require signatures. |
+| Declarations | Forward type and constant dependencies, cycle diagnostics, function headers before bodies, later calls, mutual recursion, rejection of numeric intrinsic function names, ordinary identifiers named `private`, `namespace` and `scan`. | Unified declaration and shadowing checks across all kinds. Quoted imports still require signatures. |
 | Arithmetic | Shared domain selection for constant and runtime expressions, explicit modular casts including exact literal magnitudes through u64, range checks on implicit scalar assignments and calls, contextual integer magnitudes through u64, scalar fields, array elements, variant payloads, typed match arms, product widening and [libwat arithmetic families](../../LIBWAT.md#integer-arithmetic-in-edition-09), narrow wrapping, checked signed division, mixed signed widths, boolean conditions, short circuit and eager logic. | Audit layout arithmetic across the compiler and runtime. General unification of unannotated match arms remains open. |
+| Values | Shared inference for option and result constructors in constant arrays, local arrays and matches, including arrays split across arms. Repeated discards, matches in conditions, assignments, arguments and arithmetic. | Unconstrained payloads require annotations. General product and generic inference remain open. |
+| Errors | [Recovery cases](../../../tests/recovery09.test.js) cover lazy `orelse`, `catch`, translation, cleanup, assignment and propagation. | Embedded handlers support void calls followed by return. Put handlers needing local declarations or control flow on bindings, simple assignments or call statements. |
+| Array safety | Reject implicit zero fill of results and enums, including nested fields. Protect arrays during shared slice bindings and iteration. | Lexical scopes only. Last-use analysis, moves and exclusive loans remain open. |
 | Local modules | Native entry discovery, aliases, qualified functions, methods, records, enums and constants, cached typed headers, generated bindings, provider-evaluated constants and defaults, nominal identities, cycle reports and cached dependency changes. | Project builds in the single-file driver and finer cache invalidation for unrelated data exports. |
 | Native tools | Standalone compilation, execution and rebuilds, cached edition changes, failed-build preservation, 0.9 JSON and text diagnostics, mixed-edition linking through explicit imports. | Public interface edition negotiation, a measured bound on scratch traffic. |
+
+### Aggregate storage and recovery
+
+For an area32 call the output precedes its arguments. A newly owned
+binding may keep that output, including a successful payload four bytes
+above its tag. A nested call can use an unpublished destination directly
+only when its end is the current frame cursor. Otherwise the callee could
+overwrite later fields or violate the contiguous argument layout. A return
+of a named aggregate filling its variant can write the tag and payload
+straight to the caller. Shorter variants still clear inactive bytes.
+
+The 512-byte payload in the [frame regression](../../../tests/recovery09.test.js)
+passes from producer through `try` and `catch` with 1,048 bytes of frame
+space. This measures temporary storage for that program. It excludes the
+compiler, runtime and other linear memory. Ordinary binding copies must
+still be independent. Static returns on unframed targets keep separate
+addresses so one call can index the result of another.
 
 The legacy path reads declarations in their original order. The 0.9 path
 indexes the data declaration region before functions. It follows type and

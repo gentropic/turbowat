@@ -1,3 +1,8 @@
+import "LEX" "functionIndex" fn functionIndex(p:i32,q:i32) -> i32
+import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
+import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
+import "PCKD" "wrapper" fn wrapper(value:i32,error:i32,end:i32) -> i32
+import "LEX" "requireZero" fn requireZero(t:i32,p:i32) -> i32
 import "LEX" "mergeElement" fn mergeElement(t:i32,c:i32,p:i32) -> i32
 import "PCKD" "resultCount" fn resultCount(t:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
@@ -170,6 +175,7 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
                 } else { if isArray(t) {
                     p = skip(need(p,end,91),end)
                     if peek(p,end)==93 {
+                        z = requireZero(t,p)
                         z = save(row,68,0)
                         p = p+1
                         next = 0
@@ -267,7 +273,115 @@ fn configure(row:i32,start:i32,q:i32) -> i32 {
     return z
 }
 
+// Constructor constraints exist only during inference. An absent
+// payload (-10) needs a peer. A bare magnitude (-11) can default
+// to i32. Neither tag may reach an emitted layout or public header.
+export fn constructor(p:i32,q:i32) -> i32 {
+    let k = 0
+    if load32(1392) {
+        if q-p==4 {
+            if same(p,1416,4) { k = 1 }
+            if same(p,1420,4) { k = 2 }
+        }
+        if (q-p==2) & same(p,1424,2) { k = 3 }
+        if (q-p==3) & same(p,1428,3) { k = 4 }
+        if k {
+            if (lookup(p,q)>=0) | constant(p,q) | (functionIndex(p,q)>=0) { k = 0 }
+        }
+    }
+    return k
+}
+export fn evidence(k:i32,t:i32,end:i32) -> i32 {
+    let error = -1
+    if k>2 { error = -10 }
+    if k==4 { error = t t = -10 }
+    return wrapper(t,error,end)
+}
+fn joinPart(a:i32,b:i32,p:i32) -> i32 {
+    let z = 0
+    if a== -10 { a = b }
+    if (a== -11) & (b!= -10) { a = b }
+    if (b>= -9) & (a!=b) { z = issue(24,p,2,a,b) }
+    return a
+}
+export fn joinShape(a:i32,b:i32,p:i32,end:i32) -> i32 {
+    let z = 0
+    let i = 0
+    let depth = 0
+    if a== -1 { a = b }
+    while (a!=b) & isArray(a) & isArray(b) & ok() {
+        if arrayCount(a)!=arrayCount(b) { z = issue(24,p,2,a,b) }
+        z = save(depth,92,arrayCount(a))
+        depth = depth+1
+        a = arrayElement(a)
+        b = arrayElement(b)
+    }
+    if (a!=b) & sumType(a) & sumType(b) {
+        i = get(a,56)
+        if ((i==1400) | (i==1408)) & (i==get(b,56)) {
+            i = i==1408
+            a = wrapper(joinPart(get(a+2-i,64),get(b+2-i,64),p),
+                        joinPart(get(a+1+i,64),get(b+1+i,64),p),end)
+            b = a
+        }
+    }
+    if a!=b { z = issue(24,p,2,a,b) }
+    return dimensions(depth,a)
+}
+export fn finishShape(t:i32,p:i32,end:i32) -> i32 {
+    let v = 0
+    let e = 0
+    let i = 0
+    let z = 0
+    let depth = 0
+    while isArray(t) & ok() {
+        z = save(depth,92,arrayCount(t))
+        depth = depth+1
+        t = arrayElement(t)
+    }
+    if sumType(t) {
+        i = get(t,56)
+        if (i==1400) | (i==1408) {
+            i = i==1408
+            v = get(t+2-i,64)
+            e = get(t+1+i,64)
+            if (v== -10) | (e== -10) { z = issue(54,p,0,0,0) }
+            if v== -11 { v = 0 }
+            if e== -11 { e = 0 }
+            t = wrapper(v,e,end)
+        }
+    }
+    return dimensions(depth,t)
+}
+
+// As with runtime literals, leave missing payloads and unsuffixed
+// magnitudes open until the surrounding array has been inspected.
+fn constantVariant(p:i32,end:i32,k:i32) -> i32 {
+    let t = -10
+    const row = load32(932)
+    p = skip(word(p,end),end)
+    if (k==3) & (peek(p,end)!=40) { t = -1 }
+    else { if k!=1 {
+        p = skip(need(p,end,40),end)
+        if letter(peek(p,end)) { t = initialType(p,word(p,end),end) }
+        if t>0 {
+            // Reuse the constant walker and discard the probe's rows.
+            store32(932,row+1)
+            p = initialize(p,end,row,t)
+            store32(932,row)
+        } else {
+            p = evaluateAs(p,end,-1)
+            t = load32(952)
+            if load32(1436) | (t==3) | (t< -9) { t = -11 }
+        }
+        p = skip(need(p,end,41),end)
+    } }
+    store32(952,evidence(k,t,end))
+    return p
+}
+
 fn constantArray(p:i32,end:i32) -> i32 {
+    const start = p
     const depth = literalShape(p,end)
     const first = load32(948)
     const stop = load32(952)
@@ -288,12 +402,21 @@ fn constantArray(p:i32,end:i32) -> i32 {
                     p = skip(p+1,end)
                 } else {
                     at = p
-                    p = evaluateAs(p,end,-1)
+                    c = constructor(p,word(p,end))
+                    if c {
+                        p = constantVariant(p,end,c)
+                        t = joinShape(t,load32(952),at,end)
+                    } else {
+                        p = evaluateAs(p,end,-1)
+                        t = mergeElement(t,load32(952),at)
+                    }
                     if (at==p) | ((peek(p,end)!=44) & (peek(p,end)!=93)) { z = issue(9,p,1,44,0) }
-                    t = mergeElement(t,load32(952),at)
                 }
             }
             if t== -1 { t = 0 }
+            t = finishShape(t,first,end)
+            // A payload probe may also have used the literal stack.
+            if sumType(t) { z = literalShape(start,end) }
         } else {
             z = evaluateAs(first,stop,0)
             t = load32(952)
@@ -557,8 +680,14 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     p = skip(need(p,end,61),end)
     if (t==-1) & (peek(p,end)==91) { t = constantArray(p,end) }
     if (t==-1) & letter(peek(p,end)) {
-        z = initialType(p,word(p,end),end)
-        if z>0 { t = z }
+        z = constructor(p,word(p,end))
+        if z {
+            z = constantVariant(p,end,z)
+            t = finishShape(load32(952),p,end)
+        } else {
+            z = initialType(p,word(p,end),end)
+            if z>0 { t = z }
+        }
     }
     row = load32(932)
     store32(932,row+1)

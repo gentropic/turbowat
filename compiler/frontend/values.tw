@@ -1,3 +1,13 @@
+import "EXPR" "family" fn family(t:i32) -> i32
+import "CALL" "matchWord" fn matchWord(p:i32,end:i32) -> i32
+import "CALL" "recoveryAt" fn recoveryAt(p:i32,end:i32) -> i32
+import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
+import "INIT" "finishShape" fn finishShape(t:i32,p:i32,end:i32) -> i32
+import "INIT" "joinShape" fn joinShape(a:i32,b:i32,p:i32,end:i32) -> i32
+import "INIT" "evidence" fn evidence(k:i32,t:i32,end:i32) -> i32
+import "INIT" "constructor" fn constructor(p:i32,q:i32) -> i32
+import "CALL" "afterCall" fn afterCall(p:i32,end:i32) -> i32
+import "LEX" "requireZero" fn requireZero(t:i32,p:i32) -> i32
 import "EXPR" "callHead" fn callHead(p:i32,end:i32) -> i32
 import "EXPR" "typedHead" fn typedHead(p:i32,end:i32) -> i32
 import "LEX" "mergeElement" fn mergeElement(t:i32,c:i32,p:i32) -> i32
@@ -78,6 +88,14 @@ fn storeFields(i:i32,j:i32) -> i32 {
     return 0
 }
 
+fn expressionHead(p:i32,end:i32) -> i32 {
+    let id = callHead(p,end)
+    if load32(1392) {
+        if matchWord(p,end) | (recoveryAt(p,end)!=0) { id = 0 }
+    }
+    return id
+}
+
 export fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
     let here = 0
     const width = localSlots(t)
@@ -95,7 +113,7 @@ export fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
             if src<0 {
                 p = skip(p,end)
                 q = word(p,end)
-                call = callHead(p,end)
+                call = expressionHead(p,end)
                 if call<0 { src = lookup(p,q) }
                 if src>=0 {
                     here = p
@@ -201,73 +219,6 @@ export fn materialize(args:i32) -> i32 {
     return z
 }
 
-// An unannotated 0.9 array requires equal typed leaves. Bare integer
-// literals take that type wherever they occur. Walk delimiters iteratively
-// and check without publishing instructions or retaining each element.
-fn elementDomain(p:i32,end:i32,depth:i32) -> i32 {
-    const output = load32(20)
-    const frame = load32(920)
-    let t = -1
-    let k = 0
-    let c = 0
-    let z = 0
-    store32(20,0)
-    while (depth>0) & ok() {
-        c = peek(p,end)
-        if (c==91) | (c==93) | (c==44) {
-            depth = depth+(c==91)-(c==93)
-            p = skip(p+1,end)
-        } else {
-            k = p
-            p = parseValue(p,end,-5,-1)
-            if (k==p) | ((peek(p,end)!=44) & (peek(p,end)!=93)) { z = issue(9,p,1,44,0) }
-            t = mergeElement(t,load32(4),k)
-        }
-    }
-    store32(20,output)
-    store32(920,frame)
-    store32(948,p)
-    return t
-}
-
-// A legacy scalar expression supplies its actual promoted type. Emit it once
-// into the new binding's two scratch locals. The ordinary initializer
-// consumes those words at the first leaf. Aggregate heads need no code.
-export fn inferArray(p:i32,end:i32,i:i32) -> i32 {
-    const depth = literalShape(p,end)
-    const first = load32(948)
-    const stop = load32(952)
-    const q = word(first,stop)
-    let t = 0
-    let z = 0
-    let cached = 0
-    if ok() {
-        z = typedHead(first,stop)
-        if (z>=0) | (lookup(first,q)>=0) { t = pathType() }
-        else { if letter(peek(first,stop)) { t = initialType(first,q,stop) } }
-        if borrowed(t) { z = issue(31,first,0,0,0) }
-        if resultCount(t) { z = issue(24,first,0,0,0) }
-    }
-    if (t<3) & ok() {
-        if load32(1392) {
-            t = elementDomain(first,end,depth)
-            // During a match probe, report the end and keep the type
-            // provisional until all arms have supplied their evidence.
-            if i<0 { cached = ~load32(948) store32(1436,t== -1) }
-            if t== -1 { t = 0 }
-        } else {
-            p = parse(first,stop,-2)
-            if p!=stop { z = issue(9,p,1,44,0) }
-            t = load32(4)
-            if t< -7 { z = set68(i+2) }
-            z = set68(i+1)
-            cached = stop
-        }
-    }
-    store32(952,dimensions(depth,t))
-    return ~cached
-}
-
 // Each active literal holds its type and next child in column 92.
 // Children occupy consecutive bytes. Skip a whole subtree after a
 // path copy or an empty initializer, irrespective of the leaf count.
@@ -296,7 +247,7 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
             size = layoutBytes(t)
             if src<0 {
                 q = word(p,end)
-                call = callHead(p,end)
+                call = expressionHead(p,end)
                 if call<0 { src = lookup(p,q) }
                 if src>=0 { p = resolvePath(q,end,src) src = pathSlot() }
             }
@@ -323,6 +274,7 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                 if isArray(t) {
                     p = skip(need(p,end,91),end)
                     if peek(p,end)==93 {
+                        z = requireZero(t,p)
                         z = transfer(i,dst,-1,size)
                         dst = dst+size
                         p = p+1
@@ -597,7 +549,7 @@ export fn returnValue(p:i32,end:i32,t:i32) -> i32 {
     p = skip(p,end)
     q = word(p,end)
     if resultCount(t) { p = returnList(p,end,t) }
-    else { if (callHead(p,end)>=0) | (keyword(p,q)==49) { p = aggregateCall(p,end,t) }
+    else { if (expressionHead(p,end)>=0) | (keyword(p,q)==49) { p = aggregateCall(p,end,t) }
     else {
         src = lookup(p,q)
         if src>=0 {
@@ -670,4 +622,122 @@ export fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32 {
         else { z = memory69(54) }
     }
     return p
+}
+
+// An unannotated 0.9 array requires equal typed leaves. Bare integer
+// literals take that type wherever they occur. Walk delimiters iteratively
+// and check without publishing instructions or retaining each element.
+// Probe a contextual constructor without publishing its instructions.
+// Recheck the payload against the joined domain during ordinary emission.
+export fn variantProbe(p:i32,end:i32,k:i32) -> i32 {
+    const output = load32(20)
+    const frame = load32(920)
+    let t = -10
+    let q = skip(word(p,end),end)
+    let j = 0
+    if (k==3) & (peek(q,end)!=40) { t = -1 }
+    else { if k!=1 {
+        p = skip(need(q,end,40),end)
+        store32(20,0)
+        j = typedHead(p,end)
+        if (j>=0) | (lookup(p,word(p,end))>=0) { t = pathType() }
+        else { t = initialType(p,word(p,end),end) }
+        if isAggregate(t) {
+            q = afterCall(q,end)
+        } else {
+            q = parseValue(p,afterCall(q,end)-1,-5,-1)
+            t = load32(4)
+            if load32(1436) | (t==3) | (t< -9) { t = -11 }
+            q = need(q,end,41)
+        }
+        store32(20,output)
+        store32(920,frame)
+    } }
+    store32(952,evidence(k,t,end))
+    return skip(q,end)
+}
+fn elementDomain(p:i32,end:i32,depth:i32) -> i32 {
+    const output = load32(20)
+    const frame = load32(920)
+    let t = -1
+    let k = 0
+    let c = 0
+    let z = 0
+    let kind = 0
+    let a = 0
+    store32(20,0)
+    while (depth>0) & ok() {
+        c = peek(p,end)
+        if (c==91) | (c==93) | (c==44) {
+            depth = depth+(c==91)-(c==93)
+            p = skip(p+1,end)
+        } else {
+            k = p
+            kind = constructor(p,word(p,end))
+            if kind {
+                p = variantProbe(p,end,kind)
+                t = joinShape(t,pathType(),k,end)
+            } else {
+                z = typedHead(p,end)
+                if (z>=0) | (lookup(p,word(p,end))>=0) { a = pathType() }
+                else { a = initialType(p,word(p,end),end) }
+                if family(a) { if recoveryAt(p,end) { a = get(a+3-family(a),64) } }
+                if isAggregate(a) {
+                    t = joinShape(t,a,p,end)
+                    p = returnValue(p,end,a)
+                    p = skip(p,end)
+                } else {
+                    p = parseValue(p,end,-5,-1)
+                    t = mergeElement(t,load32(4),k)
+                }
+            }
+            if (k==p) | ((peek(p,end)!=44) & (peek(p,end)!=93)) { z = issue(9,p,1,44,0) }
+        }
+    }
+    store32(20,output)
+    store32(920,frame)
+    store32(948,p)
+    return t
+}
+
+// A legacy scalar expression supplies its actual promoted type. Emit it once
+// into the new binding's two scratch locals. The ordinary initializer
+// consumes those words at the first leaf. Aggregate heads need no code.
+export fn inferArray(p:i32,end:i32,i:i32) -> i32 {
+    const depth = literalShape(p,end)
+    const first = load32(948)
+    const stop = load32(952)
+    const q = word(first,stop)
+    let t = 0
+    let z = 0
+    let cached = 0
+    if ok() {
+        z = typedHead(first,stop)
+        if (z>=0) | (lookup(first,q)>=0) { t = pathType() }
+        else { if letter(peek(first,stop)) { t = initialType(first,q,stop) } }
+        if load32(1392) & (family(t)!=0) {
+            if recoveryAt(first,end) { t = get(t+3-family(t),64) }
+        }
+        if borrowed(t) { z = issue(31,first,0,0,0) }
+        if resultCount(t) { z = issue(24,first,0,0,0) }
+    }
+    if (t<3) & ok() {
+        if load32(1392) {
+            t = elementDomain(first,end,depth)
+            // During a match probe, report the end and keep the type
+            // provisional until all arms have supplied their evidence.
+            if i<0 { cached = ~load32(948) store32(1436,t== -1) }
+            else { t = finishShape(t,first,end) }
+            if t== -1 { t = 0 }
+        } else {
+            p = parse(first,stop,-2)
+            if p!=stop { z = issue(9,p,1,44,0) }
+            t = load32(4)
+            if t< -7 { z = set68(i+2) }
+            z = set68(i+1)
+            cached = stop
+        }
+    }
+    store32(952,dimensions(depth,t))
+    return ~cached
 }

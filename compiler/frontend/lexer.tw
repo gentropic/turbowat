@@ -287,7 +287,7 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             if lo==0x726f66 { k = 19 } // for
             if lo==0x6e69 { k = 20 } // in
             if lo==0x77656976 { k = 16 } // view
-            if lo==0x6e616373 { k = 17 } // scan
+            if (lo==0x6e616373) & !load32(1392) { k = 17 } // scan
             if (lo==0x74656c) { k = 1 } // let
             if (lo==0x6669) { k = 3 } // if
             if (lo==0x65736c65) { k = 5 } // else
@@ -470,6 +470,23 @@ export fn borrowed(t:i32) -> i32 {
     let yes = 0
     if isArray(t) { yes = !arrayCount(t) }
     return yes
+}
+
+// A record carries the property of its fields, so this walk visits
+// only array dimensions. None is the zero tag of an option.
+export fn lacksZero(t:i32) -> i32 {
+    let invalid = 0
+    while isArray(t) & ok() { t = arrayElement(t) }
+    if isAggregate(t) {
+        invalid = ((get(t,72)&16)!=0) | (sumType(t) & (get(t,56)!=1400))
+    }
+    return invalid
+}
+
+export fn requireZero(t:i32,p:i32) -> i32 {
+    let z = 0
+    if load32(1392) & lacksZero(t) { z = issue(52,p,0,0,0) }
+    return z
 }
 
 // Header column 72 records transitive containment of an array.
@@ -661,7 +678,7 @@ export fn assignable(dst:i32,src:i32,p:i32) -> i32 {
 export fn context(t:i32,dst:i32,p:i32) -> i32 {
     let z = 0
     if t==3 {
-        if (dst!=-2) & (dst!=-8) & (dst!=-9) { z = issue(4,p,0,0,0) }
+        if (dst!=-2) & (dst!=-8) & (dst!=-9) { z = issue(4,p,0,0,1) }
         t = -2
     } else { if t< -9 {
         if !(((dst==-8) & (t!=-12)) | ((dst==-9) & (t!=-13))) { z = issue(4,p,0,0,0) }

@@ -1,3 +1,18 @@
+import "CALL" "recoveryAt" fn recoveryAt(p:i32,end:i32) -> i32
+import "TYPES" "binary" fn binary(c:i32,b:i32) -> i32
+import "CALL" "closeMatch" fn closeMatch(f:i32,owner:i32,p:i32) -> i32
+import "CALL" "pattern" fn pattern(p:i32,end:i32,f:i32) -> i32
+import "CALL" "payload" fn payload(slot:i32,t:i32,offset:i32,fixed:i32) -> i32
+import "CALL" "endArm" fn endArm(f:i32,n:i32) -> i32
+import "CALL" "dispatch" fn dispatch(f:i32,i:i32,t:i32,known:i32) -> i32
+import "CALL" "matchWord" fn matchWord(p:i32,end:i32) -> i32
+import "CALL" "resultName" fn resultName(p:i32,end:i32,i:i32) -> i32
+import "CALL" "releaseScope" fn releaseScope(first:i32) -> i32
+import "LEX" "areaCall" fn areaCall(f:i32) -> i32
+import "VALUE" "variantProbe" fn variantProbe(p:i32,end:i32,k:i32) -> i32
+import "INIT" "finishShape" fn finishShape(t:i32,p:i32,end:i32) -> i32
+import "INIT" "joinShape" fn joinShape(a:i32,b:i32,p:i32,end:i32) -> i32
+import "INIT" "constructor" fn constructor(p:i32,q:i32) -> i32
 import "EXPR" "typedHead" fn typedHead(p:i32,end:i32) -> i32
 import "LEX" "domain" fn domain(rank:i32,op:i32,l:i32,r:i32,a:i32,b:i32,p:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
@@ -5,7 +20,7 @@ import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
 import "LEX" "boundary" fn boundary(p:i32,end:i32) -> i32
 import "TYPES" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "EXPR" "trySource" fn trySource(p:i32,end:i32) -> i32
-import "EXPR" "propagate" fn propagate(i:i32,src:i32,out:i32,kind:i32) -> i32
+import "EXPR" "propagate" fn propagate(i:i32,src:i32,out:i32,kind:i32,dynamic:i32) -> i32
 import "EXPR" "cleanups" fn cleanups(depth:i32,mode:i32,retire:i32) -> i32
 import "EXPR" "family" fn family(t:i32) -> i32
 import "EXPR" "aggregateCall" fn aggregateCall(p:i32,end:i32,t:i32) -> i32
@@ -18,7 +33,7 @@ import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "LEX" "borrowed" fn borrowed(t:i32) -> i32
 import "SHAPE" "transfer" fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
-import "INIT" "variant" fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32
+import "INIT" "variant" fn variant(p:i32,end:i32,t:i32,isPattern:i32) -> i32
 import "EXPR" "parseValue" fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32
 import "LEX" "memory69" fn memory69(op:i32) -> i32
 import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
@@ -82,24 +97,6 @@ import "VALUE" "compound" fn compound(p:i32,end:i32,i:i32,t:i32) -> i32
 import "VALUE" "updateArray" fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32
 import "VALUE" "returnValue" fn returnValue(p:i32,end:i32,t:i32) -> i32
 
-// Discard the first array leaving scope and everything above it.
-// Hidden names have a zero source pointer and may carry stale tags.
-fn releaseScope(first:i32) -> i32 {
-    let i = first
-    if load32(916) {
-        while i<load32(12) {
-            if (get(i,0)!=0) & memoryType(localType(i)) {
-                store32(920,arrayBase(i))
-                i = load32(12)
-            }
-            i = i+1
-        }
-    }
-    i = syncNames(first)
-    store32(12,first)
-    return 0
-}
-
 fn writeMemory(p:i32,end:i32,k:i32) -> i32 {
     const start = load32(1336)
     let ignore = 0
@@ -123,115 +120,32 @@ fn writeMemory(p:i32,end:i32,k:i32) -> i32 {
     return p
 }
 
-// A lone underscore in a result list has no name-table entry.
-// Keep its source position for diagnostics about any explicit type.
-fn resultName(p:i32,end:i32,i:i32) -> i32 {
-    let q = word(p,end)
+// area32 places an outer call's result at the incoming frame cursor.
+// Keep that region live instead of allocating a second record and
+// copying it. A direct call may return any address, so snapshot it.
+fn materializeValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
     let z = 0
-    if (q==p+1) & (peek(p,end)==95) {
-        z = save(i,0,0)
-        z = save(i,4,p)
-    } else { q = symbol(p,end,i) }
-    return q
-}
-
-fn matchWord(p:i32,end:i32) -> i32 {
-    let yes = 0
-    if word(p,end)==p+5 {
-        if (peek(p,end)==109) & (peek(p+1,end)==97) & (peek(p+2,end)==116) & (peek(p+3,end)==99) & (peek(p+4,end)==104) {
-            p = skip(p+5,end)
-            yes = letter(peek(p,end))
-            if load32(1392) & (peek(p,end)==40) {
-                yes = peek(skip(afterCall(p,end),end),end)==123
-            }
+    let call = -1
+    let keep = 0
+    if (src== -1) & letter(peek(p,end)) {
+        call = head(p,end)
+        if areaCall(call) & !load32(768) {
+            keep = (resultType(call)==t) & (peek(skip(load32(772),end),end)==40)
         }
     }
-    return yes
-}
-
-// Each table entry uses the width of the largest depth. Fill it when
-// its arm arrives, so reordered patterns need no source prepass.
-fn depthBytes(n:i32) -> i32 {
-    let w = 1
-    while n>=128 { n = n>>7 w = w+1 }
-    return w
-}
-
-fn dispatch(f:i32,i:i32,t:i32,known:i32) -> i32 {
-    const n = get(t,64)
-    let z = save(f+5,84,load32(920))
-    let j = 0
-    z = save(f+7,84,0)
-    if !load32(20) { known = 0 }
-    if known<0 {
-        z = frameAddress(get(f+4,84))
-        z = memory69(40)
-        z = set68(i)
-        if n>=4 {
-            known = -2
-            // Outer join, one block per arm and a depth-zero trap.
-            while (j<=n+1) & ok() { z = put(2) z = put(64) j = j+1 }
-            z = emitLocal(i)
-            z = put(14)
-            z = emitIndex(n)
-            z = save(f+8,84,load32(20))
-            j = n*depthBytes(n)
-            while (j>0) & ok() { z = put(0) j = j-1 }
-            z = put(0)
-            z = put(11)
-            z = put(0)
-        }
+    if keep {
+        p = aggregateCall(p,end,t)
+        z = set68(i+1)
+        if load32(856)<i+2 { store32(856,i+2) }
     }
-    z = save(f+6,84,known)
-    return z
-}
-
-fn beginArm(f:i32,tag:i32,n:i32) -> i32 {
-    const mode = get(f+6,84)
-    const arm = get(f+7,84)+1
-    let z = save(f+7,84,arm)
-    let w = 0
-    let depth = arm
-    const resume = load32(20)
-    if mode== -2 {
-        w = depthBytes(n)
-        store32(20,get(f+8,84)+w*tag)
-        while w>1 {
-            z = put(depth|128)
-            depth = depth>>7
-            w = w-1
-        }
-        z = put(depth)
-        store32(20,resume)
-        z = put(11)
-    } else { if mode== -1 {
-        z = emitLocal(get(f+1,84))
-        z = small68(tag)
-        z = put(70)
-        z = put(4)
-        z = put(64)
-    } else {
-        // Parse and check even discarded arms. Keep only the selected code.
-        z = save(f+8,84,resume*(mode!=tag))
-        if mode!=tag { store32(20,0) }
-    } }
-    return z
-}
-
-fn endArm(f:i32,n:i32) -> i32 {
-    const mode = get(f+6,84)
-    let z = 0
-    if mode== -2 {
-        z = put(12)
-        z = emitIndex(n-get(f+7,84))
-    } else { if mode== -1 { z = put(5) }
-    else { if get(f+8,84) { store32(20,get(f+8,84)) } } }
-    return z
+    z = allocateArray(i,t)
+    if !keep & ok() { p = memoryValue(p,end,i,t,src) }
+    return p
 }
 
 // Plain owned locals stay live throughout the match. Other paths and
 // calls still need a single evaluation and a stable payload address.
-fn subject(p:i32,end:i32,f:i32,i:i32,t:i32,call:i32) -> i32 {
+fn subject(p:i32,end:i32,f:i32,i:i32,t:i32,call:i32,groups:i32) -> i32 {
     const q = word(p,end)
     const src = lookup(p,q)
     let known = -1
@@ -268,62 +182,36 @@ fn subject(p:i32,end:i32,f:i32,i:i32,t:i32,call:i32) -> i32 {
             z = save(f+4,84,0)
             p = empty
         } else {
-            z = allocateArray(i,t)
+            p = materializeValue(p,end,i,t,-1)
             z = save(f+4,84,arrayBase(i))
-            p = memoryValue(p,end,i,t,-1)
         }
     }
     store32(12,i+3)
+    while (groups>0) & ok() { p = need(p,end,41) groups = groups-1 }
     p = skip(need(p,end,123),end)
     if ok() { z = dispatch(f,i,t,known) }
     return p
 }
 
-fn pattern(p:i32,end:i32,f:i32) -> i32 {
-    const owner = get(f+3,84)
-    const offset = get(f+4,84)
-    const slot = load32(12)
-    const at = p
-    let field = 0
-    let tag = 0
-    let t = 0
-    let n = 0
-    let j = 0
-    let z = 0
-    p = variant(p,end,owner,1)
-    if ok() {
-        field = load32(1340)
-        tag = field-owner-1
-        if get(f+9+tag,84) { z = issue(33,at,5,0,0) }
-        z = save(f+9+tag,84,1)
-        if ok() { z = beginArm(f,tag,get(owner,64)) }
-        t = get(field,64)
-        if t!=-1 {
-            p = resultName(skip(p,end),end,slot)
-            p = need(p,end,41)
-            z = bindType(slot,t)
-            z = save(slot,16,1)
-            n = localSlots(t)
-            if memoryType(t) { z = save(slot,12,offset+4) }
-            while j<n {
-                if j { z = save(slot+j,0,0) }
-                if !memoryType(t) {
-                    z = frameAddress(offset+4+4*j)
-                    if (t< -2) & (t>= -7) {
-                        z = set68(slot)
-                        store32(956,slot)
-                        z = readSmall(0,t)
-                        store32(956,0)
-                    } else { z = memory69(40) }
-                    z = set68(slot+j)
-                }
-                j = j+1
-            }
-            store32(12,slot+n)
+// Leave trailing arithmetic to the ordinary precedence parser. Reuse
+// the delimiter index, including for nested matches and function calls.
+fn wholeMatch(p:i32,end:i32) -> i32 {
+    let yes = matchWord(p,end)
+    let q = 0
+    let c = 0
+    if yes & load32(1392) {
+        q = skip(p+5,end)
+        while (q<end) & (peek(q,end)!=123) & ok() {
+            c = peek(q,end)
+            if (c==40) | (c==91) { q = skip(afterCall(q,end),end) }
+            else { q = skip(q+1,end) }
         }
-        p = skip(need(need(p,end,61),end,62),end)
+        if (q<end) & ok() {
+            q = skip(afterCall(q,end),end)
+            if binary(peek(q,end),peek(q+1,end)) { yes = 0 }
+        }
     }
-    return p
+    return yes
 }
 
 // Column 84 extends the statement stack with a parent link, local and
@@ -352,6 +240,8 @@ fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
     while !done & ok() {
         if !state {
             p = skip(p+5,end)
+            j = 0
+            while (peek(p,end)==40) & ok() { p = skip(p+1,end) j = j+1 }
             i = load32(12)
             call = typedHead(p,end)
             owner = pathType()
@@ -361,8 +251,9 @@ fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
                 z = save(f+1,84,i)
                 z = save(f+2,84,load32(920))
                 z = save(f+3,84,owner)
+                store32(1440,f+9+get(owner,64))
                 store32(1336,p)
-                p = subject(p,end,f,i,owner,call)
+                p = subject(p,end,f,i,owner,call,j)
                 j = 0
                 while j<get(owner,64) {
                     z = save(f+9+j,84,0)
@@ -382,22 +273,14 @@ fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
                 if peek(p,end)!=125 { p = skip(need(p,end,44),end) }
                 state = 1
             } else { if peek(p,end)==125 {
-                j = 0
-                while (j<get(owner,64)) & ok() {
-                    if !get(f+9+j,84) { z = issue(34,p,0,0,owner+1+j) }
-                    j = j+1
-                }
-                if get(f+6,84)== -2 { z = put(11) }
-                if get(f+6,84)== -1 {
-                    z = put(0)
-                    while j { z = put(11) j = j-1 }
-                }
+                z = closeMatch(f,owner,p)
                 z = releaseScope(i)
                 store32(920,get(f+2,84))
                 p = skip(p+1,end)
                 if f==base { done = 1 }
                 else { f = get(f,84) state = 2 }
             } else {
+                store32(1440,f+9+get(owner,64))
                 p = pattern(p,end,f)
                 if ok() {
                     if matchWord(p,end) {
@@ -408,6 +291,14 @@ fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
                     } else {
                         cached = 0
                         flexible = 0
+                        if infer {
+                            j = constructor(p,word(p,end))
+                            if j {
+                                p = variantProbe(p,end,j)
+                                t = pathType()
+                                cached = 1
+                            }
+                        }
                         if (t== -1) & (peek(p,end)==91) {
                             j = load32(12)
                             if infer {
@@ -428,6 +319,9 @@ fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
                             j = typedHead(p,end)
                             if (j<0) & (lookup(p,word(p,end))<0) { j = initialType(p,word(p,end),end) }
                             else { j = pathType() }
+                            if load32(1392) & (family(j)!=0) {
+                                if recoveryAt(p,end) { j = get(j+3-family(j),64) }
+                            }
                             if borrowed(j) { z = issue(31,p,0,0,0) }
                             if resultCount(j) { z = issue(24,p,14,1,resultCount(j)) }
                             if isAggregate(j) { t = j }
@@ -436,7 +330,7 @@ fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
                             if scalar { z = issue(24,p,0,0,0) }
                             if !cached & ok() { p = returnValue(p,end,t) }
                             if infer {
-                                if concrete & !flexible & (aggregate!=t) { z = issue(24,p,2,aggregate,t) }
+                                if concrete & !flexible { aggregate = joinShape(aggregate,t,p,end) }
                                 if !concrete { aggregate = t }
                                 if !flexible { concrete = 1 }
                                 t = -1
@@ -471,7 +365,7 @@ fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
     z = releaseScope(result)
     if t== -1 {
         t = common
-        if aggregate { t = aggregate }
+        if aggregate { t = finishShape(aggregate,p,end) }
         if t== -1 { t = 0 }
     }
     if area & (t<=0) { z = emitLocal(0) }
@@ -550,6 +444,7 @@ fn assignNames(p:i32,end:i32) -> i32 {
             i = lookup(p,q)
             if i<0 { z = issue(3,p,5,0,0) }
             else {
+                if get(i,16)>1 { z = issue(53,p,0,0,0) }
                 if get(i,16) | (localType(i)==1) { z = issue(12,p,5,0,0) }
                 z = save(i,76,0)
                 z = save(3*n,92,p)
@@ -635,7 +530,6 @@ fn matchBinding(p:i32,end:i32,base:i32,t:i32,fixed:i32) -> i32 {
     return p
 }
 
-// Wrapper identity is structural. These two names are compiler-owned.
 // Check a named call at statement position. A Result requires an
 // explicit handler in a block, even if its success value is unused.
 fn callStatement(p:i32,end:i32,deferred:i32) -> i32 {
@@ -735,17 +629,88 @@ fn tryStatement(p:i32,end:i32) -> i32 {
     }
     src = trySource(p,end)
     if ok() {
-        z = allocateArray(i,src)
-        if ok() { p = memoryValue(p,end,i,src,-1) }
+        p = materializeValue(p,end,i,src,-1)
         while (depth>0) & ok() {
             p = need(p,end,41)
             depth = depth-1
         }
         if load32(856)<i+3 { store32(856,i+3) }
-        if ok() { z = propagate(i,src,load32(928),family(src)) }
+        if ok() { z = propagate(i,src,load32(928),family(src),0) }
         store32(920,frame)
     }
     return p
+}
+
+// A catch handler is an ordinary control scope, with an error binding
+// only on the failure edge. Its success binding stays hidden until }.
+// Column 84 uses the same two rows as an if, so cleanup depths and
+// outer loop jumps include exactly one extra Wasm label.
+fn openHandler(p:i32,end:i32,at:i32,base:i32,fixed:i32,want:i32) -> i32 {
+    const i = load32(12)
+    const slot = i+3
+    const name = get(i,0)
+    let z = typedHead(p,end)
+    const t = pathType()
+    let value = 0
+    if family(t)!=2 { z = issue(55,at,0,0,0) }
+    if ok() {
+        value = get(t+1,64)
+        if (want!= -1) & (want!=value) { z = issue(24,p,2,want,value) }
+        if (name!=0) & (value== -1) { z = issue(40,p,0,0,0) }
+    }
+    if ok() {
+        p = materializeValue(p,at,i,t,-1)
+        if skip(p,at)!=at { z = issue(55,p,0,0,0) }
+    }
+    if ok() {
+        z = save(i+1,4,name)
+        z = save(i,0,0)
+        z = save(i,16,fixed)
+        z = bindType(i,value)
+        z = save(base,84,8)
+        z = save(base+1,84,slot)
+        store32(12,slot)
+        z = frameAddress(arrayBase(i))
+        z = memory69(40)
+        z = set68(i)
+        z = emitLocal(i)
+        z = small68(2)
+        z = guard54()
+        z = emitLocal(i)
+        z = put(4)
+        z = put(64)
+        p = resultName(skip(at+5,end),end,slot)
+        p = need(p,end,123)
+        z = payload(slot,get(t+2,64),arrayBase(i),1)
+        store32(940,-1)
+    }
+    return p
+}
+
+fn success(i:i32) -> i32 {
+    const offset = arrayBase(i)
+    const t = localType(i)
+    const name = get(i+1,4)
+    const target = ~get(i,16)
+    let z = 0
+    store32(920,offset)
+    z = syncNames(i)
+    store32(12,i)
+    if target>=0 {
+        if memoryType(t) { z = transfer(i,arrayBase(target),offset+4,layoutBytes(t)) }
+        else { z = payload(target,t,offset,0) }
+        store32(12,i)
+    }
+    if name {
+        z = save(i,0,name)
+        z = payload(i,t,offset,get(i,16))
+        if memoryType(t) {
+            store32(920,offset+4)
+            z = reserveFrame(t)
+            z = save(i+1,4,-1)
+        }
+    }
+    return z
 }
 
 fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
@@ -755,6 +720,9 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
     let t = 0
     let src = -1
     let consumed = 0
+    const frame = load32(920)
+    let discard = 0
+    let handler = 0
     let single = 1
     let infer = !kind
     let width = localSlots(kind)
@@ -779,8 +747,9 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
             if (peek(stop,end)==34) | (load32(1392) & (peek(stop,end)==98) & (peek(stop+1,end)==34)) { t = stop }
         }
     }
+    discard = load32(1392) & !get(i,0) & (peek(p,end)!=44)
     if t {
-        if !get(i,0) { z = symbol(get(i,4),end,i) }
+        if !get(i,0) & !discard { z = symbol(get(i,4),end,i) }
         p = bindSlice(t,end,i)
         single = 0
     } else { if ok() {
@@ -796,28 +765,68 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
         }
         if (peek(p,end)==44) & (kind!=2) {
             if infer { kind = -1 }
+            discard = 0
             p = names(p,end,immutable,kind)
             single = 0
         }
     } }
     if single & ok() {
-        if !get(i,0) { z = symbol(get(i,4),end,i) }
+        if !get(i,0) & !discard { z = symbol(get(i,4),end,i) }
         p = skip(need(p,end,61),end)
-        if (kind!=2) & (keyword(p,word(p,end))==49) {
+        if load32(1392) & (kind!=2) { handler = recoveryAt(p,end) }
+        if handler<0 {
+            handler = 0
+            t = 1
+            if infer {
+                z = typedHead(p,end)
+                if family(pathType())==1 {
+                    src = get(pathType()+2,64)
+                    if isAggregate(src) { kind = src }
+                    src = -1
+                }
+            }
+        } else { if handler {
+            p = openHandler(p,end,handler,base,immutable,kind-infer)
+            single = 0
+            discard = 0
+        } else { if (kind!=2) & (keyword(p,word(p,end))==49) {
             src = trySource(skip(p+3,end),end)
             t = get(src+3-family(src),64)
             if infer & isAggregate(t) { kind = t }
+            // A new owned binding can retain the success region of its
+            // temporary result. An existing named source still needs a copy.
+            stop = skip(p+3,end)
+            if memoryType(t) & (kind==t) & letter(peek(stop,end)) & ok() {
+                z = head(stop,end)
+                if areaCall(z) & !load32(768) { if resultType(z)==src {
+                    p = materializeValue(stop,end,i,src,-1)
+                    if load32(856)<i+3 { store32(856,i+3) }
+                    z = propagate(i,src,load32(928),family(src),0)
+                    z = save(i+1,4,get(i,0))
+                    z = save(i,16,immutable)
+                    z = bindType(i,t)
+                    z = success(i)
+                    single = 0
+                } }
+            }
             src = -1
             t = 1
-        } else { if (kind!=2) & matchWord(p,end) {
+        } else { if (kind!=2) & wholeMatch(p,end) {
             p = matchBinding(p,end,base,kind-infer,immutable)
             single = 0
-        } }
+        } } } }
     }
     if single & ok() {
         if infer & (peek(p,end)==91) {
             src = inferArray(p,end,i)
             kind = pathType()
+        }
+        if infer & !kind & !t {
+            z = constructor(p,word(p,end))
+            if z {
+                z = variantProbe(p,end,z)
+                kind = finishShape(pathType(),p,end)
+            }
         }
         // Consume a whole path once. A scalar leaf may start a longer expression.
         if !t & !kind & (letter(peek(p,end)) | (peek(p,end)==40) | (peek(p,end)==39) | digit(peek(p,end))) {
@@ -848,8 +857,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
         if ok() {
             z = bindType(i,kind)
             if memoryType(kind) {
-                z = allocateArray(i,kind)
-                if ok() { p = memoryValue(p,end,i,kind,src) }
+                p = materializeValue(p,end,i,kind,src)
             }
             else {
                 if !consumed { p = localValue(p,end,i,kind-(infer & !kind)) }
@@ -886,6 +894,12 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
             store32(12,i+width)
         }
     }
+    if discard & ok() {
+        if load32(856)<load32(12) { store32(856,load32(12)) }
+        z = releaseScope(i)
+        store32(920,frame)
+    }
+    if handler { p = ~p }
     return p
 }
 
@@ -895,6 +909,7 @@ fn assign(p:i32,stop:i32,end:i32) -> i32 {
     let ignore = 0
     if i<0 { ignore = issue(3,p,5,0,0) }
     else {
+        if get(i,16)>1 { ignore = issue(53,p,0,0,0) }
         if (kind==1) | (get(i,16)) { ignore = issue(12,p,0,0,0) }
         else {
             p = skip(stop,end)
@@ -974,6 +989,44 @@ fn returnBranch(top:i32) -> i32 {
     return emitIndex(depth)
 }
 
+// When a named payload fills the union, publish both parts straight
+// to the caller. The ordinary constructor still clears inactive bytes
+// for a shorter payload. Zero means this return needs the general path.
+fn publishPayload(p:i32,end:i32,t:i32) -> i32 {
+    const k = constructor(p,word(p,end))
+    const tag = k==4
+    const value = get(t+tag+1+(k==2),64)
+    const i = load32(12)
+    let q = 0
+    let local = -1
+    let z = 0
+    let stop = 0
+    if ((k==2) | (k==3) | (k==4)) & (family(t)==1+(k>2)) & memoryType(value) {
+        q = skip(word(p,end),end)
+        if peek(q,end)==40 {
+            p = skip(q+1,end)
+            q = word(p,end)
+            local = lookup(p,q)
+            q = skip(q,end)
+            if (peek(q,end)==41) & (localType(local)==value) & (layoutBytes(value)+4==layoutBytes(t)) {
+                z = emitLocal(0)
+                if load8(863) { z = put(173) }
+                z = small68(tag | (k==2))
+                z = memory69(54)
+                z = emitLocal(0)
+                z = small68(4)
+                z = put(106)
+                z = set68(i)
+                if load32(856)<i+3 { store32(856,i+3) }
+                z = transfer(i,-1,arrayBase(local),layoutBytes(value))
+                z = small68(0)
+                stop = q+1
+            }
+        }
+    }
+    return stop
+}
+
 export fn statements(p:i32,end:i32,area:i32) -> i32 {
     let jumpPos = 0
     let scanLoop = 0
@@ -1005,11 +1058,13 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
             k = keyword(p,stop)
         }
         if k==0 { if matchWord(p,end) { k = 6 stop = p } }
+        if terminal & (c!=125) { terminal = 0 }
         if (c==125) & !top & (load32(928)==1) { k = 6 stop = p }
         if pending & (k!=5) {
             ignore = put(11)
             pending = 0
         }
+        store32(1440,2*top+2)
         depthBefore = top
         scanLoop = k==17
         if scanLoop { k = 4 }
@@ -1034,21 +1089,48 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
             }
         } else { if (k==1) | (k==2) | (k==16) {
             p = binding(stop,end,k==2,2*(k==16),2*top)
+            if p<0 { p = ~p top = top+1 }
         } else {
             if k==0 {
                 if peek(skip(stop,end),end)==44 { p = assignNames(p,end) }
                 else {
                     jumpPos = stop
                     if (peek(stop,end)==46) & (lookupName(p,stop,0)>=0) { jumpPos = word(stop+1,end) }
-                    if peek(skip(jumpPos,end),end)==40 { p = callStatement(p,end,0) }
-                else { p = assign(p,stop,end) } }
+                    if peek(skip(jumpPos,end),end)==40 {
+                        jumpPos = 0
+                        if load32(1392) { jumpPos = recoveryAt(p,end) }
+                        if jumpPos {
+                            ignore = save(load32(12),0,0)
+                            p = openHandler(p,end,jumpPos,2*top,0,-1)
+                            top = top+1
+                        } else { p = callStatement(p,end,0) }
+                    }
+                else { if load32(1392) & (c==95) & (stop==p+1) & (peek(skip(stop,end),end)==61) {
+                    p = binding(p,end,0,0,2*top)
+                    if p<0 { p = ~p top = top+1 }
+                } else {
+                    jumpPos = skip(stop,end)
+                    if load32(1392) & (peek(jumpPos,end)==61) {
+                        jumpPos = skip(jumpPos+1,end)
+                        spill = recoveryAt(jumpPos,end)
+                    } else { spill = 0 }
+                    if spill>0 {
+                        k = lookup(p,stop)
+                        if k<0 { ignore = issue(3,p,5,0,0) }
+                        else { if get(k,16) { ignore = issue(12,p,5,0,0) } }
+                        ignore = save(load32(12),0,0)
+                        p = openHandler(jumpPos,end,spill,2*top,~k,localType(k))
+                        top = top+1
+                        k = 0
+                    } else { p = assign(p,stop,end) }
+                } } }
             }
             if (k>=3) & (k<=5) {
                 if (k==5) & !pending { ignore = issue(13,p,0,0,0) }
                 if ok() {
+                    ignore = save(2*top,84,k+4*(pending==3))
                     pending = 0
                     store32(940,-1)
-                    ignore = save(2*top,84,k)
                     ignore = save(2*top+1,84,load32(12))
                     top = top+1
                     p = stop
@@ -1080,11 +1162,15 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 stop = skip(stop,end)
                 if load32(1392) & (load32(928)!=1) & lineBefore(stop) { ignore = issue(46,p,0,0,0) }
                 if load32(1364) { ignore = issue(41,p,0,0,0) }
-                if load32(928)==1 {
+                spill = 0
+                jumpPos = load32(920)
+                if area & load32(1392) & (family(load32(928))!=0) { spill = publishPayload(stop,end,load32(928)) }
+                if spill { p = spill }
+                else { if load32(928)==1 {
                     if area { ignore = emitLocal(0) }
                     ignore = small68(0)
                     p = stop
-                } else { if matchWord(stop,end) {
+                } else { if wholeMatch(stop,end) {
                     p = matchValue(stop,end,2*top,load32(928),area)
                 } else { if load32(928)>0 { p = returnValue(stop,end,load32(928)) }
                 else {
@@ -1099,6 +1185,9 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 }
                 }
                 if area { if load32(928)==1 { ignore = finishArea(0) } else { ignore = finishArea(load32(928)) } }
+                }
+                // Unframed functions keep separate static return areas.
+                if load32(916) { store32(920,jumpPos) }
                 if load32(1352) {
                     spill = load32(1376)
                     if !area & isAggregate(load32(928)) {
@@ -1158,14 +1247,17 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                             store32(1352,get(load32(1352)-1,12))
                         }
                     } else { ignore = cleanups(top,0,1) }
-                    terminal = 0
+                    if (get(2*top-2,84)==8) & !terminal { ignore = issue(56,p,0,0,0) }
                     top = top-1
                     store32(940,-1)
                     k = get(2*top,84)
                     if load32(12)>load32(856) { store32(856,load32(12)) }
                     ignore = releaseScope(get(2*top+1,84))
-                    pending = k==3
+                    pending = (k==3)*(1+2*terminal)
+                    terminal = terminal & (k==9)
                     if k==6 {
+                        spill = get(load32(12),12)-1
+                        if spill>=0 { ignore = save(spill,16,get(spill,16)-2) }
                         ignore = advanceFor(load32(12))
                         k = 4
                     }
@@ -1175,6 +1267,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                         ignore = put(11)
                     }
                     if k==7 { ignore = finishCleanup() } else { if !pending { ignore = put(11) } }
+                    if k==8 { ignore = success(load32(12)-3) }
                     p = p+1
                 }
             }

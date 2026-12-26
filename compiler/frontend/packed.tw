@@ -1,3 +1,4 @@
+import "LEX" "lacksZero" fn lacksZero(t:i32) -> i32
 import "TYPES" "areaEnd" fn areaEnd(offset:i32,t:i32) -> i32
 import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
 import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
@@ -141,7 +142,7 @@ fn reserveMembers(end:i32) -> i32 {
 
 // Structural sums share enum storage. The synthetic names are outside
 // the source alphabet, so a user enum cannot impersonate either ABI.
-fn wrapper(value:i32,error:i32,end:i32) -> i32 {
+export fn wrapper(value:i32,error:i32,end:i32) -> i32 {
     const result = error!= -1
     const name = 1400+8*result
     let t = load32(1344)
@@ -481,8 +482,9 @@ export fn declareType(p:i32,end:i32,variants:i32) -> i32 {
                 if kind==-1 { z = issue(24,p,6,0,0) }
                 else {
                     bytes = appendField(i,kind,bytes)
-                    if packed(kind) { z = save(t,72,3) }
+                    if packed(kind) { z = save(t,72,get(t,72)|3) }
                     else { if memoryType(kind) { z = save(t,72,get(t,72)|1) } }
+                    if lacksZero(kind) { z = save(t,72,get(t,72)|16) }
                 }
                 p = skip(q,end)
                 done = peek(p,end)!=44

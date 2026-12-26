@@ -1,3 +1,4 @@
+import "LEX" "borrowed" fn borrowed(t:i32) -> i32
 import "LEX" "scalarEnd" fn scalarEnd(p:i32,end:i32) -> i32
 import "LEX" "rawOffset" fn rawOffset() -> i32
 import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
@@ -93,6 +94,12 @@ fn borrow(p:i32,end:i32,i:i32,t:i32) -> i32 {
             z = sliceBase(a)
         }
         z = set68(i)
+        // Descriptors cannot escape their lexical scope. Reborrows
+        // are already covered by the parent descriptor's loan.
+        if load32(1392) & !borrowed(source) & (get(i,0)!=0) {
+            z = save(i+1,4,a+1)
+            z = save(a,16,get(a,16)+2)
+        }
     }
     return p
 }
@@ -185,6 +192,7 @@ export fn bindSlice(p:i32,end:i32,i:i32) -> i32 {
         else { p = z }
         p = skip(need(p,end,61),end)
     }
+    z = save(i+1,4,0)
     z = save(i,12,load32(920))
     if text & (peek(p,end)==98) & (peek(p+1,end)==34) { text = 0 p = p+1 }
     if peek(p,end)==34 {
@@ -204,6 +212,7 @@ export fn bindSlice(p:i32,end:i32,i:i32) -> i32 {
 // Reuse the same two Wasm labels for ranges, arrays and views.
 fn openLoop(i:i32,top:i32) -> i32 {
     let z = save(2*top,84,6)
+    z = save(i,12,0)
     z = save(2*top+1,84,i)
     store32(940,-1)
     z = put(2)
@@ -327,6 +336,10 @@ export fn beginFor(p:i32,end:i32,top:i32) -> i32 {
         if localType(a)==2 { z = viewLoop(a,i,top) }
         else {
             z = openLoop(i,top)
+            if load32(1392) {
+                z = save(i,12,a+1)
+                z = save(a,16,get(a,16)+2)
+            }
             z = lengthOf(a)
             z = testLoop(73)
             z = startPath(a)

@@ -4,6 +4,11 @@
 
 This comparison uses source revision `ee88c94`. Compiler, library and test trees match the draft baseline `2a0d175`. Observations below distinguish executed probes from source and test inventory. A working example establishes only the behaviour exercised. A missing feature means the reviewed path lacks the 0.9 contract. Other targets need their own evidence.
 
+For changes since this baseline, see [current coverage](IMPLEMENTATION.md#current-implementation).
+In particular, [the recovery tests](../../../tests/recovery09.test.js) now reject
+the zero-filled result from B4 in edition 0.9 and check the corresponding
+valid zero-filled option. The historical table below retains its original edition.
+
 ## Where old source changes meaning
 
 These probes used `require('./compiler').build()`, `compile(Buffer.from(source), modules, 1)` and a fresh WebAssembly instance per accepted module. Insert each body into `export fn run(n:i32)->i32 { ... }` and call with zero. Replace each literal `\n` in the table with LF. Diagnostics are current numeric codes.
