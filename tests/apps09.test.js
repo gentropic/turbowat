@@ -1,4 +1,4 @@
-// Run the edition 0.9 wc, cat, sort and grep as Wasm with controlled transfers and
+// Run the edition 0.9 wc, cat, sort, grep and tail as Wasm with controlled transfers and
 // injected failures. Set TWMAKE to a native tool built from this tree.
 //
 //     TWMAKE=build/twmake.exe node --test tests/apps09.test.js
@@ -123,7 +123,7 @@ function fnIndices(wasm) {
     return result;
 }
 
-const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep')} : {};
+const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail')} : {};
 
 // files maps a name to bytes, or to {data,failAt,closeFails}.
 function run(app,args,{input='',files={},read=4096,write=4096,limit=Infinity}={}) {
@@ -310,6 +310,28 @@ test('grep expressions keep their state across reads and lines',{skip},()=>{
         same(run('grep',[option,pattern],{input:lines.join('\n'),read}),0,want);
     }
     same(run('grep',['-E','a('],{input:'a('}),2,'','twbox: invalid or unsupported pattern\n');
+});
+
+test('tail survives odd transfers and reports failures once',{skip},()=>{
+    const text = Array.from({length:2500},(_,i)=>i+'x'.repeat(i%17)).join('\n');
+    const lines = text.split('\n');
+    for (const [read,write] of [[1,1],[3,4096],[4095,7],[4096,4096]]) {
+        same(run('tail',[],{input:text,read,write}),0,lines.slice(-10).join('\n'));
+        same(run('tail',['-n+2400'],{input:text,read,write}),0,lines.slice(2399).join('\n'));
+        same(run('tail',['-c','777'],{input:text,read,write}),0,text.slice(-777));
+    }
+    const files = {a:'1\n2\n',late:{data:'3\n4\n5\n',failAt:4},shut:{data:'6\n',closeFails:true},z:'7'};
+    // The last lines read before a failure are not the last lines.
+    const got = run('tail',['-n1','a','gone','late','shut','z'],{files,read:2});
+    same(got,1,'==> a <==\n2\n\n==> late <==\n\n==> shut <==\n6\n\n==> z <==\n7',['gone','late','shut'].map(inputError).join(''));
+    assert.deepEqual(got.closed,['a','late','shut','z']);
+    const whole = '==> a <==\n2\n\n==> z <==\n7';
+    for (let limit=0;limit<whole.length;limit++) {
+        const cut = run('tail',['-n1','a','z'],{files,limit});
+        same(cut,1,whole.slice(0,limit),'twbox: I/O error\n');
+        assert.deepEqual(cut.closed,limit<=whole.indexOf('\n\n') ? ['a'] : ['a','z']);
+    }
+    same(run('tail',[],{read:-1}),1,'','twbox: I/O error\n');
 });
 
 test('both commands agree with the existing TWBox applets',{skip},()=>{

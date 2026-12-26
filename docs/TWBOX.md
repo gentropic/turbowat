@@ -30,8 +30,8 @@ python tests/apps09.py TWMAKE
 TWMAKE=path/to/twmake node --test tests/apps09.test.js
 ~~~
 
-The first command checks these native programs, sort and grep on the current
-host. The second runs the same units as Wasm with short transfers and
+The first command checks these native programs, sort, grep and tail on
+the current host. The second runs the same units as Wasm with short transfers and
 failing I/O, and compares wc and cat with the applets. It is skipped
 without `TWMAKE`.
 
@@ -88,6 +88,18 @@ Status 0 means a line was selected and 1 none. Status 2 reports a usage
 error, failed I/O or exhausted memory, even if other inputs matched. A
 failed input is named and the rest continue. Lines completed before the
 failure still count. Memory grows with the longest line, not the input.
+
+## Standalone tail in 0.9
+
+[tail](../src/tail.tw) prints the last ten lines of each input. `-n N`
+and `-c N` choose a number of lines or bytes, attached or as the next
+argument. `+N` starts from line or byte N instead. The last option wins.
+Several inputs get headers as in `head`, and each is counted separately.
+An unfinished last line counts as a line and stays unfinished.
+
+Memory grows with the part kept, not the input. If a read fails, tail
+names the input, prints none of its last lines and continues with status 1.
+Following a growing file is not implemented.
 
 ## Try it
 

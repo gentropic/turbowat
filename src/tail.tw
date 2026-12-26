@@ -1,0 +1,216 @@
+edition 0.9
+memory 2 16384
+frames area32 auto
+import libwat.stdio as io
+import libwat.blocks as blocks
+import messages
+
+// Standalone tail. Writes the last lines or bytes of each input, or all of
+// it from a given line or byte.
+//
+// Raw memory is one window holding what might still be written. Text ahead
+// of the last lines is dropped as the input arrives, so memory grows with
+// the part kept and not with the input.
+
+enum Fault { Input, Output, Memory }
+
+// fromStart counts from the beginning, with the first line or byte as one.
+struct Request { count:i64, lines:bool, fromStart:bool }
+
+const NoInput = -1
+const Capacity = 65536
+const Staging = 4096
+const Newline = 10
+
+fn reserve(end:i32) -> bool {
+    let pages = (end>>16)+2
+    let have = memsize()
+    if pages <= have { return true }
+    return memgrow(pages+(pages>>1)-have) != -1 || memgrow(pages-have) != -1
+}
+
+// Append one block at end. The result is the new end, equal at end of input.
+fn fill(handle:i32, end:i32) -> Result(i32,Fault) {
+    let block = blocks.next(handle) catch _ { return Err(Fault.Input) }
+    // Copies here and in compact can run three bytes past the text.
+    if !reserve(end+Staging+8) { return Err(Fault.Memory) }
+    for i in 0..(block.count+3)>>2 { store32(end+4*i,block.words[i]) }
+    return Ok(end+block.count)
+}
+
+fn put(from:i32, end:i32) -> Result(void,Fault) {
+    while from < end {
+        let block:blocks.Block = blocks.Block{count:Staging,words:[]}
+        if end-from < Staging { block.count = end-from }
+        for i in 0..(block.count+3)>>2 { block.words[i] = load32(from+4*i) }
+        if !blocks.put(block) { return Err(Fault.Output) }
+        from += block.count
+    }
+    return Ok
+}
+
+// Just after the next LF, or end without one.
+fn lineEnd(from:i32, end:i32) -> i32 {
+    while from < end {
+        from += 1
+        if load8(from-1) == Newline { break }
+    }
+    return from
+}
+
+// Copy the input from the requested line or byte onwards.
+fn skip(handle:i32, request:Request) -> Result(void,Fault) {
+    let left = request.count-1
+    while true {
+        let end = try fill(handle,0)
+        if end == 0 { return Ok }
+        let from = 0
+        if request.lines {
+            while left > 0 && from < end {
+                from = lineEnd(from,end)
+                if load8(from-1) == Newline { left -= 1 }
+            }
+        } else {
+            while left > 0 && from < end {
+                from += 1
+                left -= 1
+            }
+        }
+        try put(from,end)
+    }
+    return Ok
+}
+
+// Keep the last lines or bytes, then write them once the input has ended.
+fn keep(handle:i32, request:Request) -> Result(void,Fault) {
+    let from = 0
+    let end = 0
+    // Complete lines between from and end. An unfinished one also counts.
+    let complete:i64 = 0
+    while true {
+        let next = try fill(handle,end)
+        if next == end { break }
+        if request.lines {
+            for p in end..next { if load8(p) == Newline { complete += 1 } }
+            end = next
+            let lines = complete
+            if load8(end-1) != Newline { lines += 1 }
+            while lines > request.count {
+                from = lineEnd(from,end)
+                lines -= 1
+                complete -= 1
+            }
+            // Dropping the unfinished line itself removes no complete one.
+            if complete < 0 { complete = 0 }
+        } else {
+            end = next
+            if i64(end-from) > request.count { from = end-i32(request.count) }
+        }
+        // Move down once the free part is as large as the kept one, so each
+        // byte moves a bounded number of times and the copies cannot overlap.
+        if from >= end-from {
+            let i = 0
+            while from+i < end {
+                store32(i,load32(from+i))
+                i += 4
+            }
+            end -= from
+            from = 0
+        }
+    }
+    return put(from,end)
+}
+
+fn say(text:[]u8) -> bool {
+    for i,b in text { _ = io.putByte(i,b) }
+    return io.writeAll(0,text.len) == 0
+}
+
+fn heading(name:i32, first:bool) -> bool {
+    let gap = "\n"
+    let before = "==> "
+    let after = " <==\n"
+    return (first || say(gap)) && say(before) && io.writeAll(io.pathOffset(name),name) == 0 && say(after)
+}
+
+fn copy(handle:i32, request:Request) -> Result(void,Fault) {
+    if request.fromStart { return skip(handle,request) }
+    return keep(handle,request)
+}
+
+// Close exactly once on every path. A failed copy outranks a failed close.
+fn show(handle:i32, request:Request) -> Result(void,Fault) {
+    let copied = copy(handle,request)
+    let closed = io.closeInput(handle)
+    try copied
+    _ = closed catch _ { return Err(Fault.Input) }
+    return Ok
+}
+
+// Read a count from the argument at p to n. A plus counts from the start.
+fn amount(p:i32, n:i32, lines:bool) -> ?Request {
+    let sign = io.getByte(p)
+    if p < n && (sign == '+' || sign == '-') { p += 1 }
+    // Eighteen digits cannot overflow.
+    if p >= n || n-p > 18 { return None }
+    let count:i64 = 0
+    for i in p..n {
+        let digit = io.getByte(i)-'0'
+        if digit < 0 || digit > 9 { return None }
+        count = 10*count+digit
+    }
+    return Some(Request{count:count,lines:lines,fromStart:sign == '+'})
+}
+
+// Options come before the first operand. -- ends them. The count is the
+// rest of the argument or the next one, and the last option wins.
+export fn run(seed:i32) -> i32 {
+    let request = Request{count:10,lines:true,fromStart:false}
+    let name = io.nextArg(0,Capacity)
+    while name > 1 && io.getByte(0) == '-' {
+        let kind = io.getByte(1)
+        if kind == '-' && name == 2 {
+            name = io.nextArg(0,Capacity)
+            break
+        }
+        if kind != 'n' && kind != 'c' { return messages.usage() }
+        let start = 2
+        if name == 2 {
+            name = io.nextArg(0,Capacity)
+            start = 0
+        }
+        request = amount(start,name,kind == 'n') orelse return messages.usage()
+        name = io.nextArg(0,Capacity)
+    }
+    let many = name != NoInput && io.moreArgs() != 0
+    let first = true
+    let status = 0
+    let more = true
+    while more {
+        defer {
+            name = io.nextArg(0,Capacity)
+            more = name != NoInput
+        }
+        // Headings are written below the name.
+        if name < NoInput || io.pathOffset(name) < 8 { return messages.usage() }
+        let handle = io.openInput(name) catch _ {
+            status = messages.inputError(name)
+            continue
+        }
+        if many {
+            if !heading(name,first) {
+                _ = io.closeInput(handle)
+                return messages.outputError()
+            }
+            first = false
+        }
+        show(handle,request) catch e {
+            let code = match e { Input => 1, Output => 2, Memory => 3 }
+            if code == 2 { return messages.outputError() }
+            if code == 3 { return messages.memoryError() }
+            status = messages.inputError(name)
+            continue
+        }
+    }
+    return status
+}
