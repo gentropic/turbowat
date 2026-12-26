@@ -168,6 +168,9 @@ function checkUnit(name,{wasm,interface:m}) {
         return bytes[id];
     }
     const identifier = s=>typeof s==='string' && /^[a-zA-Z_]\w*$/.test(s);
+    // Native project interfaces qualify nominal types with the owning
+    // unit. Fields, variant labels and structural sums remain unqualified.
+    const nominal = s=>identifier(s) || (unitResult && typeof s==='string' && s.split('.').every(identifier));
     for (const t of m.types.slice(1)) {
         if (typed && scalarBytes.has(t)) {
             requireMatch(t!=='void' || unitResult,'unsupported void type');
@@ -178,7 +181,7 @@ function checkUnit(name,{wasm,interface:m}) {
         let size = 0, hasTypedLeaf = false;
         requireMatch(t && typeof t==='object' && Object.keys(t).length===2,'invalid type entry');
         if (enums && Object.hasOwn(t,'enum')) {
-            requireMatch((identifier(t.enum) || t.enum==='$Option' || t.enum==='$Result') && t.enum!=='i32' && !scalarBytes.has(t.enum) && !names.has(t.enum) &&
+            requireMatch((nominal(t.enum) || t.enum==='$Option' || t.enum==='$Result') && t.enum!=='i32' && !scalarBytes.has(t.enum) && !names.has(t.enum) &&
                 Array.isArray(t.variants) && t.variants.length,'invalid or duplicate enum');
             if (t.enum.startsWith('$')) {
                 const expected=t.enum==='$Option'?['None','Some']:['Ok','Err'];
@@ -195,7 +198,7 @@ function checkUnit(name,{wasm,interface:m}) {
             size = 4+4*Math.ceil(size/4);
             hasTypedLeaf = true;
         } else if (Object.hasOwn(t,'record')) {
-            requireMatch(identifier(t.record) && t.record!=='i32' && !scalarBytes.has(t.record) && !names.has(t.record) &&
+            requireMatch(nominal(t.record) && t.record!=='i32' && !scalarBytes.has(t.record) && !names.has(t.record) &&
                 Array.isArray(t.fields) && t.fields.length,'invalid or duplicate record');
             names.add(t.record);
             const seen = new Set();

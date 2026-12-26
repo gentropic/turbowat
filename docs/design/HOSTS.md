@@ -1042,6 +1042,47 @@ uses fixed scratch for the message schedule and final blocks. The
 Linux driver still holds the input in memory. The verification suite
 compares hashes against Python's hashlib across padding boundaries.
 
+### Portable Wasm projects
+
+The installed Windows and Linux tools accept either a source entry or
+an explicit unit list. Put `--wasm` after `--make` and before an optional
+entry edition. This is a clean build. The native image cache and kit
+rebuild modes do not apply.
+
+~~~sh
+twmake --make --wasm grep.wasm src/grep.tw
+twmake --make --wasm parts.wasm PARTS=examples/abi/parts.tw MAIN=examples/abi/combine.tw
+~~~
+
+The same frontend checks sources, generates contracts and validates
+cross-unit calls. The linker skips native code generation and publishes
+one file only after the graph succeeds. An explicit list may end in a
+library without a `run` export. Discovered projects use `MAIN` as entry.
+Data-only providers used for declarations need no runtime module.
+
+The file begins with the exact Wasm of the last unit. It remains a valid
+module. A host can instantiate a standalone entry directly. Imports still
+need providers, including any platform services. Each unit has its own
+memory. Use the generated ABI descriptions to bridge area32 calls.
+
+Read the following standard custom sections in order, for example with
+`WebAssembly.Module.customSections` as in [the client tests](../../tests/apps09.test.js).
+
+* Each dependency contributes a `tw.module` section with its original
+  Wasm bytes and a `tw.interface` section with its UTF-8 JSON interface.
+* The final `tw.interface` describes the entry. Read its original bytes
+  from offset zero up to `wasmBytes`. There is no second copy.
+* The interface uses `tw.interface/3.2` with a `wasmBytes` length.
+  `wasmSHA256` covers precisely those original bytes. Unit-local type
+  indices refer to the postorder `types` list, starting with i32 at zero.
+  Project nominal types carry the owning unit prefix, including dotted
+  module names. Signatures include physical function indices, calling
+  conventions, parameter labels, defaults and result types.
+
+Verify counts, unit names, lengths, hashes and physical signatures before
+linking. The hash detects mismatched artifacts. It supplies no authenticity
+guarantee. Stripping custom sections removes the project and interface data.
+
 ### Local project input
 
 Both native TWMAKE hosts accept an edition default for entry-file builds.

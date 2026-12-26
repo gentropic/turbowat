@@ -115,6 +115,17 @@ default. For larger projects, pass [`--cache DIR`](docs/design/HOSTS.md#incremen
 after `--make` to reuse verified local units and machine code. Use an existing
 private directory with a single writer.
 
+To produce [portable Wasm with generated interfaces](docs/design/HOSTS.md#portable-wasm-projects)
+on Windows or Linux, use a clean build.
+
+~~~sh
+./build/twmake --make --wasm ./build/grep.wasm src/grep.tw
+~~~
+
+The file is the entry module. Its custom sections carry the other modules
+and each unit’s interface. The host supplies imports and connects the units.
+See the [working loader](tests/apps09.test.js) for a complete example.
+
 To rebuild [both installed tools](docs/DEVELOPMENT.md#rebuilding-from-an-installed-compiler)
 without a shell script, run these from the checkout root.
 

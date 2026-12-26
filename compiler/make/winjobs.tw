@@ -293,11 +293,16 @@ fn parse(end:i32) -> i32 {
     if equal(p,912) { store32(1088,4) p = p+19 }
     if equal(p,128) { p = p+7 }
     if equal(p,912) { store32(1088,4) p = p+19 }
+    if load32(1668) {
+        if (p!=load32(1668)) | load32(1652) { return error(64,344) }
+        p = p+7
+    }
     if load32(1660) {
         if (p!=load32(1660)) | !load32(1612) { return error(64,344) }
         p = p+14
     }
     const kit = equal(p,144)
+    if kit & (load32(1668)!=0) { return error(64,344) }
     store32(892,kit)
     if kit { p = p+6 }
     let cache = 0
@@ -433,7 +438,7 @@ fn build() -> i32 {
         z = append(tag,2)
         store8(alloc(1),10)
     }
-    if !kit { store8(alloc(1),2+(cached!=0)+2*(load32(1088)==4)) }
+    if !kit { store8(alloc(1),2+4*(load32(1668)!=0)+(cached!=0)+2*(load32(1088)==4)) }
     let r = load32(884)
     while r {
         z = field(load32(r+4))

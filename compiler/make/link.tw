@@ -214,6 +214,13 @@ fn sections(r:i32) -> i32 {
     while (section!=10) & ok() {
         section = byte()
         const n = leb()
+        if (section==5) & load32(1672) {
+            const start = pos()
+            if (leb()!=1) | (leb()!=1) { z = fail(3) }
+            store32(r+16,leb())
+            store32(r+20,leb())
+            store32(1104,start)
+        }
         if section==2 { store32(r+48,pos()) }
         if section==7 { store32(r+52,pos()) }
         z = take(n)
@@ -290,11 +297,16 @@ fn signatures(r:i32) -> i32 {
     const frame = word()
     const imports = word()
     const nf = word()
+    if load32(1672) { store32(r+44,nf) }
     if (imports<0) | (imports>=nf) | (nf!=load32(r+44)) | (frame<0) { z = fail(3) }
     store32(r+24,frame)
     store32(r+28,imports)
     const base = free()
     const count = types(base,typed)
+    if load32(1672) {
+        store32(r+68,base)
+        store32(r+72,count)
+    }
     const list = reserve(4*nf)
     store32(r+56,list)
     let i = 0
@@ -305,8 +317,10 @@ fn signatures(r:i32) -> i32 {
         if mode==-1 {
             if i<imports { z = fail(3) }
         } else {
-            const arity = load32(load32(r+40)+8*i)
             const inputs = word()
+            let arity = inputs>>2
+            if load32(1672) { if mode { arity = 2 } }
+            else { arity = load32(load32(r+40)+8*i) }
             const output = word()
             let n = word()
             if (n<0) | (inputs<0) | (output<4) | (((inputs|output)&3)!=0) { z = fail(3) }
@@ -390,7 +404,7 @@ fn cached(r:i32) -> i32 {
 }
 fn readUnit(index:i32,p:i32,n:i32) -> i32 {
     // Final two words point to the build path and flag source metadata.
-    const r = reserve(68)
+    const r = reserve(68+8*load32(1672))
     let z = 0
     if find(p,n) { z = fail(3) }
     if ok() {
@@ -404,7 +418,12 @@ fn readUnit(index:i32,p:i32,n:i32) -> i32 {
         if load32(1092)>=2 { store32(r+60,path()) }
         if load32(1128) { z = cached(r) }
         else {
-            z = object(r)
+            if load32(1672) {
+                const start = pos()
+                z = sections(r)
+                store32(r+32,start)
+                store32(r+36,pos()-start)
+            } else { z = object(r) }
             if ok() { z = signatures(r) }
         }
     }
@@ -835,7 +854,8 @@ fn resolve(caller:i32,r:i32,p:i32,n:i32,sig:i32) -> i32 {
                             }
                         }
                     }
-                    hit = load32(load32(r+40)+8*i+4)
+                    if load32(1672) { hit = i }
+                    else { hit = load32(load32(r+40)+8*i+4) }
                 }
             }
         }
@@ -1046,6 +1066,267 @@ fn image(count:i32,last:i32,out:i32) -> i32 {
     return size
 }
 
+fn hex(p:i32) -> i32 {
+    let i = 0
+    let z = 0
+    while i<32 {
+        const x = load8(p+i)
+        const a = x>>4
+        const b = x&15
+        z = put(48+a+39*(a>9))
+        z = put(48+b+39*(b>9))
+        i = i+1
+    }
+    return put(10)
+}
+
+// A portable output is the entry Wasm itself. The raw dependencies
+// and one public JSON interface per unit follow as custom sections.
+// The hash covers the original module, excluding this envelope.
+fn sectionStart() -> i32 {
+    let z = put(0)
+    return reserve(5)
+}
+fn sectionEnd(p:i32) -> i32 {
+    let n = free()-p-5
+    let i = 0
+    while (i<4) & ok() {
+        store8(p+i,128|(n&127))
+        n = n>>7
+        i = i+1
+    }
+    if ok() { store8(p+4,n) }
+    return 0
+}
+fn string(p:i32,n:i32) -> i32 {
+    let z = put(34)
+    z = quoted(p,n,1)
+    return put(34)
+}
+fn typeId(p:i32) -> i32 {
+    let z = 0
+    if p== -1 { z = ascii(0x6c6c756e) return z } // null
+    if !p { return decimal(0) }
+    return decimal(load32(p)>>3)
+}
+fn typeList(p:i32,n:i32) -> i32 {
+    let z = put(91)
+    while (n>0) & ok() {
+        z = typeId(load32(p))
+        p = p+4
+        n = n-1
+        if n { z = put(44) }
+    }
+    return put(93)
+}
+
+// Validation and all graph comparisons have finished. Number each
+// canonical type as it enters the current unit's postorder list. Its
+// low three bits still identify the kind for the next unit. Products
+// appear inline as results, never as a public type.
+fn publicTypes(r:i32) -> i32 {
+    let entry = load32(r+68)
+    let left = load32(r+72)
+    let id = 0
+    let z = 0
+    z = ascii(0x7974222c) z = ascii(0x22736570) z = ascii(0x69225b3a) z = ascii(0x223233) // ,"types":["i32"
+    while (left>0) & ok() {
+        const t = load32(entry)
+        const kind = load32(t)&7
+        let n = load32(t+4)
+        let p = t+8
+        if kind!=2 {
+            z = put(44)
+            id = id+1
+            store32(t,kind)
+            if kind==4 {
+                z = put(34)
+                z = describe(t)
+                z = put(34)
+            } else { if kind==1 {
+                z = ascii(0x6f63227b) z = ascii(0x22746e75) z = ascii(0x3a) // {"count":
+                z = decimal(n)
+                z = ascii(0x6c65222c) z = ascii(0x6e656d65) z = ascii(0x3a2274) // ,"element":
+                z = typeId(load32(p))
+                z = put(125)
+            } else {
+                if kind==5 { z = ascii(0x6e65227b) z = ascii(0x3a226d75) } // {"enum":
+                else { z = ascii(0x6572227b) z = ascii(0x64726f63) z = ascii(0x3a22) } // {"record":
+                z = string(p+4,load32(p))
+                p = p+4+load32(p)
+                if kind==5 { z = ascii(0x6176222c) z = ascii(0x6e616972) z = ascii(0x3a227374) z = ascii(0x5b) } // ,"variants":[
+                else { z = ascii(0x6966222c) z = ascii(0x73646c65) z = ascii(0x5b3a22) } // ,"fields":[
+                while (n>0) & ok() {
+                    z = put(91)
+                    z = string(p+4,load32(p))
+                    p = p+4+load32(p)
+                    z = put(44)
+                    z = typeId(load32(p))
+                    p = p+4
+                    z = put(93)
+                    n = n-1
+                    if n { z = put(44) }
+                }
+                z = ascii(0x7d5d)
+            } }
+            store32(t,kind|(id<<3))
+        }
+        entry = entry+12
+        left = left-1
+    }
+    return put(93)
+}
+fn signedWord(x:i32) -> i32 {
+    let z = 0
+    if x==0x80000000 { z = ascii(0x3431322d) z = ascii(0x33383437) z = ascii(0x383436) return z } // -2147483648
+    if x<0 { z = put(45) x = 0-x }
+    return decimal(x)
+}
+fn sourceParams(p:i32,n:i32) -> i32 {
+    let q = p+4*n
+    let z = 0
+    z = ascii(0x6f73222c) z = ascii(0x65637275) z = ascii(0x61726150) z = ascii(0x3a22736d) z = ascii(0x5b) // ,"sourceParams":[
+    while (n>0) & ok() {
+        z = ascii(0x616e227b) z = ascii(0x3a22656d) // {"name":
+        z = string(q+4,load32(q))
+        q = q+4+load32(q)
+        let words = load32(q)
+        q = q+4
+        if words {
+            z = ascii(0x6564222c) z = ascii(0x6c756166) z = ascii(0x3a2274) // ,"default":
+            if words==1 {
+                const t = load32(p)
+                if (t!=0) & ((load32(t)&7)!=4) { z = ascii(0x5d5b) }
+                else { z = signedWord(load32(q)) }
+                q = q+4
+            } else {
+                z = ascii(0x6f77227b) z = ascii(0x22736472) z = ascii(0x5b3a) // {"words":[
+                while (words>0) & ok() {
+                    z = signedWord(load32(q))
+                    q = q+4
+                    words = words-1
+                    if words { z = put(44) }
+                }
+                z = ascii(0x7d5d)
+            }
+        }
+        z = put(125)
+        n = n-1
+        p = p+4
+        if n { z = put(44) }
+    }
+    return put(93)
+}
+fn publicSignature(r:i32,i:i32) -> i32 {
+    const s = load32(load32(r+56)+4*i)
+    const result = load32(s+16)
+    let z = 0
+    z = ascii(0x6e69222c) z = ascii(0x22786564) z = ascii(0x3a) // ,"index":
+    z = decimal(i)
+    if load32(s) {
+        z = ascii(0x6f66222c) z = ascii(0x3a226d72) z = ascii(0x65726122) z = ascii(0x22323361) z = ascii(0x7261222c) z = ascii(0x22797469) z = ascii(0x323a) // ,"form":"area32","arity":2
+    } else {
+        z = ascii(0x6f66222c) z = ascii(0x3a226d72) z = ascii(0x72696422) z = ascii(0x33746365) z = ascii(0x222c2232) z = ascii(0x74697261) z = ascii(0x3a2279) // ,"form":"direct32","arity":
+        z = decimal(load32(s+4)>>2)
+    }
+    z = ascii(0x6170222c) z = ascii(0x736d6172) z = ascii(0x3a22) // ,"params":
+    z = typeList(s+20,load32(s+12))
+    z = sourceParams(s+20,load32(s+12))
+    if (result!=0) & ((load32(result)&7)==2) {
+        z = ascii(0x6572222c) z = ascii(0x746c7573) z = ascii(0x3a2273) // ,"results":
+        z = typeList(result+8,load32(result+4))
+    } else {
+        z = ascii(0x6572222c) z = ascii(0x746c7573) z = ascii(0x3a22) // ,"result":
+        z = typeId(result)
+    }
+    return put(125)
+}
+fn publicNames(r:i32,imports:i32) -> i32 {
+    let z = 0
+    let i = 0
+    let n = 0
+    let sep = 0
+    const start = load32(r+52-4*imports)
+    if start { store32(1104,start) n = leb() }
+    while (n>0) & ok() {
+        let unit = 0
+        let len = 0
+        if imports { len = leb() unit = take(len) }
+        const size = leb()
+        const fnName = take(size)
+        const kind = byte()
+        const index = leb()
+        if !kind {
+            if sep { z = put(44) }
+            sep = 1
+            z = put(123)
+            if imports {
+                z = ascii(0x696e7522) z = ascii(0x3a2274) // "unit":
+                z = string(unit,len)
+                z = put(44)
+            } else { i = index }
+            z = ascii(0x226e6622) z = ascii(0x3a) // "fn":
+            z = string(fnName,size)
+            z = publicSignature(r,i)
+            i = i+1
+        }
+        n = n-1
+    }
+    return put(93)
+}
+fn publicInterface(r:i32) -> i32 {
+    const start = sectionStart()
+    let z = put(12)
+    z = ascii(0x692e7774) z = ascii(0x7265746e) z = ascii(0x65636166) // tw.interface
+    z = ascii(0x6f66227b) z = ascii(0x74616d72) z = ascii(0x74223a22) z = ascii(0x6e692e77) z = ascii(0x66726574) z = ascii(0x2f656361) z = ascii(0x22322e33) z = ascii(0x6e75222c) z = ascii(0x3a227469) // {"format":"tw.interface/3.2","unit":
+    z = string(load32(r+4),load32(r+8))
+    z = ascii(0x6177222c) z = ascii(0x79426d73) z = ascii(0x22736574) z = ascii(0x3a) // ,"wasmBytes":
+    z = decimal(load32(r+36))
+    z = ascii(0x6177222c) z = ascii(0x48536d73) z = ascii(0x36353241) z = ascii(0x223a22) // ,"wasmSHA256":"
+    z = digest(load32(r+32),load32(r+36),1140)
+    z = hex(1140)
+    if ok() { store8(free()-1,34) }
+    z = ascii(0x7266222c) z = ascii(0x42656d61) z = ascii(0x73657479) z = ascii(0x3a22) // ,"frameBytes":
+    z = decimal(load32(r+24))
+    z = ascii(0x656d222c) z = ascii(0x79726f6d) z = ascii(0x227b3a22) z = ascii(0x226e696d) z = ascii(0x3a) // ,"memory":{"min":
+    z = decimal(load32(r+16))
+    z = ascii(0x616d222c) z = ascii(0x3a2278) // ,"max":
+    z = decimal(load32(r+20))
+    z = put(125)
+    z = publicTypes(r)
+    z = ascii(0x6d69222c) z = ascii(0x74726f70) z = ascii(0x5b3a2273) // ,"imports":[
+    z = publicNames(r,1)
+    z = ascii(0x7865222c) z = ascii(0x74726f70) z = ascii(0x5b3a2273) // ,"exports":[
+    z = publicNames(r,0)
+    z = put(125)
+    return sectionEnd(start)
+}
+fn portable(last:i32,out:i32) -> i32 {
+    let r = load32(1116)
+    let z = 0
+    while (r!=0) & ok() { z = edges(r) r = load32(r) }
+    const start = free()
+    if ok() { z = append(load32(last+32),load32(last+36)) }
+    r = load32(1116)
+    while (r!=0) & ok() {
+        if r!=last {
+            const header = sectionStart()
+            z = put(9)
+            z = ascii(0x6d2e7774) z = ascii(0x6c75646f) z = ascii(0x65) // tw.module
+            z = append(load32(r+32),load32(r+36))
+            z = sectionEnd(header)
+        }
+        z = publicInterface(r)
+        r = load32(r)
+    }
+    const size = free()-start
+    if ok() {
+        z = copy(out,start,size)
+        store32(4,out)
+    }
+    return size
+}
+
 fn link(n:i32) -> i32 {
     const out = 4096+n
     store32(1100,0)
@@ -1062,8 +1343,14 @@ fn link(n:i32) -> i32 {
     store32(1128,0)
     // 0/1 legacy clean/cache, 2/3 add paths, 4/5 also request JSON.
     store32(1092,0)
+    store32(1672,0)
     if ok() {
-        const flags = load8(4096)
+        let flags = load8(4096)
+        // Portable clean builds share the path and diagnostic fields.
+        if (flags==6) | (flags==8) {
+            store32(1672,1)
+            flags = flags-4
+        }
         if (flags>0) & (flags<=5) {
             store32(1092,flags)
             store32(1128,flags&1)
@@ -1093,7 +1380,8 @@ fn link(n:i32) -> i32 {
     if ok() {
         // Cached unit section offsets can point beyond the file plan.
         store32(1108,free())
-        size = image(count,prev,out)
+        if load32(1672) { size = portable(prev,out) }
+        else { size = image(count,prev,out) }
     }
     if !ok() { size = -load32(1100) }
     return size
@@ -1102,19 +1390,7 @@ fn link(n:i32) -> i32 {
 // Native cache services. A digest covers a snapshot in the link workspace.
 // All printable records use a double quote separator, excluded by the
 // TurboWAT import grammar. Names remain data throughout the build.
-fn hex(p:i32) -> i32 {
-    let i = 0
-    let z = 0
-    while i<32 {
-        const x = load8(p+i)
-        const a = x>>4
-        const b = x&15
-        z = put(48+a+39*(a>9))
-        z = put(48+b+39*(b>9))
-        i = i+1
-    }
-    return put(10)
-}
+
 
 // Hash a descriptor after substituting its children's fingerprints.
 // No local type IDs or declaration order leak into the export key.
@@ -2324,6 +2600,7 @@ fn project(n:i32) -> i32 {
     // Windows includes the tool and --make. Linux passes the tail.
     let options = 4096
     if toolPath()==4096 { options = stringEnd(options)+1 }
+    store32(1668,0)
     store32(1660,0)
     store32(1664,0)
     store32(1652,0)
@@ -2342,6 +2619,10 @@ fn project(n:i32) -> i32 {
         if last==options {
             if (p-last==7) & (load32(last)==0x616d2d2d) { options = p }
             if (p-last==19) & (load32(last)==0x69642d2d) { options = p }
+            if (p-last==7) & (load32(last)==0x61772d2d) & (load8(last+4)==115) & (load8(last+5)==109) {
+                store32(1668,last)
+                options = p
+            }
             if p-last>=10 {
                 if (load32(last)==0x64652d2d) & (load32(last+4)==0x6f697469) & (load8(last+8)==110) {
                     store32(1660,last)

@@ -32,8 +32,9 @@ TWMAKE=path/to/twmake node --test tests/apps09.test.js
 
 The first command checks these native programs, sort, grep and tail on
 the current host. The second runs the same units as Wasm with short transfers and
-failing I/O, and compares wc and cat with the applets. It is skipped
-without `TWMAKE`.
+failing I/O, and compares wc and cat with the applets. It reads
+[public Wasm project output](design/HOSTS.md#portable-wasm-projects)
+from `twmake --make --wasm`. It is skipped without `TWMAKE`.
 
 To compare two compilers, `python tests/bench09.py TWMAKE OTHER_TWMAKE`
 builds the programs with each and times them in turn on the same inputs.

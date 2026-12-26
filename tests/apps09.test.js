@@ -3,11 +3,8 @@
 //
 //     TWMAKE=build/twmake.exe node --test tests/apps09.test.js
 //
-// Only native TWMAKE accepts local imports. Its private cache holds each
-// unit's Wasm followed by metadata, so read the modules from there.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {createHash} = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -25,103 +22,90 @@ const blocks = c.compileUnit('libwat.blocks',c.read('../src/libwat/blocks.tw'),m
 const regex = c.compileUnit('regex',c.read('../src/regex.tw'),modules);
 const old = new WebAssembly.Module(c.compile(source(),modules,1));
 
-function wasmPart(bytes) {
-    let p = 8;
-    while (p<bytes.length && bytes[p]<=12) {
-        let q = p+1, n = 0, scale = 1, b;
-        do { b = bytes[q++]; n += (b&127)*scale; scale *= 128; } while (b>=128);
-        if (q+n>bytes.length) break;
-        p = q+n;
+// Read only standard Wasm sections. Never infer a signature from
+// application names, export order, or a private compiler cache.
+function unpack(bytes) {
+    const mod = new WebAssembly.Module(bytes);
+    const sections = key=>WebAssembly.Module.customSections(mod,key).map(b=>Buffer.from(b));
+    const dependencies = sections('tw.module');
+    const interfaces = sections('tw.interface').map(b=>JSON.parse(b));
+    assert.equal(interfaces.length,dependencies.length+1);
+    assert.equal(interfaces.at(-1).unit,'MAIN');
+    const units = Object.create(null);
+    for (const [i,info] of interfaces.entries()) {
+        const wasm = dependencies[i] ?? bytes.subarray(0,info.wasmBytes);
+        assert.equal(wasm.length,info.wasmBytes);
+        assert.ok(!Object.hasOwn(units,info.unit));
+        units[info.unit] = {wasm,interface:info};
     }
-    return bytes.subarray(0,p);
+    return units;
 }
 
-function digest(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
-
-// Describe the units to the existing area32 linker. Signatures come from
-// the provider that Node compiled, never from the application source.
 function load(name) {
-    // TWMAKE refuses an output inside its cache directory.
-    const out = fs.mkdtempSync(path.join(os.tmpdir(),'tw09-')), temp = path.join(out,'cache');
-    fs.mkdirSync(temp);
+    const out = fs.mkdtempSync(path.join(os.tmpdir(),'tw09-'));
     try {
-        execFileSync(tool,['--make','--cache',temp,path.join(out,name+'.exe'),'src/'+name+'.tw'],
+        const file = path.join(out,name+'.wasm');
+        execFileSync(tool,['--make','--wasm',file,'src/'+name+'.tw'],
             {cwd:root,stdio:['ignore','ignore','inherit']});
-        const found = fs.readdirSync(temp).filter(f=>/^u\d+\.two$/.test(f)).sort((a,b)=>parseInt(a.slice(1))-parseInt(b.slice(1)));
-        const units = {};
-        for (const [i,file] of found.entries()) {
-            const wasm = wasmPart(fs.readFileSync(path.join(temp,file)));
-            const mod = new WebAssembly.Module(wasm);
-            const exported = WebAssembly.Module.exports(mod).map(e=>e.name);
-            if (exported.includes('nextArg')) {
-                assert.ok(wasm.equals(library.wasm),'native and Node providers differ');
-                units['libwat.stdio'] = {wasm,interface:{...library.interface,unit:'libwat.stdio'}};
-                continue;
-            }
-            if (exported.includes('put')) {
-                assert.ok(wasm.equals(blocks.wasm),'native and Node block units differ');
-                units[blocks.interface.unit] = blocks;
-                continue;
-            }
-            if (exported.includes('compile')) {
-                assert.ok(wasm.equals(regex.wasm),'native and Node expression units differ');
-                units.regex = regex;
-                continue;
-            }
-            const last = i===found.length-1, unit = last ? 'MAIN' : 'messages';
-            // The test reconstructs the caller interface from the two
-            // providers. Rebase each provider's local type indices once.
-            const types = ['i32'], maps = new Map();
-            function local(unit) {
-                if (!maps.has(unit)) {
-                    const ids = [0];
-                    const fields = xs => xs.map(([k,t])=>[k,t===null ? null : ids[t]]);
-                    for (const t of units[unit].interface.types.slice(1)) {
-                        const item = typeof t==='string' ? t :
-                            t.fields ? {...t,fields:fields(t.fields)} :
-                            t.variants ? {...t,variants:fields(t.variants)} : {...t,element:ids[t.element]};
-                        ids.push(types.push(item)-1);
-                    }
-                    maps.set(unit,ids);
-                }
-                return maps.get(unit);
-            }
-            const imports = WebAssembly.Module.imports(mod).filter(e=>e.kind==='function').map((e,index)=>{
-                const sig = units[e.module].interface.exports.find(x=>x.fn===e.name);
-                if ([...sig.params,...(sig.results ?? [sig.result])].every(t=>t===0)) return {...sig,unit:e.module,index};
-                const ids = local(e.module);
-                return {...sig,unit:e.module,index,params:sig.params.map(t=>ids[t]),
-                    ...(sig.results ? {results:sig.results.map(t=>ids[t])} : {result:ids[sig.result]})};
-            });
-            const exports = last ? [{fn:'run',index:0,params:[0],arity:1,result:0,form:'direct32'}] :
-                ['usage','outputError','inputError','encodingError','memoryError','patternError'].map(fn=>({fn,index:0,
-                    params:fn==='inputError'||fn==='encodingError'?[0]:[],arity:2,result:0,form:'area32'}));
-            for (const e of exports) e.sourceParams = e.params.map((_,k)=>({name:'p'+k}));
-            const bodies = fnIndices(wasm);
-            for (const e of exports) e.index = bodies[e.fn];
-            const typed = imports.some(e=>e.unit==='libwat.blocks');
-            units[unit] = {wasm,interface:{...library.interface,types,unit,wasmSHA256:digest(wasm),
-                memory:typed ? {min:name==='grep'?8:2,max:16384} : {min:1,max:1},imports,exports}};
+        const bytes = fs.readFileSync(file);
+        const units = unpack(bytes);
+        for (const [id,provider] of Object.entries({'libwat.stdio':library,'libwat.blocks':blocks,regex})) {
+            if (units[id]) assert.ok(units[id].wasm.equals(provider.wasm),id+' differs from independent build');
         }
         return units;
     } finally { fs.rmSync(out,{recursive:true}); }
 }
 
-function fnIndices(wasm) {
-    const result = {};
-    let p = 8;
-    const leb = ()=>{ let n=0,k=1,b; do { b=wasm[p++]; n+=(b&127)*k; k*=128; } while (b>=128); return n; };
-    while (p<wasm.length) {
-        const id = wasm[p++], size = leb(), end = p+size;
-        if (id===7) for (let n=leb();n>0;n--) {
-            const len = leb(), name = wasm.toString('utf8',p,p+len);
-            p += len+1;
-            result[name] = leb();
-        }
-        p = end;
-    }
-    return result;
-}
+test('TWMAKE publishes deterministic, linked Wasm interfaces with an empty PATH',{skip},()=>{
+    const {link} = require('../compiler/link');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(),'tw portable '));
+    const file = path.join(dir,'combined.wasm');
+    const env = {...process.env,PATH:''};
+    const build = (...args)=>execFileSync(tool,['--make','--wasm',file,...args],
+        {cwd:root,env,stdio:'pipe'});
+    try {
+        build('examples/iteration.tw');
+        const single = fs.readFileSync(file);
+        assert.equal(new WebAssembly.Instance(new WebAssembly.Module(single)).exports.run(3),29);
+        assert.equal(link(unpack(single)).MAIN.run(0),19);
+        const inputs = ['PARTS=examples/abi/parts.tw','MAIN=examples/abi/combine.tw'];
+        build(...inputs);
+        const bytes = fs.readFileSync(file), units = unpack(bytes);
+        assert.deepEqual(Object.keys(units),['PARTS','MAIN']);
+        assert.deepEqual(units.PARTS.interface.exports[0].results,[0,0]);
+        assert.equal(link(units).MAIN.run(40),42);
+        build(...inputs);
+        assert.ok(bytes.equals(fs.readFileSync(file)));
+        assert.deepEqual(fs.readdirSync(dir),['combined.wasm']);
+        assert.throws(()=>build('MAIN=examples/abi/combine.tw'));
+        assert.ok(bytes.equals(fs.readFileSync(file)));
+        const bad = path.join(dir,'bad.tw');
+        fs.writeFileSync(bad,'export fn run(n:i32)->i32 {return unknown}');
+        assert.throws(()=>build(bad));
+        assert.ok(bytes.equals(fs.readFileSync(file)));
+        units.MAIN.wasm[8] ^= 1;
+        assert.throws(()=>link(units),/stale interface/);
+    } finally { fs.rmSync(dir,{recursive:true}); }
+});
+
+test('public interfaces retain signed defaults, wide values and packed records',{skip},()=>{
+    const {link} = require('../compiler/link');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(),'tw default '));
+    const src = path.join(dir,'provider.tw'), file = path.join(dir,'provider.wasm');
+    try {
+        fs.writeFileSync(src,'edition 0.9\nframes area32 auto\nstruct R{v:u8}\n'+
+            'export area32 fn f(x:i32=-7,w:u64=5u64,r:R=R{v:2})->(u64,R){return w,r}');
+        execFileSync(tool,['--make','--wasm',file,'P='+src],{cwd:root});
+        const bytes = fs.readFileSync(file), mod = new WebAssembly.Module(bytes);
+        const [desc] = WebAssembly.Module.customSections(mod,'tw.interface');
+        const info = JSON.parse(Buffer.from(desc));
+        assert.equal(info.unit,'P');
+        const expected = c.compileUnit('P',fs.readFileSync(src),modules);
+        assert.deepEqual(info.exports[0].sourceParams,expected.interface.exports[0].sourceParams);
+        assert.ok(bytes.subarray(0,info.wasmBytes).equals(expected.wasm));
+        assert.ok(link({P:{interface:info,wasm:expected.wasm}}).P.f);
+    } finally { fs.rmSync(dir,{recursive:true}); }
+});
 
 const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail')} : {};
 
