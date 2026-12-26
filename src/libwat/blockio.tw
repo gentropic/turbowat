@@ -1,0 +1,31 @@
+// Include in a unit that imports libwat.blocks as blocks. A Block
+// crosses the unit boundary by value. All raw accesses stay local.
+include libwat.memory
+
+enum BlockFault { Input, Memory }
+
+// Return the new exclusive end. An unchanged cursor denotes EOF.
+// Spare bytes are available even at EOF for a synthesized delimiter.
+fn readBlockAt(handle:i32,start:i32,spare:i32=0,framesBytes:i32=65536)->Result(i32,BlockFault) {
+    if start<0 || spare<0 { return Err(BlockFault.Memory) }
+    let block = blocks.next(handle) catch _ { return Err(BlockFault.Input) }
+    let count = block.count
+    if count<0 || count>4096 || spare>2147483647-count { return Err(BlockFault.Memory) }
+    let end = reserveSpan(start,count+spare,framesBytes) orelse return Err(BlockFault.Memory)
+    let words = count>>2
+    for i in 0..words { store32(start+4*i,block.words[i]) }
+    for j in (words*4)..count { store8(start+j,block.words[words]>>((j&3)*8)) }
+    return Ok(end-spare)
+}
+
+fn writeBlockAt(start:i32,count:i32,framesBytes:i32=65536)->bool {
+    if count>4096 || !rawFits(start,count,framesBytes) { return false }
+    if count==0 { return true }
+    let block:blocks.Block = blocks.Block{count:count,words:[]}
+    let words = count>>2
+    for i in 0..words { block.words[i] = load32(start+4*i) }
+    for j in (words*4)..count {
+        block.words[words] |= load8(start+j)<<((j&3)*8)
+    }
+    return blocks.put(block)
+}

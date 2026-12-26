@@ -605,7 +605,12 @@ export fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
             if (t>0) & (top>0) & (dst<0) { ignore = unpack(t) }
         } else {
             store32(940,-1)
-            if load32(916) { ignore = frameAddress(load32(920)) }
+            if load32(916) {
+                // A direct export starts at frame zero. It cannot be
+                // called internally with a trailing frame argument.
+                if get(id,32)==1 { ignore = issue(28,load32(1336),0,0,0) }
+                ignore = frameAddress(load32(920))
+            }
             ignore = put(16)
             ignore = emitIndex(id)
             if (t>0) & (top>0) {

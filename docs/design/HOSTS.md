@@ -1021,7 +1021,7 @@ A frameless unit can drop its page reservation if no live body accesses
 memory or queries or grows its size. The growth header remains. APP64
 writes a mask of reachable services at byte 48 for the graph adapters.
 Bits in ascending order represent more, close, open, readFile, read,
-write, error and arg. Both the Linux and Windows code writers consult it. Branches within a function remain unchanged.
+write, error, arg, create and putFile. Both the Linux and Windows code writers consult it. Branches within a function remain unchanged.
 This depends on the current direct-call subset. Indirect calls would
 require additional roots. The pass reuses dead input space where
 possible and otherwise reserves a second plan-sized buffer.
@@ -1097,6 +1097,21 @@ precedence, including a 0.8 provider in a 0.9 project. Without the
 option, unmarked files retain 0.8. An unsupported option value is a usage
 error. The kit and explicit unit-list modes keep their existing inputs.
 The driver leaves source bytes and diagnostic offsets intact.
+
+For caller-local functions, a top-level `include libwat.memory` takes
+the same dotted path as a local import. This is an entry-file build
+directive. The fragment inherits the consumer's edition, scope, imports
+and memory. Put module imports in the consumer. Give the fragment only
+declarations and optional further includes. Each logical name is appended
+once per consumer in breadth-first discovery order, even through diamonds
+or repeated references. Declarations must coexist in one namespace.
+
+LINK replaces directives with spaces and appends the fragments after
+the original body. Consumer offsets stay stable. Diagnostics in appended
+code still refer to the combined source under the consumer's filename.
+Header and compilation keys cover that same snapshot. Input protection
+checks include fragment paths. Explicit unit lists and single-source
+compilation do not expand includes.
 
 In entry-file mode LINK walks imports iteratively, snapshots each source
 and orders providers before consumers. The provider frontend checks its

@@ -4,6 +4,7 @@ frames area32 auto
 import libwat.stdio as io
 import libwat.blocks as blocks
 import messages
+include libwat.blockio
 
 // Standalone tail. Writes the last lines or bytes of each input, or all of
 // it from a given line or byte.
@@ -22,29 +23,20 @@ const Capacity = 65536
 const Staging = 4096
 const Newline = 10
 
-fn reserve(end:i32) -> bool {
-    let pages = (end>>16)+2
-    let have = memsize()
-    if pages <= have { return true }
-    return memgrow(pages+(pages>>1)-have) != -1 || memgrow(pages-have) != -1
-}
-
 // Append one block at end. The result is the new end, equal at end of input.
 fn fill(handle:i32, end:i32) -> Result(i32,Fault) {
-    let block = blocks.next(handle) catch _ { return Err(Fault.Input) }
-    // Copies here and in compact can run three bytes past the text.
-    if !reserve(end+Staging+8) { return Err(Fault.Memory) }
-    for i in 0..(block.count+3)>>2 { store32(end+4*i,block.words[i]) }
-    return Ok(end+block.count)
+    let next = readBlockAt(handle,end) catch e {
+        return Err(match e { Input=>Fault.Input,Memory=>Fault.Memory })
+    }
+    return Ok(next)
 }
 
 fn put(from:i32, end:i32) -> Result(void,Fault) {
     while from < end {
-        let block:blocks.Block = blocks.Block{count:Staging,words:[]}
-        if end-from < Staging { block.count = end-from }
-        for i in 0..(block.count+3)>>2 { block.words[i] = load32(from+4*i) }
-        if !blocks.put(block) { return Err(Fault.Output) }
-        from += block.count
+        let count = Staging
+        if end-from < count { count = end-from }
+        if !writeBlockAt(from,count) { return Err(Fault.Output) }
+        from += count
     }
     return Ok
 }
@@ -109,11 +101,7 @@ fn keep(handle:i32, request:Request) -> Result(void,Fault) {
         // Move down once the free part is as large as the kept one, so each
         // byte moves a bounded number of times and the copies cannot overlap.
         if from >= end-from {
-            let i = 0
-            while from+i < end {
-                store32(i,load32(from+i))
-                i += 4
-            }
+            if !moveBytes(0,from,end-from) { return Err(Fault.Memory) }
             end -= from
             from = 0
         }

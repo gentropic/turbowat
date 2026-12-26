@@ -475,10 +475,12 @@ available without a browser.
 standard-stream milestone builds `true`, `false`, `echo`, `yes`, `cat`,
 `head` and `wc` together and separately for DOS, Linux, Windows x64 and Wasm.
 [Reference comparisons](tests/twbox_reference.py) cover both invocation styles on Linux and Windows.
-[Read-only file handles](src/libwat/files.tw) now let `cat`, `head` and
-`wc` mix named files and borrowed stdin. Next define writable handles,
-safe creation and replacement, file identity and directory iteration
-before building `cp` and `ls`.
+[File handles](src/libwat/files.tw) let `cat`, `head` and `wc` mix named
+files and borrowed stdin. Standalone [tee](src/tee.tw) uses create,
+truncate and append on modern hosts. It shares [caller-local memory
+helpers](docs/LIBWAT.md#caller-local-growth-and-block-transfers) with
+`sort`, `grep` and `tail`. Next define exclusive creation, safe replacement,
+file identity and directory iteration before building `cp` and `ls`.
 
 | Next commands | What they exercise |
 | --- | --- |

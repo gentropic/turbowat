@@ -3,6 +3,7 @@ memory 2 16384
 frames area32 auto
 import libwat.stdio as io
 import messages
+include libwat.memory
 
 // Standalone tee. Copies stdin to stdout and to every named file.
 //
@@ -19,18 +20,11 @@ const Closed = -1
 const Failed = -2
 const Header = 8
 
-fn reserve(end:i32) -> bool {
-    let pages = (end>>16)+2
-    let have = memsize()
-    if pages <= have { return true }
-    return memgrow(pages+(pages>>1)-have) != -1 || memgrow(pages-have) != -1
-}
-
 fn after(file:i32) -> i32 { return file+Header+((load32(file+4)+3)&~3) }
 
 // Append the name libwat holds. Returns the new end of the records.
 fn remember(end:i32, name:i32) -> ?i32 {
-    if !reserve(end+Header+name+3) { return None }
+    let _ = try reserveSpan(end,Header+name+3)
     store32(end,Closed)
     store32(end+4,name)
     for i in 0..name { store8(end+Header+i,io.getByte(i)) }

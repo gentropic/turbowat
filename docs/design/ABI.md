@@ -228,6 +228,9 @@ Both use `frames area32`. Import declarations in this mode select
 area32, including scalar calls. The provider explicitly publishes
 `export area32 fn probe(scene:[100]Polygon, delta:i32) -> Vector`.
 Multiple such exports may precede an optional final direct export.
+Edition 0.9 permits private helpers after that last export. They use
+ordinary frame arguments. An internal call cannot reenter the direct
+entry, which starts at frame zero.
 The caller uses the local alias `sample`. The result is again 2442.
 
 The generated entries use a contiguous, output-first frame. On entry

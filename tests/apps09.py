@@ -69,7 +69,7 @@ def limited(temp, app, pages):
     """A source tree whose program may only grow to the given page count."""
     tree = temp/f'limited-{app}'
     (tree/'libwat').mkdir(parents=True)
-    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw'):
+    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw', 'libwat/blockio.tw', 'libwat/memory.tw'):
         shutil.copyfile(ROOT/'src'/name, tree/name)
     text = (ROOT/f'src/{app}.tw').read_text(encoding='utf-8')
     assert text.count(' 16384\n') == 1
@@ -130,6 +130,53 @@ def tail(option, operands, files, stdin):
     return (1 if err else 0), out, err
 
 
+def check_helpers(tool, root, env):
+    # A diamond through blockio and our own helper includes memory only once.
+    lib = root/'libwat'
+    lib.mkdir()
+    for name in ['blocks.tw', 'blockio.tw', 'memory.tw']:
+        shutil.copyfile(ROOT/'src/libwat'/name, lib/name)
+    src, part, inner = root/'main.tw', root/'part.tw', root/'inner.tw'
+    src.write_bytes(b"""edition 0.9
+memory 2 2
+frames area32 auto
+include part
+import libwat.blocks as blocks
+include libwat.blockio
+include part // duplicate
+export fn run(n:i32)->i32 {
+    let end = readBlockAt(-1,65533) catch _ { return 91 }
+    if end!=65536 || !writeBlockAt(65533,3) { return 92 }
+    if writeBlockAt(65534,3) || writeBlockAt(0,4097) { return 93 }
+    return value()
+}
+""")
+    part.write_bytes(b'include libwat.memory\ninclude inner\n')
+    inner.write_bytes(b'fn value()->i32 { return 41 }')
+    cache, out = root/'cache', root/'helper.exe'
+    cache.mkdir()
+
+    def build(target=out):
+        return subprocess.run([tool, '--make', '--cache', cache, target, src],
+                              env=env, capture_output=True, timeout=60)
+
+    for value in [41, 42]:
+        inner.write_bytes(f'fn value()->i32 {{ return {value} }}'.encode())
+        result = build()
+        assert result.returncode == 0, result.stderr
+        assert b'up to date' in build().stderr
+        run = subprocess.run([out], input=b'a\0z', env=env, capture_output=True, timeout=10)
+        assert (run.returncode, run.stdout) == (value, b'a\0z'), run
+    # Neither output aliasing nor a missing nested fragment can destroy inputs or output.
+    before, original = inner.read_bytes(), out.read_bytes()
+    assert build(inner).returncode == 64
+    assert inner.read_bytes() == before
+    inner.unlink()
+    missing = build()
+    assert missing.returncode == 66, missing.stderr
+    assert out.read_bytes() == original
+
+
 def main(tool):
     rng = random.Random(9)
     env = {k: os.environ[k] for k in ('SYSTEMROOT',) if k in os.environ} | {'PATH': ''}
@@ -137,6 +184,7 @@ def main(tool):
     pending = []
     with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
         temp = Path(temp)
+        check_helpers(tool, temp, env)
         apps = {}
         for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'limited', 'limited-grep', 'limited-tail'):
             apps[name] = temp/(name + '.exe')

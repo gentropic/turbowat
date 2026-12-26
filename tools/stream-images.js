@@ -143,7 +143,15 @@ module.exports = function images(unit,tools,reference=false) {
             return reference ? windows(obj,tools) : windowsNative(unit,tools,obj);
         },
         get dos() {
-            return (reference ? referenceDOS : dosImage)(unit,tools,spec.names);
+            const build = reference ? referenceDOS : dosImage;
+            // Discard unreachable writable services from legacy stdio.
+            // Reachable unsupported services still fail to bind.
+            if (spec.names.includes('create') || spec.names.includes('putFile')) {
+                const id = unit.interface.unit;
+                const live = require('../compiler/prune')({[id]:unit},{streams:true}).get(id);
+                return build(live,tools,bindings(live).names);
+            }
+            return build(unit,tools,spec.names);
         }
     };
 };

@@ -1,0 +1,61 @@
+// Caller-local helpers for signed, nonnegative raw byte offsets.
+// Pass the actual frame partition for a nonstandard layout.
+fn rawPages(end:i32,framesBytes:i32)->i32 {
+    if end<0 || framesBytes<0 { return -1 }
+    if end==0 && framesBytes==0 { return 0 }
+    // The sum fits u32 even when it exceeds the signed address range.
+    return i32(((u32(end)+u32(framesBytes)-1)>>16)+1)
+}
+
+// Prefer spare space. Retry with just enough pages when the declared
+// maximum or the host cannot accommodate geometric growth.
+fn reserveBytes(end:i32,framesBytes:i32=65536)->bool {
+    let required = rawPages(end,framesBytes)
+    if required<0 { return false }
+    let have = memsize()
+    if required<=have { return true }
+    let target = required+(required>>1)
+    if target>required && target<=65536 && memgrow(target-have)!=-1 { return true }
+    return memgrow(required-have)!=-1
+}
+
+// A failed reservation never advances the caller's cursor.
+fn reserveSpan(start:i32,count:i32,framesBytes:i32=65536)->?i32 {
+    if start<0 || count<0 { return None }
+    let end = try checkedAdd(start,count)
+    if !reserveBytes(end,framesBytes) { return None }
+    return Some(end)
+}
+
+fn rawFits(start:i32,count:i32,framesBytes:i32=65536)->bool {
+    if start<0 || count<0 || framesBytes<0 || count>2147483647-start { return false }
+    return rawPages(start+count,framesBytes)<=memsize()
+}
+
+// Validate both ranges before the first store. Copy the exact byte count
+// in the safe direction even when the spans overlap by less than a word.
+fn moveBytes(dst:i32,src:i32,count:i32,framesBytes:i32=65536)->bool {
+    if !rawFits(src,count,framesBytes) || !rawFits(dst,count,framesBytes) { return false }
+    if dst==src { return true }
+    if dst>src && dst-src<count {
+        while count>=4 {
+            count -= 4
+            store32(dst+count,load32(src+count))
+        }
+        while count>0 {
+            count -= 1
+            store8(dst+count,load8(src+count))
+        }
+    } else {
+        let i = 0
+        while i<=count-4 {
+            store32(dst+i,load32(src+i))
+            i += 4
+        }
+        while i<count {
+            store8(dst+i,load8(src+i))
+            i += 1
+        }
+    }
+    return true
+}

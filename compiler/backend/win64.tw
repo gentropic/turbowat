@@ -1873,11 +1873,13 @@ fn streamImports(out:i32) -> i32 {
     store32(p+358,0x6e6f4365)
     store32(p+362,0x656c6f73)
     store32(p+366,0x57)
-    store32(p+168,0)
-    store32(p+176,4096+920)
-    store32(p+184,0)
-    store32(p+36,4096+176)
-    store32(out+152+212,128)
+    // Keep the driver's GetProcessHeap, HeapAlloc and HeapReAlloc
+    // entries in slots 13..15. The shell IAT follows the terminator.
+    store32(p+192,0)
+    store32(p+200,4096+920)
+    store32(p+208,0)
+    store32(p+36,4096+200)
+    store32(out+152+212,152)
     // Distinct ABSOLUTE padding entries in the empty relocation block.
     store32(p+1000,65536)
     // The loader can use the image's IAT as its lookup table.
@@ -2001,9 +2003,68 @@ fn streamDecode() -> i32 {
     return z
 }
 
+fn Shost_create() -> i32 { return 1708 }
+fn Shost_putFile() -> i32 { return 1712 }
+fn Sopen_path() -> i32 { return 1716 }
+fn Sscan_slot() -> i32 { return 1720 }
+fn Sgrow_slots() -> i32 { return 1724 }
+fn Sresize_slots() -> i32 { return 1728 }
+fn Sinstall_slots() -> i32 { return 1732 }
+fn Sslot_ready() -> i32 { return 1736 }
+fn Ssave_access() -> i32 { return 1744 }
+
+// Process-private HANDLE vector, independent of the active Wasm unit.
+// RSI-32 holds the pointer, -36 the first possible hole, -40 capacity.
+// Reserve a slot before opening, so failed growth cannot truncate a file.
+fn freeSlot() -> i32 {
+    let z = op(0x448b76dc) // mov r14d,[rsi-36]
+    z = op(0x488b56e0)     // mov rdx,[rsi-32]
+    z = mark(Sscan_slot())
+    z = op(0x443b76d8)     // cmp r14d,[rsi-40]
+    z = short(0x73,Sgrow_slots())
+    z = op(0x4a833cf2) z = octet(0) // cmp qword [rdx+r14*8],0
+    z = short(0x74,Sslot_ready())
+    z = op(0x41ffc6)
+    z = short(0xeb,Sscan_slot())
+    z = mark(Sgrow_slots())
+    z = op(0x4585f6)
+    z = jump(0x0f88,Sfailed()) // exhausted nonnegative i32 tokens
+    z = streamApi(13) // GetProcessHeap
+    z = op(0x4889c1)
+    z = operand(0xba,8) // HEAP_ZERO_MEMORY
+    z = op(0x4585f6)
+    z = short(0x75,Sresize_slots())
+    z = operand(0x41b8,128)
+    z = streamApi(14) // HeapAlloc
+    z = operand(0xb9,16)
+    z = short(0xeb,Sinstall_slots())
+    z = mark(Sresize_slots())
+    z = op(0x4c8b46e0) // mov r8,[rsi-32]
+    z = op(0x4d89f1) z = op(0x49c1e104) // r9 = old capacity * 16
+    z = streamApi(15) // HeapReAlloc
+    z = op(0x438d0c36) // lea ecx,[r14+r14]
+    z = mark(Sinstall_slots())
+    z = op(0x4885c0)
+    z = jump(0x0f84,Sfailed())
+    z = op(0x488946e0)
+    z = op(0x894ed8)
+    return mark(Sslot_ready())
+}
+
+// ECX is an unsigned index. Return its slot in RDX and HANDLE in RCX.
+fn fileSlot() -> i32 {
+    let z = op(0x3b4ed8)
+    z = jump(0x0f83,Sfailed())
+    z = op(0x488b56e0)
+    z = op(0x488d14ca)
+    z = op(0x488b0a)
+    z = op(0x4885c9)
+    return jump(0x0f84,Sfailed())
+}
+
 fn streamCode() -> i32 {
     // APP64 supplies the reachable service mask for graph images.
-    let mask = 255
+    let mask = 1023
     if streamGraph() { mask = load32(48) }
     let z = mark(Sstart())
     z = op(0x4883ec38) // sub rsp,0x38
@@ -2023,7 +2084,7 @@ fn streamCode() -> i32 {
         z = streamApi(0) // GetCommandLineW
         z = op(0x4889c1) // mov rcx,rax
         z = op(0x488d56ec) // lea rdx,[rsi-0x14]
-        z = streamApi(14) // CommandLineToArgvW
+        z = streamApi(17) // CommandLineToArgvW
         z = op(0x4885c0) // test rax,rax
         z = short(0x74,Sstartup_failed()) // je
         z = op(0x4883c008) // add rax,0x8
@@ -2096,27 +2157,49 @@ fn streamCode() -> i32 {
         z = op(0xff4eec) // dec DWORD PTR [rsi-0x14]
         z = jump(0xe9,Sfinish()) // jmp
     }
-    // Keep one owned HANDLE outside guest memory. Token zero names it.
     if mask&4 {
         z = mark(Shost_open())
         z = streamEnter()
+        z = op(0x31c0)
+        z = jump(0xe9,Sopen_path())
+    }
+    if mask&256 {
+        z = mark(Shost_create())
+        z = streamEnter()
+        z = op(0x8b4708) // 0 truncate, 1 append
+        z = op(0x83f801)
+        z = jump(0x0f87,Sinvalid())
+        z = op(0xffc0)
+    }
+    if mask&260 {
+        z = mark(Sopen_path())
+        z = op(0x89442458) // save open mode across Win64 calls
         z = streamBuffer()
-        z = operand(0x48,0xf87e83) // cmp QWORD PTR [rsi-0x8],0x0
-        z = jump(0x0f85,Sfailed()) // jne
         z = op(0x4139d5) // cmp r13d,edx
         z = jump(0x0f83,Sinvalid()) // jae
         z = operand(0x43,0x2c3c80) // cmp BYTE PTR [r12+r13*1],0x0
         z = jump(0x0f85,Sinvalid()) // jne
+        z = freeSlot()
         z = streamDecode()
         z = op(0x85c0) // test eax,eax
         z = jump(0x0f84,Sfailed()) // je
         z = operand(0x488d8e,scratchOffset()) // lea rcx,[rsi+scratch]
         z = operand(0x66c7,0x4104) // mov WORD PTR [rcx+rax*2],0x0
-        z = operand(0xba,0x80000000) // mov edx,0x80000000
-        z = operand(0x41b8,0x7) // mov r8d,0x7
-        z = op(0x4531c9) // xor r9d,r9d
-        z = op(0x48c74424) // mov QWORD PTR [rsp+0x20],0x3
-        z = operand(0x20,0x3)
+        z = op(0x8b442458) // saved mode
+        z = operand(0xba,0x80000000) // GENERIC_READ
+        z = operand(0x41b8,3) // OPEN_EXISTING
+        z = op(0x85c0)
+        z = short(0x74,Ssave_access())
+        z = operand(0xba,0x40000000) // GENERIC_WRITE
+        z = operand(0x41b8,2) // CREATE_ALWAYS
+        z = op(0xffc8)
+        z = short(0x74,Ssave_access())
+        z = operand(0xba,4) // FILE_APPEND_DATA
+        z = operand(0x41b8,4) // OPEN_ALWAYS
+        z = mark(Ssave_access())
+        z = operand(0x4c,0x20244489) // mov [rsp+32],r8
+        z = operand(0x41b8,7)
+        z = op(0x4531c9)
         z = op(0x48c74424) // mov QWORD PTR [rsp+0x28],0x80
         z = operand(0x28,0x80)
         z = op(0x48c74424) // mov QWORD PTR [rsp+0x30],0x0
@@ -2124,19 +2207,24 @@ fn streamCode() -> i32 {
         z = streamApi(5) // CreateFileW
         z = op(0x4883f8ff) // cmp rax,0xffffffffffffffff
         z = jump(0x0f84,Sfailed()) // je
-        z = op(0x488946f8) // mov QWORD PTR [rsi-0x8],rax
-        z = op(0x31c0) // xor eax,eax
+        z = op(0x488b56e0)
+        z = op(0x4a8904f2) // mov [rdx+r14*8],rax
+        z = op(0x4489f0)
+        z = op(0x41ffc6)
+        z = op(0x448976dc)
         z = jump(0xe9,Sfinish()) // jmp
     }
     if mask&2 {
         z = mark(Shost_close())
         z = streamEnter()
-        z = op(0x833f00) // cmp DWORD PTR [rdi],0x0
-        z = jump(0x0f85,Sfailed()) // jne
-        z = op(0x31c9) // xor ecx,ecx
-        z = op(0x48874ef8) // xchg QWORD PTR [rsi-0x8],rcx
-        z = op(0x4885c9) // test rcx,rcx
-        z = jump(0x0f84,Sfailed()) // je
+        z = op(0x8b0f)
+        z = fileSlot()
+        z = op(0x31c0)
+        z = op(0x488902) // retire the token even on close failure
+        z = op(0x8b07)
+        z = op(0x3b46dc)
+        z = op(0x0f4346dc) // cmovae eax,[rsi-36]
+        z = op(0x8946dc)
         z = streamApi(8) // CloseHandle
         z = op(0x85c0) // test eax,eax
         z = jump(0x0f84,Sfailed()) // je
@@ -2147,11 +2235,8 @@ fn streamCode() -> i32 {
         z = mark(Shost_readFile())
         z = streamEnter()
         z = streamBuffer()
-        z = op(0x837f0800) // cmp DWORD PTR [rdi+0x8],0x0
-        z = jump(0x0f85,Sfailed()) // jne
-        z = op(0x488b4ef8) // mov rcx,QWORD PTR [rsi-0x8]
-        z = op(0x4885c9) // test rcx,rcx
-        z = jump(0x0f84,Sfailed()) // je
+        z = op(0x8b4f08)
+        z = fileSlot()
         z = short(0xeb,Sread_bytes()) // jmp
     }
     if mask&16 {
@@ -2180,6 +2265,15 @@ fn streamCode() -> i32 {
         z = mark(Seof())
         z = op(0x31c0) // xor eax,eax
         z = jump(0xe9,Sfinish()) // jmp
+    }
+    if mask&512 {
+        z = mark(Shost_putFile())
+        z = streamEnter()
+        z = streamBuffer()
+        z = op(0x8b4f08)
+        z = fileSlot()
+        z = op(0x4989ce) // mov r14,rcx
+        z = jump(0xe9,Sraw_output())
     }
     if mask&32 {
         z = mark(Shost_write())
@@ -2227,6 +2321,8 @@ fn streamCode() -> i32 {
         z = short(0x75,Sconsole_loop()) // jne
         z = op(0x4489e8) // mov eax,r13d
         z = short(0xeb,Sfinish()) // jmp
+    }
+    if mask&608 {
         z = mark(Sraw_output())
         z = op(0x4c89f1) // mov rcx,r14
         z = op(0x4c89e2) // mov rdx,r12
@@ -2277,6 +2373,8 @@ fn service(p:i32) -> i32 {
     if (n==3) & (args==2) & (a==0x677261) & (b==0x0) { target = load32(Shost_arg()) }
     if (n==4) & (args==2) & (a==0x6e65706f) & (b==0x0) { target = load32(Shost_open()) }
     if (n==5) & (args==1) & (a==0x736f6c63) & (b==0x65) { target = load32(Shost_close()) }
+    if (n==7) & (args==3) & (a==0x46747570) & (b==0x656c69) { target = load32(Shost_putFile()) }
+    if (n==6) & (args==3) & (a==0x61657263) & (b==0x6574) { target = load32(Shost_create()) }
     if (n==8) & (args==3) & (a==0x64616572) & (b==0x656c6946) { target = load32(Shost_readFile()) }
     if (n==4) & (args==2) & (a==0x64616572) & (b==0x0) { target = load32(Shost_read()) }
     if (n==5) & (args==2) & (a==0x74697277) & (b==0x65) { target = load32(Shost_write()) }

@@ -326,6 +326,16 @@ fn parse(end:i32) -> i32 {
         end = alloc(0)
     }
     if load32(1100) { z = error(72,472) }
+    let owner = load32(1600)
+    while owner {
+        let part = load32(owner+120)
+        while part {
+            const path = load32(part+12)
+            if !validPath(path) | sameFile(path,out) { z = error(64,344) }
+            part = load32(part)
+        }
+        owner = load32(owner)
+    }
     let node = load32(1612)
     if node {
         if (p>=end) | (p+length(p)+1!=end) { z = error(64,344) }

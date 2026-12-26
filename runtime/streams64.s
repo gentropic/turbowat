@@ -41,6 +41,12 @@ host_open:
 host_readFile:
     mov edi,5
     jmp transfer
+host_create:
+    mov edi,6
+    jmp transfer
+host_putFile:
+    mov edi,7
+    jmp transfer
 host_read:
     xor edi,edi
     jmp transfer
@@ -64,11 +70,15 @@ transfer:
     ja invalid
     cmp edi,3
     je argument
+    xor r8d,r8d                   # O_RDONLY
+    cmp edi,6
+    je open_path
     cmp edi,4
     je open_path
     xor eax,eax
     cmp edi,5
-    jne standard
+    jb standard
+    seta al                       # SYS_write for putFile
     mov edi,[rsp+8]
     mov edi,[rsi+rdi+8]
     jmp buffer
@@ -83,12 +93,22 @@ buffer:
 open_path:
     cmp edx,eax
     jae invalid
+    cmp edi,6
+    jne open_flags
+    mov edi,[rsp+8]
+    mov r8d,[rsi+rdi+8]
+    cmp r8d,1
+    ja invalid
+    shl r8d,9
+    add r8d,0x241                 # create and truncate or append
+open_flags:
     lea rdi,[rsi+rcx+65536]
     cmp byte ptr [rdi+rdx],0
     jne invalid
     push r11
     push rsi
-    xor esi,esi                   # O_RDONLY
+    mov esi,r8d
+    mov edx,438                   # 0666 subject to umask
     mov eax,2
 transfer_syscall:
     mov r8d,eax

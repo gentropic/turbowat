@@ -81,7 +81,8 @@ test('pruned Wasm runs on an actual stdout-only host, independently of WATIO cac
     const library = live.get('WATIO');
     const mod = new WebAssembly.Module(library.wasm);
     assert.deepEqual(WebAssembly.Module.imports(mod),[{module:'platform',name:'write',kind:'function'}]);
-    assert.equal(WATIO.interface.imports.length,8);
+    assert.deepEqual(WATIO.interface.imports.map(e=>e.fn).sort(),
+        ['arg','close','create','error','more','open','putFile','read','readFile','write']);
     const output = [];
     const client = require('../compiler/link').link(Object.fromEntries(live),(name,memory)=>{
         assert.equal(name,'write');

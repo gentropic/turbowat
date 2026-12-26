@@ -145,7 +145,7 @@ shows how to preserve a transfer error if closing the same handle fails.
 Use `frames area32 auto` and declare the imports you call. The
 [declarations](../src/libwat/stdio-imports.tw) show all signatures.
 Defaults are supplied by the caller. The linker checks typed edges.
-WATIO imports eight platform services. Applications such as
+WATIO imports ten platform services. Applications such as
 [TWBox](TWBOX.md) need no direct platform imports.
 
 A WATIO instance owns **one reusable buffer** at the start of its raw
@@ -179,6 +179,75 @@ allocate from the provider's page.
 | `linePrefix(n,left)` | Return the prefix length through the requested LF and the number still needed. Invalid input gives length -1. |
 | `scanWords(n,inside)` | Return LF count, word starts and outgoing word state. Start with zero and carry the state across blocks. Invalid length gives LF count -1. |
 | `repeatPrefix(n,target)` | Extend a nonempty prefix with whole copies up to target. Clamp a valid page-sized target to the buffer size. Always retain the original. Return length or -1 on invalid input. |
+
+## Writable files
+
+In a local project use `import libwat.stdio as io`. [tee](../src/tee.tw)
+opens all its outputs before the copy loop so it can reuse each chunk
+for stdout and every file. The buffer belongs to the provider.
+
+| Operation | Contract |
+| --- | --- |
+| `io.openOutput(n,append=false)` | Read a literal path from bytes [0,n). Create a missing file, truncate an existing file by default, or append on each write when requested. Return `Ok(handle)` or `Err(OpenFailed)`. |
+| `io.writeOutput(handle,p,n)` | Write [p,p+n), retrying short writes. Return `Ok(n)` or `Err(WriteFailed)` on invalid range, failure or lack of progress. Zero bytes at the end of the buffer are valid. |
+| `io.closeOutput(handle)` | Return `Ok` or `Err(CloseFailed)`. The handle is consumed even if the close fails. |
+
+The name must have 1 through `BufferBytes-1` bytes with no embedded NUL.
+A dash is a literal filename. The byte after the name is restored after
+the host call. All three operations preserve the buffer. Close each
+successful open once, including handle zero and files whose writes failed.
+Handles may be reused. Truncation takes effect at open and a failed write
+may leave a prefix on disk. No atomic replacement or durability is implied.
+
+Linux and Windows x64 support these operations. The embedded
+[Wasm adapter](../runtime/streams.js) requires an explicit
+`io.create(pathBuffer, appendBoolean)` capability. It returns null for
+failure or an object with synchronous `write(buffer)` and `close()`.
+Treat write buffers as borrowed read-only bytes and return the number
+accepted. Throw an I/O error with a code on failure. Without this
+capability a guest cannot open an output. The session closes outstanding
+files on exit or trap. DOS has no writable adapter yet.
+
+## Caller-local growth and block transfers
+
+In an edition 0.9 native TWMAKE entry-file build, use
+[`include`](design/HOSTS.md#local-project-input) for helpers that operate on
+the calling unit's raw memory. A project using block transfers can write
+
+~~~tw
+edition 0.9
+memory 2 16
+frames area32 auto
+import libwat.blocks as blocks
+include libwat.blockio
+
+export fn run(n:i32)->i32 {
+    let end = readBlockAt(-1,0) catch _ { return 1 }
+    if !writeBlockAt(0,end) { return 1 }
+    return 0
+}
+~~~
+
+This copies one block. [blockio](../src/libwat/blockio.tw) includes
+[memory](../src/libwat/memory.tw). For memory operations alone use
+`include libwat.memory`. All offsets and counts are nonnegative signed
+i32 bytes. The optional final `framesBytes` argument defaults to 65,536.
+Pass the actual frame partition when it differs.
+
+* `reserveBytes(end)` ensures capacity through the exclusive end. Growth
+  prefers extra pages and retries the exact requirement if necessary.
+  `reserveSpan(start,count)` checks addition and returns the new end or
+  `None`. Neither helper assigns ownership or changes the caller's cursor.
+* `rawFits(start,count)` checks current capacity without growing.
+  `moveBytes(dst,src,count)` checks both ranges before copying and handles
+  overlap in either direction. Invalid ranges return false without writes.
+* `readBlockAt(handle,start,spare=0)` reads up to 4,096 bytes and returns
+  the new end or a `BlockFault` (`Input` or `Memory`). An unchanged end
+  means EOF. On success the spare bytes fit beyond the returned end.
+  A growth failure can follow a successful host read.
+* `writeBlockAt(start,count)` sends exactly 0 through 4,096 bytes to stdout
+  via the independent blocks provider. It returns false on a bad span,
+  oversized count or output failure.
 
 ## UTF-8 services
 

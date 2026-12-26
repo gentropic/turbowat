@@ -4,6 +4,7 @@ frames area32 auto
 import libwat.stdio as io
 import libwat.blocks as blocks
 import messages
+include libwat.blockio
 
 // Standalone sort. Orders the lines of every input by unsigned byte value.
 //
@@ -25,25 +26,15 @@ const Capacity = 65536
 const Staging = 4096
 const Newline = 10
 
-// Make raw bytes [0,end) usable. Prefer spare room, accept an exact fit.
-// The frame page precedes raw offset zero.
-fn reserve(end:i32) -> bool {
-    let pages = (end>>16)+2
-    let have = memsize()
-    if pages <= have { return true }
-    return memgrow(pages+(pages>>1)-have) != -1 || memgrow(pages-have) != -1
-}
-
 // Append one input. Preserve the distinction between read and allocation failures.
 fn load(handle:i32, end:i32) -> Result(i32,Fault) {
     let start = end
     while true {
-        let block = blocks.next(handle) catch _ { return Err(Fault.Input) }
-        let count = block.count
-        if count == 0 { break }
-        if !reserve(end+Staging+1) { return Err(Fault.Memory) }
-        for i in 0..(count+3)>>2 { store32(end+4*i,block.words[i]) }
-        end += count
+        let next = readBlockAt(handle,end,1) catch e {
+            return Err(match e { Input=>Fault.Input,Memory=>Fault.Memory })
+        }
+        if next==end { break }
+        end = next
     }
     if end > start && load8(end-1) != Newline {
         store8(end,Newline)
@@ -126,11 +117,7 @@ fn arrange(table:i32, spare:i32, lines:i32, reverse:bool) -> i32 {
     return table
 }
 
-fn flush(count:i32) -> bool {
-    let block:blocks.Block = blocks.Block{count:count,words:[]}
-    for i in 0..(count+3)>>2 { block.words[i] = load32(4*i) }
-    return blocks.put(block)
-}
+fn flush(count:i32) -> bool { return writeBlockAt(0,count) }
 
 fn write(table:i32, lines:i32, unique:bool) -> bool {
     let used = 0
@@ -161,14 +148,14 @@ fn emit(end:i32, order:Order) -> i32 {
     for p in Staging..end {
         if load8(p) == Newline {
             let entry = table+4*lines
-            if !reserve(entry+4) { return messages.memoryError() }
+            if !reserveBytes(entry+4) { return messages.memoryError() }
             store32(entry,start)
             lines += 1
             start = p+1
         }
     }
     let spare = table+4*lines
-    if !reserve(spare+4*lines) { return messages.memoryError() }
+    if !reserveBytes(spare+4*lines) { return messages.memoryError() }
     let sorted = arrange(table,spare,lines,order.reverse)
     if !write(sorted,lines,order.unique) { return messages.outputError() }
     return 0

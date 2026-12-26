@@ -4,6 +4,7 @@ frames area32 auto
 import libwat.stdio as io
 import libwat.blocks as blocks
 import messages
+include libwat.blockio
 import regex
 
 // Standalone grep. Selects lines matching a fixed string or a POSIX basic
@@ -30,8 +31,6 @@ enum Stop { No, Found, Input, Output, Memory }
 
 const NoInput = -1
 const OpenFailed = -2
-const ReadFailed = -1
-const NoMemory = -2
 const Capacity = 65536
 const Staging = 4096
 const PatternAt = 4096
@@ -54,19 +53,7 @@ const Unknown = -1
 const StatesAt = 163836
 const Newline = 10
 
-fn reserve(end:i32) -> bool {
-    let pages = (end>>16)+2
-    let have = memsize()
-    if pages <= have { return true }
-    return memgrow(pages+(pages>>1)-have) != -1 || memgrow(pages-have) != -1
-}
-
-fn flush(count:i32) -> bool {
-    if count == 0 { return true }
-    let block:blocks.Block = blocks.Block{count:count,words:[]}
-    for i in 0..(count+3)>>2 { block.words[i] = load32(4*i) }
-    return blocks.put(block)
-}
+fn flush(count:i32) -> bool { return writeBlockAt(0,count) }
 
 // The put functions take and return the staged length. -1 is a failure,
 // which later calls pass on.
@@ -218,24 +205,6 @@ fn prepare(length:i32, extended:bool) -> ?i32 {
     return Some(program.count)
 }
 
-// Move [from,end) down to the start of the window.
-fn compact(from:i32, end:i32) {
-    let i = 0
-    while from+i < end {
-        store32(Window+i,load32(from+i))
-        i += 4
-    }
-}
-
-// Append one block at end. The result is the new end or NoMemory.
-fn fill(handle:i32, end:i32) -> Result(i32,blocks.ReadError) {
-    let block = try blocks.next(handle)
-    // A whole block, a final newline and a word of slack for compact.
-    if !reserve(end+Staging+8) { return Ok(NoMemory) }
-    for i in 0..(block.count+3)>>2 { store32(end+4*i,block.words[i]) }
-    return Ok(end+block.count)
-}
-
 // name is the length of the prefix at NameAt, zero for none. Lines found
 // before a failure stay in the progress returned with it. nodes is the size
 // of the expression's program, zero for a fixed string.
@@ -247,14 +216,8 @@ fn search(handle:i32, options:Options, length:i32, nodes:i32, name:i32, used:i32
     let state = 1
     let more = true
     while more {
-        let filled = fill(handle,end)
-        let next = match filled { Ok(n) => n, Err(e) => ReadFailed }
-        if next == ReadFailed {
-            progress.stop = Stop.Input
-            return progress
-        }
-        if next == NoMemory {
-            progress.stop = Stop.Memory
+        let next = readBlockAt(handle,end,1) catch e {
+            progress.stop = match e { Input=>Stop.Input,Memory=>Stop.Memory }
             return progress
         }
         let fresh = end
@@ -295,7 +258,10 @@ fn search(handle:i32, options:Options, length:i32, nodes:i32, name:i32, used:i32
             line = p+1
         }
         if line > Window {
-            compact(line,end)
+            if !moveBytes(Window,line,end-line) {
+                progress.stop = Stop.Memory
+                return progress
+            }
             end = Window+end-line
             line = Window
         }

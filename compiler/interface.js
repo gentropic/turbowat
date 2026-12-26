@@ -304,7 +304,7 @@ function checkCall(from,expected,to,label) {
 }
 
 const arities = new Map(Object.entries({
-    arg:2,read:2,write:2,error:2,more:0,open:2,readFile:3,close:1
+    arg:2,read:2,write:2,error:2,more:0,open:2,readFile:3,close:1,create:3,putFile:3
 }));
 function serviceName(unit,sig) {
     const {frameBytes,memory} = unit.interface;

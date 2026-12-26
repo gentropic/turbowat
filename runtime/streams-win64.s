@@ -19,7 +19,7 @@ start:
     api 0                          # GetCommandLineW
     mov rcx,rax
     lea rdx,[rsi-20]
-    api 14                         # CommandLineToArgvW
+    api 17                         # CommandLineToArgvW
     test rax,rax
     jz startup_failed
     add rax,8
@@ -122,41 +122,106 @@ consume:
     api 10                         # MultiByteToWideChar
 .endm
 
-# TWBox owns at most one input at a time. Keep the full HANDLE outside
-# guest memory. The guest sees token zero, distinct from borrowed stdin.
+# Store full HANDLEs outside guest memory. Grow before opening files.
 service open
+    xor eax,eax
+    .byte 0xe9                     # fixed near branch, also for pruned images
+    .long open_path-.-4
+service create
+    mov eax,[rdi+8]
+    cmp eax,1
+    ja invalid
+    inc eax
+open_path:
+    mov [rsp+88],eax
     buffer
-    cmp qword ptr [rsi-8],0
-    jne failed
     cmp r13d,edx
     jae invalid
     cmp byte ptr [r12+r13],0
     jne invalid
+    mov r14d,[rsi-36]
+    mov rdx,[rsi-32]
+scan_slot:
+    cmp r14d,[rsi-40]
+    jae grow_slots
+    cmp qword ptr [rdx+r14*8],0
+    je slot_ready
+    inc r14d
+    jmp scan_slot
+grow_slots:
+    test r14d,r14d
+    js failed
+    api 13                         # GetProcessHeap
+    mov rcx,rax
+    mov edx,8                      # HEAP_ZERO_MEMORY
+    test r14d,r14d
+    jnz resize_slots
+    mov r8d,128
+    api 14                         # HeapAlloc
+    mov ecx,16
+    jmp install_slots
+resize_slots:
+    mov r8,[rsi-32]
+    mov r9,r14
+    shl r9,4
+    api 15                         # HeapReAlloc
+    lea ecx,[r14+r14]
+install_slots:
+    test rax,rax
+    jz failed
+    mov [rsi-32],rax
+    mov [rsi-40],ecx
+slot_ready:
     decode
     test eax,eax
     jz failed
     lea rcx,[rsi+131072]
     mov word ptr [rcx+rax*2],0
+    mov eax,[rsp+88]
     mov edx,0x80000000             # GENERIC_READ
-    mov r8d,7                      # allow concurrent read, write and delete
+    mov r8d,3                      # OPEN_EXISTING
+    test eax,eax
+    jz save_access
+    mov edx,0x40000000             # GENERIC_WRITE
+    mov r8d,2                      # CREATE_ALWAYS
+    dec eax
+    jz save_access
+    mov edx,4                      # FILE_APPEND_DATA
+    mov r8d,4                      # OPEN_ALWAYS
+save_access:
+    mov [rsp+32],r8
+    mov r8d,7
     xor r9d,r9d
-    mov qword ptr [rsp+32],3       # OPEN_EXISTING
     mov qword ptr [rsp+40],128
     mov qword ptr [rsp+48],0
     api 5                          # CreateFileW
     cmp rax,-1
     je failed
-    mov [rsi-8],rax
-    xor eax,eax
+    mov rdx,[rsi-32]
+    mov [rdx+r14*8],rax
+    mov eax,r14d
+    inc r14d
+    mov [rsi-36],r14d
     jmp finish
 
-service close
-    cmp dword ptr [rdi],0
-    jne failed
-    xor ecx,ecx
-    xchg rcx,[rsi-8]
+.macro file_slot
+    cmp ecx,[rsi-40]
+    jae failed
+    mov rdx,[rsi-32]
+    lea rdx,[rdx+rcx*8]
+    mov rcx,[rdx]
     test rcx,rcx
     jz failed
+.endm
+service close
+    mov ecx,[rdi]
+    file_slot
+    xor eax,eax
+    mov [rdx],rax
+    mov eax,[rdi]
+    cmp eax,[rsi-36]
+    cmovae eax,[rsi-36]
+    mov [rsi-36],eax
     api 8                          # CloseHandle
     test eax,eax
     jz failed
@@ -165,11 +230,8 @@ service close
 
 service readFile
     buffer
-    cmp dword ptr [rdi+8],0
-    jne failed
-    mov rcx,[rsi-8]
-    test rcx,rcx
-    jz failed
+    mov ecx,[rdi+8]
+    file_slot
     jmp read_bytes
 service read
     buffer
@@ -193,6 +255,12 @@ eof:
     xor eax,eax
     jmp finish
 
+service putFile
+    buffer
+    mov ecx,[rdi+8]
+    file_slot
+    mov r14,rcx
+    jmp raw_output
 service write
     buffer
     mov ecx,-11

@@ -1971,7 +1971,7 @@ fn command(n:i32) -> i32 {
 // Node: next, label, length, path, source, end, cursor, parent, ready,
 // edges, function headers, input, size, next in dependency order,
 // input digest (32 bytes), data head/tail, reference table/count,
-// dependency rank, pending header path/payload/length.
+// dependency rank, pending header path/payload/length, fragment head/tail.
 fn alpha(c:i32) -> i32 {
     return (c==95) | (((c|32)>=97) & ((c|32)<=122))
 }
@@ -2023,11 +2023,12 @@ fn projectNode(label:i32,n:i32,pathPos:i32,parent:i32) -> i32 {
         if !hit { r = load32(r) }
     }
     if !hit {
-        r = reserve(120)
+        r = reserve(128)
         if ok() {
             let clear = r
-            while clear<r+120 { store32(clear,0) clear = clear+4 }
+            while clear<r+128 { store32(clear,0) clear = clear+4 }
             store32(r+92,r+88)
+            store32(r+124,r+120)
         }
         if ok() {
             store32(r,load32(1600))
@@ -2056,6 +2057,21 @@ fn projectNode(label:i32,n:i32,pathPos:i32,parent:i32) -> i32 {
     }
     return r
 }
+fn modulePath(p:i32,n:i32) -> i32 {
+    let z = 0
+    const file = free()
+    z = append(load32(1604),load32(1608))
+    let i = 0
+    while (i<n) & ok() {
+        const c = load8(p+i)
+        z = put(c+(c==46))
+        i = i+1
+    }
+    z = ascii(0x77742e)
+    z = put(0)
+    return file
+}
+
 fn edge(r:i32,p:i32) -> i32 {
     let q = p
     let alias = p
@@ -2076,16 +2092,7 @@ fn edge(r:i32,p:i32) -> i32 {
         q = trivia(token(alias))
     }
     store32(r+24,q+(load8(q)==59))
-    const file = free()
-    z = append(load32(1604),load32(1608))
-    let i = 0
-    while (i<n) & ok() {
-        const c = load8(p+i)
-        z = put(c+(c==46))
-        i = i+1
-    }
-    z = ascii(0x77742e)
-    z = put(0)
+    const file = modulePath(p,n)
     const provider = projectNode(p,n,file,r)
     if ok() {
         const e = reserve(12)
@@ -2331,19 +2338,82 @@ fn binding(r:i32,provider:i32,alias:i32,h:i32) -> i32 {
     return put(10)
 }
 
-fn scanProject(r:i32) -> i32 {
-    let p = load32(r+24)
+// Caller-local source shares one lexical scope and memory. A fragment
+// is a queue entry (next, label, length, file, source, end), never a
+// runtime dependency. Dotted names use exactly the import path rule.
+fn fragment(r:i32,at:i32,p:i32) -> i32 {
+    let q = p
+    let more = 1
+    let z = 0
+    while more & ok() {
+        if !alpha(load8(q)) { z = fail(1) }
+        q = token(q)
+        more = load8(q)==46
+        q = q+more
+    }
+    const n = q-p
+    while (load8(q)==32) | (load8(q)==9) { q = q+1 }
+    const c = load8(q)
+    if c==59 { q = q+1 }
+    else {
+        if (c!=0) & (c!=10) & (c!=13) & ((c!=47) | (load8(q+1)!=47)) { z = fail(1) }
+    }
+    // Include each name once in a given consumer, also for diamonds.
+    let item = load32(r+120)
+    while (item!=0) & ok() {
+        if n==load32(item+8) {
+            if same(load32(item+4),p,n) { more = 1 }
+        }
+        item = load32(item)
+    }
+    if !more & ok() {
+        item = reserve(24)
+        const label = free()
+        z = append(p,n)
+        const file = modulePath(p,n)
+        const src = free()
+        const size = snapshot(file)
+        if ok() {
+            store32(load32(r+124),item)
+            store32(r+124,item)
+            store32(item,0)
+            store32(item+4,label)
+            store32(item+8,n)
+            store32(item+12,file)
+            store32(item+16,src)
+            store32(item+20,free())
+            if size<0 { store32(1628,item) z = fail(66) }
+            let i = 0
+            while (i<size) & ok() {
+                if !load8(src+i) { z = fail(1) }
+                i = i+1
+            }
+            i = reserve(16)
+            while i<free() { store32(i,0) i = i+4 }
+        }
+    }
+    // Keep consumer byte offsets and line numbers stable.
+    while (at<q) & ok() { store8(at,32) at = at+1 }
+    return q
+}
+
+fn scanSource(r:i32,p:i32,end:i32,part:i32) -> i32 {
     let depth = 0
     let z = 0
     let provider = 0
-    while (p<load32(r+20)) & !provider & ok() {
+    while (p<end) & !provider & ok() {
         p = trivia(p)
         const c = load8(p)
         if (c==34) | (c==39) { p = scanQuote(p) }
         else {
             if alpha(c) & !depth {
                 let q = token(p)
-                if (q-p==6) & (load32(p)==0x6f706d69) & (load8(p+4)==114) & (load8(p+5)==116) {
+                if (q-p==7) & (load32(p)==0x6c636e69) & ((load32(p+4)&0xffffff)==0x656475) {
+                    let label = q
+                    while (load8(label)==32) | (load8(label)==9) { label = label+1 }
+                    if (label>q) & alpha(load8(label)) { q = fragment(r,p,label) }
+                }
+                if !part & (q-p==6) & (load32(p)==0x6f706d69) & (load8(p+4)==114) & (load8(p+5)==116) {
                     q = trivia(q)
                     if alpha(load8(q)) { provider = edge(r,q) }
                 }
@@ -2355,6 +2425,33 @@ fn scanProject(r:i32) -> i32 {
         }
     }
     return provider
+}
+
+fn scanProject(r:i32) -> i32 {
+    const dep = scanSource(r,load32(r+24),load32(r+20),0)
+    let item = load32(r+120)
+    let z = 0
+    if !dep & (item!=0) & ok() {
+        while (item!=0) & ok() {
+            z = scanSource(r,load32(item+16),load32(item+20),1)
+            item = load32(item)
+        }
+        // One linear assembly after discovery. Both header and body
+        // jobs hash and compile the same complete source snapshot.
+        const start = free()
+        z = append(load32(r+16),load32(r+20)-load32(r+16))
+        item = load32(r+120)
+        while (item!=0) & ok() {
+            z = put(10)
+            z = append(load32(item+16),load32(item+20)-load32(item+16))
+            item = load32(item)
+        }
+        store32(r+16,start)
+        store32(r+20,free())
+        z = reserve(16)
+        while z<free() { store32(z,0) z = z+4 }
+    }
+    return dep
 }
 
 // One header slot per source path. The input key covers the complete
@@ -2477,7 +2574,7 @@ fn contracts(r:i32,json:i32) -> i32 {
     let z = 0
     if e { z = references(r) }
     const evaluate = load32(r+28)!=0
-    if e | load32(r+88) | evaluate | load32(1664) {
+    if e | load32(r+88) | evaluate | load32(1664) | load32(r+120) {
         const src = load32(r+16)
         const n = load32(r+20)-src
         const start = free()

@@ -7,11 +7,13 @@ namespace utf8
 export enum IOError { OpenFailed, ReadFailed, WriteFailed, CloseFailed }
 
 
-// area32 services. Only the application owns handles returned by openRead.
+// area32 services. The application owns handles from openRead and createFile.
 // Paths carry their byte length plus a trailing NUL for native hosts.
 import "platform" "more" fn hasMore()->i32
 import "platform" "open" fn openRead(p:i32,n:i32)->i32
 import "platform" "readFile" fn readFile(p:i32,n:i32,handle:i32)->i32
+import "platform" "create" fn createFile(p:i32,n:i32,append:i32)->i32
+import "platform" "putFile" fn sendFile(p:i32,n:i32,handle:i32)->i32
 import "platform" "close" fn closeFile(handle:i32)->i32
 import "platform" "read" fn read(p:i32,n:i32)->i32
 import "platform" "write" fn write(p:i32,n:i32)->i32
@@ -155,6 +157,43 @@ export area32 fn writeChunk(n:i32)->Result(i32,IOError) {
 
 export area32 fn closeInput(handle:i32)->Result(void,IOError) {
     if endInput(handle) { return Err(IOError.CloseFailed) }
+    return Ok
+}
+
+// Output names are literal, including "-". Validate the entire path
+// before the host can truncate a file. Preserve the byte after it.
+export area32 fn openOutput(n:i32,append:bool=false)->Result(i32,IOError) {
+    if (n<=0) | (n>=BufferBytes) { return Err(IOError.OpenFailed) }
+    let mode = 0
+    if append { mode = 1 }
+    let i = 0
+    while i<n {
+        if !load8(i) { return Err(IOError.OpenFailed) }
+        i = i+1
+    }
+    let saved = load8(n)
+    store8(n,0)
+    let handle = createFile(0,n,mode)
+    store8(n,saved)
+    if handle<0 { return Err(IOError.OpenFailed) }
+    return Ok(handle)
+}
+
+export area32 fn writeOutput(handle:i32,p:i32,n:i32)->Result(i32,IOError) {
+    if (handle<0) | !fits(p,n) { return Err(IOError.WriteFailed) }
+    let left = n
+    while left>0 {
+        let sent = sendFile(p,left,handle)
+        if (sent<=0) | (sent>left) { return Err(IOError.WriteFailed) }
+        p = p+sent
+        left = left-sent
+    }
+    return Ok(n)
+}
+
+export area32 fn closeOutput(handle:i32)->Result(void,IOError) {
+    if handle<0 { return Err(IOError.CloseFailed) }
+    if closeFile(handle)!=0 { return Err(IOError.CloseFailed) }
     return Ok
 }
 

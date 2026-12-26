@@ -14,9 +14,11 @@ Document code size, stack, buffers and required host services for each
 routine. Let programs query optional capabilities and provide simple
 fallbacks. A future WASI adapter could reuse these routines.
 
-[TWBox](../TWBOX.md) uses [read-only file services](../../src/libwat/files.tw)
+[TWBox](../TWBOX.md) uses [file services](../../src/libwat/files.tw)
 through the independently compiled [WATIO unit](../LIBWAT.md) on DOS, Linux, Windows x64 and Wasm.
-It owns at most one open file and borrows standard input.
+The original applets open one input at a time and borrow standard input.
+Standalone [tee](../../src/tee.tw) uses concurrent outputs on Linux,
+Windows x64 and Wasm with a writable host.
 
 The argument iterator starts with command-line arguments. The [DOS filter adapter](../../src/adapters/twc.s)
 copies the command tail into temporary storage. The [8086 emitter](../../compiler/backend/i8086.tw)

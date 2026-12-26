@@ -30,17 +30,23 @@ function session(args,io,start) {
             index++;
             return arg.copy(buffer);
         }
-        if (name==='open') {
-            if (!io.open || !n || buffer.includes(0) || memory[65536+p+n]!==0) return -1;
-            const file = io.open(Buffer.from(buffer));
+        if (name==='open' || name==='create') {
+            if (!n || p+n>=65536 || buffer.includes(0) || memory[65536+p+n]!==0) return -1;
+            const path = Buffer.from(buffer);
+            const mode = name==='open' ? 0 : memory.readUInt32LE(input+8);
+            if (mode>1) return -1;
+            const file = name==='open' ? io.open?.(path) : io.create?.(path,mode===1);
             if (!file) return -1;
             const handle = next++;
             files.set(handle,file);
             return handle;
         }
-        if (name==='readFile') {
+        if (name==='readFile' || name==='putFile') {
             const file = files.get(memory.readInt32LE(input+8));
-            return file ? file.read(buffer) : -1;
+            const method = name==='readFile' ? 'read' : 'write';
+            if (!file?.[method]) return -1;
+            const count = file[method](buffer);
+            return Number.isInteger(count) && count>=0 && count<=n ? count : -1;
         }
         return io[name](buffer);
     }
@@ -67,7 +73,7 @@ function session(args,io,start) {
 
 function execute(wasm,args,io=consoleIO) {
     return session(args,io,service=>{
-        const names = ['arg','read','write','error','more','open','readFile','close'];
+        const names = ['arg','read','write','error','more','open','readFile','close','create','putFile'];
         const memory = ()=>instance.exports.memory;
         const platform = Object.fromEntries(names.map(n=>[n,service(n,memory)]));
         const mod = wasm instanceof WebAssembly.Module ? wasm : new WebAssembly.Module(wasm);

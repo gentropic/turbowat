@@ -368,6 +368,14 @@ releases the handle. Negative results indicate errors. The
 [input helpers](../src/libwat/stdio.tw) close each owned input even
 on early completion and output failure. They never close borrowed stdin.
 
+[Writable handles](LIBWAT.md#writable-files) add `create(p,n,append)`
+and `putFile(p,n,handle)` to the modern adapters. The append flag is
+zero or one. The latter call returns the byte count for one transfer.
+Linux uses O_APPEND. Windows requests
+[FILE_APPEND_DATA](https://learn.microsoft.com/en-us/windows/win32/fileio/file-access-rights-constants)
+with [OPEN_ALWAYS](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
+for append. The Wasm host supplies output access explicitly.
+
 [cat](../src/twbox/cat.tw) calls the typed WATIO wrappers. `openInput`
 returns a handle or an open error. `readChunk` returns an optional byte
 count so EOF remains distinct from a failed read. `writeChunk` delegates
@@ -401,8 +409,9 @@ MZ header, TWBOX.EXE reserves 168,416 bytes in the single-unit build.
 Linked DOS builds use the smaller physical allocations described above.
 
 The single-unit Windows adapter allocates 262,208 bytes for two guest pages,
-a 65,536-unit UTF-16 scratch buffer and 64 bytes of state. Its single
-owned file handle stays in native memory. The guest uses token zero.
+a 65,536-unit UTF-16 scratch buffer and 64 bytes of state. A separate
+native table starts at 16 entries on first open and grows as needed.
+The guest uses nonnegative indices. Closing frees an index for reuse.
 The executable imports only KERNEL32 and SHELL32. [WIN](../compiler/backend/win64.tw)
 packages the same x86-64 object used on Linux with a different host adapter.
 The [Windows assembly reference](../runtime/streams-win64.s) remains a

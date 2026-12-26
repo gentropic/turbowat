@@ -335,22 +335,26 @@ fn Shost_read() -> i32 { return load32(4)+32 }
 fn Shost_write() -> i32 { return load32(4)+36 }
 fn Shost_error() -> i32 { return load32(4)+40 }
 fn Shost_arg() -> i32 { return load32(4)+44 }
-fn Stransfer() -> i32 { return load32(4)+48 }
-fn Sstandard() -> i32 { return load32(4)+52 }
-fn Sbuffer() -> i32 { return load32(4)+56 }
-fn Sopen_path() -> i32 { return load32(4)+60 }
-fn Stransfer_syscall() -> i32 { return load32(4)+64 }
-fn Sretry() -> i32 { return load32(4)+68 }
-fn Sargument() -> i32 { return load32(4)+72 }
-fn Sscan() -> i32 { return load32(4)+76 }
-fn Scopy() -> i32 { return load32(4)+80 }
-fn Soversized() -> i32 { return load32(4)+84 }
-fn Sinvalid() -> i32 { return load32(4)+88 }
-fn Sfailed() -> i32 { return load32(4)+92 }
-fn Sfinish() -> i32 { return load32(4)+96 }
+fn Shost_create() -> i32 { return load32(4)+48 }
+fn Shost_putFile() -> i32 { return load32(4)+52 }
+fn Stransfer() -> i32 { return load32(4)+56 }
+fn Sstandard() -> i32 { return load32(4)+60 }
+fn Sbuffer() -> i32 { return load32(4)+64 }
+fn Sopen_path() -> i32 { return load32(4)+68 }
+fn Stransfer_syscall() -> i32 { return load32(4)+72 }
+fn Sretry() -> i32 { return load32(4)+76 }
+fn Sargument() -> i32 { return load32(4)+80 }
+fn Sscan() -> i32 { return load32(4)+84 }
+fn Scopy() -> i32 { return load32(4)+88 }
+fn Soversized() -> i32 { return load32(4)+92 }
+fn Sinvalid() -> i32 { return load32(4)+96 }
+fn Sfailed() -> i32 { return load32(4)+100 }
+fn Sfinish() -> i32 { return load32(4)+104 }
+
+fn Sopen_flags() -> i32 { return load32(4)+108 }
 
 fn streamCode(graph:i32) -> i32 {
-    let mask = 255
+    let mask = 1023
     if graph { mask = load32(48) }
     let z = 0
     z = mark(S_start())
@@ -413,6 +417,16 @@ fn streamCode(graph:i32) -> i32 {
         z = imm(0x5)
         z = short(0xeb,Stransfer()) // jmp
     }
+    if mask&256 {
+        z = mark(Shost_create())
+        z = b(0xbf) z = imm(6)
+        z = short(0xeb,Stransfer())
+    }
+    if mask&512 {
+        z = mark(Shost_putFile())
+        z = b(0xbf) z = imm(7)
+        z = short(0xeb,Stransfer())
+    }
     if mask&16 {
         z = mark(Shost_read())
         z = w(0x31ff) // xor edi,edi
@@ -449,16 +463,25 @@ fn streamCode(graph:i32) -> i32 {
     z = imm(load32(Sinvalid())-pos()-4)
     if mask&128 {
         z = t(0x83ff03) // cmp edi,0x3
-        z = short(0x74,Sargument()) // je
+        z = w(0x0f84)
+        z = imm(load32(Sargument())-pos()-4)
+    }
+    if mask&260 {
+        z = t(0x4531c0) // xor r8d,r8d (O_RDONLY)
+    }
+    if mask&256 {
+        z = t(0x83ff06) // create
+        z = short(0x74,Sopen_path())
     }
     if mask&4 {
         z = t(0x83ff04) // cmp edi,0x4
         z = short(0x74,Sopen_path()) // je
     }
     z = w(0x31c0) // xor eax,eax
-    if mask&8 {
-        z = t(0x83ff05) // cmp edi,0x5
-        z = short(0x75,Sstandard()) // jne
+    if mask&520 {
+        z = t(0x83ff05) // readFile=5, putFile=7
+        z = short(0x72,Sstandard()) // jb
+        z = t(0x0f97c0) // seta al, SYS_write for putFile
         z = d(0x8b7c2408) // mov edi,DWORD PTR [rsp+0x8]
         z = d(0x8b7c3e08) // mov edi,DWORD PTR [rsi+rdi*1+0x8]
         z = short(0xeb,Sbuffer()) // jmp
@@ -472,17 +495,29 @@ fn streamCode(graph:i32) -> i32 {
     z = d(0x488db40e) // lea rsi,[rsi+rcx*1+0x10000]
     z = imm(0x10000)
     z = short(0xeb,Stransfer_syscall()) // jmp
-    if mask&4 {
+    if mask&260 {
         z = mark(Sopen_path())
         z = w(0x39c2) // cmp edx,eax
-        z = short(0x73,Sinvalid()) // jae
+        z = w(0x0f83) z = imm(load32(Sinvalid())-pos()-4)
+        if mask&256 {
+            z = t(0x83ff06)
+            z = short(0x75,Sopen_flags())
+            z = d(0x8b7c2408) // edi = input
+            z = d(0x448b443e) z = b(8) // r8d = append (0 or 1)
+            z = d(0x4183f801) // cmp r8d,1
+            z = w(0x0f87) z = imm(load32(Sinvalid())-pos()-4)
+            z = d(0x41c1e009) // shl r8d,9
+            z = t(0x4181c0) z = imm(0x241) // WRONLY|CREAT|TRUNC or APPEND
+            z = mark(Sopen_flags())
+        }
         z = d(0x488dbc0e) // lea rdi,[rsi+rcx*1+0x10000]
         z = imm(0x10000)
         z = d(0x803c1700) // cmp BYTE PTR [rdi+rdx*1],0x0
-        z = short(0x75,Sinvalid()) // jne
+        z = w(0x0f85) z = imm(load32(Sinvalid())-pos()-4)
         z = w(0x4153) // push r11
         z = b(0x56) // push rsi
-        z = w(0x31f6) // xor esi,esi
+        z = t(0x4489c6) // mov esi,r8d
+        z = b(0xba) z = imm(438) // 0666, narrowed by umask
         z = b(0xb8) // mov eax,0x2
         z = imm(0x2)
     }
@@ -553,6 +588,8 @@ fn serviceSlot(p:i32) -> i32 {
     if (n==3) & (args==2) & (a==0x677261) & (tail==0x0) { target = Shost_arg() }
     if (n==4) & (args==2) & (a==0x6e65706f) & (tail==0x0) { target = Shost_open() }
     if (n==5) & (args==1) & (a==0x736f6c63) & (tail==0x65) { target = Shost_close() }
+    if (n==7) & (args==3) & (a==0x46747570) & (tail==0x656c69) { target = Shost_putFile() }
+    if (n==6) & (args==3) & (a==0x61657263) & (tail==0x6574) { target = Shost_create() }
     if (n==8) & (args==3) & (a==0x64616572) & (tail==0x656c6946) { target = Shost_readFile() }
     if (n==4) & (args==2) & (a==0x64616572) & (tail==0x0) { target = Shost_read() }
     if (n==5) & (args==2) & (a==0x74697277) & (tail==0x65) { target = Shost_write() }

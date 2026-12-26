@@ -240,6 +240,9 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     store32(1228,0)
     store32(12,0)
     if load32(916) {
+        // In 0.9 the direct entry is the last export, but a private
+        // helper can follow it. Re-enter ordinary framed parsing.
+        if (load32(916)== -1) & !pub & load32(1392) { store32(916,1) }
         if ((pub==2) & !area) | (load32(916)==-1) { ignore = issue(28,p,0,0,0) }
         store32(920,0)
     }
@@ -551,6 +554,7 @@ fn afterFunction(p:i32,end:i32) -> i32 {
 }
 
 fn functions(p:i32,end:i32) -> i32 {
+    let entry = 0
     let k = 0
     let pub = 0
     while (p<end) & ok() {
@@ -570,6 +574,8 @@ fn functions(p:i32,end:i32) -> i32 {
         if load32(1392) & ((k==2) | (k==18) | (k==48)) {
             p = dataEnd(word(p,end),end,k)
         } else {
+            if entry & (pub!=0) { k = issue(28,p,0,0,0) }
+            if (pub==1) & (load32(916)!=0) { entry = 1 }
             store32(808,pub&1)
             p = definition(p,end,pub+2*(k==14))
         }
