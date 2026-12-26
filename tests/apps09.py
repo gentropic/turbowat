@@ -6,7 +6,7 @@ Builds the programs with the given native TWMAKE and an empty PATH, then
 compares stdout bytes, stderr and status with expectations computed here.
 Uses the standard library alone so the same file runs on Windows and Linux.
 """
-import codecs, os, random, shutil, subprocess, sys, tempfile
+import codecs, os, random, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -123,6 +123,29 @@ def uniq(options, data, fields=0, skip=0):
                     if not ('d' in options and n == 1 or 'u' in options and n > 1))
 
 
+def cut(kind, chosen, data, mark=b'\t', only=False):
+    """Expected cut output. chosen is a list such as '2,4-'."""
+    spans = []
+    for part in chosen.replace(' ', ',').replace('\t', ',').split(','):
+        first, dash, last = part.partition('-')
+        spans.append((int(first or 1), int(last) if last else 10**9 if dash else int(first)))
+    out = b''
+    for line in (data[:-1] if data[-1:] == b'\n' else data).split(b'\n') if data else []:
+        if kind == 'f':
+            parts, glue = line.split(mark), mark
+            if len(parts) == 1:
+                out += b'' if only else line + b'\n'
+                continue
+        elif kind == 'c':
+            # latin-1 keeps every byte, so invalid text can be compared too.
+            parts, glue = re.findall('(?s)^[\x80-\xbf]+|[^\x80-\xbf][\x80-\xbf]*', line.decode('latin-1')), b''
+            parts = [x.encode('latin-1') for x in parts]
+        else:
+            parts, glue = [line[i:i+1] for i in range(len(line))], b''
+        out += glue.join(x for i, x in enumerate(parts, 1) if any(a <= i <= b for a, b in spans)) + b'\n'
+    return out
+
+
 def tail(option, operands, files, stdin):
     """Expected tail result for an option such as '-n5' or '-c+3'."""
     names, out, err, headed = operands or [None], b'', b'', False
@@ -204,7 +227,8 @@ def main(tool):
         temp = Path(temp)
         check_helpers(tool, temp, env)
         apps = {}
-        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'uniq', 'limited', 'limited-grep', 'limited-tail', 'limited-uniq'):
+        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'uniq', 'cut', 'limited', 'limited-grep', 'limited-tail', 'limited-uniq',
+                     'limited-cut'):
             apps[name] = temp/(name + '.exe')
             entry = ROOT/f'src/{name}.tw'
             if name.startswith('limited'):
@@ -462,6 +486,50 @@ def main(tool):
         check('limited-uniq', ['-c'], (0, b'1000000 x\n', b''), b'x\n'*1000000)
         check('limited-uniq', [], (0, b'x'*150000 + b'\n', b''), b'\n'.join([b'x'*150000]*20))
         check('limited-uniq', [], (1, b'', b'twbox: out of memory\n'), b'z'*600000)
+
+        small = {k: v for k, v in files.items() if k != 'big'}
+        for name, data in small.items():
+            for kind in 'bc':
+                for chosen in ('1', '2-3', '5-', '-2,4', '3,1,2-2'):
+                    check('cut', ['-' + kind + chosen], (0, cut(kind, chosen, data), b''), data)
+            for chosen in ('1', '2-', '1,3'):
+                for mark in (' ', 'o', '\u6f22'):
+                    check('cut', ['-d', mark, '-f', chosen], (0, cut('f', chosen, data, mark.encode()), b''), data)
+        check('cut', ['-c-9', 'big'], (0, b'word word\n', b''))
+        for case in range(200):
+            chosen = rng.choice(', ').join(rng.choice([str(a), f'{a}-', f'-{a}', f'{a}-{a+rng.randrange(4)}'])
+                                           for a in rng.choices(range(1, 12), k=rng.randrange(1, 6)))
+            kind, mark = rng.choice('bcff'), rng.choice(['\t', ':', '\u00e9', '\u20ac'])
+            # The second euro and accent bytes alone must not be taken for a delimiter.
+            pieces = ['', 'a', 'bc', mark, mark, mark, '\u00e8', '\u20ad', ' ']
+            data = b'\n'.join(''.join(rng.choices(pieces, k=rng.randrange(12))).encode() + rng.choice([b'', b'\xe2\x82', b'\xc3'])
+                              for _ in range(rng.randrange(6))) + rng.choice([b'', b'\n'])
+            only = kind == 'f' and rng.random() < .5
+            args = ['-' + kind + chosen] + (['-d' + mark] if kind == 'f' and (mark != '\t' or only) else []) + ['-s']*only
+            check('cut', args, (0, cut(kind, chosen, data, mark.encode() if kind == 'f' else b'', only), b''), data)
+        # Lines and fields across the block boundaries.
+        for size in (*range(4093, 4098), 8192):
+            data = b'q'*size + b':r:' + b's'*size + b'\n:\n' + b't'*size
+            for kind, chosen in (('f', '2'), ('f', '1,3'), ('b', f'{size}-{size+2}'), ('c', f'{size+1}-')):
+                option = ['-d:'] if kind == 'f' else []
+                check('cut', [*option, '-' + kind + chosen], (0, cut(kind, chosen, data, b':'), b''), data)
+        # Far more ranges than fit in the first page, in descending order.
+        every = ','.join(str(i) for i in range(5999, 0, -2))
+        data = bytes(rng.choices(b'abcdefgh', k=6500))
+        check('cut', ['-b', every], (0, cut('b', every, data), b''), data)
+        names = ['plain', 'missing', '-', 'tail', '-']
+        check('cut', ['-b2-', *names], (1, cut('b', '2-', files['plain']) + cut('b', '2-', b'in\nput') + cut('b', '2-', files['tail']),
+                                      bad('missing')), b'in\nput')
+        check('cut', ['-sd', ' ', '-f2', '--', '-dash'], (0, b'y\n', b''))
+        check('cut', ['-b99999999999999999999-', 'plain'], (0, b'\n\n', b''))
+        check('cut', ['-b1-99999999999999999999', 'plain'], (0, files['plain'], b''))
+        for args in ([], ['plain'], ['-b'], ['-b', ''], ['-b0'], ['-b3-2'], ['-b-'], ['-b1,'], ['-b,1'], ['-b1--2'], ['-bx'],
+                     ['-b1', '-c1'], ['-f1', '-f2'], ['-b1', '-s'], ['-b1', '-d:'], ['-d', '', '-f1'], ['-dab', '-f1'],
+                     ['-d\n', '-f1'], ['-x'], ['-d:'], ['-f1', '-n'], ['-b-0'], ['-b1-2-3']):
+            check('cut', args, (2, b'', USAGE))
+        # Memory follows the longest line.
+        check('limited-cut', ['-b1'], (0, b'x\n'*1000000, b''), b'x\n'*1000000)
+        check('limited-cut', ['-b1'], (1, b'', b'twbox: out of memory\n'), b'z'*600000)
         for app in ('wc', 'cat', 'uniq'):
             if app == 'uniq':
                 check(app, [''], (1, b'', bad('')))
