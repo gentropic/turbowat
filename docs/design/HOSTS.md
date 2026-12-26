@@ -1213,6 +1213,53 @@ same local. The portable SHA-256 source and cache verification remain
 unchanged. The compiler tests exercise both matching and near-matching
 expressions, including shifts of one and 31.
 
+## Keeping a Wasm operand in EAX
+
+The [x64 emitter](../../compiler/backend/x86_64.tw) still counts every
+Wasm operand for validation. Within a basic block it can keep the top
+i32 in EAX or leave a pending comparison in the flags. A branch can
+consume those flags directly. A value consumer materializes a zero or
+one. A second live value, call or control boundary spills the top when
+necessary. Branches still target the original stack convention. This
+requires constant state per body and no pass over the machine code.
+
+A checked local index or i32 literal immediately before a binary
+operation can supply its right operand directly. Only signed-byte
+immediates that reproduce the complete value use the short encoding.
+The emitter still checks each memory operation. For growable memory
+it compares the page containing the final byte with the current count
+in R10D. A byte at offset zero needs only the high 16 address bits.
+Other accesses compute the final address in 64 bits before shifting.
+
+### Native command measurements
+
+The [benchmark](../../tests/bench09.py) built identical sources from
+`3ee1edd` with the previous and optimized TWMAKE, alternated the two
+executables and checked every output. Times are medians of five runs
+in milliseconds on the same Ryzen AI 9 HX 370 laptop. Linux ran under
+WSL. The input for each line sort was 500,000 lines of 30 bytes plus LF.
+
+| Workload | Windows before | Windows after | Linux before | Linux after |
+| --- | ---: | ---: | ---: | ---: |
+| sort shuffled | 984 | 586 | 1,139 | 605 |
+| sort ordered | 537 | 253 | 528 | 238 |
+| sort one long line | 349 | 171 | 342 | 120 |
+| cat | 58 | 55 | 8 | 7 |
+| wc | 131 | 71 | 116 | 49 |
+| wc -m ASCII | 195 | 95 | 213 | 83 |
+| wc -m multibyte | 709 | 257 | 720 | 267 |
+| grep -c | 193 | 92 | 209 | 93 |
+
+The ranges for cat overlap on both systems. These are whole-process
+measurements including I/O. To repeat them, rebuild each TWMAKE in its
+own checkout so it embeds the intended emitter, then run
+`python tests/bench09.py OLD_TWMAKE NEW_TWMAKE --source TREE --runs 5`.
+
+The emitter itself grew from 8,788 to 9,704 Wasm bytes. The Windows
+compiler shrank from 416,768 to 329,728 bytes and Windows TWMAKE from
+594,432 to 458,752. Linux twc shrank from 379,504 to 298,883 bytes
+and Linux TWMAKE from 509,913 to 390,184.
+
 ## Delivery order
 
 1. **Native compiler host.** Preserve Linux self-rebuild parity

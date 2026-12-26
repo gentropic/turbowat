@@ -115,10 +115,10 @@ For ordinary language work, run the focused suite below and the
 frontend and platform checks, so select the relevant cases explicitly.
 
 ~~~sh
-node --test --test-skip-pattern='8086|nested returns, loop jumps|DOS|extended overlays|resident filter packaging|wide function indices|rebuild (dos|near|[a-z]+86$)' tests/compiler.test.js tests/initializers.test.js tests/memory.test.js tests/borrow.test.js tests/wide.test.js tests/slices.test.js tests/fixed.test.js tests/enums.test.js tests/cleanup.test.js tests/prune.test.js tests/twbox.test.js
+node --test --test-skip-pattern='8086|nested returns, loop jumps|DOS|extended overlays|resident filter packaging|wide function indices|rebuild (dos|near|[a-z]+86$)' tests/compiler.test.js tests/initializers.test.js tests/memory.test.js tests/borrow.test.js tests/wide.test.js tests/slices.test.js tests/fixed.test.js tests/enums.test.js tests/cleanup.test.js tests/prune.test.js tests/twbox.test.js tests/edition09.test.js tests/arithmetic.test.js tests/recovery09.test.js tests/reuse09.test.js
 ~~~
 
-Run `python -m pytest tests/test_compiler64.py tests/test_twbox.py -k "not dos" -m "not binutils"`
+Run `python -m pytest tests/test_compiler64.py tests/test_x64_codegen.py tests/test_twbox.py -k "not dos" -m "not binutils"`
 for the full x64 compiler and TWBox checks without DOS or a reference
 assembler. The [TWBox tests](../tests/test_twbox.py) also build from a
 copy with the DOS tools absent and check the exit status and remaining
@@ -710,6 +710,11 @@ as Wasm with TWI4 across generations. It runs application and cache
 tests with the last TWMAKE and checks application output against Node.
 
 ### Independent checks
+
+[Instruction selection tests](../tests/test_x64_codegen.py) send the same
+Wasm to V8 and the TurboWAT x64 emitter. Unicorn executes the native
+image. Check the result, trap and guest bytes, then count actual stack
+writes on a short arithmetic and branch example.
 
 The [cross-host test](../tests/test_compiler64.py) has three phases.
 Use an isolated directory for its generated files. The full `prepare`

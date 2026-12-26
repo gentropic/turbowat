@@ -252,22 +252,54 @@ fn literal(x:i32) -> i32 {
     return immediate(x)
 }
 
-fn atSlot(d:i32) -> i32 {
+fn slotOperand(d:i32,reg:i32) -> i32 {
     let z = 0
     if (d>=-128) & (d<=127) {
-        z = put(0x45)
+        z = put(0x45+reg*8)
         z = put(d)
     } else {
-        z = put(0x85)
+        z = put(0x85+reg*8)
         z = immediate(d)
     }
     return z
 }
 
-fn getslot(d:i32) -> i32 {
-    let z = put(0x8b)
-    z = atSlot(d)
-    return put(0x50)
+fn atSlot(d:i32) -> i32 {
+    return slotOperand(d,0)
+}
+
+// Only the current basic block owns a cached operand. Zero means
+// the whole Wasm stack is physical, one means its top is in EAX,
+// and 0x90..0x9f describe a pending SETcc in the processor flags.
+fn take(live:i32) -> i32 {
+    let z = 0
+    if !live { z = put(0x58) }
+    if live>1 {
+        z = put(0x0f)
+        z = put(live)
+        z = four(0xc00fb6c0)
+    }
+    return z
+}
+
+fn spill(live:i32) -> i32 {
+    let z = 0
+    if live {
+        z = take(live)
+        z = put(0x50)
+    }
+    return z
+}
+
+// Stores and non-folded binary operators consume the right operand
+// in ECX and the left in EAX, even if the top was a delayed boolean.
+fn operands(live:i32) -> i32 {
+    let z = 0
+    if live {
+        z = take(live)
+        z = pair(0x89c1)
+    } else { z = put(0x59) }
+    return put(0x58)
 }
 
 // Recognize unsigned shifts and rotates expressed in the bootstrap
@@ -307,11 +339,11 @@ fn shifted(d:i32) -> i32 {
         z = pair(kind)
         z = put(shift)
     }
-    return put(0x50)
+    return z
 }
 
 fn setslot(d:i32) -> i32 {
-    let z = pair(0x5889)
+    let z = put(0x89)
     return atSlot(d)
 }
 
@@ -329,8 +361,10 @@ fn frame(args:i32,slots:i32) -> i32 {
         z = immediate(4*slots)
     }
     while (i<slots) & !load32(16) {
-        if i<args { z = getslot(16+8*(args-1-i)) }
-        else { z = literal(0) }
+        if i<args {
+            z = put(0x8b)
+            z = atSlot(16+8*(args-1-i))
+        } else { if i==args { z = pair(0x31c0) } }
         z = setslot(-4*(i+1))
         i = i+1
     }
@@ -368,39 +402,86 @@ fn divide(op:i32) -> i32 {
     return z
 }
 
-fn binary(op:i32) -> i32 {
-    // Right operand in ECX, left in EAX. Comparisons yield 0 or 1.
-    let z = pair(0x5958)
+fn isBinary(op:i32) -> i32 {
+    return ((op>=70) & (op<=79)) | ((op>=106) & (op<=118))
+}
+
+fn comparison(op:i32) -> i32 {
     let cc = 0x94
-    if op<106 {
-        if op==71 { cc = 0x95 }
-        if op==72 { cc = 0x9c }
-        if op==73 { cc = 0x92 } // SETB
-        if op==74 { cc = 0x9f }
-        if op==75 { cc = 0x97 }
-        if op==77 { cc = 0x96 }
-        if op==79 { cc = 0x93 }
-        if op==76 { cc = 0x9e }
-        if op==78 { cc = 0x9d }
-        z = pair(0x39c8)
-        z = put(0x0f)
-        z = put(cc)
-        z = four(0xc00fb6c0)
+    if op==71 { cc = 0x95 }
+    if op==72 { cc = 0x9c }
+    if op==73 { cc = 0x92 }
+    if op==74 { cc = 0x9f }
+    if op==75 { cc = 0x97 }
+    if op==76 { cc = 0x9e }
+    if op==77 { cc = 0x96 }
+    if op==78 { cc = 0x9d }
+    if op==79 { cc = 0x93 }
+    return cc
+}
+
+// The group-1 extension also selects the register/memory opcode.
+// Carry the immediate in its original i32 domain, shortening only
+// when the instruction sign-extends the byte to exactly that value.
+fn alu(op:i32,src:i32,x:i32) -> i32 {
+    let group = 7 // cmp
+    let z = 0
+    if op==106 { group = 0 }
+    if op==107 { group = 5 }
+    if op==113 { group = 4 }
+    if op==114 { group = 1 }
+    if op==115 { group = 6 }
+    if src==65 {
+        if (group==7) & !x { z = pair(0x85c0) }
+        else {
+            if (x>=-128) & (x<=127) {
+                z = put(0x83)
+                z = put(0xc0+8*group)
+                z = put(x)
+            } else {
+                z = put(5+8*group)
+                z = immediate(x)
+            }
+        }
+    } else {
+        z = put(3+8*group)
+        if src==32 { z = atSlot(x) }
+        else { z = put(0xc1) }
     }
-    if op==106 { z = pair(0x01c8) }
-    if op==107 { z = pair(0x29c8) }
-    if op==108 {
-        z = pair(0x0faf)
-        z = put(0xc1)
-    }
-    if op==113 { z = pair(0x21c8) }
-    if op==114 { z = pair(0x09c8) }
-    if op==115 { z = pair(0x31c8) }
-    if (op>=109) & (op<=112) { z = divide(op) }
-    if op==116 { z = pair(0xd3e0) }
-    if op==117 { z = pair(0xd3f8) }
-    if op==118 { z = pair(0xd3e8) }
-    return put(0x50)
+    return z
+}
+
+// src is a checked local.get, an i32.const or zero for a stack pair.
+// No caller can transfer control between the leaf and its consumer.
+fn binary(op:i32,live:i32,src:i32,x:i32) -> i32 {
+    let z = 0
+    let result = 1
+    if src { z = take(live) } else { z = operands(live) }
+    if (op<108) | ((op>=113) & (op<=115)) {
+        z = alu(op,src,x)
+        if op<106 { result = comparison(op) }
+    } else { if op==108 {
+        if src==65 {
+            if (x>=-128) & (x<=127) { z = pair(0x6bc0) z = put(x) }
+            else { z = pair(0x69c0) z = immediate(x) }
+        } else {
+            z = pair(0x0faf)
+            if src==32 { z = atSlot(x) } else { z = put(0xc1) }
+        }
+    } else {
+        if src==32 { z = put(0x8b) z = slotOperand(x,1) }
+        if op<=112 {
+            if src==65 { z = put(0xb9) z = immediate(x) }
+            z = divide(op)
+        } else {
+            if src==65 { z = put(0xc1) } else { z = put(0xd3) }
+            if op==116 { z = put(0xe0) }
+            if op==117 { z = put(0xf8) }
+            if op==118 { z = put(0xe8) }
+            if src==65 { z = put(x&31) }
+        }
+    } }
+    return result
 }
 
 fn access(op:i32,wr:i32) -> i32 {
@@ -410,25 +491,38 @@ fn access(op:i32,wr:i32) -> i32 {
     const limit = pages*65536-width
     let z = bounded(2*wide)
     const offset = leb(0)
-    if wr { z = put(0x59) }
+    let skipTrap = 0x76 // jbe
+    z = pair(0x89c0) // zero-extend the address before indexing RSI
     if pages==load32(1055) {
         if !pages | ((offset+0x80000000)>(limit+0x80000000)) { z = trap() }
-        z = four(0x5889c03d)
+        z = put(0x3d)
         z = immediate(limit-offset)
     } else {
-        // Compute the exclusive end and the current byte size in 64 bits.
-        z = four(0x5889c041)
-        z = four(0x8bd248c1)
-        z = four(0xe21041b8)
-        z = immediate(offset)
-        z = four(0x4901c049)
-        z = pair(0x83c0)
-        z = put(width)
-        z = pair(0x4939)
-        z = put(0xd0)
+        // Compare the last touched page against live pages in R10D.
+        // Use 64 bits for address + offset + width - 1. A crossing at
+        // 4 GiB must still fail even with all 65,536 pages present.
+        skipTrap = 0x72 // jb
+        if !offset & !wide {
+            z = four(0x89c2c1ea) // mov edx,eax / shr edx,16
+        } else {
+            if (offset>=0) & (offset<=128-width) {
+                z = pair(0x488d) // lea rdx,[rax+disp8]
+                z = put(0x50)
+                z = put(offset+width-1)
+            } else {
+                z = put(0xba) // mov edx,offset / add rdx,rax
+                z = immediate(offset)
+                z = pair(0x4801)
+                z = put(0xc2)
+                if wide { z = four(0x4883c203) }
+            }
+            z = pair(0x48c1)
+            z = put(0xea)
+        }
+        z = four(0x104439d2) // shift count / cmp edx,r10d
     }
-    // JBE skips the trap. R11 restores the entry stack even from nested calls.
-    z = pair(0x760f)
+    z = put(skipTrap)
+    z = put(15)
     z = trap()
     if offset {
         z = put(0x05)
@@ -441,7 +535,6 @@ fn access(op:i32,wr:i32) -> i32 {
         if wide { z = put(0x8b) }
         else { z = pair(0x0fb6) }
         z = pair(0x0406)
-        z = put(0x50)
     }
     return z
 }
@@ -453,16 +546,16 @@ fn pageOp(grow:i32) -> i32 {
     const max = load32(1055)
     let z = expect(0)
     if !grow {
-        if min==max { z = literal(min) }
-        else { z = pair(0x4152) }
+        if min==max { z = put(0xb8) z = immediate(min) }
+        else { z = pair(0x4489) z = put(0xd0) }
     } else {
         if min==max {
-            // pop rax / test eax,eax / jnz failure
-            z = four(0x5885c075)
+            // test eax,eax / jnz failure
+            z = pair(0x85c0) z = put(0x75)
             z = put(7)
             z = literal(min)
         } else {
-            z = pair(0x58ba)
+            z = put(0xba)
             z = immediate(max)
             z = four(0x4429d239)
             z = four(0xd0770a41)
@@ -481,12 +574,23 @@ fn pageOp(grow:i32) -> i32 {
     return z
 }
 
+// Both Wasm if and the loop's eqz/br_if jump on false.
+fn onFalse(live:i32) -> i32 {
+    let z = 0
+    if live<=1 {
+        z = take(live)
+        z = pair(0x85c0)
+        live = 0x95
+    }
+    return (live^1)-16
+}
+
 fn branch(test:i32) -> i32 {
     let z = 0
     let p = 0
     if test {
-        z = four(0x5885c00f)
-        z = put(0x84)
+        z = put(0x0f)
+        z = put(test)
     } else { z = put(0xe9) }
     p = load32(20)
     z = immediate(0)
@@ -507,7 +611,7 @@ fn patch(p:i32,target:i32) -> i32 {
 
 // Frame: 1 for then, 2 for else, or the absolute loop head (always >=36).
 // The second field is the exit patch, zero while reading a loop test.
-fn control(op:i32,level:i32,sp:i32) -> i32 {
+fn control(op:i32,level:i32,sp:i32,live:i32) -> i32 {
     const p = load32(172)+8*level
     let tag = 0
     let exit = 0
@@ -538,7 +642,7 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
                 store32(p+12,0)
             } else {
                 store32(p,1)
-                store32(p+4,branch(1))
+                store32(p+4,branch(onFalse(live)))
             }
             next = level+1+(op==2)
             if (tag==4) & (op==2) & !level {
@@ -553,7 +657,7 @@ fn control(op:i32,level:i32,sp:i32) -> i32 {
             if (tag<=2) | exit | (sp!=1) { z = fail(10) }
             else {
                 z = expect(1)
-                store32(p-4,branch(1))
+                store32(p-4,branch(onFalse(live)))
             }
         } else {
             if sp { z = fail(9) }
@@ -608,7 +712,6 @@ fn invoke(f:i32,sp:i32) -> i32 {
             store32(p,load32(20))
             z = immediate(previous)
         } else { z = immediate(load32(4)+load32(p)-load32(20)-4) }
-        z = put(0x50)
     }
     return sp-args+1
 }
@@ -666,10 +769,10 @@ fn loopJump(level:i32,depth:i32) -> i32 {
     return z
 }
 
-fn epilogue(args:i32) -> i32 {
-    let z = 0
+fn epilogue(args:i32,live:i32) -> i32 {
+    let z = take(live)
     // Zero-extend the i32 result, leave and discard the stack arguments.
-    z = four(0x5889c0c9)
+    z = pair(0x89c0) z = put(0xc9)
     if args<8192 {
         z = put(0xc2)
         z = put(8*args)
@@ -865,6 +968,8 @@ fn body(f:i32) -> i32 {
     let level = 0
     let done = 0
     let pending = -1
+    let live = 0
+    let src = 0
     let wr = 0
     while (groups>0) & !load32(16) {
         slots = slots+bounded(536870911-slots)
@@ -887,6 +992,24 @@ fn body(f:i32) -> i32 {
         }
         if (op==32) | (op==33) {
             d = -4*(bounded(slots-1)+1)
+        }
+        if op==65 { d = leb(1) }
+        // Fold only an immediately following binary instruction. No
+        // validation or observable load can move across another op.
+        src = 0
+        if ((op==32) | (op==65)) & (sp>0) & (load32(12)<load32(24)) & !load32(16) {
+            if isBinary(load8(load32(12))) {
+                src = op
+                op = read()
+                sp = sp+1
+                if sp>load32(32) { store32(32,sp) }
+            }
+        }
+        // Labels, calls and suspended outer expressions require the
+        // physical stack. Only tests and returns consume the cache.
+        if (op<=16) & (op!=4) & (op!=15) & !((op==11) & !level) {
+            z = spill(live)
+            live = 0
         }
         depth = 0
         if op==2 { depth = tableStart() }
@@ -914,7 +1037,7 @@ fn body(f:i32) -> i32 {
                     } else { z = loopJump(level,depth) }
                 } else {
                     if !level | (sp!=1) { z = fail(9) }
-                    z = epilogue(args)
+                    z = epilogue(args,live)
                 }
                 sp = 0
             } else {
@@ -933,11 +1056,11 @@ fn body(f:i32) -> i32 {
                                 if !load32(16) {
                                     store32(load32(172)+8*level,3)
                                     store32(load32(172)+8*level+4,sp-1)
-                                    level = control(4,level+1,1)
+                                    level = control(4,level+1,1,live)
                                 }
                                 sp = 0
                             } else {
-                                level = control(op,level,sp)
+                                level = control(op,level,sp,live)
                                 sp = 0
                                 if (op==11) & (level>0) {
                                     if load32(load32(172)+8*level-8)==3 {
@@ -956,62 +1079,68 @@ fn body(f:i32) -> i32 {
                     } }
                 }
             }
+            if !done { live = op==16 }
         } else {
-            if (op==32) | (op==33) {
-                if op==32 {
-                    sp = sp+1
-                    z = shifted(d)
+            if (op==32) | (op==65) {
+                z = spill(live)
+                if op==32 { z = shifted(d) }
+                else { z = put(0xb8) z = immediate(d) }
+                live = 1
+                sp = sp+1
+            } else { if op==33 {
+                if !sp { z = fail(9) }
+                z = take(live)
+                z = setslot(d)
+                live = 0
+                sp = sp-1
+            } else { if (op==40) | (op==45) | (op==54) | (op==58) {
+                wr = (op==54) | (op==58)
+                if sp<1+wr { z = fail(9) }
+                if wr { z = operands(live) } else { z = take(live) }
+                sp = sp-2*wr
+                store32(188,1)
+                z = access(op,wr)
+                live = !wr
+            } else { if (op==63) | (op==64) {
+                if op==63 { z = spill(live) sp = sp+1 }
+                else {
+                    if !sp { z = fail(9) }
+                    z = take(live)
+                }
+                store32(188,1)
+                z = pageOp(op==64)
+                // The growth callback leaves its result on the stack.
+                live = op==63
+            } else { if op==69 {
+                pending = read()
+                if pending==13 {
+                    pending = -1
+                    level = control(13,level,sp,live)
+                    sp = 0
+                    live = 0
                 } else {
                     if !sp { z = fail(9) }
-                    sp = sp-1
-                    z = setslot(d)
+                    if live>1 { live = live^1 }
+                    else {
+                        z = take(live)
+                        z = pair(0x85c0)
+                        live = 0x94
+                    }
                 }
             } else {
-                if (op==40) | (op==45) | (op==54) | (op==58) {
-                    wr = (op==54) | (op==58)
-                    if sp<1+wr { z = fail(9) }
-                    sp = sp-2*wr
-                    store32(188,1)
-                    z = access(op,wr)
-                } else {
-                    if (op==63) | (op==64) {
-                        if op==63 { sp = sp+1 }
-                        else { if !sp { z = fail(9) } }
-                        store32(188,1)
-                        z = pageOp(op==64)
-                    } else { if op==65 {
-                        sp = sp+1
-                        z = literal(leb(1))
-                    } else {
-                        if op==69 {
-                            pending = read()
-                            if pending==13 {
-                                pending = -1
-                                level = control(13,level,sp)
-                                sp = 0
-                            } else {
-                                if !sp { z = fail(9) }
-                                z = literal(0)
-                                z = binary(70)
-                            }
-                        } else {
-                            if ((op>=70) & (op<=79)) |
-                               ((op>=106) & (op<=118)) {
-                                if sp<2 { z = fail(9) }
-                                sp = sp-1
-                                z = binary(op)
-                            } else { z = fail(8) }
-                        }
-                    } }
-                }
-            }
+                if isBinary(op) {
+                    if sp<2 { z = fail(9) }
+                    sp = sp-1
+                    live = binary(op,live,src,d)
+                } else { z = fail(8) }
+            } } } } }
         }
         } }
         if sp>load32(32) { store32(32,sp) }
     }
     if sp!=1 { z = fail(9) }
     z = leave(parent)
-    return epilogue(args)
+    return epilogue(args,live)
 }
 
 // GCO has the same code prefix as OBJ. Follow it with descending
