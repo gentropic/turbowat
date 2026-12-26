@@ -11,6 +11,24 @@ The [0.9 echo entry](../src/echo.tw) uses `import libwat.stdio as io`.
 to compile the command and library independently. The multicall dispatcher
 and the older assembly paths below still use their existing interfaces.
 
+## Standalone wc and cat in 0.9
+
+[wc](../src/wc.tw) and [cat](../src/cat.tw) are written from the behaviour
+described below, independently of the applets. Both share
+[diagnostics](../src/messages.tw) and import libwat. Build them like echo
+with native TWMAKE. Output, diagnostics and exit status match the
+multicall commands. `wc -m` is several times slower than the applet
+because it decodes in the client, one library call per byte.
+
+~~~sh
+python tests/apps09.py TWMAKE
+TWMAKE=path/to/twmake node --test tests/apps09.test.js
+~~~
+
+The first command checks the native programs on the current host. The
+second runs the same units as Wasm with short transfers and failing I/O,
+and compares them with the applets. It is skipped without `TWMAKE`.
+
 ## Try it
 
 From the repository root with Node installed, build and run the Wasm version.
