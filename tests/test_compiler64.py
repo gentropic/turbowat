@@ -994,7 +994,8 @@ def check_project(kit,tool,out,env):
         invoke('--cache',contract_cache,out,caller)
         assert answer('0').strip()==b'42'
         settings = (header+'comptime fn square(n:i32)->i32{return n*n}\n'
-                    'export area32 fn split(p:(u8,i64),*,bias:i32=square(3))->(i32,i32)'
+                    'comptime fn weight(n:i32)->i32{return square(n)}\n'
+                    'export area32 fn split(p:(u8,i64),*,bias:i32=weight(3))->(i32,i32)'
                     '{return i32(p.0)+bias,wrap32(p.1)}')
         provider.write_text(settings)
         caller.write_text(header+'import options as opt\nexport fn run(n:i32)->i32{'

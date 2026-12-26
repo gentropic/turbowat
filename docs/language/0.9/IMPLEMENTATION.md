@@ -39,9 +39,9 @@ change the body of a constant function supplying a default. The same cached
 project must first reject a positional argument, then change its output from
 42 to 39 after the default changes.
 
-Relative to `5cd15e7`, the combined frontend Wasm modules grew by 9,655 bytes
+Relative to `5cd15e7`, the combined frontend Wasm modules grew by 9,747 bytes
 and the x86-64 backend module by 207 bytes. The constant evaluator accounts
-for 3,914 bytes of the frontend increase. These are artifact sizes. Live
+for 4,006 bytes of the frontend increase. These are artifact sizes. Live
 workspace and stack usage require separate measurements.
 
 ### Aggregate storage and recovery

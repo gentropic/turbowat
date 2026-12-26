@@ -405,3 +405,21 @@ test('match arms widen product components and contextualize array literals',()=>
         assert.equal(run(src),98);
     }
 });
+
+test('checking a shared constant dependency does not expand its inactive call tree',()=>{
+    let src='edition 0.9\ncomptime fn f0(n:i32)->i32{return 42/n}\n';
+    for(let i=1;i<=40;i++) src+='comptime fn f'+i+'(n:i32)->i32{return f'+(i-1)+'(n)+f'+(i-1)+'(n)}\n';
+    const use=expr=>src+'comptime fn select(n:i32)->i32{if n==1{return f0(n)}else{return '+
+        expr+'}}\nexport fn run(n:i32)->i32{return select(1)}';
+    assert.equal(run(use('f40(0)')),42);
+    for(const bad of ['f40()', 'f40(true)', 'f40(1,2)', 'f40(bogus=1)'])
+        assert.throws(()=>translate(use(bad)),/Compiler error/);
+});
+
+test('a callee parameter cannot shadow the caller while arguments are evaluated',()=>{
+    const start='edition 0.9\ncomptime fn identity(n:i32)->i32{return n}\n'+
+        'comptime fn runFold(n:i32)->i32{const k=n+1;return ';
+    for(const [expr,answer] of [['identity(n)',7],['identity(n+n)',14],
+        ['identity(k)+identity(n)',15],['identity(identity(n+1)+n)',15]])
+        assert.equal(run(start+expr+'}\nexport fn run(n:i32)->i32{return runFold(7)}'),answer,expr);
+});

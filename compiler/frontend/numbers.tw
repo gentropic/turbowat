@@ -405,13 +405,27 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
     while !done & ok() {
         p = skip(p,end)
         c = peek(p,end)
+        if state==1 {
+            b = get(call,76)
+            z = finishArgs(call,p)
+            // Dependencies have already checked their own bodies. An
+            // inactive call still checks every argument, but does not
+            // expand the callee's graph again. Visit the verification
+            // root even though its incoming arguments are inactive.
+            if (skipped!=0) & (!verify | (call!=base+1)) {
+                t = get(b,64)
+                value = 0
+                high = 0
+                top = call-1
+                call = get(2*call,80)
+                state = 0
+                operand = 0
+            }
+        }
         if state {
             if state==1 {
-                // Enter a body only after capturing every argument.
-                b = get(call,76)
                 z = save(call+1,76,p)
                 scope = call
-                z = finishArgs(call,p)
                 frame = call+2
                 z = block(frame,0,!skipped,0)
                 p = get(b,68)
@@ -475,6 +489,10 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                     op = 143
                 } else { z = issue(13,p,0,0,0) } } }
                 z = save(2*scope+2,108,frame)
+                // The root block has no parent. Record the end of its
+                // visible bindings here, below any pending calls or
+                // operators that share the same scratch columns.
+                z = save(scope+2,76,top)
                 z = save(top,76,op)
                 z = save(2*top,108,at)
                 z = save(2*top+1,108,b)
@@ -503,7 +521,7 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                     q = word(p,end)
                     op = keyword(p,q)
                     high = 0
-                    if scope { high = foldLocal(top-1,scope,p,q,end) }
+                    if scope { high = foldLocal(get(scope+2,76),scope,p,q,end) }
                     b = foldName(p,q)
                     if high {
                         row = 1
