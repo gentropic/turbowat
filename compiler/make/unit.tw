@@ -270,7 +270,7 @@ export fn run(n:i32) -> i32 {
     const size = compile(n)
     let z = 0
     store32(804,size)
-    if size>0 {
+    if (size>0) & !load32(800) {
         store32(800,32+load32(844))
         store32(808,0)
         let i = 0

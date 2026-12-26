@@ -451,6 +451,34 @@ fn compileSource(node:i32,path:i32,dest:i32,out:i32) -> i32 {
     if input { z = close(input) }
     return z
 }
+// Evaluate exported bindings in a private provider worker before
+// constructing consumer inputs. Nothing is published by this job.
+export fn values(node:i32,start:i32,json:i32) -> i32 {
+    let z = init()
+    store32(864,start)
+    store32(868,128)
+    store32(1088,1+json)
+    store32(1712,0x6f72702f)
+    store32(1716,0x65732f63)
+    store32(1720,0x662f666c)
+    store32(1724,0x302f64)
+    const sink = spool()
+    z = compileSource(node,load32(node+12),0,sink)
+    z = rewind(sink)
+    let more = 1
+    while more {
+        const p = alloc(4096)
+        const n = host(0,sink,-p,4096)
+        store32(864,p)
+        if n!= -4 {
+            z = alloc(check(n))
+            more = n!=0
+        }
+    }
+    z = close(sink)
+    return alloc(0)
+}
+
 fn compileUnit(r:i32,dest:i32,out:i32) -> i32 {
     return compileSource(load32(r+32),load32(r+8),dest,out)
 }

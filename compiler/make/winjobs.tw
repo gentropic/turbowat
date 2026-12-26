@@ -379,6 +379,17 @@ fn compileSource(node:i32,path:i32,dest:i32) -> i32 {
     }
     return z
 }
+// Evaluate exported bindings in a private provider worker before
+// constructing consumer inputs. Nothing is published by this job.
+export fn values(node:i32,start:i32,json:i32) -> i32 {
+    let z = init()
+    store32(864,start)
+    store32(868,4096)
+    store32(1088,3+json)
+    z = compileSource(node,load32(node+12),0)
+    return alloc(0)
+}
+
 fn compileUnit(r:i32,dest:i32) -> i32 {
     return compileSource(load32(r+32),load32(r+8),dest)
 }

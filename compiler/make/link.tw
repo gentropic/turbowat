@@ -2,6 +2,7 @@
 // supplies NAME LF, Wasm, TWI2, TWI3, TWI4 or TWI5 for each source and a final empty line.
 // EMIT and APP64 own low scratch. 1100..1135 survive both calls.
 memory 2 65536
+import "JOBS" "values" fn values(node:i32,start:i32,json:i32) -> i32
 import "JOBS" "run" fn jobs(n:i32) -> i32
 import "HASH" "read" fn read(path:i32,dst:i32,cap:i32) -> i32
 import "HASH" "run" fn hash(n:i32) -> i32
@@ -1722,8 +1723,12 @@ fn projectNode(label:i32,n:i32,pathPos:i32,parent:i32) -> i32 {
         if !hit { r = load32(r) }
     }
     if !hit {
-        r = reserve(108)
-        if ok() { store32(r+92,r+88) }
+        r = reserve(120)
+        if ok() {
+            let clear = r
+            while clear<r+120 { store32(clear,0) clear = clear+4 }
+            store32(r+92,r+88)
+        }
         if ok() {
             store32(r,load32(1600))
             store32(1600,r)
@@ -1739,7 +1744,9 @@ fn projectNode(label:i32,n:i32,pathPos:i32,parent:i32) -> i32 {
             store32(r+24,src)
             z = reserve(16)
             if ok() {
-                let p = src
+                let p = src+size
+                while p<free() { store8(p,0) p = p+1 }
+                p = src
                 while p<src+size {
                     if !load8(p) { z = fail(1) }
                     p = p+1
@@ -1804,8 +1811,10 @@ fn publicData(r:i32,p:i32) -> i32 {
     let done = 0
     let z = 0
     const record = load8(p)!=99
+    if !record { store32(r+108,1) }
     while !done & (load8(q)!=0) {
         const c = load8(q)
+        if c==91 { store32(r+108,1) }
         if (c==34) | (c==39) { q = scanQuote(q) }
         else {
             if (c==47) & (load8(q+1)==47) {
@@ -1931,11 +1940,71 @@ fn peer(r:i32,provider:i32,p:i32,q:i32) -> i32 {
     }
     return result
 }
+// Index provider values by their opening token. Function headers can
+// be selected in any order. No private spelling enters the caller.
+fn typedValue(provider:i32,p:i32) -> i32 {
+    let a = load32(provider+112)
+    let b = load32(provider+116)
+    let found = 0
+    const offset = p-load32(provider+16)
+    while (a<b) & !found {
+        const mid = a+4*((b-a)>>3)
+        const item = load32(mid)
+        if load32(item)==offset { found = item }
+        else { if load32(item)<offset { a = mid+4 } else { b = mid } }
+    }
+    return found
+}
+fn bindingValue(r:i32,provider:i32,alias:i32,item:i32) -> i32 {
+    let p = item+12
+    const end = p+load32(item+8)
+    let z = put(61)
+    z = put(36)
+    if load32(p)==2 {
+        let q = p+4
+        while (q<end) & (load32(q)>0) { q = q+4 }
+        q = q+4
+        if q>end-4 { z = fail(1) }
+        if q>end-8 { z = fail(1) }
+        if ok() & (load32(q)>0) {
+            const nameAt = load32(provider+16)+load32(q+4)
+            const stop = nameAt+load32(q)
+            if (nameAt<load32(provider+16)) | (stop>load32(provider+20)) | (stop<=nameAt) { z = fail(1) }
+            if ok() {
+                let prefix = alias
+                let leaf = nameAt
+                const split = token(nameAt)
+                if split<stop {
+                    prefix = peer(r,provider,nameAt,split)
+                    leaf = split+1
+                }
+                z = append(p,q-p)
+                const length = reserve(4)
+                z = append(prefix,token(prefix)-prefix)
+                z = put(46)
+                z = append(leaf,stop-leaf)
+                if ok() { store32(length,free()-length-4) }
+                p = q+8
+            }
+        }
+    }
+    if ok() { z = append(p,end-p) }
+    return z
+}
 fn qualify(r:i32,provider:i32,alias:i32,p:i32,end:i32) -> i32 {
     let z = 0
     while (p<end) & ok() {
         const c = load8(p)
-        if (c==47) & (load8(p+1)==47) {
+        let item = 0
+        if (c==61) | (c==91) { item = typedValue(provider,p) }
+        if item {
+            if c==91 {
+                z = put(91)
+                z = decimal(load32(item+16))
+                z = put(93)
+            } else { z = bindingValue(r,provider,alias,item) }
+            p = load32(provider+16)+load32(item+4)
+        } else { if (c==47) & (load8(p+1)==47) {
             const stop = trivia(p)
             z = put(32)
             p = stop
@@ -1967,7 +2036,7 @@ fn qualify(r:i32,provider:i32,alias:i32,p:i32,end:i32) -> i32 {
                 z = put(c)
                 p = p+1
             }
-        } }
+        } } }
     }
     return z
 }
@@ -2002,6 +2071,7 @@ fn scanProject(r:i32) -> i32 {
                             let nesting = 0
                             while (load8(q)!=0) & ((load8(q)!=123) | (nesting>0)) {
                                 const b = load8(q)
+                                if (b==61) | (b==91) { store32(r+108,1) }
                                 if (b==34) | (b==39) { q = scanQuote(q) }
                                 else {
                                     nesting = nesting+(b==40)-(b==41)
@@ -2029,13 +2099,53 @@ fn scanProject(r:i32) -> i32 {
     return provider
 }
 
-// Separate worker input section. The original source occupies [0,n)
-// verbatim. Only exported function signatures enter the interface.
-fn contracts(r:i32) -> i32 {
+// Request the header pass once per provider. Keep its values in the
+// project arena until every downstream binding has been constructed.
+fn providerValues(r:i32,json:i32) -> i32 {
+    const footer = load32(r+44)+load32(r+48)-4
+    const start = free()
+    store32(footer,0x39565754)
+    // A preceding digest may have filled the high halves of argv
+    // pointers and the bytes following the worker's C strings.
+    let scratch = 128
+    while scratch<800 { store32(scratch,0) scratch = scratch+4 }
+    const stop = values(r,start,json)-1
+    store32(footer,0x39495754)
+    let z = 0
+    if (stop<start) | (stop>=0x7fff0000) { z = fail(1) }
+    if ok() {
+        if load8(stop)!=0 { z = fail(1) }
+        store32(1112,stop+1)
+        store32(r+112,free())
+        let p = start
+        while (p<stop) & ok() {
+            let n = 0
+            if stop-p>=12 { n = load32(p+8) }
+            if (n<8) | (n>stop-p-12) { z = fail(1) }
+            else {
+                const slot = reserve(4)
+                if ok() { store32(slot,p) }
+                p = p+12+n
+            }
+        }
+        store32(r+116,free())
+    }
+    return z
+}
+// Source [0,n) remains verbatim. Only public declarations enter
+// the worker binding section following it.
+fn contracts(r:i32,json:i32) -> i32 {
     let e = load32(r+36)
     let z = 0
     if e { z = references(r) }
-    if e | load32(r+88) {
+    let edition = trivia(load32(r+16))
+    if (load8(edition)==239) & (load8(edition+1)==187) & (load8(edition+2)==191) { edition = trivia(edition+3) }
+    let evaluate = 0
+    if load32(r+108) & (load32(r+28)!=0) & (token(edition)==edition+7) {
+        const release = trivia(edition+7)
+        evaluate = (load32(edition)==0x74696465) & (load8(release+2)==57)
+    }
+    if e | load32(r+88) | evaluate {
         const src = load32(r+16)
         const n = load32(r+20)-src
         const start = free()
@@ -2108,6 +2218,7 @@ fn contracts(r:i32) -> i32 {
             store32(footer+4,0x39495754)
             store32(r+44,start)
             store32(r+48,free()-start)
+            if evaluate { z = providerValues(r,json) }
         }
     }
     if ok() {
@@ -2252,7 +2363,7 @@ fn project(n:i32) -> i32 {
                             store32(dataTail,r)
                             dataTail = r+52
                         }
-                        z = contracts(r)
+                        z = contracts(r,json)
                         r = load32(r+28)
                     }
                 }

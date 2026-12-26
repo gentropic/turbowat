@@ -618,7 +618,7 @@ def check_link_diagnostics(kit, tool, out, wd, env):
         for providers in [[],[f'LIB={lib}']]:
             err = driver_error(tool,kit,env,72,'--make',*args,out,*providers,f'MAIN={main}')
             assert err['message']=='Unresolved import: MAIN LIB.absent', err
-            assert err['file']==str(main) and out.read_bytes()==previous, err
+            assert err.get('file')==str(main) and out.read_bytes()==previous, err
             assert err['offset']==main.read_bytes().index(b'missing') and err['length']==7, err
 
     # A later missing import must recover its own alias even on a warm cache.
@@ -815,11 +815,60 @@ def check_project(kit,tool,out,env):
         err = invoke(*args,success=False)
         assert b'other.tw' in err and b'TWI9' not in err,err
         assert answer('0')==b'42\n'
+        # A consumer must never re-evaluate private provider expressions.
+        provider = ('edition 0.9\nframes area32 auto\n'
+                    'const Hidden=20\nexport struct Point{x:i32,y:i32}\n'
+                    'const Origin:Point=Point{x:Hidden,y:2}\n'
+                    'const Wide=0x100000001i64\n'
+                    'export const Answer=Origin\n'
+                    'export const Bias:i32 = Hidden+1\n'
+                    'export area32 fn add(p:Point=Origin,k:i64=Wide,x:i32=Hidden)->i32'
+                    '{return p.x+i32(k>>>32)+x}\n')
+        client = ('edition 0.9\nframes area32 auto\nimport other as o\n'
+                  'const Hidden=100\nconst Wide=0i64\n'
+                  'export fn run(n:i32)->i32{return o.add()+o.Answer.x+o.Bias}\n')
+        other.write_text(provider)
+        main.write_text(client)
+        invoke(out,main)
+        assert answer('0')==b'82\n'
+        invoke(*args)
+        assert answer('0')==b'82\n'
+        assert b'up to date' in invoke(*args)
+        other.write_text(provider.replace('Hidden=20','Hidden=21'))
+        assert b'compile MAIN' in invoke(*args)
+        assert answer('0')==b'86\n'
+        other.write_text(provider.replace('Hidden=20','Hidden=7*3'))
+        assert b'compile MAIN' not in invoke(*args)
+        assert answer('0')==b'86\n'
+        main.write_text(client.replace('o.Bias','o.Hidden'))
+        invoke(*args,success=False)
+        other.write_text('edition 0.9\nframes area32 auto\nconst Hidden=20\n'
+                         'export enum Choice{Empty,Pair([2]i32)}\n'
+                         'const Secret=Choice.Pair([Hidden,2])\n'
+                         'export const Answer=[Hidden,Hidden]\n'
+                         'export area32 fn add(p:Choice=Secret)->i32 {\n'
+                         'return match p { Empty=>0,Pair(v)=>v[0]+v[1] }\n}\n')
+        main.write_text(client.replace('o.Answer.x+o.Bias','o.Answer[0]'))
+        invoke(*args)
+        assert answer('0')==b'42\n'
+        bounds = ('edition 0.9\nframes area32 auto\nconst Size=2\n'
+                  'export struct Pair{values:[Size]i32}\n'
+                  'export area32 fn add(p:Pair,a:[Size]i32)->i32'
+                  '{return p.values[0]+a[1]}\n')
+        other.write_text(bounds)
+        main.write_text('edition 0.9\nframes area32 auto\nimport other as o\n'
+                        'const Size=3\nexport fn run(n:i32)->i32'
+                        '{return o.add(o.Pair{values:[40,0]},[7,2])}')
+        invoke(*args)
+        assert answer('0')==b'42\n'
+        other.write_text(bounds.replace('Size=2','Size=3'))
+        invoke(*args,success=False)
+        assert answer('0')==b'42\n'
         other.write_text('edition 0.9\nexport struct Point{x:i32,y:i32}\n')
         bad = entry.replace('import geometry','import other\nimport geometry')
         main.write_text(bad.replace('let p:vec.Point=vec.Point','let p=other.Point'))
         err = json.loads(invoke('--diagnostics=json',*args,success=False))
-        assert err['file']==str(main) and 'other.Point' in err['message'],err
+        assert err.get('file')==str(main) and 'other.Point' in err['message'],err
         main.write_text(entry.replace('vec.add(p)','vec.hidden(n)'))
         invoke(*args,success=False)
         main.write_text('edition 0.9\nimport other\nexport fn run(n:i32)->i32{return n}')

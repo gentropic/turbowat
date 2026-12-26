@@ -1040,10 +1040,31 @@ compares hashes against Python's hashlib across padding boundaries.
 In entry-file mode LINK walks imports iteratively, snapshots each source
 and orders providers before consumers. A per-consumer index of dotted
 references selects exported function headers. Exported data declarations
-travel in dependency order. The coordinator copies declaration spans,
-qualifying type and constant references. The frontend parses these spans
-and evaluates defaults. This is a source-derived interface. A typed
-interface produced once by the provider is still future work.
+travel in dependency order. The coordinator still copies signature and
+type declaration spans, qualifying type and constant references. For 0.9
+providers exporting constants, array bounds or functions with defaults,
+it requests a header pass in the provider's own scope. This pass runs once per such
+provider per invocation, including on warm builds. It skips function
+bodies. Normal compilation still checks the implementation.
+
+The header request uses the ordinary worker input with a `TWV9` footer.
+The result is an ordered list of exported initializer records and one
+terminating zero byte. Each record has three little-endian u32 fields
+giving the opening token offset, the parser's resume offset and the payload
+length. LINK indexes those offsets and substitutes only the payload for
+the original expression. A private name used in a default never enters
+the consumer namespace. An equivalent edit to the private expression
+therefore leaves the consumer key unchanged.
+
+Each payload describes a value tree in preorder. Scalar tags precede
+one or two words. Composite tag 1 precedes a child count. A zero count
+preserves a compact zero array. The consumer checks the shape against its
+own types and allocates its own rows. For inferred composite constants,
+tag 2 introduces dimensions and the leaf type. Tag 3 records the checked
+array bound for a public type or signature. LINK translates a nominal
+source span into a qualified name before sending the payload. Only the
+binding region accepts the internal dollar marker and binary payload.
+These records are private build traffic for matching workers.
 
 The private worker stream contains the original source, NUL, file and
 logical owner as NUL-terminated strings, alias and owner pairs, an empty

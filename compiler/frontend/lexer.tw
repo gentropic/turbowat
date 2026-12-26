@@ -165,6 +165,13 @@ export fn put(b:i32) -> i32 {
     return 0
 }
 
+// Little-endian records in the private TWV9 header stream.
+export fn valueWord(x:i32) -> i32 {
+    let z = put(x)
+    z = put(x>>8)
+    z = put(x>>16)
+    return put(x>>24)
+}
 export fn small68(n:i32) -> i32 {
     let z = put(65)
     while ((n < -64) | (n>=64)) & ok() {

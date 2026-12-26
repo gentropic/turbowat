@@ -1,3 +1,6 @@
+import "LEX" "put" fn put(b:i32) -> i32
+import "INIT" "publishValue" fn publishValue(row:i32,start:i32,stop:i32,param:i32) -> i32
+import "INIT" "transfer" fn transfer(row:i32,t:i32,p:i32,end:i32,param:i32,send:i32) -> i32
 import "STREAM" "write" fn write(p:i32,b:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "LEX" "boundary" fn boundary(p:i32,end:i32) -> i32
@@ -49,6 +52,7 @@ import "STMT" "statements" fn statements(p:i32,end:i32,area:i32) -> i32
 // Keep parameter spans and checked constants in the shape table.
 // Column 124 maps a logical parameter to its row, independent of ABI.
 fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
+    let equals = 0
     let valueStart = 0
     const row = load32(932)
     const t = load32(952)
@@ -58,6 +62,7 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
     z = save(row,60,get(slot,4))
     z = save(row,64,t)
     p = skip(p,end)
+    equals = p
     if peek(p,end)==61 {
         valueStart = skip(p+1,end)
         if borrowed(t) {
@@ -66,7 +71,9 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
             }
             z = issue(31,valueStart,0,0,0)
         }
-        if t>0 {
+        if (valueStart>load32(804)) & (peek(valueStart,end)==36) {
+            p = transfer(row,t,valueStart+1,end,1,0)
+        } else { if t>0 {
             p = initialize(p+1,end,row,t)
         } else {
             if t< -7 {
@@ -80,7 +87,8 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
                 if t< -2 { z = checkDefault(t,load32(4),valueStart) }
             }
             z = save(row,68,load32(4))
-        }
+        } }
+        if load32(800) & load32(808) & ok() { z = publishValue(row,equals,p,1) }
         z = save(row,72,1)
     } else {
         z = save(row,72,0)
@@ -459,6 +467,7 @@ fn functions(p:i32,end:i32) -> i32 {
                 }
             }
         }
+        store32(808,pub&1)
         p = definition(p,end,pub+2*(k==14))
         if ok() { p = boundary(p,end) }
     }
@@ -480,6 +489,7 @@ fn declarations(p:i32,end:i32) -> i32 {
         if more {
             if k==53 { p = declareNamespace(q+9,end) }
             else {
+                store32(808,p!=q)
                 if k==2 { p = declareConstant(q+5,end) }
                 else { p = skip(declareType(q+6-2*(k==48),end,k==48),end) }
             }
@@ -533,6 +543,7 @@ export fn run(n:i32) -> i32 {
     const cap = load32(8)
     let end = start+n
     let imported = 0
+    let mode = 0
     let bindings = 0
     let identity = 0
     let p = start
@@ -564,12 +575,21 @@ export fn run(n:i32) -> i32 {
     store32(1280,0)
     store32(1292,2)
     ignore = resetTypes()
+    // Header-only job, end of source, visibility. PREFIX can reuse
+    // this range when it starts emitting ordinary Wasm.
+    store32(800,0)
+    store32(804,end)
     ignore = streamLayout(n)
     if ok() & (n>=9) & (load32(1264)!=0) {
-        if trailerWord(n-4)==0x39495754 {
+        mode = trailerWord(n-4)
+        if (mode==0x39495754) | (mode==0x39565754) {
             k = trailerWord(n-8)
             if (k>=0) & (k<=n-9) {
-                if !write(0,k) { end = start+k }
+                if !write(0,k) {
+                    end = start+k
+                    store32(804,end)
+                    store32(800,mode==0x39565754)
+                }
             }
         }
     }
@@ -639,9 +659,9 @@ export fn run(n:i32) -> i32 {
         store32(924,imported)
         store32(1280,imported)
         store32(916,sizePos)
-        if !ok() { p = k }
+        if !ok() | load32(800) { p = k }
     }
-    p = functions(p,end)
+    if !load32(800) { p = functions(p,end) }
     if p!=end { ignore = fail(15) }
     if load32(1316) {
         if !ok() { ignore = remember(p) }
@@ -650,7 +670,10 @@ export fn run(n:i32) -> i32 {
     }
     if ok() & (end<start+n) { ignore = sourceByte(start+n-1) }
     store32(1396,identity)
-    if ok() { ignore = finish(out) }
+    if ok() {
+        if load32(800) { ignore = put(0) }
+        else { ignore = finish(out) store32(800,0) }
+    }
     if load32(16) { store32(1396,(end+1-start)*(identity!=0)) }
     if (load32(16)==19) | (load32(16)==20) { p = load32(1304) }
     if load32(1236) { p = load32(1236) }

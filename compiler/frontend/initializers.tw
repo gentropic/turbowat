@@ -1,3 +1,5 @@
+import "LEX" "valueWord" fn valueWord(x:i32) -> i32
+import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "TYPES" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "TYPES" "storage" fn storage(t:i32) -> i32
@@ -276,6 +278,164 @@ fn constantArray(p:i32,end:i32) -> i32 {
     return dimensions(depth,t)
 }
 
+// TWV9 header jobs send provider-evaluated initializers. Each item
+// carries the original equals offset, resume offset and payload length.
+// Only the trusted binding region can consume this binary representation.
+fn readValue(p:i32,end:i32) -> i32 {
+    let x = 0
+    if p>end-4 { x = fail(22) }
+    else { x = sourceByte(p)+256*sourceByte(p+1)+65536*sourceByte(p+2)+16777216*sourceByte(p+3) }
+    return x
+}
+
+// Preorder tree. Scalar types retain their domain. A composite carries
+// its child count, never a provider-local type or storage index.
+export fn transfer(row:i32,t:i32,p:i32,end:i32,param:i32,send:i32) -> i32 {
+    let depth = 0
+    let done = 0
+    let n = 0
+    let x = 0
+    let z = 0
+    let child = 0
+    let parent = 0
+    let high = 72+40*param
+    while !done & ok() {
+        if send {
+            t = get(row,64)
+            x = get(row,68)
+            n = t
+            if t>0 {
+                n = 0
+                if x {
+                    n = count(t)
+                    if sumType(t) { n = 1+(get(t+1+get(x,68),64)!= -1) }
+                }
+                x = n
+                n = 1
+            }
+            z = valueWord(n)
+            z = valueWord(x)
+            if t< -7 { z = valueWord(get(row,high)) }
+        } else {
+            n = readValue(p,end)
+            x = readValue(p+4,end)
+            p = p+8
+            if t==-1 { t = n }
+            if (t<=0) & ((n!=t) | (n< -9) | (n==-1)) { z = fail(22) }
+            if (t>0) & (n!=1) { z = fail(22) }
+            if t< -7 {
+                z = save(row,high,readValue(p,end))
+                p = p+4
+            }
+            z = save(row,64,t)
+            if t<=0 { z = save(row,68,x) }
+        }
+        high = 72
+        n = 0
+        if t>0 {
+            n = x
+            if !send {
+                if sumType(t) {
+                    child = readValue(p+4,end)
+                    if (child<0) | (child>=count(t)) { z = fail(22) }
+                    else { if n!=1+(get(t+1+child,64)!= -1) { z = fail(22) } }
+                } else {
+                    if (n!=count(t)) & !(!n & isArray(t)) { z = fail(22) }
+                }
+                if (n<0) | (n>2147483647-load32(932)) { z = fail(11) }
+                if ok() {
+                    z = save(row,68,load32(932)*(n!=0))
+                    store32(932,load32(932)+n)
+                }
+            }
+        }
+        if n {
+            z = save(depth,92,row)
+            z = save(depth+1,92,0)
+            z = save(depth+2,92,n)
+            depth = depth+3
+        }
+        while (depth>0) & (get(depth-2,92)==get(depth-1,92)) { depth = depth-3 }
+        done = depth==0
+        if !done & ok() {
+            parent = get(depth-3,92)
+            child = get(depth-2,92)
+            z = save(depth-2,92,child+1)
+            row = get(parent,68)+child
+            t = get(parent,64)
+            if sumType(t) {
+                if !child { t = 0 }
+                else { t = get(t+1+get(row-1,68),64) }
+            } else { if isArray(t) { t = arrayElement(t) }
+            else { t = get(t+1+child,64) } }
+        }
+    }
+    return p
+}
+
+// Inferred composite constants need a shape in addition to their
+// leaves. Encode dimensions followed by a scalar tag or a name span.
+// LINK substitutes the consumer's qualified name for a nominal span.
+fn inferredShape(t:i32) -> i32 {
+    let z = valueWord(2)
+    while isArray(t) & ok() {
+        z = valueWord(arrayCount(t))
+        t = arrayElement(t)
+    }
+    z = valueWord(0)
+    if t>0 {
+        z = valueWord(get(t,60))
+        z = valueWord(get(t,56)-load32(0))
+    } else { z = valueWord(t) }
+    return z
+}
+fn importedConstant(row:i32,t:i32,p:i32,end:i32) -> i32 {
+    let depth = 0
+    let n = 0
+    let z = 0
+    if (t==-1) & (readValue(p,end)==2) {
+        p = p+4
+        n = readValue(p,end)
+        while (n>0) & ok() {
+            z = save(depth,92,n)
+            depth = depth+1
+            p = p+4
+            n = readValue(p,end)
+        }
+        n = readValue(p+4,end)
+        p = p+8
+        t = n
+        if n>0 {
+            if n>end-p { z = fail(22) }
+            else {
+                t = resolveType(p,p+n)
+                if t<=0 { z = issue(24,p,0,0,0) }
+                p = p+n
+            }
+        }
+        t = dimensions(depth,t)
+    }
+    return skip(transfer(row,t,p,end,0,0),end)
+}
+export fn publishValue(row:i32,start:i32,stop:i32,param:i32) -> i32 {
+    let mark = 0
+    let last = 0
+    let z = valueWord(start-load32(0))
+    z = valueWord(stop-load32(0))
+    mark = load32(20)
+    z = valueWord(0)
+    if param==2 {
+        z = inferredShape(get(row,64))
+        param = 0
+    }
+    z = transfer(row,0,0,0,param,1)
+    last = load32(20)
+    store32(20,mark)
+    z = valueWord(last-mark-4)
+    store32(20,last)
+    return z
+}
+
 export fn declareConstant(p:i32,end:i32) -> i32 {
     let row = 0
     const start = skip(p,end)
@@ -283,6 +443,8 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     const chain = 160+(bucket(start,q)&63)
     let z = 0
     let t = -1
+    let equals = 0
+    let declared = 0
     let typePos = 0
     if !letter(peek(start,end)) | keyword(start,q) { z = issue(9,start,0,0,0) }
     if constant(start,q) | (lookupName(start,q,0)>=0) { z = issue(10,start,5,0,0) }
@@ -293,7 +455,9 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
         t = load32(952)
         if t==-1 { z = issue(24,typePos,6,0,0) }
     }
+    equals = skip(p,end)
     p = skip(need(p,end,61),end)
+    declared = t
     if (t==-1) & (peek(p,end)==91) { t = constantArray(p,end) }
     if (t==-1) & letter(peek(p,end)) {
         z = initialType(p,word(p,end),end)
@@ -301,7 +465,16 @@ export fn declareConstant(p:i32,end:i32) -> i32 {
     }
     row = load32(932)
     store32(932,row+1)
-    if ok() { p = initialize(p,end,row,t) }
+    if ok() {
+        if (p>load32(804)) & (peek(p,end)==36) {
+            p = importedConstant(row,t,p+1,end)
+        } else {
+            p = initialize(p,end,row,t)
+            if load32(800) & load32(808) & ok() {
+                z = publishValue(row,equals,p,2*((declared==-1) & (get(row,64)>0)))
+            }
+        }
+    }
     if (load32(1232)<0) & ok() { z = configure(row,start,q) }
     z = save(row,56,start)
     z = save(row,60,q-start)
