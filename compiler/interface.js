@@ -73,6 +73,11 @@ function describe(unit,wasm,info) {
             let desc;
             const shape = info.shape(t);
             if (scalarBytes.has(shape.kind)) desc = shape.kind;
+            else if (shape.kind==='results') {
+                const missing = shape.items.filter(child=>!ids.has(child));
+                if (missing.length) { stack.push(t); for (const child of missing) stack.push(child); continue; }
+                desc = {product:shape.items.map(child=>ids.get(child))};
+            }
             else if (shape.kind==='record' || shape.kind==='enum') {
                 const fields = shape.fields;
                 const missing = fields.filter(([,child])=>child!==-1 && !ids.has(child));
@@ -125,7 +130,7 @@ function describe(unit,wasm,info) {
     const exports = Array.from(physical.exports,([fn,arity])=>
         signature(physical.indices.get(fn),fn,arity));
     const typed = types.some(t=>scalarBytes.has(t));
-    const format = types.includes('void') ? 'tw.interface/3.2' : types.some(t=>t.enum) ? 'tw.interface/3.1' : typed ? 'tw.interface/3.0' : multiple ? 'tw.interface/2.1' : 'tw.interface/2.0';
+    const format = types.includes('void') || types.some(t=>t.product) ? 'tw.interface/3.2' : types.some(t=>t.enum) ? 'tw.interface/3.1' : typed ? 'tw.interface/3.0' : multiple ? 'tw.interface/2.1' : 'tw.interface/2.0';
     const abi = mixed ? {format,frameBytes:info.frames} :
         {format:'tw.interface/1.0',form:'direct32'};
     return {...abi,unit,wasmSHA256:digest(wasm),
@@ -179,6 +184,14 @@ function checkUnit(name,{wasm,interface:m}) {
             continue;
         }
         let size = 0, hasTypedLeaf = false;
+        if (unitResult && t && Array.isArray(t.product)) {
+            requireMatch(Object.keys(t).length===1 && t.product.length>=2,'invalid product');
+            for (const child of t.product) size += 4*Math.ceil(width(child)/4);
+            requireMatch(size<=0x7fffffff,'type exceeds signed byte layout');
+            bytes.push(size);
+            packed.push(t.product.some(child=>packed[child]));
+            continue;
+        }
         requireMatch(t && typeof t==='object' && Object.keys(t).length===2,'invalid type entry');
         if (enums && Object.hasOwn(t,'enum')) {
             requireMatch((nominal(t.enum) || t.enum==='$Option' || t.enum==='$Result') && t.enum!=='i32' && !scalarBytes.has(t.enum) && !names.has(t.enum) &&
@@ -265,7 +278,7 @@ function checkCall(from,expected,to,label) {
     if (expected.params.length!==actual.params.length) throw Error(label+': parameter count mismatch');
     if (expected.results.length!==actual.results.length) throw Error(label+': result count mismatch');
     const seen = new Set();
-    const kind = t=>typeof t==='string' ? t : t.enum ? 'enum '+t.enum : t.record ?? '['+t.count+']';
+    const kind = t=>typeof t==='string' ? t : t.product ? 'product' : t.enum ? 'enum '+t.enum : t.record ?? '['+t.count+']';
     for (let i=0;i<expected.params.length+expected.results.length;i++) {
         const j = i-expected.params.length;
         const pending = j>=0 ? [[expected.results[j],actual.results[j],
@@ -283,7 +296,10 @@ function checkCall(from,expected,to,label) {
             }
             if (kind(x)!==kind(y)) fail(kind(x),kind(y));
             if (typeof x==='string') continue;
-            if (x.enum) {
+            if (x.product) {
+                if (x.product.length!==y.product.length) fail(x.product.length+' items',y.product.length+' items');
+                for (let j=x.product.length-1;j>=0;j--) pending.push([x.product[j],y.product[j],path+'.'+j]);
+            } else if (x.enum) {
                 if (x.variants.length!==y.variants.length) fail(x.variants.length+' variants',y.variants.length+' variants');
                 for (let j=x.variants.length-1;j>=0;j--) {
                     const [name,child] = x.variants[j];

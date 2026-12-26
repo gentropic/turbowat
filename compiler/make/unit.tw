@@ -59,7 +59,8 @@ fn name(i:i32,nominal:i32) -> i32 {
         }
         length = labelEnd(owner)-owner
     }
-    z = word(n+length+(length!=0))
+    z = word(n+length+(length!=0)+(nominal==2))
+    if nominal==2 { z = put(42) } // keyword-only parameter
     if length {
         j = 0
         while j<length { z = put(sourceByte(owner+j)) j = j+1 }
@@ -338,8 +339,8 @@ export fn run(n:i32) -> i32 {
                 p = first
                 while p<end {
                     const row = get(p,124)
-                    z = name(row,0)
-                    if get(row,72) { z = defaultWords(row) }
+                    z = name(row,get(row,72)&2)
+                    if get(row,72)&1 { z = defaultWords(row) }
                     else { z = word(0) }
                     p = p+1
                 }

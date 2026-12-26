@@ -1,10 +1,12 @@
+import "INIT" "nextPart" fn nextPart(p:i32,end:i32,first:i32,t:i32) -> i32
+import "PCKD" "tupleAt" fn tupleAt(p:i32,end:i32) -> i32
+import "PCKD" "partEnd" fn partEnd(p:i32,end:i32) -> i32
 import "EXPR" "family" fn family(t:i32) -> i32
 import "CALL" "matchWord" fn matchWord(p:i32,end:i32) -> i32
 import "CALL" "recoveryAt" fn recoveryAt(p:i32,end:i32) -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "INIT" "finishShape" fn finishShape(t:i32,p:i32,end:i32) -> i32
 import "INIT" "joinShape" fn joinShape(a:i32,b:i32,p:i32,end:i32) -> i32
-import "INIT" "evidence" fn evidence(k:i32,t:i32,end:i32) -> i32
 import "INIT" "constructor" fn constructor(p:i32,q:i32) -> i32
 import "CALL" "afterCall" fn afterCall(p:i32,end:i32) -> i32
 import "LEX" "requireZero" fn requireZero(t:i32,p:i32) -> i32
@@ -293,6 +295,11 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                         next = 1
                     }
                 } else {
+                    while (tupleAt(p,end)==3) & ok() {
+                        z = save(top,92,0)
+                        top = top+2
+                        p = skip(p+1,end)
+                    }
                     p = recordStart(p,q,end,t)
                     next = 1
                 } }
@@ -319,18 +326,29 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
             else { z = memory69(54) dst = dst+4 }
         }
         while (top>0) & !next & ok() {
+            t = get(top-2,92)
+            if t>0 { if !isArray(t) { if get(t,56)== -1 {
+                dst = dst+((4-storage(fieldType(t+get(top-1,92))))&3)
+            } } }
             if stop==44 { p = need(p,end,44) next = 1 }
             else {
                 p = need(p,end,stop)
                 if get(top-2,92)<0 { dst = get(top-1,92) }
                 top = top-2
+                t = 0
+                if top { t = get(top-2,92) }
+                while (top>0) & !t & ok() {
+                    p = need(p,end,41)
+                    top = top-2
+                    if top { t = get(top-2,92) }
+                }
                 if top {
                     t = get(top-2,92)
                     child = get(top-1,92)
                     stop = 44
                     if isArray(t) {
                         if child==arrayCount(t) { stop = 93 }
-                    } else { if t<0 { stop = 41 } else { if lastField(t+child) { stop = 125 } } }
+                    } else { if t<0 { stop = 41 } else { if lastField(t+child) { stop = 125-84*(get(t,56)== -1) } } }
                 }
             }
         }
@@ -348,7 +366,7 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                 t = arrayElement(t)
             } else {
                 child = t+child
-                if lastField(child) { stop = 125 }
+                if lastField(child) { stop = 125-84*(get(child,56)== -2) }
                 p = skip(fieldStart(p,end,child),end)
                 t = fieldType(child)
             }
@@ -365,9 +383,10 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
 // A result plan starts as (source position, length or existing slot,
 // expected type). Replace the middle word with the final destination.
 // A zero position discards a component without reserving any storage.
-export fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32 {
-    const called = typedHead(p,end)
-    const t = pathType()*(called>=0)
+export fn bindResults(p:i32,end:i32,n:i32,fixed:i32,prepared:i32) -> i32 {
+    let called = 0
+    let t = prepared
+    let local = -1
     const first = load32(12)
     let base = first
     let dst = 0
@@ -378,6 +397,29 @@ export fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32 {
     let z = 0
     let pos = 0
     let want = 0
+    if prepared== -1 {
+        called = typedHead(p,end)
+        t = pathType()*(called>=0)
+    }
+    if load32(1392) & (called<0) {
+        local = lookup(p,word(p,end))
+        if local>=0 {
+            p = resolvePath(word(p,end),end,local)
+            t = pathType()
+            if resultCount(t) { z = address69(pathSlot()) }
+        } else {
+            local = constant(p,word(p,end))
+            if local {
+                t = initialType(p,word(p,end),end)
+                if resultCount(t) {
+                    width = reserveFrame(t)
+                    p = emitNamed(local,word(p,end),end,t,width)
+                    z = frameAddress(width)
+                    store32(920,width)
+                }
+            }
+        }
+    }
     if resultCount(t)!=n {
         k = resultCount(t)
         if !k { k = 1 }
@@ -419,7 +461,7 @@ export fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32 {
     }
     if base>2147483644 { z = issue(11,p,0,0,0) }
     if ok() {
-        p = aggregateCall(p,end,t)
+        if (prepared== -1) & (local<0) { p = aggregateCall(p,end,t) }
         z = set68(base)
         store32(956,base)
         if load32(856)<base+3 { store32(856,base+3) }
@@ -548,7 +590,12 @@ export fn returnValue(p:i32,end:i32,t:i32) -> i32 {
     let z = 0
     p = skip(p,end)
     q = word(p,end)
-    if resultCount(t) { p = returnList(p,end,t) }
+    if load32(1392) & (resultCount(t)!=0) {
+        if tupleAt(p,end) { here = 1 }
+        if (resultCount(localType(lookup(p,q)))!=0) & (peek(q,end)!=46) { here = 1 }
+        if constant(p,q) { here = resultCount(initialType(p,q,end)) }
+    }
+    if (resultCount(t)!=0) & !here { p = returnList(p,end,t) }
     else { if (expressionHead(p,end)>=0) | (keyword(p,q)==49) { p = aggregateCall(p,end,t) }
     else {
         src = lookup(p,q)
@@ -624,38 +671,52 @@ export fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32 {
     return p
 }
 
-// An unannotated 0.9 array requires equal typed leaves. Bare integer
-// literals take that type wherever they occur. Walk delimiters iteratively
-// and check without publishing instructions or retaining each element.
-// Probe a contextual constructor without publishing its instructions.
-// Recheck the payload against the joined domain during ordinary emission.
-export fn variantProbe(p:i32,end:i32,k:i32) -> i32 {
-    const output = load32(20)
+// Probe the components without publishing names or emitting effects.
+// Hidden local rows store the outer cursor and completed child types.
+// The expression, match and array stacks remain available to each leaf.
+fn parts(p:i32,end:i32,force:i32) -> i32 {
+    const first = load32(12)
     const frame = load32(920)
-    let t = -10
-    let q = skip(word(p,end),end)
-    let j = 0
-    if (k==3) & (peek(q,end)!=40) { t = -1 }
-    else { if k!=1 {
-        p = skip(need(q,end,40),end)
+    const output = load32(20)
+    let t = 0
+    let stop = 0
+    let q = 0
+    let id = 0
+    let z = 0
+    if force | tupleAt(p,end) | (peek(p,end)==91) {
         store32(20,0)
-        j = typedHead(p,end)
-        if (j>=0) | (lookup(p,word(p,end))>=0) { t = pathType() }
-        else { t = initialType(p,word(p,end),end) }
-        if isAggregate(t) {
-            q = afterCall(q,end)
-        } else {
-            q = parseValue(p,afterCall(q,end)-1,-5,-1)
-            t = load32(4)
-            if load32(1436) | (t==3) | (t< -9) { t = -11 }
-            q = need(q,end,41)
+        p = nextPart(p,end,first,0)
+        while (p>=0) & ok() {
+            stop = partEnd(p,end)
+            q = word(p,stop)
+            id = typedHead(p,stop)
+            if (id>=0) | (lookup(p,q)>=0) { t = pathType() }
+            else { t = initialType(p,q,stop) }
+            if !isAggregate(t) {
+                q = parseValue(p,stop,-5,-1)
+                if skip(q,stop)!=stop { z = issue(2,q,0,0,0) }
+                t = load32(4)
+                if load32(1436) | (t==3) | (t< -9) { t = -11 }
+            }
+            p = nextPart(stop,end,first,t)
         }
+        t = pathType()
         store32(20,output)
         store32(920,frame)
-    } }
-    store32(952,evidence(k,t,end))
-    return skip(q,end)
+        store32(12,first)
+        store32(948,~p)
+    }
+    return t
 }
+
+export fn productType(p:i32,end:i32) -> i32 { return parts(p,end,0) }
+
+export fn variantProbe(p:i32,end:i32,k:i32) -> i32 {
+    k = parts(p,end,1)
+    store32(952,k)
+    return load32(948)
+}
+
 fn elementDomain(p:i32,end:i32,depth:i32) -> i32 {
     const output = load32(20)
     const frame = load32(920)
@@ -704,7 +765,7 @@ fn elementDomain(p:i32,end:i32,depth:i32) -> i32 {
 // into the new binding's two scratch locals. The ordinary initializer
 // consumes those words at the first leaf. Aggregate heads need no code.
 export fn inferArray(p:i32,end:i32,i:i32) -> i32 {
-    const depth = literalShape(p,end)
+    let depth = literalShape(p,end)
     const first = load32(948)
     const stop = load32(952)
     const q = word(first,stop)
@@ -715,11 +776,17 @@ export fn inferArray(p:i32,end:i32,i:i32) -> i32 {
         z = typedHead(first,stop)
         if (z>=0) | (lookup(first,q)>=0) { t = pathType() }
         else { if letter(peek(first,stop)) { t = initialType(first,q,stop) } }
+        if tupleAt(first,stop) {
+            t = productType(p,end)
+            depth = 0
+            if i<0 { cached = ~load32(948) store32(1436,0) }
+            else { t = finishShape(t,p,end) }
+        }
         if load32(1392) & (family(t)!=0) {
             if recoveryAt(first,end) { t = get(t+3-family(t),64) }
         }
         if borrowed(t) { z = issue(31,first,0,0,0) }
-        if resultCount(t) { z = issue(24,first,0,0,0) }
+        if !load32(1392) & (resultCount(t)!=0) { z = issue(24,first,0,0,0) }
     }
     if (t<3) & ok() {
         if load32(1392) {
@@ -729,6 +796,7 @@ export fn inferArray(p:i32,end:i32,i:i32) -> i32 {
             if i<0 { cached = ~load32(948) store32(1436,t== -1) }
             else { t = finishShape(t,first,end) }
             if t== -1 { t = 0 }
+            if sumType(t) { z = literalShape(p,end) }
         } else {
             p = parse(first,stop,-2)
             if p!=stop { z = issue(9,p,1,44,0) }

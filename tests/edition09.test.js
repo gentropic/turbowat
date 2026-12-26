@@ -228,3 +228,180 @@ test('successive matches reuse a payload spelling without exposing it outside th
         assert.throws(()=>translate(src+'return x}'),/unknown name x/);
     }
 });
+
+test('keyword-only boundaries apply to labels, defaults and receivers',()=>{
+    const source = (args,params='a:i32,*,b:i32=3,c:i32') =>
+        'edition 0.9\nframes area32 auto\nfn f('+params+')->i32{return a+b+c}\n'+
+        'export fn run(n:i32)->i32{return f('+args+')}';
+    assert.equal(run(source('1,c=38')),42);
+    assert.equal(run(source('1,c=39,b=2')),42);
+    assert.equal(run(source('c=39,b=2,a=1','*,a:i32,b:i32,c:i32')),42);
+    assert.throws(()=>translate(source('1,3,c=38')),/named argument/);
+    assert.throws(()=>translate(source('1')),/error 17/);
+    for (const params of ['a:i32,*','a:i32,*,','*,a:i32,*,b:i32,c:i32'])
+        assert.throws(()=>translate(source('1',params)));
+    const method='edition 0.9\nframes area32 auto\nstruct P{x:i32}\n'+
+        'fn P.sum(p:P,*,n:i32)->i32{return p.x+n}\n'+
+        'export fn run(n:i32)->i32{let p=P{x:40};return p.sum(n=2)}';
+    assert.equal(run(method),42);
+    assert.throws(()=>translate(method.replace('n=2','2')),/named argument/);
+    assert.throws(()=>translate(method.replace('sum(p:P,*,','sum(*,p:P,')),/named argument/);
+});
+
+test('wide memory operations check all eight bytes before a store',()=>{
+    const source=program('store64(n,0x8123456789abcdefu64);return wrap32(load64(n)>>32)');
+    const bytes=translate(source);
+    assert.deepEqual(bytes,translate(source,512));
+    const {memory,run}=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+    const view=new DataView(memory.buffer);
+    const last=view.byteLength-65536-8;
+    for(const p of [3,last]) {
+        assert.equal(run(p),0x81234567|0);
+        assert.equal(view.getBigUint64(65536+p,true),0x8123456789abcdefn);
+    }
+    for(const p of [-1,last+1]) assert.throws(()=>run(p),WebAssembly.RuntimeError);
+    assert.equal(view.getBigUint64(view.byteLength-8,true),0x8123456789abcdefn);
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(translate(
+        program('store64(7,-1);return wrap32(load64(7))')))).exports.run(0),-1);
+});
+
+test('stored products compose, copy, forward, select fields and destructure',()=>{
+    const header='edition 0.9\nframes area32 auto\n';
+    const decl=header+`fn pair(n:i32)->(u8,i64){return (2,i64(n))}
+        fn forward(x:(u8,i64))->(u8,i64){return x}
+        fn add(x:(u8,i64)=(2,40))->i32{return i32(x.0)+wrap32(x.1)}
+        export fn run(n:i32)->i32{`;
+    for(const body of [
+        'let p=pair(n);let a,b=p;return i32(a)+wrap32(b)',
+        'let p=pair(n);let q=((p));return add(q)',
+        'let p=forward(pair(n));return add(p)',
+        'let p=(2u8,i64(n));return add(p)',
+        'let p=(2u8,(n,3));return i32(p.0)+p.1.0',
+        'let p=[pair(n),pair(3)];return add(p[0])',
+        'let p=[(2,40),(3u8,4i64)];return add(p[0])',
+        'let p=[(3u8,4i64),(2,40)];return add(p[1])',
+        'let p=pair(n);let q=p;p.1=3;return add(q)',
+        'return add((2,40))','return add()',
+    ]) assert.equal(run(decl+body+'}',40),42,body);
+    for(const body of ['let p=pair(n);return p.2','let p=pair(n);return p.0u8',
+                      'let p=pair(n);let a,b,c=p;return a','return add((1,2,3))',
+                      'let p=[(2,n),(3u8,4i64)];return add(p[0])',
+                      'let p=[(3u8,4i64),(2,n)];return add(p[1])',
+                      'let p:(i32,i32)=(1,2);return add(p)'])
+        assert.throws(()=>translate(decl+body+'}'),/Compiler error/,body);
+});
+
+test('product evidence survives constant arrays and both orders of a match',()=>{
+    for(const flip of [true,false]) {
+        const list=flip?'(2,40),(0u8,0u64)':'(0u8,0u64),(2,40)';
+        const arms=flip?'A=>(2,40),B=>(0u8,0u64)':'B=>(0u8,0u64),A=>(2,40)';
+        const src=`edition 0.9
+            frames area32 auto
+            enum E{A,B}
+            const Values=[${list}]
+            export fn run(n:i32)->i32{
+                let p=match E.A{${arms}}
+                let a=Values
+                return sizeof(a)+sizeof(p)+i32(p.0)+wrap32(Values[${flip?0:1}].1)
+            }`;
+        assert.equal(run(src),78);
+    }
+});
+
+test('comptime calls evaluate in the provider and never become Wasm functions',()=>{
+    const src=`edition 0.9
+        frames area32 auto
+        const Default=square(16)
+        comptime fn scale(n:i32,b:i32)->i32{
+            const x=square(n)
+            if b==0 {return x}
+            return x/b
+        }
+        comptime fn square(n:i32)->i32{return n*n}
+        fn limit(n:i32=square(16))->i32{return n}
+        export fn run(n:i32)->i32{
+            if n==0 {return limit()}
+            if n==1 {return limit(3)}
+            return Default+scale(6,0)+comptime(square(6)/6)
+        }`;
+    assert.equal(run(src),256);
+    assert.equal(run(src,1),3);
+    assert.equal(run(src,2),298);
+    const source=expr=>'edition 0.9\ncomptime fn f(x:i32)->i32{if x==0{return 42}else{return 1/0}}\n'+
+        'export fn run(n:i32)->i32{return '+expr+'}';
+    assert.deepEqual(translate(source('f(0)')),translate(source('42')));
+    assert.equal(run(source('n+f(0)'),7),49);
+    for (const expr of ['f(1)','f(n)','f(true)','f()','f(1,2)','comptime(n)','comptime(1/0)'])
+        assert.throws(()=>translate(source(expr)),/Compiler error/,expr);
+    for (const bad of ['load32(x)','unknown(x)','f(x)','x+true'])
+        assert.throws(()=>translate(source('42').replace('1/0',bad)),/Compiler error/,bad);
+});
+
+test('a match may be destructured and a constant product is an independent value',()=>{
+    const decl='edition 0.9\nframes area32 auto\nenum E{A,B}\nconst Pair=(2,40)\n';
+    for(const body of [
+        'let a,b=Pair;return a+b',
+        'let a,b=match E.A{A=>(2,40),B=>(2u8,40i64)};return i32(a)+wrap32(b)',
+        'let p=Pair;let a,b=match E.A{A=>p,B=>(1,1)};return a+b',
+        'let a,b=(1,1);a,b=match E.A{A=>Pair,B=>(1,1)};return a+b',
+        'let a=match E.A{A=>([2,3],40),B=>([0u8,2],0i64)};return i32(a.0[0])+wrap32(a.1)',
+    ]) assert.equal(run(decl+'export fn run(n:i32)->i32{'+body+'}'),42,body);
+});
+
+test('wide stores work without a load or arithmetic scratch global',()=>{
+    const src=program('store64(n,0x123456780000002au64);return load32(n)');
+    const {filter,backend}=require('../compiler');
+    assert.equal(run(src,7),42);
+    const x64=backend('x86_64',compiler);
+    const wasm=translate(src);
+    assert.ok(filter(x64,wasm).includes(Buffer.from('48890c06','hex')));
+    const index=wasm.indexOf(Buffer.of(55,0,128,128,4));
+    assert.ok(index>0);
+    const malformed=Buffer.from(wasm);
+    malformed[index+1]=4;
+    assert.equal(WebAssembly.validate(malformed),false);
+    assert.throws(()=>filter(x64,malformed),/Filter error/);
+});
+
+test('constant function binding, lazy paths and lexical scope',()=>{
+    const source=expr=>'edition 0.9\n'+
+        'comptime fn f(n:i32,*,scale:i32=2)->i32{const x=n*scale;'+
+        'if n==0{return 42}else{if x<0{return 0}else{return x}}}\n'+
+        'export fn run(n:i32)->i32{return '+expr+'}';
+    for(const expr of ['f(21)','f(0)','f(scale=3,n=14)','comptime(f(21))','f(f(7),scale=3)'])
+        assert.equal(run(source(expr)),42);
+    for(const expr of ['f(21,2)','f(n=21,2)','f(scale=2)','f(1,n=2)','f(42,bad=1)'])
+        assert.throws(()=>translate(source(expr)),/error 17/);
+    assert.throws(()=>translate(source('0').replace('n*scale','n*absent')),/Compiler error/);
+});
+
+test('product projections and nested recovery retain their payload types',()=>{
+    const start='edition 0.9\nframes area32 auto\nenum E{A,B}\n';
+    for(const body of [
+        'let p=match E.A{A=>Some((40,2)),B=>None};return match p{Some(x)=>x.0+x.1,None=>0}',
+        'let a=(Some(40),2);return (a.0 orelse 0)+a.1',
+        'let a=match E.A{A=>(None,2),B=>(Some(40u64),3)};return wrap32(a.0 orelse 40u64)+a.1',
+        'let a=match E.A{B=>(Some(40u64),3),A=>(None,2)};return wrap32(a.0 orelse 40u64)+a.1',
+    ]) assert.equal(run(start+'export fn run(n:i32)->i32{'+body+'}'),42,body);
+});
+
+test('fold dependencies respect bound names and malformed calls are diagnostics',()=>{
+    for(const fn of ['f(x:i32)->i32{return x+x}', 'f(n:i32)->i32{const x=n+n;return x}']) {
+        const start='edition 0.9\ncomptime fn '+fn+'\nconst x=f(21)\nexport fn run(n:i32)->i32{return ';
+        assert.equal(run(start+'x}'),42);
+        for(const bad of ['f','comptime','f + 1'])
+            assert.throws(()=>translate(start+bad+'}'),/Compiler error 9/);
+    }
+});
+
+test('match arms widen product components and contextualize array literals',()=>{
+    const head='edition 0.9\nframes area32 auto\nenum E{A,B}\nconst P=(((2,40)))\n';
+    for(const flip of [false,true]) {
+        const arms=(a,b)=>flip?'B=>'+b+',A=>'+a:'A=>'+a+',B=>'+b;
+        const src=head+'export fn run(n:i32)->i32{let copy=(((2,40)));'+
+            'let p=match E.A{'+arms('(2u8,40i8)','(1u16,0i64)')+'};'+
+            'let a=match E.A{'+arms('[2]','[1u16]')+'};'+
+            'return sizeof(p)+sizeof(a)+i32(p.0)+wrap32(p.1)+P.0+copy.1}';
+        assert.equal(run(src),98);
+    }
+});

@@ -304,6 +304,7 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             if (lo==0x6e66) { k = 8 } // fn
         } else {
             if (load32(916)==-2) & (lo==0x76697270) & (hi==0x657461) { k = 54 } // private
+            if load32(1392) & (lo==0x706d6f63) & (hi==0x656d6974) { k = 57 } // comptime
             if (lo==0x65666564) & (hi==114) { k = 50 } // defer
             if (lo==0x64727265) & (hi==0x72656665) { k = 51 } // errdefer
             if (lo==0x75727473) & (hi==0x7463) { k = 18 } // struct
@@ -329,6 +330,10 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             if (lo==0x746e6f63) & (hi==0x65756e69) { k = 34 } // continue
             if (lo==0x75746572) & (hi==0x6e72) { k = 6 } // return
             if (lo==0x6f707865) & (hi==0x7472) { k = 9 } // export
+            if load32(1392) {
+                if (lo==0x64616f6c) & (hi==0x3436) { k = 55 } // load64
+                if (lo==0x726f7473) & (hi==0x343665) { k = 56 } // store64
+            }
             if (lo==0x64616f6c) & (hi==0x38) { k = 10 } // load8
             if (lo==0x64616f6c) & (hi==0x3233) { k = 11 } // load32
             if (lo==0x64616f6c) & (hi==0x7038) { k = 26 } // load8p
@@ -370,9 +375,21 @@ export fn tree(p:i32,q:i32,t:i32,change:i32) -> i32 {
     let span = 0
     let hit = -1
     let z = 0
+    let index = 0-(p==q)
+    let c = 0
     if t {
         span = 56
         link = (t+2)*(get(t,64)!=0)
+        if (get(t,56)== -1) & load32(1392) {
+            link = 0
+            while (p<q) & (index>=0) {
+                c = peek(p,q)-48
+                if (c<0) | (c>9) | (index>214748363) { index = -1 }
+                else { index = index*10+c }
+                p = p+1
+            }
+            if (index>=0) & (index<get(t,64)) { hit = t+1+index }
+        }
     }
     while (link>0) & (hit<0) & ok() {
         if matchName(link-1,span,p,q) { hit = link-1 }

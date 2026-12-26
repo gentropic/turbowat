@@ -1,3 +1,4 @@
+import "LEX" "digit" fn digit(c:i32) -> i32
 import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
 import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
 import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
@@ -101,6 +102,7 @@ fn method(t:i32,p:i32,q:i32) -> i32 {
         first = get(id-1,120)
         if get(id,120)==first { z = issue(24,p,0,0,0) }
         else {
+            if get(get(first,124),72)&2 { z = issue(17,p,13,0,0) }
             owner = fieldType(get(first,124))
             // A grouped scalar is typed by the expression parser. Its
             // width is checked at the ordinary argument boundary.
@@ -334,7 +336,7 @@ export fn receivers(top:i32,dst:i32,wanted:i32,p:i32) -> i32 {
 fn omitted(param:i32,p:i32,dst:i32) -> i32 {
     const t = fieldType(param)
     let z = 0
-    if !get(param,72) { z = issue(17,p,10,param,0) }
+    if !(get(param,72)&1) { z = issue(17,p,10,param,0) }
     else { if t>0 { dst = emitInit(param,dst) }
     else {
         z = small68(get(param,68))
@@ -557,6 +559,7 @@ export fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32 {
             if !n { z = issue(17,p,0,0,0) }
             else {
                 if dst>=0 { dst = (dst+3)& -4 }
+                if !label & ((get(get(stop-n,124),72)&2)!=0) { z = issue(17,p,13,0,0) }
                 store32(952,fieldType(get(stop-n,124)))
                 if label { p = eq+1 n = ~n }
             }
@@ -639,7 +642,7 @@ export fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
             if load8(863) { ignore = put(173) }
             if id<=-257 { ignore = put(132) id = id+4 }
             if id==-253 { ignore = put(45) }
-            else { ignore = put(40) }
+            else { ignore = put(40+(id== -252)) }
             ignore = put(0)
             ignore = rawOffset()
         } }
@@ -893,7 +896,7 @@ export fn recoveryAt(p:i32,end:i32) -> i32 {
         q = skip(word(p,end),end)
         if peek(q,end)==40 { q = skip(afterCall(q,end),end) }
         while (peek(q,end)==91) & ok() { q = skip(afterCall(q,end),end) }
-        more = (peek(q,end)==46) & letter(peek(q+1,end))
+        more = (peek(q,end)==46) & (letter(peek(q+1,end)) | digit(peek(q+1,end)))
         p = q+1
     }
     if !q & (peek(p,end)==40) { q = skip(afterCall(p,end),end) }

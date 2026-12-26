@@ -972,6 +972,39 @@ def check_project(kit,tool,out,env):
         root = Path(tmp)
         cache = root/'cache'
         cache.mkdir()
+        contract_cache = root/'contract-cache'
+        contract_cache.mkdir()
+        # A source-only change to a parameter contract must invalidate
+        # cached consumers, even though the positional ABI is unchanged.
+        provider = root/'options.tw'
+        caller = root/'use.tw'
+        header = 'edition 0.9\nframes area32 auto\n'
+        settings = header+'export area32 fn add(a:i32,b:i32=5,c:i32)->i32{return a+b+c}'
+        use = (header+'import options as opt\nexport fn run(n:i32)->i32{'
+               'store64(3,0x8123456789abcdefu64);'
+               'if load64(3)!=i64(0x8123456789abcdefu64){return 1};'
+               'return opt.add(n,5,37)}')
+        provider.write_text(settings)
+        caller.write_text(use)
+        invoke('--cache',contract_cache,out,caller)
+        assert answer('0').strip()==b'42'
+        provider.write_text(settings.replace('b:i32','*,b:i32'))
+        assert b'named argument' in invoke('--cache',contract_cache,out,caller,success=False)
+        caller.write_text(use.replace('n,5,37','n,c=37'))
+        invoke('--cache',contract_cache,out,caller)
+        assert answer('0').strip()==b'42'
+        settings = (header+'comptime fn square(n:i32)->i32{return n*n}\n'
+                    'export area32 fn split(p:(u8,i64),*,bias:i32=square(3))->(i32,i32)'
+                    '{return i32(p.0)+bias,wrap32(p.1)}')
+        provider.write_text(settings)
+        caller.write_text(header+'import options as opt\nexport fn run(n:i32)->i32{'
+                          'store64(5,0x123456780000001fu64);'
+                          'let p=opt.split((2,i64(load32(5))));let a,b=p;return a+b}')
+        invoke('--cache',contract_cache,out,caller)
+        assert answer('0').strip()==b'42'
+        provider.write_text(settings.replace('n*n','n+n'))
+        invoke('--cache',contract_cache,out,caller)
+        assert answer('0').strip()==b'39'
         (root/'geometry').mkdir()
         point = root/'geometry/point.tw'
         main = root/'main.tw'

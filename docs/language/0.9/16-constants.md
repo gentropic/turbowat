@@ -26,6 +26,8 @@ comptime fn square(n:i32) -> i32 { return n*n }
 fn limit(n:i32 = square(16)) -> i32 { return n }
 ```
 
+**Implemented subset.** The [scalar evaluator](../../../compiler/frontend/numbers.tw) accepts integer and boolean functions local to the providing unit. It checks parameters, named and keyword-only calls, constant defaults, local `const` bindings, nested calls, conditionals and returns. Bodies are checked even when unused. Recursive dependencies are rejected. A skipped division by zero does not trap. The evaluator keeps explicit call frames on the paged operator stack. Aggregate constant initializers still have their own walker. Aggregate parameters and results, general constant matches and exported evaluator bodies remain open.
+
 The provider exports the value 256 in the default if it publishes `limit`. No evaluator is needed at an ordinary call site.
 
 ---

@@ -63,8 +63,8 @@ fn compare(a:i32, b:i32) -> i32 {
     if kind != ByName {
         let field = Seconds
         if kind == BySize { field = Size }
-        let x = loadLong(a+field)
-        let y = loadLong(b+field)
+        let x = load64(a+field)
+        let y = load64(b+field)
         if x == y && kind == ByTime {
             x = i64(load32(a+Nanoseconds))
             y = i64(load32(b+Nanoseconds))
@@ -97,8 +97,8 @@ fn examine(entry:i32, directory:Span) -> bool {
     let about = fs.statLink(size) catch _ { return false }
     store32(entry+Kind,about.kind)
     store32(entry+Mode,about.mode)
-    storeLong(entry+Size,i64(about.size))
-    storeLong(entry+Seconds,about.modified)
+    store64(entry+Size,i64(about.size))
+    store64(entry+Seconds,about.modified)
     store32(entry+Nanoseconds,about.modifiedNs)
     return true
 }
@@ -240,9 +240,9 @@ fn printEntry(entry:i32, long:bool, width:i32, windows:bool) {
             put(' ')
             put('?')
         } else {
-            store32(UsedAt,putNumber(load32(UsedAt),loadLong(entry+Size),width))
+            store32(UsedAt,putNumber(load32(UsedAt),load64(entry+Size),width))
             put(' ')
-            putTime(loadLong(entry+Seconds))
+            putTime(load64(entry+Seconds))
         }
         put(' ')
     }
@@ -290,7 +290,7 @@ fn show(top:i32, start:i32, end:i32, path:Span, depth:i32, options:Options, name
     if options.directory { descend = false }
     let width = 1
     for i in 0..count {
-        let n = columns(loadLong(load32(sorted+4*i)+Size))
+        let n = columns(load64(load32(sorted+4*i)+Size))
         if n > width { width = n }
     }
     if named { heading(path) }
@@ -342,9 +342,9 @@ fn enter(path:Span, depth:i32) -> bool {
     }
     if !fs.isDirectory(about) { return false }
     let at = Ancestors+24*depth
-    storeLong(at,i64(about.volume))
-    storeLong(at+8,i64(about.idLow))
-    storeLong(at+16,i64(about.idHigh))
+    store64(at,i64(about.volume))
+    store64(at+8,i64(about.idLow))
+    store64(at+16,i64(about.idHigh))
     for i in 0..depth { if sameWords(Ancestors+24*i,at) { return false } }
     return true
 }

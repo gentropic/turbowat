@@ -1,3 +1,5 @@
+import "NUM" "declareFold" fn declareFold(p:i32,end:i32) -> i32
+import "NUM" "foldName" fn foldName(p:i32,q:i32) -> i32
 import "TYPES" "areaEnd" fn areaEnd(offset:i32,t:i32) -> i32
 import "LEX" "scalarEnd" fn scalarEnd(p:i32,end:i32) -> i32
 import "INIT" "wireFunction" fn wireFunction(f:i32) -> i32
@@ -57,7 +59,7 @@ import "STMT" "statements" fn statements(p:i32,end:i32,area:i32) -> i32
 
 // Keep parameter spans and checked constants in the shape table.
 // Column 124 maps a logical parameter to its row, independent of ABI.
-fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
+fn parameter(p:i32,end:i32,i:i32,slot:i32,labels:i32) -> i32 {
     let valueStart = 0
     const row = load32(932)
     const t = load32(952)
@@ -92,9 +94,9 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
             }
             z = save(row,68,load32(4))
         } }
-        z = save(row,72,1)
+        z = save(row,72,labels+1)
     } else {
-        z = save(row,72,0)
+        z = save(row,72,labels)
     }
     return p
 }
@@ -233,6 +235,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     let more = 0
     let inputBytes = 0
     let implicitVoid = 0
+    let labels = 0
     let body = 0
     let opening = 0
     let ignore = 0
@@ -268,7 +271,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         if load32(1396)>1 { p = p+get(f,24) }
         else {
             p = symbol(p,end,~f)
-            if load32(1392) { if intrinsic(slot,p) | (policyName(slot,p)!= -1) { ignore = issue(10,slot,5,0,0) } }
+            if load32(1392) { if intrinsic(slot,p) | (policyName(slot,p)!= -1) | foldName(slot,p) { ignore = issue(10,slot,5,0,0) } }
         }
         ignore = save(f,32,(pub==1)+2*(pub==3))
         if (pub&1) & (p-slot==6) {
@@ -288,6 +291,12 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     p = skip(p,end)
     more = peek(p,end)!=41
     while more & ok() {
+        if load32(1392) & (peek(p,end)==42) {
+            if labels { ignore = issue(17,p,13,0,0) }
+            labels = 2
+            p = skip(need(p+1,end,44),end)
+            if peek(p,end)==41 { ignore = issue(17,p,13,0,0) }
+        }
         p = symbol(p,end,args)
         slot = skip(need(p,end,58),end)
         store32(1336,slot)
@@ -310,7 +319,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
                 if area { width = localSlots(t) }
             }
             if width>2147483647-args { ignore = fail(11) }
-            p = parameter(p,end,param,args)
+            p = parameter(p,end,param,args,labels)
             param = param+1
             ignore = bindType(args,t)
             args = args+1
@@ -571,14 +580,15 @@ fn functions(p:i32,end:i32) -> i32 {
             }
         }
         if load32(1392) & pub { k = convention(p,end) }
-        if load32(1392) & ((k==2) | (k==18) | (k==48)) {
+        if k==57 { p = afterFunction(p,end) }
+        else { if load32(1392) & ((k==2) | (k==18) | (k==48)) {
             p = dataEnd(word(p,end),end,k)
         } else {
             if entry & (pub!=0) { k = issue(28,p,0,0,0) }
             if (pub==1) & (load32(916)!=0) { entry = 1 }
             store32(808,pub&1)
             p = definition(p,end,pub+2*(k==14))
-        }
+        } }
         if ok() { p = boundary(p,end) }
     }
     return p
@@ -593,6 +603,41 @@ fn dataBucket(p:i32,q:i32,n:i32) -> i32 {
     mask = mask|(mask>>16)
     return 1+(hashName(0,p,q)&(mask>>1))
 }
+// A spelling shared with a module declaration may be a parameter
+// or a block constant. Rescan only on a name collision, without
+// retaining a second symbol table during the dependency walk.
+fn foldBound(row:i32,p:i32,q:i32) -> i32 {
+    let at = get(row,28)+get(row,48)
+    const end = get(row,24)
+    let c = 0
+    let stop = 0
+    let depth = 0
+    let bound = 0
+    let local = 0
+    if get(row,36)==57 {
+        while (at<=p) & ok() {
+            at = skip(at,end)
+            c = peek(at,end)
+            if (c==34) | (c==39) { at = afterQuote(at,end) }
+            else { if letter(c) | digit(c) {
+                stop = word(at,end)
+                if (stop-at==q-p) & same(at,p,q-p) {
+                    if !depth & (peek(skip(stop,end),end)==58) { bound = 1 }
+                    if local { bound = depth }
+                }
+                local = keyword(at,stop)==2
+                at = stop
+            } else {
+                depth = depth+(c==123)-(c==125)
+                if (c==125) & (bound>depth) { bound = 0 }
+                at = at+1
+            } }
+        }
+        if !depth { bound = 0 }
+    }
+    return bound
+}
+
 fn dependency(row:i32,n:i32) -> i32 {
     let p = get(row,32)
     const end = get(row,24)
@@ -614,10 +659,10 @@ fn dependency(row:i32,n:i32) -> i32 {
                     i = get(dataBucket(p,q,n),104)
                     while (i!=0) & !found & ok() {
                         if (get(i,48)==q-p) & (get(i,40)!=2) {
-                            if same(p,get(i,28),q-p) {
+                            if same(p,get(i,28),q-p) { if !foldBound(row,p,q) {
                                 if get(i,40)==1 { z = issue(50,p,0,q-p,0) }
                                 found = i
-                            }
+                            } }
                         }
                         i = get(i,116)
                     }
@@ -644,10 +689,14 @@ fn orderedData(p:i32,end:i32) -> i32 {
         q = p
         k = convention(p,end)
         if k==9 { q = skip(p+6,end) k = convention(q,end) }
-        if (k==2) | (k==18) | (k==48) {
+        if (k==2) | (k==18) | (k==48) | (k==57) {
             n = n+1
             z = save(n,20,p)
             first = skip(word(q,end),end)
+            if k==57 {
+                if (p!=q) | (keyword(first,word(first,end))!=8) { z = issue(9,first,1,0x6e66,0) }
+                first = skip(first+2,end)
+            }
             q = word(first,end)
             if first==q { z = issue(10,first,0,1,0) }
             z = save(n,28,first)
@@ -656,7 +705,8 @@ fn orderedData(p:i32,end:i32) -> i32 {
             z = save(n,36,k)
             z = save(n,40,0)
             z = save(n,104,0)
-            p = dataEnd(q,end,k)
+            if k==57 { p = afterFunction(q,end) }
+            else { p = dataEnd(q,end,k) }
             z = save(n,24,p)
             p = boundary(p,end)
         } else {
@@ -686,7 +736,8 @@ fn orderedData(p:i32,end:i32) -> i32 {
                     z = save(q,44,j)
                     j = q
                 } else { if ok() {
-                    q = declarations(get(j,20),get(j,24))
+                    if get(j,36)==57 { q = declareFold(get(j,28),get(j,24)) }
+                    else { q = declarations(get(j,20),get(j,24)) }
                     if ok() & (q!=get(j,24)) { z = issue(15,q,0,1,0) }
                     z = save(j,40,2)
                     j = get(j,44)
@@ -756,6 +807,7 @@ export fn run(n:i32) -> i32 {
     store32(1444,0)
     store32(1448,0)
     store32(1452,0)
+    store32(1456,0)
     store32(12,0)
     store32(16,0)
     store32(1236,0)

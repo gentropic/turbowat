@@ -248,6 +248,7 @@ test('arithmetic calls preserve inference, nesting, effects and try propagation'
         'let v=saturatingAdd(next(1),next(2))\nreturn load32(0)*10+v',
         'return get(checkedAdd(next(1),next(2)))+10*load32(0)',
     ]) assert.equal(program(body,decl),123,body);
+    assert.equal(program('let p=overflowingAdd(40,2)\nreturn p.0'),42);
     assert.equal(program('return get(limit(2147483647))',decl),-1);
     assert.equal(program('return get(limit(20))',decl),42);
     for (const expr of ['limit(20)','checkedAdd(40,2)','checkedMul(6,7)'])
@@ -263,7 +264,7 @@ test('arithmetic calls preserve inference, nesting, effects and try propagation'
     for (const body of [
         'let a=checkedAdd(true,true)','let a=checkedAdd(256,1u8)','let a=checkedMul(1u8,-1)',
         'let a:?u32=checkedAdd(1,2)','let a=saturatingAdd(1)','let a,b=overflowingSub(1,2,3)',
-        'let a=overflowingAdd(1,2)','let a,b=checkedSub(1,2)','let a=1+checkedMul(1,2)',
+        'let a:i32=overflowingAdd(1,2)','let a,b=checkedSub(1,2)','let a=1+checkedMul(1,2)',
     ]) assert.throws(()=>program(body+'\nreturn 0'),/Compiler error/,body);
 });
 

@@ -191,34 +191,114 @@ export fn wrapper(value:i32,error:i32,end:i32) -> i32 {
     return t
 }
 
-// The two aggregate policies use the ordinary optional and product
-// layouts. Intern the anonymous product alongside the synthetic sums.
-export fn policyType(t:i32,report:i32) -> i32 {
+// Product identity is structural. Components are staged in column 92
+// by nested type parsing, or in contiguous field rows by result headers.
+// All users share the word-aligned result layout, including narrow leaves.
+export fn internProduct(base:i32,n:i32,column:i32,end:i32) -> i32 {
     let row = load32(1344)
+    let j = 0
+    let z = 0
+    let bytes = 0
+    let flags = 1
+    let found = 0
+    let t = 0
+    while (row!=0) & ok() {
+        if (get(row,56)== -1) & (get(row,64)==n) {
+            j = 0
+            while (j<n) & (get(row+1+j,64)==get(base+j,column)) { j = j+1 }
+            if j==n { found = row }
+        }
+        row = get(row,112)
+        if found { row = 0 }
+    }
+    if !found {
+        if column==64 { row = base-1 }
+        else {
+            z = reserveMembers(end)
+            row = load32(932)
+            store32(932,row+n+1)
+        }
+        j = 0
+        while (j<n) & ok() {
+            t = get(base+j,column)
+            if packed(t) { flags = flags|2 }
+            if lacksZero(t) { flags = flags|16 }
+            j = j+1
+            z = save(row+j,56,-2)
+            z = save(row+j,64,t)
+            z = save(row+j,68,bytes)
+            z = save(row+j,72,0-(j==n))
+            bytes = areaEnd(bytes,t)
+        }
+        z = save(row,56,-1)
+        z = save(row,64,n)
+        z = save(row,68,bytes)
+        z = save(row,72,flags)
+        z = save(row,112,load32(1344))
+        store32(1344,row)
+    } else { row = found }
+    return row
+}
+
+export fn policyType(t:i32,report:i32) -> i32 {
     let found = 0
     let z = 0
+    const row = load32(932)
     if !report { found = wrapper(t,-1,0) }
     else {
-        while (row!=0) & !found & ok() {
-            if (get(row,56)== -1) & (get(row+1,64)==t) { found = row }
-            row = get(row,112)
-        }
-        if !found & ok() {
-            found = load32(932)
-            store32(932,found+3)
-            z = save(found,56,-1)
-            z = save(found,64,2)
-            z = save(found,68,layoutBytes(t)+4)
-            z = save(found,72,3)
-            z = save(found,112,load32(1344))
-            store32(1344,found)
-            z = save(found+1,64,t)
-            z = save(found+1,68,0)
-            z = save(found+2,64,-7)
-            z = save(found+2,68,layoutBytes(t))
-        }
+        // This specialization may run while column 92 holds an outer
+        // initializer, so stage its pair at the free shape cursor.
+        z = save(row+1,64,t)
+        z = save(row+2,64,-7)
+        found = internProduct(row+1,2,64,0)
+        if found==row { store32(932,row+3) }
     }
     return found
+}
+
+// Find a component boundary without confusing commas in a call,
+// aggregate, byte literal or comment with the surrounding product.
+export fn partEnd(p:i32,end:i32) -> i32 {
+    let depth = 0
+    let c = 0
+    let done = 0
+    while (p<end) & !done & ok() {
+        p = skip(p,end)
+        c = peek(p,end)
+        if !depth & ((c==44) | (c==41) | (c==93) | (c==125) | (c==59)) { done = 1 }
+        else { if c==39 { p = byteLiteral(p,end) }
+        else {
+            depth = depth+((c==40) | (c==91) | (c==123))-((c==41) | (c==93) | (c==125))
+            p = p+1
+        } }
+    }
+    return p
+}
+
+export fn tupleAt(p:i32,end:i32) -> i32 {
+    let yes = 0
+    // Only commas in leading parentheses can identify this literal.
+    // Ignore argument lists and nested constructors. A comma at the
+    // outer level wins (1), otherwise peel a grouping pair first (3).
+    let depth = 0
+    let candidate = 0
+    let c = 0
+    if load32(1392) {
+        while (peek(p,end)==40) & ok() { p = skip(p+1,end) depth = depth+1 }
+        candidate = depth
+        while (depth>0) & (p<end) & (yes!=1) & ok() {
+            p = skip(p,end)
+            c = peek(p,end)
+            if (c==44) & (depth<=candidate) { yes = 1+2*(depth>1) }
+            if c==39 { p = byteLiteral(p,end) }
+            else {
+                depth = depth+((c==40) | (c==91) | (c==123))-((c==41) | (c==93) | (c==125))
+                if depth<candidate { candidate = depth }
+                p = p+1
+            }
+        }
+    }
+    return yes
 }
 
 // Pending positive entries are array lengths. Negative entries mark
@@ -229,6 +309,7 @@ export fn typeName(p:i32,end:i32) -> i32 {
     let t = 0
     let z = 0
     let k = 0
+    let n = 0
     let ready = 0
     let done = 0
     store32(1336,p)
@@ -237,7 +318,12 @@ export fn typeName(p:i32,end:i32) -> i32 {
             q = word(p,end)
             k = keyword(p,q)
             if q-p==6 { if same(1409,p,6) { if peek(skip(q,end),end)==40 { k = 99 } } }
-            if peek(p,end)==91 {
+            if load32(1392) & (peek(p,end)==40) {
+                z = save(depth,92,0)
+                z = save(depth+1,92,-4)
+                depth = depth+2
+                p = skip(p+1,end)
+            } else { if peek(p,end)==91 {
                 q = skip(p+1,end)
                 if peek(q,end)==93 { z = issue(31,p,0,q-p+1,0) }
                 p = evaluate(q,end)
@@ -262,11 +348,29 @@ export fn typeName(p:i32,end:i32) -> i32 {
                 if (k==52) & (get(depth-1,92)== -2) { t = 1 }
                 if (depth!=0) & (t== -1) { z = issue(9,p,6,0,0) }
                 ready = 1
-            } } }
+            } } } }
         } else { if !depth { done = 1 }
         else {
             depth = depth-1
             k = get(depth,92)
+            if k== -4 {
+                depth = depth-1
+                n = get(depth,92)+1
+                z = save(depth,92,t)
+                q = skip(q,end)
+                if peek(q,end)==44 {
+                    z = save(depth+1,92,n)
+                    z = save(depth+2,92,-4)
+                    depth = depth+3
+                    p = skip(q+1,end)
+                    ready = 0
+                } else {
+                    if n<2 { z = issue(24,q,0,0,0) }
+                    q = need(q,end,41)
+                    depth = depth+1-n
+                    if ok() { t = internProduct(depth,n,92,end) }
+                }
+            }
             if k>0 { t = arrayType(t,k) }
             if k== -1 { t = wrapper(t,-1,end) }
             if k== -2 {
@@ -381,7 +485,9 @@ export fn resultName(p:i32,end:i32,pub:i32) -> i32 {
         z = save(t,72,flags)
         if load32(1348) { store32(932,i+1) }
         store32(1348,0)
-        store32(952,t)
+        if load32(1392) & ok() { i = internProduct(t+1,i-t,64,end) }
+        else { i = t }
+        store32(952,i)
     } else { if keyword(p,word(p,end))==52 {
         i = load32(1264)
         if (pub!=0) & (i!=0) {

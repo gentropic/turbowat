@@ -1144,7 +1144,7 @@ fn typeList(p:i32,n:i32) -> i32 {
 // Validation and all graph comparisons have finished. Number each
 // canonical type as it enters the current unit's postorder list. Its
 // low three bits still identify the kind for the next unit. Products
-// appear inline as results, never as a public type.
+// are public types when nested, and remain inline at result boundaries.
 fn publicTypes(r:i32) -> i32 {
     let entry = load32(r+68)
     let left = load32(r+72)
@@ -1156,7 +1156,13 @@ fn publicTypes(r:i32) -> i32 {
         const kind = load32(t)&7
         let n = load32(t+4)
         let p = t+8
-        if kind!=2 {
+        if kind==2 {
+            z = ascii(0x70227b2c) z = ascii(0x75646f72) z = ascii(0x3a227463) // ,{"product":
+            z = typeList(p,n)
+            z = put(125)
+            id = id+1
+            store32(t,kind|(id<<3))
+        } else {
             z = put(44)
             id = id+1
             store32(t,kind)
@@ -1209,7 +1215,9 @@ fn sourceParams(p:i32,n:i32) -> i32 {
     z = ascii(0x6f73222c) z = ascii(0x65637275) z = ascii(0x61726150) z = ascii(0x3a22736d) z = ascii(0x5b) // ,"sourceParams":[
     while (n>0) & ok() {
         z = ascii(0x616e227b) z = ascii(0x3a22656d) // {"name":
-        z = string(q+4,load32(q))
+        const marker = load8(q+4)==42
+        z = string(q+4+marker,load32(q)-marker)
+        if marker { z = ascii(0x656b222c) z = ascii(0x726f7779) z = ascii(0x6c6e4f64) z = ascii(0x743a2279) z = ascii(0x657572) } // ,"keywordOnly":true
         q = q+4+load32(q)
         let words = load32(q)
         q = q+4
@@ -2266,6 +2274,7 @@ fn bindType(r:i32,provider:i32,alias:i32,p:i32,end:i32) -> i32 {
             if t==6 { z = put(44) }
             if t==7 { z = put(41) }
             if t==8 { done = 1 }
+            if t==9 { z = put(40) }
             if (t==1) | (t== -1) { z = ascii(0x64696f76) }
             if t==0 { z = ascii(0x323369) }
             if t== -2 { z = ascii(0x323375) }
@@ -2276,7 +2285,7 @@ fn bindType(r:i32,provider:i32,alias:i32,p:i32,end:i32) -> i32 {
             if t== -7 { z = ascii(0x6c6f6f62) }
             if t== -8 { z = ascii(0x343669) }
             if t== -9 { z = ascii(0x343675) }
-            if (t< -9) | (t>8) { z = fail(1) }
+            if (t< -9) | (t>9) { z = fail(1) }
         } }
     }
     return p

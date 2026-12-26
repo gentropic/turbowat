@@ -17,12 +17,32 @@ with the old grammar. See [the running example](../../../examples/edition09.tw).
 | --- | --- | --- |
 | Source | Newline and semicolon boundaries, comments, CRLF, parenthesized continuations, byte strings, decoded UTF-8 checks, integer bases, separators and suffixes. Invalid postfix dereferences report TW0048. | Project and driver selection, full token validation in all contexts, reference execution and the complete chapter F matrix. |
 | Declarations | Forward type and constant dependencies, cycle diagnostics, function headers before bodies, later calls, mutual recursion, rejection of numeric intrinsic function names, ordinary identifiers named `private`, `namespace` and `scan`. | Unified declaration and shadowing checks across all kinds. Quoted imports still require signatures. |
-| Arithmetic | Shared domain selection for constant and runtime expressions, explicit modular casts including exact literal magnitudes through u64, range checks on implicit scalar assignments and calls, contextual integer magnitudes through u64, scalar fields, array elements, variant payloads, typed match arms, product widening and [libwat arithmetic families](../../LIBWAT.md#integer-arithmetic-in-edition-09), narrow wrapping, checked signed division, mixed signed widths, boolean conditions, short circuit and eager logic. | Audit layout arithmetic across the compiler and runtime. General unification of unannotated match arms remains open. |
-| Values | Shared inference for option and result constructors in constant arrays, local arrays and matches, including arrays split across arms. Repeated discards, matches in conditions, assignments, arguments and arithmetic. | Unconstrained payloads require annotations. General product and generic inference remain open. |
+| Arithmetic | Shared domain selection for constant and runtime expressions, explicit modular casts including exact literal magnitudes through u64, range checks on implicit scalar assignments and calls, contextual integer magnitudes through u64, scalar fields, array elements, variant payloads, typed match arms, product widening and [libwat arithmetic families](../../LIBWAT.md#integer-arithmetic-in-edition-09), narrow wrapping, checked signed division, mixed signed widths, boolean conditions, short circuit and eager logic. | Audit layout arithmetic across the compiler and runtime. Check every conversion against the declared target profile. |
+| Values | Shared inference for option and result constructors in constant arrays, local arrays and matches, including arrays split across arms. Repeated discards, matches in conditions, assignments, arguments and arithmetic. | Unconstrained payloads require annotations. Generics and general conversion of already stored aggregates remain open. |
+| Products | Structural types, literals, projections on bindings and calls, assignment, copies, destructuring and forwarding. Nested products, arrays and optional payloads contribute evidence to match inference. | Direct projection on a fresh tuple literal and exact typed destructuring. |
+| Calls and constants | [Product and default example](../../../examples/products09.tw), keyword-only arguments, source signatures in generated bindings, cache invalidation, scalar `comptime fn` and `comptime(expr)`. | Aggregate constant functions, constant match expressions and full dependency-chain diagnostics. |
+| Wide memory | Unaligned `load64` and `store64` on Wasm and x86-64, including a store with no matching load. | Additional native targets. |
 | Errors | [Recovery cases](../../../tests/recovery09.test.js) cover lazy `orelse` with value, return and loop exits, `catch`, translation, cleanup, assignment and propagation. | Embedded handlers support void calls followed by return. Put handlers needing local declarations or control flow on bindings, simple assignments or call statements. |
 | Array safety | Reject implicit zero fill of results and enums, including nested fields. Protect arrays during shared slice bindings and iteration. | Lexical scopes only. Last-use analysis, moves and exclusive loans remain open. |
 | Local modules | Native entry discovery, aliases, qualified functions, methods, records, enums and constants, cached typed headers, generated bindings, provider-evaluated constants and defaults, nominal identities, cycle reports and cached dependency changes. | Project builds in the single-file driver and finer cache invalidation for unrelated data exports. |
 | Native tools | Standalone compilation, execution and rebuilds, cached edition changes, failed-build preservation, 0.9 JSON and text diagnostics, mixed-edition linking through explicit imports. | Public interface edition negotiation, a measured bound on scratch traffic. |
+
+### Scalar and aggregate evidence
+
+[Language tests](../../../tests/edition09.test.js) exercise nested shapes in
+both arm orders. Unsuffixed literals can take a type from another arm.
+Explicit array element types must agree, even across arms. Scalar leaves
+of product literals outside arrays can use a lossless common domain.
+The [standalone compiler checks](../../../tests/test_compiler64.py) rebuild
+an unchanged caller after the provider adds a keyword-only boundary, then
+change the body of a constant function supplying a default. The same cached
+project must first reject a positional argument, then change its output from
+42 to 39 after the default changes.
+
+Relative to `5cd15e7`, the combined frontend Wasm modules grew by 9,655 bytes
+and the x86-64 backend module by 207 bytes. The constant evaluator accounts
+for 3,914 bytes of the frontend increase. These are artifact sizes. Live
+workspace and stack usage require separate measurements.
 
 ### Aggregate storage and recovery
 

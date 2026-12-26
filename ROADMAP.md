@@ -492,11 +492,25 @@ iteration and mutation on Windows x64, Linux x64 and opt-in Wasm hosts.
 [sort -o and uniq output](docs/TWBOX.md#named-output-in-sort-and-uniq)
 use private scratch and handle-based copying to preserve destination
 links and permissions. [ls](src/ls.tw) exercises directory enumeration,
-no-follow metadata and block transfers. Next use no-follow metadata in
-`find`, and exercise directory creation with `mkdir`. For safe mutation in
-changing trees, investigate handle-relative traversal and removal. Measure
-directory batching, add time zone conversion, and evaluate wide memory
-loads and stores without changing the pair ABI.
+no-follow metadata and block transfers. [find](src/find.tw) walks trees
+without following links. Both use the 0.9 wide memory operations. Exercise
+directory creation with `mkdir`. For safe mutation in changing trees,
+investigate handle-relative traversal and removal.
+
+Priorities from testing the standalone programs on modern hosts
+
+* Drain the entire Linux directory batch before refilling. Verify every name
+  exactly once on a WSL-mounted Windows directory as well as a Linux volume.
+  Return entry kind when available, with an explicit unknown fallback.
+* Prevent reopened files from inheriting the role of closed standard
+  descriptors. Test all three streams closed individually and in combination.
+  Expose metadata for redirected streams so tools can reject self-appending
+  input before copying bytes.
+* Distinguish an unrepresentable Windows name from a failed directory read.
+  Permit iteration past that entry and preserve an error exit in the client.
+  Test extended path separators, long names and trailing-dot identity.
+* Check Windows device handles and creation versus truncation of hidden
+  files. Add local time conversion and compare against host fixtures.
 
 | Next commands | What they exercise |
 | --- | --- |

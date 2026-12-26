@@ -97,7 +97,7 @@ fn emit(end:i32, operation:i32, x:i32, y:i32, count:i32=0) -> ?i32 {
     store32(end+4,size)
     store32(end+First,x)
     store32(end+Second,y)
-    storeLong(end+Long,0)
+    store64(end+Long,0)
     for i in 0..count { store8(end+Text+i,io.getByte(i)) }
     return Some(next)
 }
@@ -140,7 +140,7 @@ fn sizeTest(end:i32) -> Result(i32,Fault) {
     }
     let value = number(p,n) orelse return Err(Fault.Usage)
     let next = try need(emit(end,SizeIs,unit,order))
-    storeLong(end+Long,value)
+    store64(end+Long,value)
     return Ok(next)
 }
 
@@ -151,7 +151,7 @@ fn newerTest(end:i32) -> Result(i32,Fault) {
         complain(Span{at:0,size:0},Span{at:end+Text,size:size})
         return Err(Fault.Reported)
     }
-    storeLong(end+Long,about.modified)
+    store64(end+Long,about.modified)
     store32(end+First,about.modifiedNs)
     return Ok(next)
 }
@@ -455,9 +455,9 @@ fn evaluate(code:i32, end:i32, entry:Entry) {
         if operation == NameIs { result = matches(text,entry.leaf) }
         if operation == PathIs { result = matches(text,entry.path) }
         if operation == TypeIs { result = hasType(entry,x) }
-        if operation == SizeIs { result = hasSize(entry,x,load32(at+Second),loadLong(at+Long)) }
+        if operation == SizeIs { result = hasSize(entry,x,load32(at+Second),load64(at+Long)) }
         if operation == Newer {
-            let than = loadLong(at+Long)
+            let than = load64(at+Long)
             result = entry.seconds > than || (entry.seconds == than && entry.nanoseconds > x)
         }
         if operation == Prune {

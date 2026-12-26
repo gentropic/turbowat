@@ -234,11 +234,14 @@ fn pack64(i:i32) -> i32 {
     return put(132) // i64.or
 }
 
-fn arithmetic64(i:i32,op:i32,unsigned:i32) -> i32 {
-    let z = pack64(i)
-    z = pack64(i+2)
-    if op==108 { z = put(126) } // i64.mul
-    else { z = put(op+18+unsigned) } // i64.div_s/u, i64.rem_s/u
+export fn packStore() -> i32 {
+    const i = scratch(2)
+    let z = spill(i,-8)
+    return pack64(i)
+}
+
+export fn split64() -> i32 {
+    let z = 0
     store32(1452,1)
     z = put(36) z = put(0) // global.set
     z = put(35) z = put(0)
@@ -247,6 +250,14 @@ fn arithmetic64(i:i32,op:i32,unsigned:i32) -> i32 {
     z = put(66) z = put(32)
     z = put(136) // i64.shr_u
     return put(167)
+}
+
+fn arithmetic64(i:i32,op:i32,unsigned:i32) -> i32 {
+    let z = pack64(i)
+    z = pack64(i+2)
+    if op==108 { z = put(126) } // i64.mul
+    else { z = put(op+18+unsigned) } // i64.div_s/u, i64.rem_s/u
+    return split64()
 }
 
 export fn wide(op:i32,rank:i32,l:i32,r:i32) -> i32 {

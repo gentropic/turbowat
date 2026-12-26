@@ -6,12 +6,6 @@
 struct Span { at:i32, size:i32 }
 
 fn padded(n:i32) -> i32 { return (n+7)&-8 }
-fn loadLong(p:i32) -> i64 { return i64(u64(u32(load32(p)))|(u64(u32(load32(p+4)))<<32)) }
-fn storeLong(p:i32, value:i64) {
-    store32(p,wrap32(value))
-    store32(p+4,wrap32(value>>32))
-}
-
 fn stagePath(path:Span) -> i32 {
     if !stagePathBytes(0,path.at,path.size) { return 0 }
     return path.size

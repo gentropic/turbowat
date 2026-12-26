@@ -133,6 +133,13 @@ the direct or area32 layout. Defaults are checked at declaration time.
 
 ## Wide scalar lowering
 
+In edition 0.9 `load64(address)` returns i64. Use `u64(load64(address))`
+for unsigned interpretation. `store64(address,value)` accepts either wide
+integer domain. The frontend packs or splits the existing low/high pair
+around a single unaligned little-endian Wasm memory instruction. The x86-64
+backend checks all eight bytes before access. A store crossing the boundary
+cannot update its low half before trapping. Calls retain the pair ABI.
+
 TYPES reduces operators and invokes [WIDE](../../compiler/frontend/wide.tw)
 for two-word operations. IDs −8 and −9 are i64 and
 u64. A wide binding owns consecutive low and high i32 locals. It has
@@ -337,7 +344,18 @@ With `x, _, y = forward(n)`, the compiler checks distinct mutable locals
 and exact types before emitting the call. The old values remain available
 to arguments until the result block is ready. Both forms share the same
 copy logic. Diagnostics number mismatched results starting at one.
-There is no first-class tuple.
+In edition 0.9 the same layout also represents a first-class product.
+Each component starts at the next four-byte boundary. A product parameter
+is one aggregate, while an ordered result list retains its ABI boundaries.
+The interface encodes a nested product as an ordered list of child type
+indices. Type identity follows the components, including nominal identities
+within them. Projection indices are decimal and start at zero.
+
+The initializer walk keeps unfinished components in unpublished local
+rows. The shape join walks the type pair on the paged scratch stack.
+Missing payloads require evidence from a peer. Bare integers wait until
+all peers have contributed before defaulting to i32. Array dimensions
+are recovered after payload inference reuses that stack.
 
 Private calls use the same temporary offset or area32 output storage as
 other aggregate results. The [area32 interface](ABI.md#interface-version-2)

@@ -112,7 +112,8 @@ function metadata(bytes,get,input,base) {
     }
     function parameter(i) {
         const row = get(i,124), source = {name:name(row,56)};
-        if (get(row,72)) source.default = defaultValue(row);
+        if (get(row,72)&2) source.keywordOnly = true;
+        if (get(row,72)&1) source.default = defaultValue(row);
         return {source,type:get(row,64)};
     }
     function shape(id) {

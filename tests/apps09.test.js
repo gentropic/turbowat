@@ -1009,3 +1009,25 @@ test('both commands agree with the existing TWBox applets',{skip},()=>{
         assert.deepEqual(run(app,args,{files,read,input:'in p\u00fat'}),
             run(old,[app,...args],{files,read,input:'in p\u00fat'}),app+' '+args.join(' '));
 });
+
+test('TWMAKE preserves product layout and keyword-only defaults in public Wasm', {skip},()=>{
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tw-product-'));
+    try {
+        const header='edition 0.9\nframes area32 auto\n';
+        fs.writeFileSync(path.join(dir,'options.tw'),header+
+            'comptime fn square(x:i32)->i32{return x*x}\n'+
+            'export area32 fn split(p:(u8,i64),*,bias:i32=square(3))->(i32,i32){'+
+            'return i32(p.0)+bias,wrap32(p.1)}');
+        fs.writeFileSync(path.join(dir,'main.tw'),header+'import options as opt\n'+
+            'export fn run(n:i32)->i32{let p=opt.split((2,i64(n)));return p.0+p.1}');
+        execFileSync(tool,['--make','--wasm','project.wasm','main.tw'],{cwd:dir});
+        const units=unpack(fs.readFileSync(path.join(dir,'project.wasm')));
+        const api=units.options.interface, fn=api.exports[0];
+        assert.deepEqual(fn.sourceParams[1],{name:'bias',keywordOnly:true,default:9});
+        assert.deepEqual(api.types[fn.params[0]].product.map(t=>api.types[t]),['u8','i64']);
+        const {link}=require('../compiler/link');
+        assert.equal(link(units).MAIN.run(31),42);
+        api.types[fn.params[0]].product.reverse();
+        assert.throws(()=>link(units),/argument 1\.0/);
+    } finally { fs.rmSync(dir,{recursive:true}); }
+});

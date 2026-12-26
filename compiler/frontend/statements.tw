@@ -1,3 +1,5 @@
+import "VALUE" "productType" fn productType(p:i32,end:i32) -> i32
+import "EXPR" "writeMemory" fn writeMemory(p:i32,end:i32,k:i32) -> i32
 import "SLICE" "iterate" fn iterate(p:i32,end:i32,i:i32,top:i32,root:i32,t:i32) -> i32
 import "SLICE" "sequenceEnd" fn sequenceEnd(p:i32,end:i32) -> i32
 import "SHAPE" "sliceBase" fn sliceBase(i:i32) -> i32
@@ -17,7 +19,7 @@ import "CALL" "releaseScope" fn releaseScope(first:i32) -> i32
 import "LEX" "areaCall" fn areaCall(f:i32) -> i32
 import "VALUE" "variantProbe" fn variantProbe(p:i32,end:i32,k:i32) -> i32
 import "INIT" "finishShape" fn finishShape(t:i32,p:i32,end:i32) -> i32
-import "INIT" "joinShape" fn joinShape(a:i32,b:i32,p:i32,end:i32) -> i32
+import "INIT" "joinArms" fn joinArms(a:i32,b:i32,p:i32,end:i32) -> i32
 import "INIT" "constructor" fn constructor(p:i32,q:i32) -> i32
 import "EXPR" "typedHead" fn typedHead(p:i32,end:i32) -> i32
 import "LEX" "domain" fn domain(rank:i32,op:i32,l:i32,r:i32,a:i32,b:i32,p:i32) -> i32
@@ -54,7 +56,6 @@ import "TYPES" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
 import "TYPES" "checked" fn checked(t:i32) -> i32
 import "TYPES" "scalarType" fn scalarType(p:i32,q:i32) -> i32
 import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
-import "LEX" "highWord" fn highWord() -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
 import "LEX" "syncNames" fn syncNames(stop:i32) -> i32
 import "CALL" "afterCall" fn afterCall(p:i32,end:i32) -> i32
@@ -81,7 +82,6 @@ import "TYPES" "localSlots" fn localSlots(t:i32) -> i32
 import "INIT" "initialType" fn initialType(p:i32,q:i32,end:i32) -> i32
 import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
-import "LEX" "rawOffset" fn rawOffset() -> i32
 import "LEX" "useRawMemory" fn useRawMemory() -> i32
 import "LEX" "arrayBase" fn arrayBase(i:i32) -> i32
 import "SHAPE" "allocateArray" fn allocateArray(i:i32,t:i32) -> i32
@@ -93,7 +93,7 @@ import "LEX" "pathType" fn pathType() -> i32
 import "EXPR" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
 import "PCKD" "typeName" fn typeName(p:i32,end:i32) -> i32
 import "PCKD" "resultCount" fn resultCount(t:i32) -> i32
-import "VALUE" "bindResults" fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32
+import "VALUE" "bindResults" fn bindResults(p:i32,end:i32,n:i32,fixed:i32,prepared:i32) -> i32
 import "SHAPE" "finishArea" fn finishArea(t:i32) -> i32
 import "EXPR" "parse" fn parse(p:i32,end:i32,delimiter:i32) -> i32
 import "EXPR" "expression" fn expression(p:i32,end:i32) -> i32
@@ -103,29 +103,6 @@ import "VALUE" "memoryValue" fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -
 import "VALUE" "compound" fn compound(p:i32,end:i32,i:i32,t:i32) -> i32
 import "VALUE" "updateArray" fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32
 import "VALUE" "returnValue" fn returnValue(p:i32,end:i32,t:i32) -> i32
-
-fn writeMemory(p:i32,end:i32,k:i32) -> i32 {
-    const start = load32(1336)
-    let ignore = 0
-    p = need(p,end,40)
-    if ok() { p = parse(p,end,44) }
-    if k>=28 {
-        if !load8(863) { ignore = issue(29,start,0,0,0) }
-        ignore = highWord()
-        if ok() { p = parse(p+1,end,44) }
-    }
-    if load8(863) { ignore = put(173) }
-    if k>=28 { ignore = put(132) k = k-16 }
-    if ok() { p = parse(p+1,end,41) }
-    if ok() {
-        p = p+1
-        if k==12 { ignore = put(58) }
-        else { ignore = put(54) }
-        ignore = put(0)
-        ignore = rawOffset()
-    }
-    return p
-}
 
 // area32 places an outer call's result at the incoming frame cursor.
 // Keep that region live instead of allocating a second record and
@@ -306,6 +283,10 @@ fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
                                 cached = 1
                             }
                         }
+                        if infer & (peek(p,end)==40) {
+                            j = productType(p,end)
+                            if j { t = j cached = 1 p = load32(948) }
+                        }
                         if (t== -1) & (peek(p,end)==91) {
                             j = load32(12)
                             if infer {
@@ -330,14 +311,14 @@ fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
                                 if recoveryAt(p,end) { j = get(j+3-family(j),64) }
                             }
                             if borrowed(j) { z = issue(31,p,0,0,0) }
-                            if resultCount(j) { z = issue(24,p,14,1,resultCount(j)) }
+                            if !load32(1392) & (resultCount(j)!=0) { z = issue(24,p,14,1,resultCount(j)) }
                             if isAggregate(j) { t = j }
                         }
                         if t>0 {
                             if scalar { z = issue(24,p,0,0,0) }
                             if !cached & ok() { p = returnValue(p,end,t) }
                             if infer {
-                                if concrete & !flexible { aggregate = joinShape(aggregate,t,p,end) }
+                                if concrete & !flexible { aggregate = joinArms(aggregate,t,p,end) }
                                 if !concrete { aggregate = t }
                                 if !flexible { concrete = 1 }
                                 t = -1
@@ -658,6 +639,29 @@ fn initialize(p:i32,end:i32,kind:i32,infer:i32,immutable:i32,t:i32) -> i32 {
     let src = -1
     let consumed = 0
     let width = localSlots(kind)
+    let groups = 0
+    // A parenthesized aggregate name is still a path. Peel only
+    // complete groups, leaving any following operator to the parser.
+    if load32(1392) & (peek(p,end)==40) {
+        stop = p
+        while (peek(stop,end)==40) & ok() {
+            groups = groups+1
+            stop = skip(stop+1,end)
+        }
+        z = lookup(stop,word(stop,end))
+        if (z>=0) & isAggregate(localType(z)) {
+            z = skip(word(stop,end),end)
+            src = groups
+            while (src>0) & (peek(z,end)==41) & ok() {
+                z = skip(z+1,end)
+                src = src-1
+            }
+            if !src & ((z==end) | lineBefore(z) | (peek(z,end)==59) | (peek(z,end)==125)) { p = stop }
+            src = -1
+        }
+        if p!=stop { groups = 0 }
+    }
+    if infer & (peek(p,end)==40) { kind = finishShape(productType(p,end),p,end) }
     if infer & (peek(p,end)==91) {
         src = inferArray(p,end,i)
         kind = pathType()
@@ -691,7 +695,7 @@ fn initialize(p:i32,end:i32,kind:i32,infer:i32,immutable:i32,t:i32) -> i32 {
     }
     if get(i,0) { store32(1336,get(i,0)) }
     if isAggregate(kind) {
-        if resultCount(kind) { z = issue(24,p,14,1,resultCount(kind)) }
+        if !load32(1392) & (resultCount(kind)!=0) { z = issue(24,p,14,1,resultCount(kind)) }
         width = localSlots(kind)
         if width>2147483647-i { z = fail(11) }
     }
@@ -734,6 +738,7 @@ fn initialize(p:i32,end:i32,kind:i32,infer:i32,immutable:i32,t:i32) -> i32 {
         if immutable { z = save(i,16,1) }
         store32(12,i+width)
     }
+    while (groups>0) & ok() { p = need(p,end,41) groups = groups-1 }
     return p
 }
 
@@ -911,6 +916,9 @@ fn productValues(p:i32,end:i32,n:i32,fixed:i32,base:i32) -> i32 {
     let group = 0
     let stop = end
     let list = 0
+    const first = load32(12)
+    let j = 0
+    let z = 0
     let q = p
     if load32(1392) {
         list = peek(componentEnd(p,end),end)==44
@@ -922,7 +930,31 @@ fn productValues(p:i32,end:i32,n:i32,fixed:i32,base:i32) -> i32 {
     }
     if group { p = stageProduct(q,stop,n,fixed,base)+1 }
     else { if list { p = stageProduct(p,end,n,fixed,base) }
-        else { p = bindResults(p,end,n,fixed) }
+        else {
+            if load32(1392) & wholeMatch(p,end) {
+                // A match may use column 92 for nested literals. Protect
+                // the unpublished binding plan until its value is ready.
+                while (j<n) & ok() {
+                    z = save(first+j,0,0)
+                    z = save(first+j,4,get(3*j,92))
+                    z = save(first+j,8,get(3*j+1,92))
+                    z = save(first+j,12,get(3*j+2,92))
+                    j = j+1
+                }
+                store32(12,first+n)
+                stop = matchValue(p,end,base,-1,0)
+                while (j>0) & ok() {
+                    j = j-1
+                    z = save(3*j,92,get(first+j,4))
+                    z = save(3*j+1,92,get(first+j,8))
+                    z = save(3*j+2,92,get(first+j,12))
+                    if (fixed<0) & (get(first+j,4)!=0) { z = save(get(first+j,8),76,0) }
+                }
+                z = syncNames(first)
+                store32(12,first)
+                if ok() { p = bindResults(stop,end,n,fixed,load32(4)) }
+            } else { p = bindResults(p,end,n,fixed,-1) }
+        }
     }
     return p
 }
@@ -1407,7 +1439,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 terminal = 1
                 k = 0
             }
-            if (k==12) | (k==13) | (k==28) | (k==29) {
+            if (k==12) | (k==13) | (k==28) | (k==29) | (k==56) {
                 ignore = useRawMemory()
                 p = writeMemory(stop,end,k)
             }
