@@ -86,6 +86,11 @@ test('libwat.fs requires capabilities and reports errors without losing handles'
     const fail = code=>{throw Object.assign(Error(),{code});};
     call(['o','x'],{open:()=>fail('EACCES')},13);
     call(['o','x'],{open:()=>null},11);
+    call(['I','stdout'],{},20);
+    call(['I','stdout'],{standardInfo(fd) {
+        assert.equal(fd,1);
+        return {kind:1,dev:42,ino:3n};
+    }},1);
     call(['P','paths']);
     call(['k','link'],{statLink:()=>({kind:4,dev:1,ino:6n})},4);
     call(['k','link'],{stat:()=>({kind:1,dev:1,ino:6n})},20);

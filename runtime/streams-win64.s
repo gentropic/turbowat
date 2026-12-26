@@ -19,7 +19,7 @@ start:
     api 0                          # GetCommandLineW
     mov rcx,rax
     lea rdx,[rsi-20]
-    api 30                         # CommandLineToArgvW
+    api 31                         # CommandLineToArgvW
     test rax,rax
     jz startup_failed
     add rax,8
@@ -196,7 +196,22 @@ save_access:
     mov qword ptr [rsp+48],0
     api 5                          # CreateFileW
     cmp rax,-1
+    jne opened
+    # CREATE_ALWAYS can deny truncation on an existing hidden file.
+    cmp dword ptr [rsp+32],2
+    jne failed
+    api 6
+    cmp eax,5
+    jne failed
+    lea rcx,[rsi+131072]
+    mov edx,0x40000000
+    mov r8d,7
+    xor r9d,r9d
+    mov qword ptr [rsp+32],5
+    api 5
+    cmp rax,-1
     je failed
+opened:
     mov rdx,[rsi-32]
     mov [rdx+r14*8],rax
     mov eax,r14d
@@ -337,6 +352,16 @@ service fs
     mov eax,[rdi]
     test eax,eax
     jz fs_style
+    cmp eax,17
+    jne fs_dispatch
+    cmp dword ptr [rdi+4],2
+    ja fs_bad
+    mov ecx,-10
+    sub ecx,[rdi+4]
+    call [r13+16]
+    mov rcx,rax
+    jmp fs_info
+fs_dispatch:
     cmp eax,2
     je fs_token
     cmp eax,5
@@ -578,6 +603,23 @@ fs_seek:
     jmp fs_check
 fs_info:
     mov r14,rcx
+    call [r13+232]
+    cmp eax,2
+    je fs_device
+    cmp eax,3
+    jne fs_disk
+fs_device:
+    # A character device or pipe has no regular-file identity.
+    push rdi
+    mov rdi,rbx
+    xor eax,eax
+    mov ecx,17
+    rep stosd
+    pop rdi
+    mov dword ptr [rbx],3
+    jmp fs_info_done
+fs_disk:
+    mov rcx,r14
     lea rdx,[rsp+64]
     call [r13+128]
     test eax,eax
@@ -637,6 +679,8 @@ fs_info_error:
     call [r13+48]
     neg eax
 fs_info_done:
+    cmp dword ptr [rdi],17
+    je fs_done
     cmp dword ptr [rdi],2
     je fs_done
     mov ebx,eax
@@ -707,9 +751,9 @@ fs_name:
 fs_decode_error:
     cmp dword ptr [rdi],11
     je fs_error
-    mov rcx,[rsp+672]
-    call [r13+192]
-    jmp fs_invalid
+    mov dword ptr [rbx],-1113
+    mov rax,[rsp+672]
+    jmp fs_save
 fs_close:
     mov qword ptr [rdx],0
     cmp r14d,[rsi-36]

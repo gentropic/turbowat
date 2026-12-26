@@ -277,7 +277,7 @@ fn header(out:i32,entry:i32,lo:i32,hi:i32,site:i32) -> i32 {
     let z = 0
     if (data<0) | (data>0x7fbff000) { z = fail(1) }
     if !load32(16) {
-        z = patch(site,out+data)
+        if site { z = patch(site,out+data) }
         while i<232 {
             store32(out+i,0)
             i = i+4
@@ -354,6 +354,23 @@ fn Sfinish() -> i32 { return load32(4)+108 }
 
 fn Sopen_flags() -> i32 { return load32(4)+112 }
 
+// If open returned a closed standard descriptor, move it above stderr
+// with F_DUPFD_CLOEXEC. Close the original even on duplication failure.
+fn fileDescriptor() -> i32 {
+    let z = t(0x83f803) // cmp eax,0x3
+    z = w(0x731c) // unsigned, includes syscall errors
+    z = w(0x89c7) // mov edi,eax
+    z = b(0xbe) z = imm(0x406) // mov esi,0x406
+    z = b(0xba) z = imm(0x3) // mov edx,0x3
+    z = b(0xb8) z = imm(0x48) // mov eax,0x48
+    z = w(0x0f05) // syscall
+    z = b(0x50) // push rax
+    z = b(0xb8) z = imm(0x3) // mov eax,0x3
+    z = w(0x0f05) // syscall
+    z = b(0x58) // pop rax
+    return z
+}
+
 // See runtime/streams64.s for the assembly reference.
 fn filesystem() -> i32 {
     let z = mark(Shost_fs())
@@ -370,6 +387,11 @@ fn filesystem() -> i32 {
     z = w(0x85c0) // test eax,eax
     z = w(0x0f84) z = imm(load32(load32(4)+192)-pos()-4) // je fs_done
     z = w(0x89df) // mov edi,ebx
+    z = t(0x83f811) // standard stream metadata
+    z = w(0x750f)
+    z = t(0x83ff02)
+    z = w(0x0f87) z = imm(load32(load32(4)+188)-pos()-4)
+    z = w(0x0f86) z = imm(load32(load32(4)+172)-pos()-4)
     z = t(0x83f802) // cmp eax,0x2
     z = w(0x0f84) z = imm(load32(load32(4)+172)-pos()-4) // je fs_handle
     z = t(0x83f805) // cmp eax,0x5
@@ -379,7 +401,7 @@ fn filesystem() -> i32 {
     z = t(0x83f80b) // cmp eax,0xb
     z = w(0x0f84) z = imm(load32(load32(4)+156)-pos()-4) // je fs_read
     z = t(0x83f80c) // cmp eax,0xc
-    z = w(0x0f84) z = imm(load32(load32(4)+136)-pos()-4) // je fs_close
+    z = w(0x0f84) z = imm(load32(load32(4)+156)-pos()-4) // je fs_read
     z = w(0x85db) // test ebx,ebx
     z = w(0x0f8e) z = imm(load32(load32(4)+188)-pos()-4) // jle fs_invalid
     z = w(0x81fb) z = imm(0x0000ffff) // cmp ebx,0xffff
@@ -423,6 +445,7 @@ fn filesystem() -> i32 {
     z = mark(load32(4)+124) // fs_create
     z = b(0xb8) z = imm(0x00000002) // mov eax,0x2
     z = w(0x0f05) // syscall
+    z = fileDescriptor()
     z = b(0xe9) z = imm(load32(load32(4)+192)-pos()-4) // jmp fs_done
     z = mark(load32(4)+128) // fs_rewind
     z = b(0xb8) z = imm(0x0000004a) // mov eax,0x4a
@@ -442,10 +465,6 @@ fn filesystem() -> i32 {
     z = t(0x4885c0) // test rax,rax
     z = w(0x0f88) z = imm(load32(load32(4)+192)-pos()-4) // js fs_done
     z = b(0xb8) z = imm(0x0000004d) // mov eax,0x4d
-    z = w(0x0f05) // syscall
-    z = b(0xe9) z = imm(load32(load32(4)+192)-pos()-4) // jmp fs_done
-    z = mark(load32(4)+136) // fs_close
-    z = b(0xb8) z = imm(0x00000003) // mov eax,0x3
     z = w(0x0f05) // syscall
     z = b(0xe9) z = imm(load32(load32(4)+192)-pos()-4) // jmp fs_done
     z = mark(load32(4)+140) // fs_rename
@@ -475,28 +494,91 @@ fn filesystem() -> i32 {
     z = b(0xb8) z = imm(0x00000054) // mov eax,0x54
     z = w(0x0f05) // syscall
     z = b(0xe9) z = imm(load32(load32(4)+192)-pos()-4) // jmp fs_done
+    // R13 links private batches. Each cursor consumes every record
+    // before the next getdents64, including on non-seekable mounts.
     z = mark(load32(4)+156) // fs_read
-    z = t(0x4c89e6) // mov rsi,r12
-    z = b(0xba) z = imm(0x00001000) // mov edx,0x1000
-    z = b(0xb8) z = imm(0x000000d9) // mov eax,0xd9
+    z = t(0x4c89ea) // mov rdx,r13
+    z = w(0x31f6) // xor esi,esi
+    z = mark(load32(4)+196) // fs_search
+    z = t(0x4885d2) // test rdx,rdx
+    z = short(0x74,load32(4)+204) // je fs_missing
+    z = t(0x3b7a08) // cmp edi,DWORD PTR [rdx+0x8]
+    z = short(0x74,load32(4)+200) // je fs_found
+    z = t(0x4889d6) // mov rsi,rdx
+    z = t(0x488b12) // mov rdx,QWORD PTR [rdx]
+    z = short(0xeb,load32(4)+196) // jmp fs_search
+    z = mark(load32(4)+200) // fs_found
+    z = t(0x83f80b) // cmp eax,0xb
+    z = short(0x74,load32(4)+216) // je fs_batch
+    z = t(0x488b0a) // mov rcx,QWORD PTR [rdx]
+    z = t(0x4885f6) // test rsi,rsi
+    z = short(0x74,load32(4)+208) // je fs_head
+    z = t(0x48890e) // mov QWORD PTR [rsi],rcx
+    z = short(0xeb,load32(4)+212) // jmp fs_release
+    z = mark(load32(4)+208) // fs_head
+    z = t(0x4989cd) // mov r13,rcx
+    z = mark(load32(4)+212) // fs_release
+    z = t(0x4889d7) // mov rdi,rdx
+    z = b(0xbe) z = imm(0x2000) // mov esi,0x2000
+    z = b(0xb8) z = imm(0xb) // mov eax,0xb
     z = w(0x0f05) // syscall
-    z = t(0x4885c0) // test rax,rax
-    z = w(0x0f8e) z = imm(load32(load32(4)+192)-pos()-4) // jle fs_done
-    z = b(0x49) z = imm(0x0824748b) // mov rsi,[r12+0x8]
-    z = w(0x31d2) // xor edx,edx
-    z = b(0xb8) z = imm(0x00000008) // mov eax,0x8
+    z = w(0x89df) // mov edi,ebx
+    z = b(0xe9) z = imm(load32(load32(4)+136)-pos()-4) // jmp fs_close
+    z = mark(load32(4)+204) // fs_missing
+    z = t(0x83f80c) // cmp eax,0xc
+    z = w(0x0f84) z = imm(load32(load32(4)+136)-pos()-4) // je fs_close
+    z = w(0x4151) // push r9
+    z = w(0x31ff) // xor edi,edi
+    z = b(0xbe) z = imm(0x2000) // mov esi,0x2000
+    z = b(0xba) z = imm(0x3) // mov edx,0x3
+    z = w(0x41ba) z = imm(0x22) // mov r10d,0x22
+    z = w(0x41b8) z = imm(0xffffffff) // mov r8d,0xffffffff
+    z = t(0x4531c9) // xor r9d,r9d
+    z = b(0xb8) z = imm(0x9) // mov eax,0x9
     z = w(0x0f05) // syscall
+    z = w(0x4159) // pop r9
     z = t(0x4885c0) // test rax,rax
     z = w(0x0f88) z = imm(load32(load32(4)+192)-pos()-4) // js fs_done
-    z = b(0x49) z = imm(0x1324748d) // lea rsi,[r12+0x13]
-    z = b(0x49) z = imm(0x04247c8d) // lea rdi,[r12+0x4]
+    z = t(0x4c8928) // mov QWORD PTR [rax],r13
+    z = t(0x895808) // mov DWORD PTR [rax+0x8],ebx
+    z = t(0x4989c5) // mov r13,rax
+    z = t(0x4889c2) // mov rdx,rax
+    z = w(0x89df) // mov edi,ebx
+    z = mark(load32(4)+216) // fs_batch
+    z = t(0x8b4a0c) // mov ecx,DWORD PTR [rdx+0xc]
+    z = t(0x3b4a10) // cmp ecx,DWORD PTR [rdx+0x10]
+    z = short(0x72,load32(4)+224) // jb fs_record
+    z = t(0x4989d0) // mov r8,rdx
+    z = d(0x488d7218) // lea rsi,[rdx+0x18]
+    z = b(0xba) z = imm(0x1000) // mov edx,0x1000
+    z = mark(load32(4)+220) // fs_refill
+    z = b(0xb8) z = imm(0xd9) // mov eax,0xd9
+    z = w(0x0f05) // syscall
+    z = t(0x83f8fc) // cmp eax,0xfffffffc
+    z = short(0x74,load32(4)+220) // je fs_refill
+    z = t(0x4885c0) // test rax,rax
+    z = w(0x0f8e) z = imm(load32(load32(4)+192)-pos()-4) // jle fs_done
+    z = t(0x4c89c2) // mov rdx,r8
+    z = t(0x894210) // mov DWORD PTR [rdx+0x10],eax
+    z = w(0x31c9) // xor ecx,ecx
+    z = mark(load32(4)+224) // fs_record
+    z = b(0x48) z = imm(0x180a748d) // lea rsi,[rdx+rcx*1+0x18]
+    z = d(0x0fb74610) // movzx eax,WORD PTR [rsi+0x10]
+    z = w(0x01c1) // add ecx,eax
+    z = t(0x894a0c) // mov DWORD PTR [rdx+0xc],ecx
+    z = d(0x4883c613) // add rsi,0x13
+    z = b(0x49) z = imm(0x4247c8d) // lea rdi,[r12+0x4]
     z = w(0x31c0) // xor eax,eax
     z = mark(load32(4)+160) // fs_name
-    z = t(0x803e00) // cmp [rsi],0x0
+    z = t(0x803e00) // cmp BYTE PTR [rsi],0x0
     z = w(0x0f84) z = imm(load32(load32(4)+192)-pos()-4) // je fs_done
-    z = b(0xa4) // movs [rdi],[rsi]
+    z = b(0xa4) // movs BYTE PTR [rdi],BYTE PTR [rsi]
     z = w(0xffc0) // inc eax
     z = short(0xeb,load32(4)+160) // jmp fs_name
+    z = mark(load32(4)+136) // fs_close
+    z = b(0xb8) z = imm(0x3) // mov eax,0x3
+    z = w(0x0f05) // syscall
+    z = b(0xe9) z = imm(load32(load32(4)+192)-pos()-4) // jmp fs_done
     z = mark(load32(4)+164) // fs_lstat
     z = b(0xb8) z = imm(0x00000006) // mov eax,0x6
     z = short(0xeb,load32(4)+176) // jmp fs_info
@@ -565,9 +647,29 @@ fn streamCode(graph:i32) -> i32 {
     z = mark(S_start())
     z = b(0x4c) // lea r15,[rsp+0x10]
     z = imm(0x10247c8d)
-    z = t(0x488d35) // lea rsi,[rip+pages]
-    store32(40,pos())
-    z = imm(0)
+    if mask&1024 { z = t(0x4531ed) } // xor r13d,r13d (directory buffers)
+    if graph {
+        // A large PT_LOAD can fail after exec has discarded the caller,
+        // before the first instruction. Reserve graph memory explicitly.
+        z = w(0x31ff) // address chosen by kernel
+        z = w(0x48be)
+        store32(40,pos())
+        z = imm(0) z = imm(0)
+        z = b(0xba) z = imm(3) // read and write
+        z = w(0x41ba) z = imm(34) // private anonymous
+        z = w(0x41b8) z = imm(-1)
+        z = t(0x4531c9)
+        z = b(0xb8) z = imm(9) // mmap
+        z = w(0x0f05)
+        z = b(0xbf) z = imm(71) // same startup failure as Windows
+        z = t(0x4885c0)
+        z = short(0x78,Sexit())
+        z = t(0x4889c6)
+    } else {
+        z = t(0x488d35) // lea rsi,[rip+pages]
+        store32(40,pos())
+        z = imm(0)
+    }
     z = b(0xe8) // call enter
     z = imm(load32(Senter())-pos()-4)
     z = w(0x89c7) // mov edi,eax
@@ -733,6 +835,12 @@ fn streamCode(graph:i32) -> i32 {
     z = w(0x0f05) // syscall
     z = t(0x83f8fc) // cmp eax,0xfffffffc
     z = short(0x74,Sretry()) // je
+    if mask&260 {
+        z = d(0x4183f802) // only SYS_open
+        const transferDone = branch(0x0f85)
+        z = fileDescriptor()
+        z = patch(transferDone,pos())
+    }
     z = b(0x5e) // pop rsi
     z = w(0x415b) // pop r11
     z = w(0x85c0) // test eax,eax
@@ -1230,7 +1338,11 @@ fn link(src:i32,end:i32,out:i32) -> i32 {
         u = u+40
     }
     if elf & !load32(16) {
-        if format==3 { z = header(out,out+232,lo,hi,load32(40)) }
+        if format==3 {
+            store32(load32(40),lo)
+            store32(load32(40)+4,hi)
+            z = header(out,out+232,0,0,0)
+        }
         else {
             const start = pos()
             const site = startup(raw)

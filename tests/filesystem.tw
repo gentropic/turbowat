@@ -13,7 +13,7 @@ fn code(e:fs.FileError)->i32 {
     return match e {
         InvalidPath=>10, Missing=>11, Exists=>12, Denied=>13, NotDirectory=>14,
         IsDirectory=>15, NotEmpty=>16, CrossDevice=>17, NoSpace=>18,
-        BadHandle=>19, Unsupported=>20, Failed=>21
+        BadHandle=>19, Unsupported=>20, Failed=>21, InvalidName=>22
     }
 }
 
@@ -112,6 +112,29 @@ export fn run(seed:i32)->i32 {
     if io.nextArg(0,65536)!=1 { return 50 }
     let op=io.getByte(0)
     let n=arg(0)
+    if op=='I' {
+        let m=fs.standardInfo(1) catch e { return code(e) }
+        return m.kind
+    }
+    if op=='D' {
+        let a=fs.openDir(n) catch e { return code(e) }
+        let other=arg(0)
+        let b=fs.openDir(other) catch e { return code(e) }
+        let count=0
+        while true {
+            let x=fs.nextDir(a.handle) catch e { return code(e) }
+            if x>0 && fs.getByte(0)!='a' { return 81 }
+            let y=fs.nextDir(b.handle) catch e { return code(e) }
+            if y>0 && fs.getByte(0)!='b' { return 82 }
+            if x!=y { return 83 }
+            if x==0 { break }
+            count+=1
+        }
+        fs.closeDir(a.handle) catch e { return code(e) }
+        fs.closeDir(b.handle) catch e { return code(e) }
+        if count!=299 { return 84 }
+        return 0
+    }
     if op=='B' { return fileBlock(n) }
     if op=='P' { return paths() }
     if op=='p' { return privateFile(n) }

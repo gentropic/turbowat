@@ -1857,14 +1857,14 @@ fn fileImports(out:i32,p:i32) -> i32 {
     while i<384 { store32(p+i,0) i = i+4 }
     i = 416
     while i<992 { store32(p+i,0) i = i+4 }
-    store32(p+36,4096+304)
-    store32(out+152+212,256)
-    store32(p+64,4096+320) // 0 GetCommandLineW
-    store32(p+320,0x65470000)
-    store32(p+324,0x6d6f4374)
-    store32(p+328,0x646e616d)
-    store32(p+332,0x656e694c)
-    store32(p+336,0x57)
+    store32(p+36,4096+312)
+    store32(out+152+212,264)
+    store32(p+64,4096+944) // 0 GetCommandLineW
+    store32(p+944,0x65470000)
+    store32(p+948,0x6d6f4374)
+    store32(p+952,0x646e616d)
+    store32(p+956,0x656e694c)
+    store32(p+960,0x57)
     store32(p+72,4096+340) // 1 VirtualAlloc
     store32(p+340,0x69560000)
     store32(p+344,0x61757472)
@@ -2020,7 +2020,12 @@ fn fileImports(out:i32,p:i32) -> i32 {
     store32(p+884,0x79426e6f)
     store32(p+888,0x646e6148)
     store32(p+892,0x57656c)
-    store32(p+304,4096+896) // 30 CommandLineToArgvW
+    store32(p+296,4096+920) // 29 GetFileType
+    store32(p+920,0x65470000)
+    store32(p+924,0x74)
+    store32(p+925,0x656c6946)
+    store32(p+929,0x65707954)
+    store32(p+312,4096+896) // 31 CommandLineToArgvW
     store32(p+896,0x6f430000)
     store32(p+900,0x6e616d6d)
     store32(p+904,0x6e694c64)
@@ -2256,6 +2261,16 @@ fn filesystem() -> i32 {
     z = op(0x8b07) // mov eax,[rdi]
     z = op(0x85c0) // test eax,eax
     z = jump(0x0f84,1912) // je fs_style
+    z = op(0x83f811) // standardInfo
+    z = short(0x75,1920)
+    z = op(0x837f0402)
+    z = jump(0x0f87,1896)
+    z = operand(0xb9,-10)
+    z = op(0x2b4f04)
+    z = op(0x41ff5510) // GetStdHandle
+    z = op(0x4889c1)
+    z = jump(0xe9,1832)
+    z = mark(1920)
     z = op(0x83f802) // cmp eax,0x2
     z = jump(0x0f84,1824) // je fs_token
     z = op(0x83f805) // cmp eax,0x5
@@ -2492,6 +2507,22 @@ fn filesystem() -> i32 {
     z = jump(0xe9,1888) // jmp fs_check
     z = mark(1832) // fs_info
     z = op(0x4989ce) // mov r14,rcx
+    z = operand(0x41ff95,232) // GetFileType
+    z = op(0x83f802)
+    z = short(0x74,1924)
+    z = op(0x83f803)
+    z = short(0x75,1928)
+    z = mark(1924) // device or pipe
+    z = op(0x57)
+    z = op(0x4889df)
+    z = op(0x31c0)
+    z = operand(0xb9,17)
+    z = op(0xf3ab)
+    z = op(0x5f)
+    z = operand(0xc703,3)
+    z = jump(0xe9,1852)
+    z = mark(1928)
+    z = op(0x4c89f1)
     z = op(0x48) z = word(0x4024548d) // lea rdx,[rsp+0x40]
     z = op(0x41ff95) z = word(0x00000080) // call [r13+0x80]
     z = op(0x85c0) // test eax,eax
@@ -2549,6 +2580,8 @@ fn filesystem() -> i32 {
     z = op(0x41ff5530) // call [r13+0x30]
     z = op(0xf7d8) // neg eax
     z = mark(1852) // fs_info_done
+    z = op(0x833f11)
+    z = jump(0x0f84,1916)
     z = op(0x833f02) // cmp [rdi],0x2
     z = jump(0x0f84,1916) // je fs_done
     z = op(0x89c3) // mov ebx,eax
@@ -2618,9 +2651,9 @@ fn filesystem() -> i32 {
     z = mark(1876) // fs_decode_error
     z = op(0x833f0b) // cmp [rdi],0xb
     z = short(0x74,1904) // je fs_error
-    z = op(0x488b8c24) z = word(0x000002a0) // mov rcx,[rsp+0x2a0]
-    z = op(0x41ff95) z = word(0x000000c0) // call [r13+0xc0]
-    z = short(0xeb,1908) // jmp fs_invalid
+    z = operand(0xc703,-1113) // keep the first cursor alive
+    z = operand(0x488b8424,672)
+    z = jump(0xe9,1800)
     z = mark(1880) // fs_close
     z = op(0x48c702) z = word(0x00000000) // mov [rdx],0x0
     z = op(0x443b76dc) // cmp r14d,[rsi-0x24]
@@ -2678,7 +2711,7 @@ fn streamCode() -> i32 {
         z = streamApi(0) // GetCommandLineW
         z = op(0x4889c1) // mov rcx,rax
         z = op(0x488d56ec) // lea rdx,[rsi-0x14]
-        if mask&1024 { z = streamApi(30) } // CommandLineToArgvW
+        if mask&1024 { z = streamApi(31) } // CommandLineToArgvW
         else { z = streamApi(17) }
         z = op(0x4885c0) // test rax,rax
         z = short(0x74,Sstartup_failed()) // je
@@ -2801,7 +2834,21 @@ fn streamCode() -> i32 {
         z = operand(0x30,0x0)
         z = streamApi(5) // CreateFileW
         z = op(0x4883f8ff) // cmp rax,0xffffffffffffffff
-        z = jump(0x0f84,Sfailed()) // je
+        z = short(0x75,1932)
+        z = op(0x837c2420) z = op(2) // CREATE_ALWAYS
+        z = jump(0x0f85,Sfailed())
+        z = streamApi(6)
+        z = op(0x83f805) // ERROR_ACCESS_DENIED
+        z = jump(0x0f85,Sfailed())
+        z = operand(0x488d8e,scratchOffset())
+        z = operand(0xba,0x40000000)
+        z = operand(0x41b8,7)
+        z = op(0x4531c9)
+        z = op(0x48c74424) z = operand(0x20,5) // TRUNCATE_EXISTING
+        z = streamApi(5)
+        z = op(0x4883f8ff)
+        z = jump(0x0f84,Sfailed())
+        z = mark(1932)
         z = op(0x488b56e0)
         z = op(0x4a8904f2) // mov [rdx+r14*8],rax
         z = op(0x4489f0)

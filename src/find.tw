@@ -502,6 +502,7 @@ fn scan(path:Span, end:i32) -> ?i32 {
         complain(nothing,path)
         return Some(start)
     }
+    if opened.skipped { complain(nothing,path) }
     let size = opened.length
     let full = false
     while size > 0 {
@@ -512,10 +513,7 @@ fn scan(path:Span, end:i32) -> ?i32 {
         }
         store32(end,size)
         end = next
-        size = fs.nextDir(opened.handle) catch _ {
-            complain(nothing,path)
-            break
-        }
+        size = nextName(opened.handle,path)
     }
     if !shut(opened.handle) { complain(nothing,path) }
     if full { return None }

@@ -125,6 +125,7 @@ fn scan(path:Span, end:i32, options:Options) -> ?i32 {
             store8(entry+Name+1,'.')
         }
     }
+    if opened.skipped { complain(nothing,path) }
     let size = opened.length
     while size > 0 && end >= 0 {
         if options.all || options.almost || fs.getByte(0) != '.' {
@@ -133,10 +134,7 @@ fn scan(path:Span, end:i32, options:Options) -> ?i32 {
             if end < 0 { break }
             if !fetchPathBytes(entry+Name,0,size) { end=-1; break }
         }
-        size = fs.nextDir(opened.handle) catch _ {
-            complain(nothing,path)
-            break
-        }
+        size = nextName(opened.handle,path)
     }
     if !shut(opened.handle) { complain(nothing,path) }
     if end < 0 { return None }

@@ -1071,6 +1071,7 @@ mapping. Nonnegative status means success.
 | 14 | path length | metadata without following the final link |
 | 15 | path length | exclusive private read/write token |
 | 16 | file token | flush writes and seek to zero |
+| 17 | standard stream index 0, 1 or 2 | metadata for a borrowed stream, without opening a token |
 
 The Linux adapter uses lstat and [exclusive open](https://man7.org/linux/man-pages/man2/open.2.html)
 with mode 0600. Windows uses [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
@@ -1092,10 +1093,20 @@ with FileIdInfo where available. It opens with sharing enabled and
 for update. Linux reads stat or fstat into private scratch.
 
 Directory names start at raw byte 4. Windows FindFirstFileW also puts
-the first byte count at zero. Linux reads a bounded
-[getdents64](https://man7.org/linux/man-pages/man2/getdents.2.html)
-block and seeks to the first record's next cookie. This trades extra
-system calls for constant scratch independent of open directory count.
+the first byte count at zero. A conversion failure consumes the entry
+and reports -1113, including in the first count. The cursor stays open.
+Windows classifies character devices and pipes separately from disk files.
+Wasm hosts opt into borrowed metadata with `io.standardInfo(index)`.
+
+Linux keeps a private 8 KiB mapping per live directory that has been read.
+R13 holds the list head. Each cursor drains a 4096-byte getdents64 batch
+before refilling. This avoids replaying cookies through lseek on 9p.
+Close unlinks and unmaps the cursor. Both open paths duplicate any file
+descriptor below three above stderr and close the original. Closed standard
+streams remain closed. Linux stream graphs reserve guest memory with
+mmap at startup. Failure exits with status 71 before invoking guest code.
+The app64 and win64 Wasm emitters grew by 1,103 and 469 bytes respectively
+relative to d68f56e.
 Hosts must use the matching close operation for each token kind.
 
 ### Portable Wasm projects

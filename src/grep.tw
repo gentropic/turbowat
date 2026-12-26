@@ -2,6 +2,7 @@ edition 0.9
 memory 8 16384
 frames area32 auto
 import libwat.stdio as io
+import libwat.fs as fs
 import libwat.blocks as blocks
 import messages
 include staging
@@ -356,6 +357,10 @@ fn grep(options:Options, length:i32, nodes:i32) -> i32 {
         if name < NoInput || io.pathOffset(name) < 0 { return messages.usage() }
         let handle = io.beginInput(name)
         let bad = handle == OpenFailed
+        if !bad && !options.quiet && !options.count && fs.inputIsOutput(handle) {
+            _ = io.endInput(handle)
+            bad = true
+        }
         if !bad {
             let prefix = 0
             if many { prefix = label(name) }

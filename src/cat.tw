@@ -2,6 +2,7 @@ edition 0.9
 memory 1 1
 frames area32 auto
 import libwat.stdio as io
+import libwat.fs as fs
 import messages
 
 // Standalone TWBox cat. Copies each operand to stdout byte for byte.
@@ -24,6 +25,10 @@ fn copy(handle:i32, name:i32) -> Result(void,io.IOError) {
 // Close exactly once on every path. A failed copy outranks a failed close.
 fn show(name:i32) -> Result(void,io.IOError) {
     let handle = try io.openInput(name)
+    if fs.inputIsOutput(handle) {
+        _ = io.closeInput(handle)
+        return Err(io.IOError.ReadFailed)
+    }
     let copied = copy(handle,name)
     let closed = io.closeInput(handle)
     try copied

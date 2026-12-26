@@ -9,14 +9,14 @@ import "platform" "close" fn release(h:i32)->i32
 
 export enum FileError {
     InvalidPath, Missing, Exists, Denied, NotDirectory, IsDirectory,
-    NotEmpty, CrossDevice, NoSpace, BadHandle, Unsupported, Failed
+    NotEmpty, CrossDevice, NoSpace, BadHandle, Unsupported, Failed, InvalidName
 }
 export struct Metadata {
     kind:i32, mode:i32, size:u64,
     modified:i64, modifiedNs:i32, accessed:i64, accessedNs:i32,
     volume:u64, idLow:u64, idHigh:u64
 }
-export struct Directory { handle:i32, length:i32 }
+export struct Directory { handle:i32, length:i32, skipped:bool }
 
 const Capacity = 65536
 
@@ -139,8 +139,29 @@ export area32 fn info(handle:i32)->Result(Metadata,FileError) {
     return Ok(metadata())
 }
 
+// Streams 0, 1 and 2 are borrowed. Never pass these numbers to close.
+export area32 fn standardInfo(stream:i32)->Result(Metadata,FileError) {
+    if stream<0 || stream>2 { return Err(FileError.BadHandle) }
+    try result(service(17,stream,0))
+    return Ok(metadata())
+}
+
 export area32 fn sameFile(a:Metadata,b:Metadata)->bool {
+    if a.kind==3 || b.kind==3 { return false }
     return a.volume==b.volume && a.idLow==b.idLow && a.idHigh==b.idHigh
+}
+
+// Compare only regular files. An embedded host may provide byte streams
+// without exposing metadata.
+export area32 fn inputIsOutput(handle:i32)->bool {
+    let target=standardInfo(1) catch _ { return false }
+    if !isRegular(target) { return false }
+    if handle== -1 {
+        let source=standardInfo(0) catch _ { return false }
+        return sameFile(source,target)
+    }
+    let source=info(handle) catch _ { return false }
+    return sameFile(source,target)
 }
 
 export area32 fn isDirectory(m:Metadata)->bool { return m.kind==2 }
@@ -242,7 +263,16 @@ export area32 fn join(left:i32,right:i32)->Result(i32,FileError) {
     let n=left
     // C:child is drive-relative. Inserting a slash changes its meaning.
     let drive=win && n==2 && load8(1)==58
-    if !drive && !separator(load8(n-1),win) { store8(n,47); n+=1 }
+    let extended=win && left>=4 && load32(0)==0x5c3f5c5c
+    // Win32 normalizes a trailing dot or space on ordinary paths.
+    // Do not substitute the metadata of a different sibling.
+    if win && !extended && end>p {
+        let dots=load8(p)==46 && (end-p==1 || (end-p==2 && load8(p+1)==46))
+        if !dots && (load8(end-1)==46 || load8(end-1)==32) { return Err(FileError.InvalidPath) }
+    }
+    let sep=47
+    if extended { sep=92 }
+    if !drive && !separator(load8(n-1),win) { store8(n,sep); n+=1 }
     while p<end { store8(n,load8(p)); n+=1; p+=1 }
     return Ok(n)
 }
@@ -286,6 +316,7 @@ export area32 fn createTemp(n:i32,room:i32=65535)->Result(Temporary,FileError) {
 // at offset zero before reusing the workspace for another operation.
 fn entry(h:i32,n:i32)->Result(i32,FileError) {
     while n!=0 {
+        if n== -1113 { return Err(FileError.InvalidName) }
         if n<0 { return Err(failure(n)) }
         if n>Capacity-4 { return Err(FileError.InvalidPath) }
         if load8(4)!=46 || (n!=1 && (n!=2 || load8(5)!=46)) {
@@ -317,9 +348,20 @@ export area32 fn openDir(n:i32)->Result(Directory,FileError) {
     let size=0
     if service(0,0,0)==1 { size=load32(0) }
     else { size=service(11,h,0) }
-    let first=entry(h,size) catch e {
-        _ = service(12,h,0)
-        return Err(e)
+    let skipped=false
+    let first=0
+    while true {
+        first=entry(h,size) catch e {
+            let lost=match e { InvalidName=>true, _=>false }
+            if lost {
+                skipped=true
+                size=service(11,h,0)
+                continue
+            }
+            _ = service(12,h,0)
+            return Err(e)
+        }
+        break
     }
-    return Ok(Directory{handle:h,length:first})
+    return Ok(Directory{handle:h,length:first,skipped:skipped})
 }

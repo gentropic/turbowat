@@ -225,6 +225,8 @@ paths too. Treat the page as scratch across calls.
 | `basename(n)`, `dirname(n)` | Return the length of the final component or its parent at zero. They skip trailing separators and preserve roots. A plain filename has parent dot. |
 | `join(left,right)` | Append a child, skipping its leading separators. Return the new length at zero. |
 | `stat(n)`, `info(h)` | Return metadata for a path (following links) or an open file. |
+| `standardInfo(index)` | Borrow metadata for stdin (0), stdout (1) or stderr (2). No handle to close. |
+| `inputIsOutput(handle)` | Compare an input handle (−1 for stdin) against regular-file stdout. Return false when the host lacks identity information. |
 | `statLink(n)` | Inspect the final component itself, including a dangling link. |
 | `openRead(n)` | Open an existing input. |
 | `openUpdate(n)` | Open for writing from offset zero, creating if missing. Preserve existing contents until a write or explicit truncate. |
@@ -254,7 +256,12 @@ handle once, even after failure. Directory enumeration returns names
 at zero in host order, skipping dot and dot-dot. Copy the current name
 before reusing the workspace. A zero length means EOF, including on
 the first call. Close even an empty directory. A failed `openDir`
-releases any cursor it acquired. See the [shared client](../tests/filesystem.tw).
+releases any cursor it acquired. An unrepresentable Windows filename
+sets `Directory.skipped` if encountered during open. A later occurrence
+returns `InvalidName` from `nextDir`. Report the loss and continue after
+that entry. Other errors carry no progress guarantee. Extended Windows
+paths preserve backslashes. A join onto an ordinary Windows path rejects
+a trailing dot or space that could select a different sibling. See the [shared client](../tests/filesystem.tw).
 
 ### No-follow metadata and private files
 

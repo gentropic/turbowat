@@ -3,6 +3,7 @@
 .global _start
 _start:
     lea r15,[rsp+16]              # argv[1]
+    xor r13d,r13d
     # Keep the inherited SIGPIPE disposition for Unix pipelines.
     lea rsi,[rip+pages]
     call enter
@@ -117,6 +118,22 @@ retry:
     syscall
     cmp eax,-4
     je retry
+    cmp r8d,2
+    jne 2f
+    # A file must never take over a closed standard stream.
+    cmp eax,3
+    jae 1f
+    mov edi,eax
+    mov esi,1030
+    mov edx,3
+    mov eax,72
+    syscall
+    push rax
+    mov eax,3
+    syscall
+    pop rax
+1:
+2:
     pop rsi
     pop r11
     test eax,eax
@@ -172,6 +189,12 @@ host_fs:
     test eax,eax
     jz fs_done
     mov edi,ebx
+    cmp eax,17
+    jne 2f
+    cmp edi,2
+    ja fs_invalid
+    jmp fs_handle
+2:
     cmp eax,2
     je fs_handle
     cmp eax,5
@@ -181,7 +204,7 @@ host_fs:
     cmp eax,11
     je fs_read
     cmp eax,12
-    je fs_close
+    je fs_read
     # Reject paths outside the raw page before invoking the kernel.
     test ebx,ebx
     jle fs_invalid
@@ -226,6 +249,19 @@ fs_open:
 fs_create:
     mov eax,2
     syscall
+    # A file must never take over a closed standard stream.
+    cmp eax,3
+    jae 1f
+    mov edi,eax
+    mov esi,1030
+    mov edx,3
+    mov eax,72
+    syscall
+    push rax
+    mov eax,3
+    syscall
+    pop rax
+1:
     jmp fs_done
 fs_rewind:
     mov eax,74                 # fsync completed scratch before changing target
@@ -245,10 +281,6 @@ fs_reset:
     test rax,rax
     js fs_done
     mov eax,77
-    syscall
-    jmp fs_done
-fs_close:
-    mov eax,3
     syscall
     jmp fs_done
 fs_rename:
@@ -279,21 +311,78 @@ fs_rmdir:
     syscall
     jmp fs_done
 fs_read:
-    # Preserve the next directory cookie even when the kernel
-    # supplies more than one record. No per-handle user buffer.
-    mov rsi,r12
-    mov edx,4096
-    mov eax,217
+    # R13 owns a list of open directory buffers, never guest pointers.
+    # Each mapping holds next, descriptor, cursor and valid byte count.
+    mov rdx,r13
+    xor esi,esi
+fs_search:
+    test rdx,rdx
+    jz fs_missing
+    cmp edi,[rdx+8]
+    je fs_found
+    mov rsi,rdx
+    mov rdx,[rdx]
+    jmp fs_search
+fs_found:
+    cmp eax,11
+    je fs_batch
+    mov rcx,[rdx]
+    test rsi,rsi
+    jz fs_head
+    mov [rsi],rcx
+    jmp fs_release
+fs_head:
+    mov r13,rcx
+fs_release:
+    mov rdi,rdx
+    mov esi,8192
+    mov eax,11
     syscall
-    test rax,rax
-    jle fs_done
-    mov rsi,[r12+8]
-    xor edx,edx
-    mov eax,8
+    mov edi,ebx
+    jmp fs_close
+fs_missing:
+    cmp eax,12
+    je fs_close
+    push r9
+    xor edi,edi
+    mov esi,8192
+    mov edx,3
+    mov r10d,34
+    mov r8d,-1
+    xor r9d,r9d
+    mov eax,9
     syscall
+    pop r9
     test rax,rax
     js fs_done
-    lea rsi,[r12+19]
+    mov [rax],r13
+    mov [rax+8],ebx
+    mov r13,rax
+    mov rdx,rax
+    mov edi,ebx
+fs_batch:
+    mov ecx,[rdx+12]
+    cmp ecx,[rdx+16]
+    jb fs_record
+    mov r8,rdx
+    lea rsi,[rdx+24]
+    mov edx,4096
+fs_refill:
+    mov eax,217
+    syscall
+    cmp eax,-4
+    je fs_refill
+    test rax,rax
+    jle fs_done
+    mov rdx,r8
+    mov [rdx+16],eax
+    xor ecx,ecx
+fs_record:
+    lea rsi,[rdx+rcx+24]
+    movzx eax,word ptr [rsi+16]
+    add ecx,eax
+    mov [rdx+12],ecx
+    add rsi,19
     lea rdi,[r12+4]
     xor eax,eax
 fs_name:
@@ -302,6 +391,10 @@ fs_name:
     movsb
     inc eax
     jmp fs_name
+fs_close:
+    mov eax,3
+    syscall
+    jmp fs_done
 fs_lstat:
     mov eax,6
     jmp fs_info

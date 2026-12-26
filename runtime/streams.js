@@ -55,6 +55,10 @@ function session(args,io,start) {
         const file = files.get(a);
         const dir = directories.has(a);
         if (op===0) return io.windowsPaths ? 2 : 0;
+        if (op===17) {
+            if (a<0 || a>2) return -9;
+            return io.standardInfo ? metadata(raw,io.standardInfo(a)) : -38;
+        }
         if (op===2 || op===5 || op===11 || op===12 || op===16) {
             if (!file || dir!==(op===11 || op===12)) return -9;
             if (op===2) return file.stat ? metadata(raw,file.stat()) : -38;

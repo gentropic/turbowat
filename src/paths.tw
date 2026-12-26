@@ -33,3 +33,19 @@ fn shut(handle:i32) -> bool {
     fs.closeDir(handle) catch _ { return false }
     return true
 }
+
+// An unrepresentable directory name consumed one entry. A read error
+// makes no such progress guarantee, so only retry the former.
+fn nextName(h:i32, path:Span) -> i32 {
+    let size=0
+    while true {
+        size=fs.nextDir(h) catch e {
+            complain(Span{at:0,size:0},path)
+            let skipped=match e { InvalidName=>true, _=>false }
+            if skipped { continue }
+            return 0
+        }
+        break
+    }
+    return size
+}
