@@ -82,7 +82,7 @@ fn parameter(p:i32,end:i32,i:i32,slot:i32) -> i32 {
                 // Parameter rows have no hash chain. Keep the high word there.
                 z = save(row,112,load32(948))
             } else {
-                p = evaluateAs(p+1,end,0)
+                p = evaluateAs(p+1,end,-2*((t== -2) & load32(1392)))
                 if load32(1392) { z = assignable(t,load32(952),valueStart) }
                 if load32(952)< -7 { z = issue(24,valueStart,2,t,load32(952)) }
                 if t< -2 { z = checkDefault(t,load32(4),valueStart) }

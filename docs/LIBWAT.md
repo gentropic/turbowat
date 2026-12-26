@@ -6,6 +6,44 @@ files, UTF-8 conversion, ASCII scanning and decimal conversion. [FIXED](../src/l
 supplies fixed-point arithmetic independently of I/O. Both are ordinary
 TurboWAT compilation units. A program can also use neither.
 
+## Integer arithmetic in edition 0.9
+
+Choose a width with an ordinary project import. Place the [libwat](../src/libwat)
+directory beside the entry file. Only referenced units need to be present.
+
+~~~tw
+edition 0.9
+frames area32 auto
+import libwat.math.u32 as word
+
+export fn run(n:i32)->i32 {
+    let bytes = word.checkedMul(u32(n),4)
+    return match bytes { Some(size)=>i32(size), None=>-1 }
+}
+~~~
+
+The [math modules](../src/libwat/math) cover i8, u8, i16, u16, i32, u32,
+i64 and u64. Each takes two operands of its own type T. Use these families
+when modular arithmetic alone would lose information.
+
+| Functions | Result |
+| --- | --- |
+| checkedAdd, checkedSub, checkedMul | `?T`, absent on overflow |
+| saturatingAdd, saturatingSub, saturatingMul | T clamped to its range |
+| overflowingAdd, overflowingSub, overflowingMul | `(T,bool)`, low bits and an overflow flag |
+
+[layout.allocationEnd](../src/libwat/layout.tw) checks a nonempty array
+request before committing any memory. Pass cursor, element count, stride,
+power-of-two alignment and exclusive limit as u32. The result is the
+exclusive end, or None for invalid dimensions, overflow or insufficient
+space. This helper neither grows memory nor updates an arena. The legacy
+arena separately checks remaining capacity before advancing its cursor.
+
+[FIXED](../src/libwat/fixed.tw) retains its direct two-word accumulator
+interface. The 0.9 implementation widens signed products and dividends
+before shifting. Division truncates toward zero and clamps symmetrically
+to ±2147483647. Zero divided by zero returns zero. Invalid shifts trap.
+
 ## First client
 
 [double.tw](../examples/streams/double.tw) imports five functions from

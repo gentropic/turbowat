@@ -414,8 +414,8 @@ fn matchValue(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
                             p = parseValue(p,end,-4-(t== -1),t)
                             if t== -1 {
                                 t = 0
-                                if load32(4)< -7 { t = load32(4) }
-                            }
+                                if load32(1392) | (load32(4)< -7) { t = load32(4) }
+                            } else { if load32(1392) { z = assignable(t,load32(4),load32(1336)) } }
                             if (t< -2) & (t>= -7) { z = checked(t) }
                             if t< -7 { z = set68(result+1) }
                         }
@@ -523,7 +523,7 @@ fn localValue(p:i32,end:i32,i:i32,kind:i32) -> i32 {
         if (kind< -7) | (kind==-1) {
             if kind==-1 { kind = -2 }
             p = parse(p,end,kind)
-        } else { if ok() { p = parse(p,end,delimiter)+(delimiter!=0) } }
+        } else { if ok() { p = parseValue(p,end,delimiter,-2*(kind== -2))+(delimiter!=0) } }
         if load32(1392) { z = assignable(expected,load32(4),load32(1336)) }
     }
     return p
@@ -1029,7 +1029,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                     if area { ignore = emitLocal(0) }
                     if load32(928)< -7 { p = parse(stop,end,load32(928)) }
                     else {
-                        p = expression(stop,end)
+                        p = parseValue(stop,end,0,load32(928))
                         if load32(1392) { ignore = assignable(load32(928),load32(4),stop) }
                         if load32(928)< -2 { ignore = checked(load32(928)) }
                     }

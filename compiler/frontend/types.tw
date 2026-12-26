@@ -276,6 +276,8 @@ fn arithmetic(top:i32,rank:i32,op:i32,r:i32,p:i32) -> i32 {
         z = put(11)
         z = emitLocal(tmp)
     } else { if t< -7 {
+        if l==3 { l = -2 }
+        if r==3 { r = -2 }
         z = wide(op,rank,l,r)
     } else {
         if (rank==8) & (op==115) { z = small68(-1) }

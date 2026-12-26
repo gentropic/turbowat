@@ -1,0 +1,55 @@
+edition 0.9
+frames area32 auto
+
+const Max:u32 = 4294967295
+
+export area32 fn overflowingAdd(a:u32, b:u32) -> (u32,bool) {
+    let value = a + b
+    return value, value < a
+}
+
+export area32 fn checkedAdd(a:u32, b:u32) -> ?u32 {
+    let value, overflow = overflowingAdd(a,b)
+    if overflow { return None }
+    return Some(value)
+}
+
+export area32 fn saturatingAdd(a:u32, b:u32) -> u32 {
+    let value, overflow = overflowingAdd(a,b)
+    if !overflow { return value }
+    return Max
+}
+
+export area32 fn overflowingSub(a:u32, b:u32) -> (u32,bool) {
+    let value = a - b
+    return value, a < b
+}
+
+export area32 fn checkedSub(a:u32, b:u32) -> ?u32 {
+    let value, overflow = overflowingSub(a,b)
+    if overflow { return None }
+    return Some(value)
+}
+
+export area32 fn saturatingSub(a:u32, b:u32) -> u32 {
+    let value, overflow = overflowingSub(a,b)
+    if !overflow { return value }
+    return 0
+}
+
+export area32 fn overflowingMul(a:u32, b:u32) -> (u32,bool) {
+    let value = a * b
+    return value, u64(a) * b != value
+}
+
+export area32 fn checkedMul(a:u32, b:u32) -> ?u32 {
+    let value, overflow = overflowingMul(a,b)
+    if overflow { return None }
+    return Some(value)
+}
+
+export area32 fn saturatingMul(a:u32, b:u32) -> u32 {
+    let value, overflow = overflowingMul(a,b)
+    if !overflow { return value }
+    return Max
+}

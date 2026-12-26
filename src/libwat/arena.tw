@@ -29,9 +29,12 @@ fn arenaInit(a:i32,end:i32,bias:i32) -> i32 {
 fn arenaAlloc(a:i32,n:i32,align:i32) -> i32 {
     let cursor = load32(a)
     let p = (cursor+align-1)&(~(align-1))
-    let end = p+n
+    let limit = load32(a+4)
     let ok = (align!=0) & !(align&(align-1)) & (n!=0)
-    ok = ok & !below(p,cursor) & !below(end,p) & !below(load32(a+4),end)
+    ok = ok & !below(p,cursor) & !below(limit,p)
+    if ok { ok = !below(limit-p,n) }
+    let end = p
+    if ok { end = p+n }
     if ok { ok = ensureBytes(end,load32(a+12)) }
     if ok { store32(a,end) }
     else { p = -1 }

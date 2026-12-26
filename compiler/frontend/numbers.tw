@@ -1,3 +1,4 @@
+import "LEX" "context" fn context(t:i32,dst:i32,p:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
 import "LEX" "precedence" fn precedence(rank:i32) -> i32
@@ -90,11 +91,23 @@ fn integer(p:i32,end:i32,negative:i32,runtime:i32,conversion:i32) -> i32 {
     if modern & !suffix & conversion & ((y!=0) | (x<0)) {
         if peek(skip(p,end),end)==41 { t = -9 }
     }
+    if modern & !suffix & !t {
+        if y | ((x<0) & (!negative | (x!=0x80000000))) {
+            t = 3
+            if y | negative {
+                t = -11-(y<0)
+                if negative {
+                    if (y<0) & ((y!=0x80000000) | (x!=0)) { ignore = issue(4,start,0,p-start,0) }
+                    t = -13
+                }
+            }
+        }
+    }
     if runtime<0 {
         if (t!=0) & (t!=runtime) { ignore = issue(4,start,0,0,0) }
         t = runtime
     }
-    if modern & (t>=-7) {
+    if modern & (t>=-7) & (t!=3) {
         if y { ignore = issue(4,start,0,p-start,0) }
         if !t & (x<0) & (!negative | (x!=0x80000000)) { ignore = issue(4,start,0,p-start,0) }
         if t< -2 {
@@ -330,10 +343,11 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
                     operand = 1
                 } else {
                     if load32(1392) {
+                        if !top { t = context(t,destination,at) }
                         store32(1436,t==2)
                         if t==2 { store32(1432,value) }
                     }
-                    if t==2 { t = 0 }
+                    if (t==2) & (!top | (q!=0)) { t = 0 }
                     if top {
                         // Strength zero marks parentheses and calls. A
                         // binary intrinsic gains bit 7 after its comma.

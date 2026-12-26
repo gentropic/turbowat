@@ -1,3 +1,4 @@
+import "LEX" "context" fn context(t:i32,dst:i32,p:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
 import "INIT" "initialType" fn initialType(p:i32,q:i32,end:i32) -> i32
@@ -247,6 +248,25 @@ fn unwrap(src:i32,t:i32,top:i32,dst:i32) -> i32 {
     }
     store32(956,0)
     return dst
+}
+
+// Resolve the innermost binding, parameter or element type.
+fn magnitude(t:i32,result:i32,delimiter:i32,top:i32) -> i32 {
+    const frame = top-1
+    const id = get(frame,108)
+    let arity = 0
+    if !top {
+        if delimiter< -7 { result = delimiter }
+    } else {
+        result = 0
+        if id>=0 {
+            arity = get(frame,80)
+            if arity<0 { arity = ~arity }
+            if arity { result = fieldType(get(get(id,120)-arity,124)) }
+        } else { if id== -2 { result = fieldType(get(frame,80)) }
+        else { if isArray(~id) { result = arrayElement(~id) } } }
+    }
+    return context(t,result,load32(1336))
 }
 
 // Stop before the next statement, block delimiter or EOF.
@@ -527,7 +547,11 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             if !arity {
                                 p = need(p,end,41)
                                 if area { top = top-1 }
-                                dst = emitCall(id,top,dst,area)
+                                // Narrow arithmetic already normalizes its result.
+                                // Retain checks on bool and all changes of width or sign.
+                                if !(load32(1392) & (id>=-437) & (id<=-434) & (scalar==id+431)) {
+                                    dst = emitCall(id,top,dst,area)
+                                }
                                 record = wanted>0
                                 scalar = resultType(id)
                                 operand = 0
@@ -576,9 +600,12 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         scalar = load32(4)
                     }
                 }
-                if load32(1392) { store32(1436,scalar==2) }
-                if scalar==2 { scalar = 0 }
                 id = get(top-1,108)
+                if load32(1392) & (!top | ((id!=-1) & (id!=-3))) {
+                    if (scalar==3) | (scalar< -9) { scalar = magnitude(scalar,result,delimiter,top) }
+                    store32(1436,scalar==2)
+                    if scalar==2 { scalar = 0 }
+                }
                 if (scalar< -7) & (top>0) & (id!=-1) & ((id> -432) | (c!=41)) {
                     if (dst<0) | ((id<0) & (id!=-2) & !isArray(~id)) { ignore = issue(24,p,0,0,0) }
                 }
@@ -684,7 +711,11 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             }
                             if (id<=-439) | (scalar< -7) { scalar = convert64(id,scalar) }
                             else {
-                                dst = emitCall(id,top,dst,area)
+                                // Narrow arithmetic already normalizes its result.
+                                // Retain checks on bool and all changes of width or sign.
+                                if !(load32(1392) & (id>=-437) & (id<=-434) & (scalar==id+431)) {
+                                    dst = emitCall(id,top,dst,area)
+                                }
                                 scalar = resultType(id)
                                 record = scalar>0
                                 if id<=-433 { scalar = id+431 }
@@ -726,7 +757,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
         }
         if (result>0) & (top==0) & !operand & !path { done = 1 }
     }
-    if result< -7 { delimiter = result }
+    if (result< -7) & (delimiter!=-2) { delimiter = result }
     if delimiter< -7 {
         if load32(1392) { ignore = assignable(delimiter,scalar,load32(1336)) }
         scalar = convert64(delimiter-431,scalar)

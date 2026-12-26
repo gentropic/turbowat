@@ -193,7 +193,7 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
         } else {
             if t< -7 { p = evaluateAs(p,end,t) }
             else {
-                p = evaluateAs(p,end,0)
+                p = evaluateAs(p,end,-2*((t== -2) & load32(1392)))
                 if t==-1 { t = load32(952) }
                 else {
                     if load32(1392) { z = assignable(t,load32(952),valueStart) }

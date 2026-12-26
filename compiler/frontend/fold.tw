@@ -196,7 +196,7 @@ fn apply64(op:i32,a:i32,h:i32,b:i32,k:i32,p:i32) -> i32 {
 fn extend(t:i32,x:i32,y:i32) -> i32 {
     if t>=-7 {
         y = x>>31
-        if t==-2 { y = 0 }
+        if (t==-2) | (t==3) { y = 0 }
     }
     return y
 }

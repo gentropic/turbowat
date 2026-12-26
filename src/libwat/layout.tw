@@ -1,0 +1,17 @@
+edition 0.9
+frames area32 auto
+import libwat.math.u32 as word
+
+// Exclusive end of a nonempty, aligned array in [cursor,limit).
+// Only commit the cursor after the backing storage is available.
+export area32 fn allocationEnd(cursor:u32,count:u32,stride:u32,alignment:u32,limit:u32)->?u32 {
+    if (alignment==0) | (count==0) | (stride==0) { return None }
+    let mask = alignment-1
+    if (alignment & mask)!=0 { return None }
+    let size = try word.checkedMul(count,stride)
+    let padded = try word.checkedAdd(cursor,mask)
+    let start = padded & ~mask
+    let finish = try word.checkedAdd(start,size)
+    if finish>limit { return None }
+    return Some(finish)
+}

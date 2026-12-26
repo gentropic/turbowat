@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def prepare(folder, *, language_only=False):
     folder.mkdir(parents=True, exist_ok=True)
     for source in [ROOT/'src/echo.tw', ROOT/'examples/edition09.tw', ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'examples/text.tw', ROOT/'src/libwat/stdio.tw',
+                   *ROOT.glob('src/libwat/math/*.tw'), ROOT/'src/libwat/layout.tw', ROOT/'src/libwat/fixed.tw',
                    *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
@@ -585,7 +586,19 @@ def driver_error(tool, wd, env, status, *args, data=None):
     return record
 
 
+def check_normalization(tool, wd, env, src):
+    def emit(expr):
+        src.write_bytes(f'edition 0.9\nexport fn run(n:i32)->i32 {{return i32({expr})}}'.encode())
+        return subprocess.check_output([tool,src],cwd=wd,env=env,timeout=10)
+
+    for kind in ('i8','u8','i16','u16'):
+        expr = f'{kind}(n)+1'
+        assert emit(expr)==emit(f'{kind}({expr})')
+    assert emit('u8(n)')!=emit('i8(u8(n))')
+
+
 def check_driver_diagnostics(tool, wd, env, src):
+    check_normalization(tool, wd, env, src)
     driver_error(tool,wd,env,64)
     driver_error(tool,wd,env,66,'absent source.tw')
     src.write_bytes(b'export fn run(n:i32)->i32{return n}')
@@ -925,6 +938,55 @@ def check_project(kit,tool,out,env):
         main.write_bytes(entry.encode())
         invoke(*args)
         assert answer('40')==b'49\n'
+        for file in ('layout','fixed'):
+            (root/'libwat').mkdir(exist_ok=True)
+            shutil.copyfile(kit/f'src/libwat/{file}.tw',root/f'libwat/{file}.tw')
+        shutil.copytree(kit/'src/libwat/math',root/'libwat/math')
+        def exercise(program):
+            main.write_bytes(('edition 0.9\n'+program).encode())
+            invoke(out,main)
+            assert answer('40')==b'42\n'
+            invoke('--cache',cache,out,main)
+            invoke('--cache',cache,out,main)
+            assert answer('40')==b'42\n'
+
+        exercise("""frames area32 auto
+import libwat.layout as layout
+export fn run(n:i32)->i32 {
+    let end = layout.allocationEnd(3,17,2,8,42)
+    let a0 = layout.allocationEnd(4294967295,1,1,2,4294967295)
+    let x0 = match a0 { Some(v0)=>1, None=>0 }
+    let a1 = layout.allocationEnd(0,2147483648,2,1,4294967295)
+    let x1 = match a1 { Some(v1)=>1, None=>0 }
+    let a2 = layout.allocationEnd(4294967294,2,1,1,4294967295)
+    let x2 = match a2 { Some(v2)=>1, None=>0 }
+    let a3 = layout.allocationEnd(3,17,2,8,41)
+    let x3 = match a3 { Some(v3)=>1, None=>0 }
+    let a4 = layout.allocationEnd(0,1,1,3,42)
+    let x4 = match a4 { Some(v4)=>1, None=>0 }
+    if (x0+x1+x2+x3+x4)!=0 { return 0 }
+    return match end { Some(v)=>i32(v), None=>0 }
+}
+""")
+        for bits in (8,16,32,64):
+            for sign in ('i','u'):
+                high = (1 << (bits-(sign=='i')))-1
+                exercise(f"""frames area32 auto
+import libwat.math.{sign}{bits} as word
+export fn run(n:i32)->i32 {{
+    let x,bad = word.overflowingAdd({high},1)
+    if !bad {{ return 0 }}
+    let expected:{sign}{bits}={high}
+    if word.saturatingMul(expected,2)!=expected {{ return 0 }}
+    let value = word.checkedSub(expected,1)
+    return match value {{ Some(v)=>n+2, None=>0 }}
+}}
+""")
+        exercise("""import libwat.fixed as fx
+export fn run(n:i32)->i32 {
+    return fx.mulsh(n,3,2)+fx.divsh(3,2,3)
+}
+""")
     print('Manifest-free TWBox echo, qualified modules, cache edits and graph errors verified')
 
 

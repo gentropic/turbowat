@@ -1,3 +1,4 @@
+import "LEX" "lossless" fn lossless(dst:i32,src:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "INIT" "tagValue" fn tagValue(dst:i32,t:i32,field:i32) -> i32
@@ -123,6 +124,7 @@ export fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
             } } }
         } else {
             p = parse(p,end,44+81*lastField(field))
+            if load32(1392) { z = assignable(0,load32(4),load32(1336)) }
         }
         while (top>0) & !next & ok() {
             field = get(top-1,92)
@@ -319,7 +321,10 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                 if t< -7 { z = emitLocal(i+2) }
                 p = cached
                 cached = 0
-            } else { p = parseValue(p,end,stop,t) }
+            } else {
+                p = parseValue(p,end,stop,t)
+                if load32(1392) { z = assignable(t,load32(4),load32(1336)) }
+            }
             if t< -2 { z = writeSmall(t) dst = dst+storage(t) }
             else { z = memory69(54) dst = dst+4 }
         }
@@ -392,9 +397,12 @@ export fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32 {
         pos = get(3*j,92)
         dst = get(3*j+1,92)
         want = get(3*j+2,92)
-        if (want!=-1) & (want!=kind) {
-            if !pos { pos = dst }
-            z = issue(24,pos,-1-j,want,kind)
+        if want!=-1 {
+            if !lossless(want,kind) {
+                if !pos { pos = dst }
+                z = issue(24,pos,-1-j,want,kind)
+            }
+            kind = want
         }
         if (pos!=0) & ok() {
             if fixed<0 {
@@ -441,12 +449,49 @@ export fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32 {
                     z = set68(dst+k)
                     k = k+1
                 }
+                if (kind>=-7) & (localType(dst)< -7) {
+                    if kind==-2 { z = small68(0) }
+                    else { z = emitLocal(dst) z = small68(31) z = put(117) }
+                    z = set68(dst+1)
+                }
             }
         }
         j = j+1
     }
     if fixed<0 { store32(940,-1) }
     store32(12,base)
+    return p
+}
+
+// Reserve the destination before calling. The callee may return a
+// pointer into its released frame, so no second call may intervene.
+fn widenList(p:i32,end:i32,t:i32,src:i32) -> i32 {
+    const base = reserveFrame(t)
+    const i = load32(12)
+    let j = 0
+    let off = 0
+    let kind = 0
+    let z = 0
+    p = aggregateCall(p,end,src)
+    z = set68(i)
+    store32(956,i)
+    if load32(856)<i+3 { store32(856,i+3) }
+    while (j<resultCount(t)) & ok() {
+        j = j+1
+        off = base+get(t+j,68)
+        kind = fieldType(src+j)
+        store32(948,get(src+j,68)>>2)
+        z = transfer(i,off,-2,layoutBytes(kind))
+        if (kind>=-7) & (fieldType(t+j)< -7) {
+            z = frameAddress(off+4)
+            if load8(863) { z = put(173) }
+            if kind==-2 { z = small68(0) }
+            else { z = select68(pathSlot()) z = small68(31) z = put(117) }
+            z = memory69(54)
+        }
+    }
+    store32(956,0)
+    z = frameAddress(base)
     return p
 }
 
@@ -465,9 +510,12 @@ fn returnList(p:i32,end:i32,t:i32) -> i32 {
         if resultCount(src)!=n { z = issue(24,p,14,n,resultCount(src)) }
         while (j<n) & ok() {
             j = j+1
-            if fieldType(t+j)!=fieldType(src+j) { z = issue(24,p,-j,fieldType(t+j),fieldType(src+j)) }
+            if !lossless(fieldType(t+j),fieldType(src+j)) { z = issue(24,p,-j,fieldType(t+j),fieldType(src+j)) }
         }
-        if ok() { p = aggregateCall(p,end,src) }
+        if ok() {
+            if layoutBytes(t)==layoutBytes(src) { p = aggregateCall(p,end,src) }
+            else { p = widenList(p,end,t,src) }
+        }
     } else {
         z = allocateArray(i,t)
         base = arrayBase(i)
@@ -484,6 +532,7 @@ fn returnList(p:i32,end:i32,t:i32) -> i32 {
                 z = frameAddress(base+get(field,68))
                 if (kind>=-7) & load8(863) { z = put(173) }
                 p = parseValue(p,end,44-48*(j==n),kind)
+                if load32(1392) { z = assignable(kind,load32(4),load32(1336)) }
                 if kind< -7 { z = writeSmall(kind) }
                 else {
                     if kind< -2 { z = checked(kind) }
@@ -546,7 +595,10 @@ export fn compound(p:i32,end:i32,i:i32,t:i32) -> i32 {
     if legacy { p = sliceOp(p,end,i) }
     else { if ok() {
         z = readLeaf(i,t)
-        p = parse(p,end,-2)
+        // A compound RHS gets literal context without pre-converting
+        // typed operands or changing the domain of shift counts.
+        if load32(1392) & ((op>>8)!=5) { p = parseValue(p,end,-2,t) }
+        else { p = parse(p,end,-2) }
         z = save(0,76,op)
         z = save(0,80,t)
         if load32(1392) & load32(1436) { store32(4,2) }
