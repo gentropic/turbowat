@@ -1,4 +1,4 @@
-"""Run the generated MZ image with only DOS handle I/O and exit services."""
+"""Build and exercise each TWBox platform independently."""
 from pathlib import Path
 import os
 import json
@@ -9,26 +9,38 @@ import subprocess
 import sys
 
 import pytest
-import unicorn as uc
-from unicorn import x86_const as reg
 
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.backend
 
 
+@pytest.fixture(scope='module', params=['single','linked'])
+def layout(request):
+    return ['--linked'] if request.param=='linked' else []
+
+
 @pytest.fixture(scope='module')
 def compact(tmp_path_factory):
-    return build_box(tmp_path_factory)
+    return build_box(tmp_path_factory, '--target', 'windows')
 
 
-@pytest.fixture(scope='module', params=['single','linked'])
-def box(request, compact):
-    return compact if request.param=='single' else request.getfixturevalue('linked_box')
+@pytest.fixture(scope='module')
+def windows_box(layout, request, tmp_path_factory):
+    if not layout:
+        return request.getfixturevalue('compact')
+    return build_box(tmp_path_factory, '--target', 'windows', *layout)
+
+
+@pytest.fixture(scope='module')
+def box(layout, request, tmp_path_factory):
+    if layout:
+        return request.getfixturevalue('linked_box')
+    return build_box(tmp_path_factory, '--target', 'dos')
 
 
 @pytest.fixture(scope='module')
 def linked_box(tmp_path_factory):
-    return build_box(tmp_path_factory, '--linked')
+    return build_box(tmp_path_factory, '--linked', '--target', 'dos')
 
 
 def build_box(tmp_path_factory, *options):
@@ -38,27 +50,85 @@ def build_box(tmp_path_factory, *options):
     return directory
 
 
+@pytest.mark.parametrize('layout',[[],['--linked']],ids=['single','linked'])
+def test_independent_targets(tmp_path, layout):
+    # A minimal x64 checkout. No DOS sources, linker, adapter or assembler.
+    for folder in ['bootstrap','compiler','src','examples/streams']:
+        shutil.copytree(ROOT/folder,tmp_path/folder,ignore=shutil.ignore_patterns('backend'))
+    backend = tmp_path/'compiler/backend'
+    backend.mkdir()
+    for source in ['x86_64.tw','app64.tw','pe64.tw','win64.tw']:
+        shutil.copyfile(ROOT/'compiler/backend'/source,backend/source)
+    tools = tmp_path/'tools'
+    tools.mkdir()
+    for script in ['twbox.js','resources.js','stream-images.js','area64.js']:
+        shutil.copyfile(ROOT/'tools'/script,tools/script)
+
+    def build(name, *options, status=0, script='twbox.js'):
+        dest = tmp_path/name
+        result = subprocess.run(['node',tools/script,dest,*options], cwd=tmp_path,
+                                capture_output=True,text=True,timeout=30)
+        assert result.returncode==status, result
+        return dest, result
+
+    full,_ = build('modern',*layout,'--all')
+    assert not list(full.glob('*.exe')) and not list(full.glob('*.layout.json'))
+    partial,failure = build('partial',*layout,'--all','--target','dos','--target','all',status=1)
+    for name in ['twbox','true','false','echo','yes','cat','head','wc']:
+        assert f'{name} (dos):' in failure.stderr
+        for file in [Path(name),Path('windows')/(name+'.exe')]:
+            assert (full/file).read_bytes() == (partial/file).read_bytes()
+    assert not list(partial.glob('*.exe')) and not list(partial.glob('*.layout.json'))
+
+    win,_ = build('win',*layout,'--target','windows')
+    assert not (win/'twbox').exists()
+    assert (win/'windows/twbox.exe').read_bytes()==(full/'windows/twbox.exe').read_bytes()
+    # Take the Windows emitter out of this copy as well.
+    (tmp_path/'compiler/backend/win64.tw').rename(tmp_path/'unavailable.tw')
+    linux,_ = build('linux',*layout,'--target','linux')
+    assert not (linux/'windows').exists()
+    assert (linux/'twbox').read_bytes()==(full/'twbox').read_bytes()
+    other,err = build('other',*layout,'--target','windows','--target','linux',status=1)
+    assert 'twbox (windows):' in err.stderr
+    assert (other/'twbox').read_bytes()==(linux/'twbox').read_bytes()
+    assert not (other/'windows/twbox.exe').exists()
+    if layout:
+        _,report = build('sizes','--target','linux',script='resources.js')
+        row = json.loads(report.stdout)['results']['twbox']
+        assert row['elf']==(linux/'twbox').stat().st_size and 'dos' not in row and 'pe' not in row
+    (tmp_path/'compiler/backend/x86_64.tw').rename(tmp_path/'unavailable-x64.tw')
+    wasm,_ = build('wasm',*layout,'--wasm')
+    assert not (wasm/'windows').exists() and not (wasm/'twbox').exists()
+    assert (wasm/('MAIN.WAS' if layout else 'twbox.wasm')).read_bytes().startswith(b'\0asm')
+
+
 @pytest.mark.binutils
-def test_assembled_adapters(compact, tmp_path):
-    box = compact
-    subprocess.run(['node', ROOT/'tools/twbox.js', tmp_path, '--all','--reference'], check=True)
+@pytest.mark.parametrize('target',['windows','linux','dos'])
+def test_assembled_adapters(tmp_path_factory, tmp_path, target):
+    box = build_box(tmp_path_factory, '--target', target)
+    subprocess.run(['node', ROOT/'tools/twbox.js', tmp_path, '--all','--reference','--target',target], check=True)
     for src in box.glob('*.tw'):
         name = src.stem
-        assert (box/'windows'/(name+'.exe')).read_bytes() == (tmp_path/'windows'/(name+'.exe')).read_bytes()
-        # GNU pads the final paragraph with NOPs. Our MZ uses zeros.
-        mz = (box/(name+'.exe')).read_bytes()
-        ref = (tmp_path/(name+'.exe')).read_bytes()
-        end = len(mz.rstrip(b'\0'))
-        assert len(mz)==len(ref) and len(mz)-end<=16 and mz[:end]==ref[:end]
-        # The compact ELF omits section headers. Compare all instructions
-        # except the displacement to each linker's independently placed BSS.
-        elf = (box/name).read_bytes()
-        ref = (tmp_path/name).read_bytes()
-        assert struct.unpack_from('<Q',ref,96)[0] == len(elf)
-        assert elf[232:240]==ref[232:240] and elf[244:]==ref[244:len(elf)]
+        if target=='windows':
+            assert (box/'windows'/(name+'.exe')).read_bytes() == (tmp_path/'windows'/(name+'.exe')).read_bytes()
+        elif target=='dos':
+            # GNU pads the final paragraph with NOPs. Our MZ uses zeros.
+            mz = (box/(name+'.exe')).read_bytes()
+            ref = (tmp_path/(name+'.exe')).read_bytes()
+            end = len(mz.rstrip(b'\0'))
+            assert len(mz)==len(ref) and len(mz)-end<=16 and mz[:end]==ref[:end]
+        else:
+            # The compact ELF omits section headers. Compare all instructions
+            # except the displacement to each linker's independently placed BSS.
+            elf = (box/name).read_bytes()
+            ref = (tmp_path/name).read_bytes()
+            assert struct.unpack_from('<Q',ref,96)[0] == len(elf)
+            assert elf[232:240]==ref[232:240] and elf[244:]==ref[244:len(elf)]
 
 
 def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, usage=None, layout=None, machine=None, reads=None):
+    import unicorn as uc
+    from unicorn import x86_const as reg
     image = path.read_bytes()
     h = struct.unpack_from('<14H', image)
     assert h[0] == 0x5a4d and h[3] == 0 and h[4] == 2
@@ -202,7 +272,8 @@ def test_dos_unbalanced_quote(box):
 
 
 @pytest.mark.skipif(sys.platform != 'linux' or platform.machine() != 'x86_64', reason='native Linux ELF')
-def test_linux(box):
+def test_linux(tmp_path_factory, layout):
+    box = build_box(tmp_path_factory, '--target', 'linux', *layout)
     for cmd in [[box/'twbox', 'wc'], [box/'wc']]:
         r = subprocess.run(cmd, input=b'a\0b c\n', capture_output=True, check=True, timeout=5)
         assert r.stdout == b'      1       2       6\n' and not r.stderr
@@ -231,7 +302,8 @@ def test_dos_close_paths(box):
     assert dos(app, b' head -n 0 ok', files=files) == (0, b'', b'')
 
 
-def test_windows_image(box):
+def test_windows_image(windows_box):
+    box = windows_box
     import pefile
     for name in ['twbox', 'true', 'false', 'echo', 'yes', 'cat', 'head', 'wc']:
         with pefile.PE(str(box/'windows'/(name+'.exe'))) as pe:
@@ -252,7 +324,8 @@ def test_windows_image(box):
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='native Windows PE')
-def test_windows(box, tmp_path):
+def test_windows(windows_box, tmp_path):
+    box = windows_box
     import os
     env = dict(os.environ, PATH='')
     name = 'a\u00e7\u00e3o \u65e5\u672c \U0001f30d.txt'
@@ -295,7 +368,8 @@ def test_windows(box, tmp_path):
                     producer.kill()
 
 
-def test_wasm_stream_cli(box, tmp_path):
+def test_wasm_stream_cli(tmp_path_factory, layout, tmp_path):
+    box = build_box(tmp_path_factory, '--wasm', *layout)
     cli = ['node', ROOT/'runtime/streams.js']
     if (box/'WATIO.WAS').exists():
         cli.extend(['--units',box/'WATIO.WAS',box/'MAIN.WAS','--'])
@@ -324,7 +398,8 @@ def test_windows_stream_link(compact, tmp_path):
 
 @pytest.mark.skipif(sys.platform != 'win32' or platform.machine().lower() not in ('amd64','x86_64'),
                     reason='native Windows x64 tools')
-def test_native_windows_streams(box, tmp_path):
+def test_native_windows_streams(windows_box, tmp_path):
+    box = windows_box
     # Only the seed and independent assembly oracle need the development host.
     seed = tmp_path/'twc.exe'
     subprocess.run(['node', ROOT/'tw.js', 'host', 'windows', '-o', seed], check=True)
@@ -400,10 +475,11 @@ def test_dos_stream_graph(tmp_path):
 
 @pytest.mark.parametrize('target',['dos','native'])
 def test_resource_profiles(tmp_path,target):
-    report = json.loads(subprocess.check_output(['node',ROOT/'tools/resources.js',tmp_path],cwd=ROOT))
+    opts = ['--target','dos'] if target=='dos' else []
+    report = json.loads(subprocess.check_output(['node',ROOT/'tools/resources.js',tmp_path,*opts],cwd=ROOT))
     rows = report['results']
     assert rows['newline']['services']==['write']
-    for key in ['wasm','dos','elf','pe']:
+    for key in (['wasm','dos'] if target=='dos' else ['wasm','elf','pe']):
         assert rows['newline'][key]<rows['double'][key]<rows['twbox'][key]
     for name,tail,data,expected in [
         ('newline', b'', b'', b'\n'),
@@ -411,19 +487,20 @@ def test_resource_profiles(tmp_path,target):
         ('twbox', b' wc -c', b'x'*8193, b'8193\n')
     ]:
         row = rows[name]
-        assert row['x64Pages']==3
-        assert row['dosBytes']==sum(row['dosLayout'])
-        assert row['dosProcess']==row['dos']-32+row['dosBytes']+4096+256
-        assert row['dosProcess']<=23504+16384
-        assert row['dosLayout']==dict(newline=[32,16,16], double=[48,512,32],
-                                      twbox=[48,512,128])[name]
         folder = tmp_path/name
         if target=='native':
+            assert row['x64Pages']==3
+            assert 'dos' not in row and not (folder/'dos.exe').exists()
             if sys.platform not in ('win32','linux') or platform.machine().lower() not in ('amd64','x86_64'):
                 pytest.skip('requires a native x64 host')
             exe = folder/('windows.exe' if sys.platform=='win32' else 'linux')
             assert subprocess.check_output([exe,*tail.decode().split()],input=data)==expected
             continue
+        assert row['dosBytes']==sum(row['dosLayout'])
+        assert row['dosProcess']==row['dos']-32+row['dosBytes']+4096+256
+        assert row['dosProcess']<=23504+16384
+        assert row['dosLayout']==dict(newline=[32,16,16], double=[48,512,32],
+                                      twbox=[48,512,128])[name]
         usage = {}
         assert dos(folder/'dos.exe', tail, data, usage=usage, layout=row["dosLayout"])==(0,expected,b'')
         assert 0<usage['stack']<4096

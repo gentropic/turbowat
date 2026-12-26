@@ -5,14 +5,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const c = require('../compiler');
 const prune = require('../compiler/prune');
-const {source,images} = require('./twbox');
+const {source,images,nativeTools,selectTargets,emitTargets} = require('./twbox');
 const {checkUnits} = require('../compiler/interface');
 
-function measure(dir,bytes) {
+function measure(dir,bytes,targets=['linux','windows']) {
     const modules = c.build();
-    const tools = {near:c.backend('near',modules),streams86:c.backend('streams86',modules),
-        x64:c.backend('x86_64',modules)};
-    tools.dosLink = require('./area86').watio(modules,bytes);
+    const tools = nativeTools(modules,bytes);
     const input = c.read('../src/libwat/stdio.tw');
     const start = performance.now();
     const WATIO = c.compileUnit('WATIO',input,modules);
@@ -25,20 +23,30 @@ function measure(dir,bytes) {
         const built = performance.now();
         const specs = {WATIO,MAIN};
         const live = prune(specs,{streams:true});
-        const {dos,linux,windows,dosLayout} = images(specs,tools,modules);
+        const result = images(specs,tools,modules);
+        const output = {};
+        emitTargets(name,targets,result,(target,image)=>{ output[target] = image; });
         const end = performance.now();
-        const plan = require('./area64').makePlan(checkUnits(specs,{streams:true}),specs,tools.x64,'elf',modules);
         const units = [...live.values()];
         const services = units.flatMap(u=>u.interface.imports.filter(i=>i.unit==='platform').map(i=>i.fn));
-        let pages = 0;
-        for (let i=0;i<plan.readUInt32LE(0);i++) pages += plan.readUInt32LE(24+40*i);
-        results[name] = {
+        const row = results[name] = {
             wasm:units.reduce((n,u)=>n+u.wasm.length,0),
-            dos:dos.length,elf:linux.length,pe:windows.length,
-            dosProcess:dos.length-32+16*dos.readUInt16LE(10)+256,
-            dosLayout,dosBytes:(dos.readUInt16LE(10)-256)*16,x64Pages:pages,
             services,compileMs:built-begin,linkMs:end-built
         };
+        const {linux,windows,dos} = output;
+        if (linux) row.elf = linux.length;
+        if (windows) row.pe = windows.length;
+        if (linux || windows) {
+            const plan = require('./area64').makePlan(checkUnits(specs,{streams:true}),specs,tools.x64,'elf',modules);
+            row.x64Pages = 0;
+            for (let i=0;i<plan.readUInt32LE(0);i++) row.x64Pages += plan.readUInt32LE(24+40*i);
+        }
+        if (dos) {
+            row.dos = dos.length;
+            row.dosBytes = (dos.readUInt16LE(10)-256)*16;
+            row.dosProcess = dos.length-32+row.dosBytes+4096+256;
+            row.dosLayout = result.dosLayout;
+        }
         if (dir) {
             const folder = path.join(dir,name);
             fs.mkdirSync(folder,{recursive:true});
@@ -46,13 +54,20 @@ function measure(dir,bytes) {
                 fs.writeFileSync(path.join(folder,id+'.WAS'),unit.wasm);
                 fs.writeFileSync(path.join(folder,id+'.WAS.twi'),JSON.stringify(unit.interface)+'\n');
             }
-            fs.writeFileSync(path.join(folder,'dos.exe'),dos);
-            fs.writeFileSync(path.join(folder,'windows.exe'),windows);
-            fs.writeFileSync(path.join(folder,'linux'),linux,{mode:0o755});
+            emitTargets(name,Object.keys(output),output,(target,image)=>{
+                const file = target==='linux' ? 'linux' : target+'.exe';
+                fs.writeFileSync(path.join(folder,file),image,target==='linux' ? {mode:0o755} : {});
+            });
         }
     }
     return {libraryMs,results};
 }
 
 module.exports = measure;
-if (require.main===module) console.log(JSON.stringify(measure(process.argv[2]),null,2));
+if (require.main===module) {
+    const args = process.argv.slice(2);
+    const targets = selectTargets(args);
+    if (args.length>1 || args[0]?.startsWith('--'))
+        throw Error('Usage: node tools/resources.js [DIR] [--target linux|windows|dos|all]');
+    console.log(JSON.stringify(measure(args[0],undefined,targets),null,2));
+}

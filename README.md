@@ -282,9 +282,11 @@ with native TWMAKE. The same library serves the much smaller
 ~~~
 
 Linux TWMAKE and the DOS compiler kit can also [build TWBox natively](docs/TWBOX.md#try-it).
-With Node alone, cross-build the multicall and standalone commands for
-all four targets. On Windows use
-the executables in the `windows` subdirectory.
+The Node cross-builder writes Wasm, Linux x86-64 and Windows x64 by
+default. `--all` adds every standalone command. Use
+[`--target`](docs/TWBOX.md#cross-build-targets) to select native formats,
+including the optional DOS backend. On Windows use the executables in
+the `windows` subdirectory.
 
 ```powershell
 node tools/twbox.js build/twbox --all

@@ -118,6 +118,12 @@ frontend and platform checks, so select the relevant cases explicitly.
 node --test --test-skip-pattern='8086|nested returns, loop jumps|DOS|extended overlays|resident filter packaging|wide function indices|rebuild (dos|near|[a-z]+86$)' tests/compiler.test.js tests/initializers.test.js tests/memory.test.js tests/borrow.test.js tests/wide.test.js tests/slices.test.js tests/fixed.test.js tests/enums.test.js tests/cleanup.test.js tests/prune.test.js tests/twbox.test.js
 ~~~
 
+Run `python -m pytest tests/test_compiler64.py tests/test_twbox.py -k "not dos" -m "not binutils"`
+for the full x64 compiler and TWBox checks without DOS or a reference
+assembler. The [TWBox tests](../tests/test_twbox.py) also build from a
+copy with the DOS tools absent and check the exit status and remaining
+outputs when a requested backend is unavailable.
+
 Keep DOS recovery testing for work specifically targeting that platform.
 The optional command is `python -m pytest -m recovery48 tests/test_toolchain.py tests/test_twbox.py`.
 An unfiltered pytest run includes recovery and other platform checks.
@@ -580,9 +586,9 @@ or equivalent area32 imports, two fixed memory pages and a direct
 `run(i32) -> i32`. The driver passes zero and exits with the return value.
 The Node CLI, native `tw.exe build` and Windows TWMAKE all use the
 [TurboWAT adapter](../compiler/backend/win64.tw). The native tools
-require only Windows. The all-target reference build separately assembles
-the Windows adapter with GNU ELF AS and LD for byte comparison. Select
-that reference path explicitly with `node tools/twbox.js DIR --all --reference`.
+require only Windows. The reference build separately assembles the Windows
+adapter with GNU ELF AS and LD for byte comparison. Select that path
+with `node tools/twbox.js DIR --all --target windows --reference`.
 
 ~~~powershell
 node tools/twbox.js build/twbox --wasm
@@ -706,7 +712,11 @@ tests with the last TWMAKE and checks application output against Node.
 ### Independent checks
 
 The [cross-host test](../tests/test_compiler64.py) has three phases.
-Use an isolated directory for its generated files. Run prepare and
+Use an isolated directory for its generated files. The full `prepare`
+builds modern TWBox fixtures and tests the x64 backends and decoder.
+Use `prepare-all-backends` instead to include every backend source in
+the Wasm comparison corpus without changing the TWBox targets.
+Run prepare and
 relink in the same build environment. Run verify with Python 3 on
 Linux x86-64. It copies the executable to a temporary directory and
 runs two native rebuilds and a reordered graph with an unusable PATH.

@@ -187,10 +187,13 @@ Single-unit recovery builds still use the complete original objects.
 
 ## Cost and scope
 
-Run `node tools/resources.js` for sizes, page counts, service names and
-timings in milliseconds. An optional output directory saves the images.
-Timings cover warm compilation and cross-linking separately, excluding
-kit construction and disk writes. Sizes are bytes, excluding Wasm
+Run `node tools/resources.js` for Wasm, Linux and Windows sizes, page
+counts, service names and timings in milliseconds. An optional output
+directory saves the images. Select native formats as in the
+[TWBox builder](TWBOX.md#cross-build-targets), for example
+`node tools/resources.js build/size --target linux`. Timings separate
+compilation from linking, including first use of the selected emitters
+and excluding disk writes. DOS measurements below are historical. Sizes are bytes, excluding Wasm
 interface sidecars. Each program declares three guest pages (192 KiB).
 WATIO owns one frame page and one raw page. The clients use
 `memory 1 1 frames area32 auto` and borrow no raw pointers.
@@ -199,7 +202,7 @@ WATIO owns one frame page and one raw page. The clients use
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | [newline](../examples/streams/newline.tw) | 1 | 394 | 1,632 | 64 | 1,921 | 3,584 |
 | double | 3 | 2,867 | 7,520 | 592 | 11,831 | 13,824 |
-| TWBox | 8 | 15,690 | 33,680 | 688 | 63,366 | 66,048 |
+| TWBox | 8 | 22,887 | 33,680 | 688 | 90,987 | 93,696 |
 
 The [DOS cross-linker](../compiler/footprint.js) rounds each logical
 page's reachable prefix up to a 16-byte paragraph, with at least one

@@ -1,10 +1,9 @@
 // Single-unit application linker. The two native emitters supply all
 // guest code. Fixed-size calls and jumps bind to a small platform shim.
 const {filter} = require('../compiler');
-const assemble = require('./assemble');
-const near = require('./near');
 
 function emit(body,sites,bits,extra=[],windows=false) {
+    const assemble = require('./assemble');
     const source = [...extra];
     let p = 0;
     function copy(end) {
@@ -115,16 +114,10 @@ function dosImage(unit,tools,names) {
         arity(i){ return adapter.binding(names[i]); },
         finish:adapter.finish
     };
-    return near(tools.near,Buffer.from('BOX\n'),{checked:{BOX:unit},bridge});
+    return require('./near')(tools.near,Buffer.from('BOX\n'),{checked:{BOX:unit},bridge});
 }
 
-module.exports = function images(unit,tools,reference=false) {
-    const {names,run} = bindings(unit);
-    const obj = object64(unit,tools,{names,run});
-    if (!reference) return {
-        linux:linuxImage(unit,tools,obj), dos:dosImage(unit,tools,names),
-        windows:windowsNative(unit,tools,obj)
-    };
+function referenceDOS(unit,tools,names) {
     let site;
     const sites = [];
     const bridge = {
@@ -132,14 +125,32 @@ module.exports = function images(unit,tools,reference=false) {
         relocate(i){ sites.push([site,names[i]]); return 0; },
         finish(body){ return emit(body,sites,32); }
     };
-    const dos = near(tools.near,Buffer.from('BOX\n'),{checked:{BOX:unit},bridge});
-    const linux = emit(obj.code,obj.jumps,64,obj.labels);
-    return {dos,linux,windows:windows(obj,tools)};
+    return require('./near')(tools.near,Buffer.from('BOX\n'),{checked:{BOX:unit},bridge});
+}
+
+// Each target is linked only when requested. Share the x64 object between
+// PE and ELF without making either format depend on the other's packer.
+module.exports = function images(unit,tools,reference=false) {
+    const spec = bindings(unit);
+    let obj;
+    return {
+        get linux() {
+            obj ??= object64(unit,tools,spec);
+            return reference ? emit(obj.code,obj.jumps,64,obj.labels) : linuxImage(unit,tools,obj);
+        },
+        get windows() {
+            obj ??= object64(unit,tools,spec);
+            return reference ? windows(obj,tools) : windowsNative(unit,tools,obj);
+        },
+        get dos() {
+            return (reference ? referenceDOS : dosImage)(unit,tools,spec.names);
+        }
+    };
 };
 
 // The CLI uses the same binding table and PE emitter as native TW and
 // TWMAKE. Select the assembly oracle explicitly with --reference.
-module.exports.windows = (unit,tools)=>windowsNative(unit,tools,object64(unit,tools,bindings(unit)));
+module.exports.windows = (unit,tools)=>module.exports(unit,tools).windows;
 function windowsNative(unit,tools,{code,jumps,entry}) {
     const {memory,run} = new WebAssembly.Instance(new WebAssembly.Module(tools.win64)).exports;
     const table = 4096, src = table+16*jumps.length, out = src+code.length;

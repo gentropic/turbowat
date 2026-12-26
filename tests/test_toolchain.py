@@ -162,7 +162,7 @@ def test_twbox_dos_compile(tools,tmp_path):
     print(report)
     assert not report['status'] and not (tmp_path/'TW18').exists()
     reference = tmp_path/'expected'
-    subprocess.run(['node', ROOT/'tools/twbox.js',reference],check=True)
+    subprocess.run(['node', ROOT/'tools/twbox.js',reference,'--target','dos'],check=True)
     assert app.read_bytes()==(reference/'twbox.exe').read_bytes()
     for i,(before,after) in enumerate([(b'platform',b'external'),(b'readFile',b'badEntry')]):
         (tmp_path/'BOX.WAS').write_bytes((tmp_path/'overlay.wasm').read_bytes().replace(before,after))

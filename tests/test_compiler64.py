@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def prepare(folder, *, language_only=False):
+def prepare(folder, *, language_only=False, all_backends=False):
     folder.mkdir(parents=True, exist_ok=True)
     for source in [ROOT/'src/echo.tw', ROOT/'examples/edition09.tw', ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'examples/text.tw', ROOT/'src/libwat/stdio.tw',
                    ROOT/'src/libwat/layout.tw', ROOT/'src/libwat/fixed.tw',
@@ -84,9 +84,10 @@ def prepare(folder, *, language_only=False):
         fs.writeFileSync(path.join(root,'kit/cat.tw'),require('./tools/twbox').source('cat',true));
         for (const [id,file] of Object.entries(c.units))
             add(id,c.read('frontend/'+file+'.tw'),modules[id]);
-        const targets = process.argv[2]==='language' ? ['x86_64','driver64','win64','link64'] : c.targets;
+        const targets = ['x86_64','driver64','win64','link64'];
+        if (process.argv[2]!=='language') targets.push('app64','pe64','pack64','decode');
         add('make-link',c.read('make/link.tw'));
-        for (const name of targets) add(name,c.read('backend/'+name+'.tw'));
+        for (const name of process.argv[2]==='all' ? c.targets : targets) add(name,c.read('backend/'+name+'.tw'));
         for (const file of fs.globSync('examples/**/*.tw').sort()) add(file,fs.readFileSync(file));
         const big = Array.from({length:10000},(_,i)=>'fn f'+i+'()->i32 { return '+i+' }\n').join('');
         const long = 'x'.repeat(8193);
@@ -147,7 +148,7 @@ def prepare(folder, *, language_only=False):
         add('bad-type',Buffer.from('export fn run(n:i32)->i32 { let x:Missing=n return x }'));
         add('bad-truncated',Buffer.from(big+'export fn run(n:i32)->i32 { return '));
         fs.writeFileSync(path.join(root,'cases.json'),JSON.stringify(cases));
-    """, folder, "language" if language_only else "full"], cwd=ROOT, check=True)
+    """, folder, "language" if language_only else "all" if all_backends else "full"], cwd=ROOT, check=True)
 
 
 def prepare_apps(folder, env):
@@ -1740,6 +1741,8 @@ if __name__ == '__main__':
     folder = Path(directory).resolve()
     if action=='verify-windows-language':
         verify_windows(folder,language_only=True)
+    elif action=='prepare-all-backends':
+        prepare(folder,all_backends=True)
     elif action in ('prepare-language', 'verify-language'):
         operation = prepare if action == 'prepare-language' else verify
         operation(folder, language_only=True)
