@@ -30,8 +30,8 @@ python tests/apps09.py TWMAKE
 TWMAKE=path/to/twmake node --test tests/apps09.test.js
 ~~~
 
-The first command checks these native programs, sort, grep, tail, tee
-and cp on the current host. The second runs the same units as Wasm with short transfers and
+The first command checks these native programs, sort, grep, uniq, tail,
+tee and cp on the current host. The second runs the same units as Wasm with short transfers and
 failing I/O, and compares wc and cat with the applets. It reads
 [public Wasm project output](design/HOSTS.md#portable-wasm-projects)
 from `twmake --make --wasm`. It is skipped without `TWMAKE`.
@@ -89,6 +89,23 @@ Status 0 means a line was selected and 1 none. Status 2 reports a usage
 error, failed I/O or exhausted memory, even if other inputs matched. A
 failed input is named and the rest continue. Lines completed before the
 failure still count. Memory grows with the longest line, not the input.
+
+## Standalone uniq in 0.9
+
+[uniq](../src/uniq.tw) writes the first line of each run of equal lines
+from one input. `-c` puts the length of the run before it, `-d` keeps only
+repeated lines and `-u` only single ones. `-f N` ignores the first N fields
+of each line and `-s N` then N bytes when comparing. A field is any spaces
+and tabs followed by other bytes. The last line always gets an LF.
+
+Memory follows the longest lines, not the input or the length of a run. If
+a read fails, the runs already finished are written and the last is not.
+
+There is no output operand. Opening it would empty the input if both name
+the same file, so redirect stdout instead.
+
+uniq and grep share [output staging](../src/staging.tw), a fragment that
+each unit includes to work on its own memory.
 
 ## Standalone tail in 0.9
 

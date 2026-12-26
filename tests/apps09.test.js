@@ -107,7 +107,7 @@ test('public interfaces retain signed defaults, wide values and packed records',
     } finally { fs.rmSync(dir,{recursive:true}); }
 });
 
-const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp')} : {};
+const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp'),uniq:load('uniq')} : {};
 
 // files maps a name to bytes, or to {data,failAt,closeFails}. outputs does the
 // same for created files, with {limit,closeFails,refuse}, and collects results.
@@ -505,6 +505,37 @@ test('cp falls back to a directory and names what failed',{skip},()=>{
     // The joined name is too long to pass to libwat.
     const long = 'n'.repeat(40000);
     same(copying([long,'d'.repeat(40000)+'/'],{[long]:'x'}),1,'','twbox: I/O error\n');
+});
+
+test('uniq output does not depend on transfer sizes',{skip},()=>{
+    const lines = Array.from({length:4000},(_,i)=>'k'.repeat((i>>2)%37)+(i*i%7<3 ? 'a' : 'b'));
+    lines.splice(1000,0,...Array(3).fill('w'.repeat(9000)),'w'.repeat(8999)+'x');
+    const runs = [];
+    for (const x of lines) if (runs.at(-1)?.[0]===x) runs.at(-1)[1]++; else runs.push([x,1]);
+    const text = (keep,count)=>runs.filter(([,n])=>keep(n)).map(([x,n])=>(count ? String(n).padStart(7)+' ' : '')+x+'\n').join('');
+    for (const [read,write] of [[1,4096],[3,1],[4095,4095],[4096,4096]]) {
+        const input = lines.join('\n');
+        same(run('uniq',['-c'],{input,read,write}),0,text(()=>true,true));
+        same(run('uniq',['-d'],{input,read,write}),0,text(n=>n>1));
+        same(run('uniq',['-u'],{input,read,write}),0,text(n=>n===1));
+    }
+});
+
+test('uniq reports failures once and keeps finished runs',{skip},()=>{
+    const files = {late:{data:'a\na\nb\nb\nb\n',failAt:7},shut:{data:'a\na\n',closeFails:true}};
+    // The run cut short by the failure is not reported.
+    let got = run('uniq',['-c','late'],{files,read:1});
+    same(got,1,'      2 a\n',inputError('late'));
+    assert.deepEqual(got.closed,['late']);
+    got = run('uniq',['shut'],{files});
+    same(got,1,'a\n',inputError('shut'));
+    assert.deepEqual(got.closed,['shut']);
+    same(run('uniq',[],{read:-1}),1,'','twbox: I/O error\n');
+    for (let limit=0;limit<4;limit++) {
+        got = run('uniq',['a'],{files:{a:'x\nx\ny'},limit});
+        same(got,1,'x\ny\n'.slice(0,limit),'twbox: I/O error\n');
+        assert.deepEqual(got.closed,['a']);
+    }
 });
 
 test('both commands agree with the existing TWBox applets',{skip},()=>{

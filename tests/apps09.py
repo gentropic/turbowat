@@ -69,7 +69,7 @@ def limited(temp, app, pages):
     """A source tree whose program may only grow to the given page count."""
     tree = temp/f'limited-{app}'
     (tree/'libwat').mkdir(parents=True)
-    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw', 'libwat/blockio.tw', 'libwat/memory.tw'):
+    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw', 'libwat/blockio.tw', 'libwat/memory.tw', 'staging.tw'):
         shutil.copyfile(ROOT/'src'/name, tree/name)
     text = (ROOT/f'src/{app}.tw').read_text(encoding='utf-8')
     assert text.count(' 16384\n') == 1
@@ -103,6 +103,24 @@ def grep(options, pattern, operands, files, stdin):
             for i, line in chosen:
                 out += prefix + (b'%d:' % i if 'n' in options else b'') + line + b'\n'
     return (2 if err else 0 if found else 1), out, err
+
+
+def uniq(options, data, fields=0, skip=0):
+    """Expected uniq output for the letters in options."""
+    runs = []
+    for line in (data[:-1] if data[-1:] == b'\n' else data).split(b'\n') if data else []:
+        key = line
+        for _ in range(fields):
+            key = key.lstrip(b' \t')
+            ends = [i for i in (key.find(b' '), key.find(b'\t')) if i >= 0]
+            key = key[min(ends):] if ends else b''
+        key = key[skip:]
+        if runs and runs[-1][0] == key:
+            runs[-1][2] += 1
+        else:
+            runs.append([key, line, 1])
+    return b''.join((b'%7d ' % n if 'c' in options else b'') + line + b'\n' for _, line, n in runs
+                    if not ('d' in options and n == 1 or 'u' in options and n > 1))
 
 
 def tail(option, operands, files, stdin):
@@ -186,7 +204,7 @@ def main(tool):
         temp = Path(temp)
         check_helpers(tool, temp, env)
         apps = {}
-        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'limited', 'limited-grep', 'limited-tail'):
+        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'uniq', 'limited', 'limited-grep', 'limited-tail', 'limited-uniq'):
             apps[name] = temp/(name + '.exe')
             entry = ROOT/f'src/{name}.tw'
             if name.startswith('limited'):
@@ -413,7 +431,43 @@ def main(tool):
         cp(['a', 'one/deep', 'b'], {}, 1, bad('b/a', 'output error') + bad('b/deep', 'output error'))
         for args in ([], ['a'], ['--', 'a'], ['-r', 'a', 'new'], ['--help'], ['-f', 'a', 'b']):
             cp(args, {}, 2, USAGE)
-        for app in ('wc', 'cat'):
+
+        for name, data in files.items():
+            for options in ('', 'c', 'd', 'u', 'cd', 'cu', 'du'):
+                option = ['-' + options] if options else []
+                check('uniq', option, (0, uniq(options, data), b''), data)
+        check('uniq', ['--', '-dash'], (0, files['-dash'], b''))
+        check('uniq', ['-c', '-'], (0, uniq('c', files['tail']), b''), files['tail'])
+        # Few distinct lines, so runs and near misses are common.
+        for case in range(120):
+            words = [b'', b' ', b'a', b'a b', b'\ta b', b'a  b', b'a b ', b'xa b', b'a c', b'\0', b'a\0b', b'long ' * 300, b'long ' * 299 + b'lung ']
+            chosen = rng.sample(words, rng.randrange(1, 5))
+            data = b'\n'.join(rng.choice(chosen) for _ in range(rng.randrange(40))) + rng.choice([b'', b'\n'])
+            fields, skip = rng.choice([(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (0, 3), (9, 9)])
+            options = rng.choice(['', 'c', 'd', 'u', 'cd'])
+            check('uniq', [*(['-' + options] if options else []), f'-f{fields}', '-s', str(skip)],
+                  (0, uniq(options, data, fields, skip), b''), data)
+        # Runs, near misses and line ends on each side of the block boundaries.
+        for size in (*range(4090, 4099), 8191, 8192, 12288):
+            one = b'q' * size
+            for data in (one + b'\n' + one, one + b'\n' + one + b'\n' + one[:-1] + b'r\n', b'q\n'*(size//2) + b'r'*(size % 2),
+                         b'z\n' + one + b'\n' + one + b'\nz\nz'):
+                check('uniq', ['-c'], (0, uniq('c', data), b''), data)
+        check('uniq', ['-cs99999999999999999999'], (0, b'      2 a\n', b''), b'a\nb')
+        check('uniq', ['-c'], (0, b'10000000 \n', b''), b'\n'*10000000)
+        for args in (['-x'], ['-f'], ['-f', ''], ['-fx'], ['-s-1'], ['-c1'], ['plain', 'out'], ['--count'], ['-', '-c']):
+            check('uniq', args, (2, b'', USAGE))
+            assert not (temp/'out').exists()
+        # Memory follows the longest lines, not a run or the input.
+        check('limited-uniq', ['-c'], (0, b'1000000 x\n', b''), b'x\n'*1000000)
+        check('limited-uniq', [], (0, b'x'*150000 + b'\n', b''), b'\n'.join([b'x'*150000]*20))
+        check('limited-uniq', [], (1, b'', b'twbox: out of memory\n'), b'z'*600000)
+        for app in ('wc', 'cat', 'uniq'):
+            if app == 'uniq':
+                check(app, [''], (1, b'', bad('')))
+                check(app, ['missing'], (1, b'', bad('missing')))
+                check(app, ['.'], (1, b'', bad('.')))
+                continue
             check(app, ['', 'plain'] if app == 'cat' else ['-l', ''],
                   (1, files['plain'] if app == 'cat' else b'', bad('')))
             check(app, ['.'], (1, b'', bad('.')))

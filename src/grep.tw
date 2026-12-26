@@ -4,7 +4,7 @@ frames area32 auto
 import libwat.stdio as io
 import libwat.blocks as blocks
 import messages
-include libwat.blockio
+include staging
 import regex
 
 // Standalone grep. Selects lines matching a fixed string or a POSIX basic
@@ -32,7 +32,6 @@ enum Stop { No, Found, Input, Output, Memory }
 const NoInput = -1
 const OpenFailed = -2
 const Capacity = 65536
-const Staging = 4096
 const PatternAt = 4096
 const NameAt = 69632
 const ProgramAt = 135168
@@ -51,34 +50,6 @@ const NewSet = 160768
 const Matched = 0
 const Unknown = -1
 const StatesAt = 163836
-const Newline = 10
-
-fn flush(count:i32) -> bool { return writeBlockAt(0,count) }
-
-// The put functions take and return the staged length. -1 is a failure,
-// which later calls pass on.
-fn putByte(used:i32, b:i32) -> i32 {
-    if used < 0 { return used }
-    store8(used,b)
-    if used+1 < Staging { return used+1 }
-    if flush(Staging) { return 0 }
-    return -1
-}
-
-fn putBytes(used:i32, p:i32, n:i32) -> i32 {
-    for i in 0..n { used = putByte(used,load8(p+i)) }
-    return used
-}
-
-fn putNumber(used:i32, value:i64) -> i32 {
-    let scale:i64 = 1
-    while value/scale > 9 { scale *= 10 }
-    while scale > 0 {
-        used = putByte(used,'0'+i32(value/scale%10))
-        scale /= 10
-    }
-    return used
-}
 
 fn putName(used:i32, name:i32) -> i32 {
     if name == 0 { return used }

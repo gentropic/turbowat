@@ -1,4 +1,4 @@
-"""Time the native edition 0.9 wc, cat, sort, grep and tail on the current host.
+"""Time the native edition 0.9 stream programs on the current host.
 
     python tests/bench09.py TWMAKE [OTHER_TWMAKE] [--runs N] [--source DIR]
 
@@ -43,6 +43,9 @@ def main():
         ('wc -m multibyte', 'wc', ['-m'], 'utf8', b'%d\n' % len(data['utf8'].decode())),
         ('grep -c', 'grep', ['-c', 'abc'], 'shuffled',
          b'%d\n' % sum(b'abc' in x for x in data['shuffled'].splitlines())),
+        ('grep -n', 'grep', ['-n', 'a'], 'shuffled', b''.join(
+            b'%d:%s' % (i, x) for i, x in enumerate(data['shuffled'].splitlines(True), 1) if b'a' in x)),
+        ('uniq -c', 'uniq', ['-c'], 'shuffled', b''.join(b'      1 ' + x for x in data['shuffled'].splitlines(True))),
         ('tail', 'tail', [], 'shuffled', b''.join(data['shuffled'].splitlines(True)[-10:])),
         ('grep -cE', 'grep', ['-cE', '(ab|cd)+e.*[m-p]$'], 'shuffled',
          b'%d\n' % sum(bool(re.search(b'(ab|cd)+e.*[m-p]$', x)) for x in data['shuffled'].splitlines())),
@@ -52,7 +55,7 @@ def main():
         for name, value in data.items():
             (temp/name).write_bytes(value)
         for i, tool in enumerate(args.twmake):
-            for app in ('wc', 'cat', 'sort', 'grep', 'tail'):
+            for app in ('wc', 'cat', 'sort', 'grep', 'tail', 'uniq'):
                 subprocess.run([tool.resolve(), '--make', temp/f'{app}{i}.exe', f'src/{app}.tw'],
                                cwd=args.source, check=True, stdout=subprocess.DEVNULL)
         print(f'{sys.platform}, {args.runs} runs, seconds: min / median / max')

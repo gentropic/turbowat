@@ -1,0 +1,47 @@
+// Include after importing libwat.blocks as blocks. Output is staged in the
+// raw bytes [0,Staging), which the including unit must leave free.
+include libwat.blockio
+
+const Staging = 4096
+const Newline = 10
+
+fn flush(count:i32) -> bool { return writeBlockAt(0,count) }
+
+// The put functions take and return the staged length. -1 is a failure,
+// which later calls pass on.
+fn putByte(used:i32, b:i32) -> i32 {
+    if used < 0 { return used }
+    store8(used,b)
+    if used+1 < Staging { return used+1 }
+    if flush(Staging) { return 0 }
+    return -1
+}
+
+fn putBytes(used:i32, p:i32, n:i32) -> i32 {
+    for i in 0..n { used = putByte(used,load8(p+i)) }
+    return used
+}
+
+// Decimal padded on the left with fill up to width.
+fn putSmall(used:i32, value:i32, width:i32, fill:i32) -> i32 {
+    let scale = 1
+    let digits = 1
+    while value/scale > 9 {
+        scale *= 10
+        digits += 1
+    }
+    for i in digits..width { used = putByte(used,fill) }
+    while scale > 0 {
+        used = putByte(used,'0'+value/scale%10)
+        scale /= 10
+    }
+    return used
+}
+
+// The same for any nonnegative i64, with leading spaces. Division of i64 is
+// slow, so split off nine digits at a time and only when there are that many.
+fn putNumber(used:i32, value:i64, width:i32=0) -> i32 {
+    if value < 1000000000 { return putSmall(used,i32(value),width,' ') }
+    used = putNumber(used,value/1000000000,width-9)
+    return putSmall(used,i32(value%1000000000),9,'0')
+}
