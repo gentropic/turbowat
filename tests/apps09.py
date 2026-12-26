@@ -331,6 +331,16 @@ def main(tool):
         tee(['caf\u00e9 \u6f22', '-a'], (0, b'q', b''), b'q', {}, {'caf\u00e9 \u6f22': b'q', '-a': b'q'})
         many = [f'f{i}' for i in range(40)]
         tee(many, (0, files['random'], b''), files['random'], {}, dict.fromkeys(many, files['random']))
+        if os.path.exists('/dev/full'):
+            data = files['random']
+            tee(['a', '/dev/full', 'b'], (1, data, b'twbox: /dev/full: output error\n'), data, {}, {'a': data, 'b': data})
+            home = temp/'full'
+            home.mkdir()
+            with open('/dev/full', 'wb') as full:
+                got = subprocess.run([apps['tee'], 'a'], input=data, stdout=full, stderr=subprocess.PIPE,
+                                     cwd=home, env=env, timeout=60)
+            assert (got.returncode, got.stderr) == (1, b'twbox: I/O error\n'), got
+            assert (home/'a').read_bytes() == data
         for args in (['-x', 'old'], ['-ax', 'old'], ['--append', 'old']):
             tee(args, (2, b'', USAGE), b'q', old, old)
         for app in ('wc', 'cat'):
