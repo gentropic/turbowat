@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def prepare(folder, *, language_only=False, all_backends=False):
     folder.mkdir(parents=True, exist_ok=True)
-    for source in [ROOT/'src/echo.tw', ROOT/'examples/edition09.tw', ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'examples/text.tw', ROOT/'src/libwat/stdio.tw',
+    for source in [ROOT/'src/echo.tw', ROOT/'examples/edition09.tw', ROOT/'examples/iteration.tw', ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'examples/text.tw', ROOT/'src/libwat/stdio.tw',
                    ROOT/'src/libwat/layout.tw', ROOT/'src/libwat/fixed.tw', ROOT/'src/libwat/blocks.tw',
                    *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
@@ -1284,6 +1284,9 @@ def check_twmake(folder,cases,exe,wd, *, language_only=False):
     build(f'MAIN={folder}/{recovery}.tw')
     answer(0,7)
     answer(5,17)
+    build('MAIN=examples/iteration.tw')
+    answer(0,19)
+    answer(3,29)
     build('MAIN=examples/edition09.tw')
     for n in (0, 1, 2):
         answer(n, 88 if n < 2 else n)
@@ -1634,7 +1637,7 @@ def check_tw(folder, parent, shell, env, cases, *, language_only=False):
             assert run('run', src, '5') == b'17\n'
         if case['name'] == 'wide':
             assert run('run', src, '1') == b'10000\n'
-    for example,arg,result in [('edition09',0,88),('edition09',1,88),('edition09',2,2),('text',0,9),('text',1,18),('scoped',0,30),('scoped',41,42)]:
+    for example,arg,result in [('iteration',0,19),('iteration',3,29),('edition09',0,88),('edition09',1,88),('edition09',2,2),('text',0,9),('text',1,18),('scoped',0,30),('scoped',41,42)]:
         src.write_bytes((kit/f'examples/{example}.tw').read_bytes())
         assert run('run',src,str(arg))==f'{result}\n'.encode()
     if language_only:

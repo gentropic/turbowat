@@ -1,3 +1,9 @@
+import "SLICE" "iterate" fn iterate(p:i32,end:i32,i:i32,top:i32,root:i32,t:i32) -> i32
+import "SLICE" "sequenceEnd" fn sequenceEnd(p:i32,end:i32) -> i32
+import "SHAPE" "sliceBase" fn sliceBase(i:i32) -> i32
+import "LEX" "isArray" fn isArray(t:i32) -> i32
+import "LEX" "address69" fn address69(leaf:i32) -> i32
+import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "CALL" "recoveryAt" fn recoveryAt(p:i32,end:i32) -> i32
 import "TYPES" "binary" fn binary(c:i32,b:i32) -> i32
 import "CALL" "closeMatch" fn closeMatch(f:i32,owner:i32,p:i32) -> i32
@@ -391,77 +397,6 @@ fn matchValue(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
     return q
 }
 
-// Check new names together, then hide them during argument evaluation.
-// Type annotations also use column 92, so finish them before copying
-// the spans and expected types out of the provisional local rows.
-fn names(p:i32,end:i32,fixed:i32,t:i32) -> i32 {
-    const first = load32(12)
-    let i = first
-    let n = 0
-    let z = bindType(i,t)
-    let start = 0
-    while (peek(p,end)==44) & ok() {
-        i = i+1
-        store32(12,i)
-        p = skip(resultName(skip(p+1,end),end,i),end)
-        t = -1
-        if peek(p,end)==58 {
-            start = skip(p+1,end)
-            p = skip(typeName(start,end),end)
-            t = pathType()
-            if t==-1 { z = issue(9,start,6,0,0) }
-        }
-        z = bindType(i,t)
-    }
-    z = syncNames(first)
-    store32(12,first)
-    while (first+n<=i) & ok() {
-        z = save(3*n,92,get(first+n,0))
-        z = save(3*n+1,92,get(first+n,4))
-        z = save(3*n+2,92,localType(first+n))
-        n = n+1
-    }
-    p = skip(need(p,end,61),end)
-    if ok() { p = bindResults(p,end,n,fixed) }
-    return p
-}
-
-// Existing destinations remain visible to the call. Column 76 is free
-// before expression parsing, so use it to check each local at most once.
-fn assignNames(p:i32,end:i32) -> i32 {
-    let n = 0
-    let i = 0
-    let q = 0
-    let z = 0
-    let more = 1
-    while more & ok() {
-        q = word(p,end)
-        if (q==p+1) & (peek(p,end)==95) {
-            z = save(3*n,92,0)
-            z = save(3*n+1,92,p)
-            z = save(3*n+2,92,-1)
-        } else {
-            i = lookup(p,q)
-            if i<0 { z = issue(3,p,5,0,0) }
-            else {
-                if get(i,16)>1 { z = issue(53,p,0,0,0) }
-                if get(i,16) | (localType(i)==1) { z = issue(12,p,5,0,0) }
-                z = save(i,76,0)
-                z = save(3*n,92,p)
-                z = save(3*n+1,92,i)
-                z = save(3*n+2,92,localType(i))
-            }
-        }
-        n = n+1
-        p = skip(q,end)
-        more = peek(p,end)==44
-        if more { p = skip(p+1,end) }
-    }
-    p = skip(need(p,end,61),end)
-    if ok() { p = bindResults(p,end,n,-1) }
-    return p
-}
-
 // Keep the binding invisible until
 // the last initializer has succeeded, including for inferred copies.
 fn localValue(p:i32,end:i32,i:i32,kind:i32) -> i32 {
@@ -713,19 +648,366 @@ fn success(i:i32) -> i32 {
     return z
 }
 
+// Single bindings and staged products must use identical inference,
+// checking, frame ownership and representation rules.
+fn initialize(p:i32,end:i32,kind:i32,infer:i32,immutable:i32,t:i32) -> i32 {
+    const i = load32(12)
+    let stop = 0
+    let z = 0
+    let src = -1
+    let consumed = 0
+    let width = localSlots(kind)
+    if infer & (peek(p,end)==91) {
+        src = inferArray(p,end,i)
+        kind = pathType()
+    }
+    if infer & !kind & !t {
+        z = constructor(p,word(p,end))
+        if z {
+            z = variantProbe(p,end,z)
+            kind = finishShape(pathType(),p,end)
+        }
+    }
+    // Consume a whole path once. A scalar leaf may start a longer expression.
+    if !t & !kind & (letter(peek(p,end)) | (peek(p,end)==40) | (peek(p,end)==39) | digit(peek(p,end))) {
+        stop = word(p,end)
+        t = typedHead(p,end)
+        if t>=0 { kind = pathType() if kind<0 { kind = 0 } }
+        else { if letter(peek(p,end)) {
+            t = lookup(p,stop)
+            if t>=0 {
+                if isAggregate(localType(t)) {
+                    p = resolvePath(stop,end,t)
+                    src = pathSlot()
+                    consumed = 1
+                    kind = pathType()
+                }
+            } else {
+                t = initialType(p,stop,end)
+                if isAggregate(t) { kind = t }
+            }
+        } }
+    }
+    if get(i,0) { store32(1336,get(i,0)) }
+    if isAggregate(kind) {
+        if resultCount(kind) { z = issue(24,p,14,1,resultCount(kind)) }
+        width = localSlots(kind)
+        if width>2147483647-i { z = fail(11) }
+    }
+    if ok() {
+        z = bindType(i,kind)
+        if memoryType(kind) {
+            p = materializeValue(p,end,i,kind,src)
+        }
+        else {
+            if !consumed { p = localValue(p,end,i,kind-(infer & !kind)) }
+            else {
+                if kind>0 { p = recordValue(p,end,i,kind,src) }
+                else {
+                    if kind< -2 { z = readSmall(src,kind) } else { z = select68(src) }
+                    if kind< -7 { z = select68(src+1) }
+                    kind = 0
+                    p = parse(p,end,-1)
+                }
+            }
+        }
+    }
+    if ok() {
+        if infer & !kind {
+            kind = load32(4)
+            z = bindType(i,kind)
+        }
+        if !memoryType(kind) {
+            if kind< -7 {
+                width = 2
+                z = save(i+1,0,0)
+                z = set68(i+1)
+            }
+            z = set68(i)
+            if (kind< -2) & (kind>=-7) & !infer { z = checkSlot(kind,i) }
+        }
+        if kind==2 {
+            z = save(i+1,0,0)
+            z = checkView(i)
+        }
+        if immutable { z = save(i,16,1) }
+        store32(12,i+width)
+    }
+    return p
+}
+
+// Borrow projected storage directly. Evaluate other expressions into
+// an unpublished local whose lifetime extends through the loop.
+fn sequence(p:i32,end:i32,top:i32) -> i32 {
+    const i = load32(12)
+    const a = i+2
+    const index = get(i,0)
+    const name = get(i+1,0)
+    let stop = pathType()
+    let body = stop
+    let close = stop
+    let grouped = peek(p,close)==40
+    let root = -1
+    let q = 0
+    let z = syncNames(i)
+    let t = 0
+    let outer = 0
+    if i>2147483639 { z = fail(11) }
+    while grouped & ok() {
+        q = afterCall(p,close)
+        grouped = skip(q,close)==close
+        if grouped {
+            close = q-1
+            p = skip(p+1,close)
+            grouped = peek(p,close)==40
+        }
+    }
+    if (close!=stop) & (peek(stop,end)!=91) {
+        q = sequenceEnd(p,close)
+        if peek(q,close)==91 { outer = close stop = q close = q }
+    }
+    q = word(p,close)
+    z = save(i+1,12,load32(920))
+    z = save(i,0,0)
+    z = save(i+1,0,0)
+    store32(12,a)
+    if letter(peek(p,close)) & !matchWord(p,close) {
+        if typedHead(p,close)<0 { root = lookup(p,q) }
+    }
+    if root>=0 {
+        if skip(q,close)==close {
+            t = localType(root)
+            z = sliceBase(root)
+            p = close
+        } else {
+            p = resolvePath(q,close,root)
+            t = pathType()
+            z = address69(pathSlot())
+        }
+    } else {
+        z = save(a,0,0)
+        store32(1336,p)
+        if matchWord(p,close) { p = matchBinding(p,close,2*top,-1,1) }
+        else {
+            if keyword(p,q)==49 {
+                t = trySource(skip(q,close),close)
+                t = get(t+3-family(t),64)
+            }
+            p = initialize(p,close,t,!t,1,0)
+        }
+        t = localType(a)
+        z = syncNames(a)
+        store32(12,a)
+        z = frameAddress(arrayBase(a))
+    }
+    if !isArray(t) { z = issue(24,p,0,0,0) }
+    if skip(p,close)!=close { z = issue(2,p,0,0,0) }
+    if ok() {
+        z = syncNames(i)
+        z = save(i,0,index)
+        z = save(i+1,0,name)
+        p = iterate(stop,end,i,top,root,t)
+        if outer {
+            if skip(p,outer)!=outer { z = issue(2,p,0,0,0) }
+            p = body
+        }
+        p = need(p,end,123)
+    }
+    return p
+}
+
+// Find a product separator without consuming nested calls or literals.
+fn componentEnd(p:i32,end:i32) -> i32 {
+    let c = peek(p,end)
+    let done = 0
+    while (p<end) & !done & (c!=44) & (c!=59) & (c!=125) & ok() {
+        if (c==40) | (c==91) | (c==123) { p = afterCall(p,end) }
+        else { if c==39 { p = byteLiteral(p,end) } else { p = p+1 } }
+        p = skip(p,end)
+        c = peek(p,end)
+        done = lineBefore(p) & (c!=44)
+    }
+    return p
+}
+
+// Hide the plan below the staged values. Expression parsing can reuse
+// columns 76 and 92, including for nested calls and array literals.
+fn stageProduct(p:i32,end:i32,n:i32,fixed:i32,base:i32) -> i32 {
+    const first = load32(12)
+    const frame = load32(920)
+    let j = 0
+    let i = 0
+    let dst = 0
+    let pos = 0
+    let t = 0
+    let k = 0
+    let stop = 0
+    let z = 0
+    if n>2147483647-first { z = fail(11) }
+    while (j<n) & ok() {
+        pos = get(3*j,92)
+        dst = get(3*j+1,92)
+        if (fixed<0) & (pos!=0) {
+            if get(dst,76) { z = issue(10,pos,5,0,0) }
+            z = save(dst,76,1)
+        }
+        z = save(first+j,0,0)
+        z = save(first+j,4,pos)
+        z = save(first+j,8,dst)
+        z = save(first+j,12,get(3*j+2,92))
+        j = j+1
+    }
+    store32(12,first+n)
+    j = first
+    while (j<first+n) & ok() {
+        stop = componentEnd(p,end)
+        i = load32(12)
+        t = get(j,12)
+        z = save(j,16,i)
+        z = save(i,0,0)
+        z = save(i,16,0)
+        store32(1336,p)
+        if wholeMatch(p,stop) { p = matchBinding(p,stop,base,t,fixed>0) }
+        else { p = initialize(p,stop,t+(t== -1),t== -1,fixed>0,0) }
+        if (t!= -1) & (localType(i)!=t) { z = issue(24,get(j,4),2,t,localType(i)) }
+        p = skip(p,end)
+        if p!=stop { z = issue(2,p,0,0,0) }
+        j = j+1
+        if (peek(p,end)==44)!=(j<first+n) { z = issue(24,p,14,n,j-first+(j==first+n)) }
+        if j<first+n { p = skip(p+1,end) }
+    }
+    if load32(856)<load32(12) { store32(856,load32(12)) }
+    z = syncNames(first)
+    j = first
+    while (j<first+n) & ok() {
+        pos = get(j,4)
+        if pos {
+            i = get(j,16)
+            dst = get(j,8)
+            t = localType(i)
+            if fixed<0 {
+                if memoryType(t) { z = transfer(i,arrayBase(dst),arrayBase(i),layoutBytes(t)) }
+                else {
+                    k = 0
+                    while k<localSlots(t) {
+                        z = emitLocal(i+k)
+                        z = set68(dst+k)
+                        k = k+1
+                    }
+                }
+            } else {
+                z = save(i,0,pos)
+                z = save(i,4,dst)
+            }
+        }
+        j = j+1
+    }
+    if fixed<0 { store32(12,first) store32(920,frame) store32(940,-1) }
+    return p
+}
+
+fn productValues(p:i32,end:i32,n:i32,fixed:i32,base:i32) -> i32 {
+    let group = 0
+    let stop = end
+    let list = 0
+    let q = p
+    if load32(1392) {
+        list = peek(componentEnd(p,end),end)==44
+        if !list & (peek(p,end)==40) & ok() {
+            stop = afterCall(p,end)-1
+            q = skip(p+1,stop)
+            group = peek(componentEnd(q,stop),stop)==44
+        }
+    }
+    if group { p = stageProduct(q,stop,n,fixed,base)+1 }
+    else { if list { p = stageProduct(p,end,n,fixed,base) }
+        else { p = bindResults(p,end,n,fixed) }
+    }
+    return p
+}
+
+// Check new names together, then hide them during argument evaluation.
+// Type annotations also use column 92, so finish them before copying
+// the spans and expected types out of the provisional local rows.
+fn names(p:i32,end:i32,fixed:i32,t:i32,base:i32) -> i32 {
+    const first = load32(12)
+    let i = first
+    let n = 0
+    let z = bindType(i,t)
+    let start = 0
+    while (peek(p,end)==44) & ok() {
+        i = i+1
+        store32(12,i)
+        p = skip(resultName(skip(p+1,end),end,i),end)
+        t = -1
+        if peek(p,end)==58 {
+            start = skip(p+1,end)
+            p = skip(typeName(start,end),end)
+            t = pathType()
+            if t==-1 { z = issue(9,start,6,0,0) }
+        }
+        z = bindType(i,t)
+    }
+    z = syncNames(first)
+    store32(12,first)
+    while (first+n<=i) & ok() {
+        z = save(3*n,92,get(first+n,0))
+        z = save(3*n+1,92,get(first+n,4))
+        z = save(3*n+2,92,localType(first+n))
+        n = n+1
+    }
+    p = skip(need(p,end,61),end)
+    if ok() { p = productValues(p,end,n,fixed,base) }
+    return p
+}
+
+// Existing destinations remain visible to the call. Column 76 is free
+// before expression parsing, so use it to check each local at most once.
+fn assignNames(p:i32,end:i32,base:i32) -> i32 {
+    let n = 0
+    let i = 0
+    let q = 0
+    let z = 0
+    let more = 1
+    while more & ok() {
+        q = word(p,end)
+        if (q==p+1) & (peek(p,end)==95) {
+            z = save(3*n,92,0)
+            z = save(3*n+1,92,p)
+            z = save(3*n+2,92,-1)
+        } else {
+            i = lookup(p,q)
+            if i<0 { z = issue(3,p,5,0,0) }
+            else {
+                if get(i,16)>1 { z = issue(53,p,0,0,0) }
+                if get(i,16) | (localType(i)==1) { z = issue(12,p,5,0,0) }
+                z = save(i,76,0)
+                z = save(3*n,92,p)
+                z = save(3*n+1,92,i)
+                z = save(3*n+2,92,localType(i))
+            }
+        }
+        n = n+1
+        p = skip(q,end)
+        more = peek(p,end)==44
+        if more { p = skip(p+1,end) }
+    }
+    p = skip(need(p,end,61),end)
+    if ok() { p = productValues(p,end,n,-1,base) }
+    return p
+}
+
 fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
     const i = load32(12)
     let stop = 0
     let z = 0
     let t = 0
     let src = -1
-    let consumed = 0
     const frame = load32(920)
     let discard = 0
     let handler = 0
     let single = 1
     let infer = !kind
-    let width = localSlots(kind)
     p = skip(p,end)
     store32(1336,p)
     if kind==2 { z = useRawMemory() }
@@ -766,7 +1048,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
         if (peek(p,end)==44) & (kind!=2) {
             if infer { kind = -1 }
             discard = 0
-            p = names(p,end,immutable,kind)
+            p = names(p,end,immutable,kind,base)
             single = 0
         }
     } }
@@ -816,84 +1098,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
             single = 0
         } } } }
     }
-    if single & ok() {
-        if infer & (peek(p,end)==91) {
-            src = inferArray(p,end,i)
-            kind = pathType()
-        }
-        if infer & !kind & !t {
-            z = constructor(p,word(p,end))
-            if z {
-                z = variantProbe(p,end,z)
-                kind = finishShape(pathType(),p,end)
-            }
-        }
-        // Consume a whole path once. A scalar leaf may start a longer expression.
-        if !t & !kind & (letter(peek(p,end)) | (peek(p,end)==40) | (peek(p,end)==39) | digit(peek(p,end))) {
-            stop = word(p,end)
-            t = typedHead(p,end)
-            if t>=0 { kind = pathType() if kind<0 { kind = 0 } }
-            else { if letter(peek(p,end)) {
-                t = lookup(p,stop)
-                if t>=0 {
-                    if isAggregate(localType(t)) {
-                        p = resolvePath(stop,end,t)
-                        src = pathSlot()
-                        consumed = 1
-                        kind = pathType()
-                    }
-                } else {
-                    t = initialType(p,stop,end)
-                    if isAggregate(t) { kind = t }
-                }
-            } }
-        }
-        if get(i,0) { store32(1336,get(i,0)) }
-        if isAggregate(kind) {
-            if resultCount(kind) { z = issue(24,p,14,1,resultCount(kind)) }
-            width = localSlots(kind)
-            if width>2147483647-i { z = fail(11) }
-        }
-        if ok() {
-            z = bindType(i,kind)
-            if memoryType(kind) {
-                p = materializeValue(p,end,i,kind,src)
-            }
-            else {
-                if !consumed { p = localValue(p,end,i,kind-(infer & !kind)) }
-                else {
-                    if kind>0 { p = recordValue(p,end,i,kind,src) }
-                    else {
-                        if kind< -2 { z = readSmall(src,kind) } else { z = select68(src) }
-                        if kind< -7 { z = select68(src+1) }
-                        kind = 0
-                        p = parse(p,end,-1)
-                    }
-                }
-            }
-        }
-        if ok() {
-            if infer & !kind {
-                kind = load32(4)
-                z = bindType(i,kind)
-            }
-            if !memoryType(kind) {
-                if kind< -7 {
-                    width = 2
-                    z = save(i+1,0,0)
-                    z = set68(i+1)
-                }
-                z = set68(i)
-                if (kind< -2) & (kind>=-7) & !infer { z = checkSlot(kind,i) }
-            }
-            if kind==2 {
-                z = save(i+1,0,0)
-                z = checkView(i)
-            }
-            if immutable { z = save(i,16,1) }
-            store32(12,i+width)
-        }
-    }
+    if single & ok() { p = initialize(p,end,kind,infer,immutable,t) }
     if discard & ok() {
         if load32(856)<load32(12) { store32(856,load32(12)) }
         z = releaseScope(i)
@@ -1092,7 +1297,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
             if p<0 { p = ~p top = top+1 }
         } else {
             if k==0 {
-                if peek(skip(stop,end),end)==44 { p = assignNames(p,end) }
+                if peek(skip(stop,end),end)==44 { p = assignNames(p,end,2*top) }
                 else {
                     jumpPos = stop
                     if (peek(stop,end)==46) & (lookupName(p,stop,0)>=0) { jumpPos = word(stop+1,end) }
@@ -1236,6 +1441,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
             else {
                 if k==19 {
                     p = beginFor(stop,end,top)
+                    if p<0 { p = sequence(~p,end,top) }
                     top = top+1
                 } else { if k>6 { ignore = issue(13,p,0,0,0) } }
             }
@@ -1256,7 +1462,12 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                     pending = (k==3)*(1+2*terminal)
                     terminal = terminal & (k==9)
                     if k==6 {
-                        spill = get(load32(12),12)-1
+                        spill = get(load32(12),12)
+                        if spill<0 {
+                            store32(920,get(load32(12)+1,12))
+                            spill = ~spill
+                        }
+                        spill = spill-1
                         if spill>=0 { ignore = save(spill,16,get(spill,16)-2) }
                         ignore = advanceFor(load32(12))
                         k = 4

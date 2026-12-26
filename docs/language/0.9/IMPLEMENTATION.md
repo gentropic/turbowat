@@ -67,11 +67,26 @@ translation through three modules, same-shape nominal rejection, missing
 imports, cycles and edits to both bodies and defaults.
 
 [Storage reuse cases](../../../tests/reuse09.test.js) compare self-assignment,
-error paths and loop-carried records with independent value copies. Two
-related source forms still need work. Iteration currently requires a named
-array or slice, so `for i,x in r.w` needs a range and an indexed read.
-Multiple assignment accepts a function returning several values. Swapping
-records with `a,b = b,a` still needs a temporary.
+error paths and loop-carried records with independent value copies.
+[Iteration and products](../../../examples/iteration.tw) also run through
+the standalone Windows and Linux tools.
+
+* In 0.9, `for i,x in r.w` borrows the enclosing local through loop exit.
+  Array paths, indexed rows, bounded slices, array literals, constants,
+  calls and matches evaluate once. Each iteration copies its element.
+  The loop keeps an owned result in the frame and releases it on exit.
+  This covers arrays and slices. Text scalar iteration is separate.
+* A simultaneous binding or assignment accepts a multi-result call or
+  a comma-separated list with optional parentheses. In `a,b = b,a` all
+  right-hand expressions evaluate left to right into unpublished locals.
+  Copies to distinct mutable names follow the last successful check.
+  Repeated discards still evaluate. Field and index destinations remain
+  outside the 0.9 assignment rule.
+* A final whole-value `_` arm matches the remaining valid enum tags.
+  A wildcard after exhaustive coverage and arms following a wildcard
+  are errors. The Wasm branch table retains a trap for invalid tags.
+  The x64 emitter threads shared destinations through the output table
+  and patches each slot when its arm starts.
 
 ## First delivery — editions and source boundaries
 

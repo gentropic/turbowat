@@ -833,9 +833,20 @@ fn literalArms(base:i32,n:i32,slots:i32) -> i32 {
     return dest
 }
 
-// The base row holds the table address and join patch chain. Rows
-// above it map reverse arm order to tag order. A negative control tag
-// counts remaining arms, including the one being emitted.
+// A final wildcard can share one arm among many tag slots. Thread
+// their pending patches through the table itself. The base row keeps
+// the table address and the join chain as before.
+fn armTarget(base:i32,index:i32) -> i32 {
+    const data = load32(base)
+    let p = load32(base+8*index+4)
+    while p {
+        const next = load32(p)
+        store32(p,load32(20)-data)
+        p = next
+    }
+    return 0
+}
+
 fn table(level:i32,slots:i32) -> i32 {
     const base = load32(172)+8*level
     let n = -2
@@ -846,6 +857,8 @@ fn table(level:i32,slots:i32) -> i32 {
     let row = 0
     let dest = -1
     let data = 0
+    let indices = 0
+    let used = 0
     while (op==2) & !load32(16) {
         z = expect(64)
         n = n+1
@@ -858,6 +871,7 @@ fn table(level:i32,slots:i32) -> i32 {
         z = atSlot(-4*(bounded(slots-1)+1))
         z = expect(14)
         if bounded(n)!=n { z = fail(10) }
+        indices = load32(12)
         while (i<n) & !load32(16) {
             i = i+1
             store32(base+8*i+4,-1)
@@ -868,8 +882,8 @@ fn table(level:i32,slots:i32) -> i32 {
             if !depth { z = fail(10) }
             if !load32(16) {
                 row = base+8*(n+1-depth)
-                if load32(row+4)!= -1 { z = fail(10) }
-                store32(row+4,4*i)
+                if depth>used { used = depth }
+                store32(row+4,0)
             }
             i = i+1
         }
@@ -879,7 +893,12 @@ fn table(level:i32,slots:i32) -> i32 {
         z = expect(11)
     }
     if !load32(16) {
-        dest = literalArms(base,n,slots)
+        i = n
+        while (i>n-used) & !load32(16) {
+            if load32(base+8*i+4)<0 { z = fail(10) }
+            i = i-1
+        }
+        if used==n { dest = literalArms(base,n,slots) }
         z = put(0x3d) // cmp eax,n / jb past trap
         z = immediate(n)
         z = pair(0x720f)
@@ -897,20 +916,35 @@ fn table(level:i32,slots:i32) -> i32 {
         data = load32(20)
         store32(base,data)
         store32(base+4,0)
+        // Replay only the tag vector, keeping the decoded bodies
+        // and the control workspace independent of the tag count.
+        const resume = load32(12)
+        store32(12,indices)
         i = 0
-        while (i<n) & !load32(16) { z = immediate(0) i = i+1 }
-        while (i>0) & !load32(16) {
-            row = base+8*i
-            if dest>=0 { store32(data+load32(row+4),load32(row)) }
-            else { store32(row,0-i) }
-            i = i-1
+        while (i<n) & !load32(16) {
+            depth = bounded(n)
+            row = base+8*(n+1-depth)
+            if dest>=0 { z = immediate(load32(row)) }
+            else {
+                const head = load32(20)
+                z = immediate(load32(row+4))
+                store32(row+4,head)
+            }
+            i = i+1
+        }
+        store32(12,resume)
+        if dest<0 {
+            while i>0 {
+                store32(base+8*i,0-i)
+                i = i-1
+            }
         }
         if dest>=0 {
             z = put(0x89)
             z = atSlot(-4*(dest+1))
         } else { if !load32(16) {
             level = level+n+1
-            store32(data+load32(base+8*n+4),load32(20)-data)
+            z = armTarget(base,n)
         } }
     }
     return level
@@ -918,20 +952,24 @@ fn table(level:i32,slots:i32) -> i32 {
 
 fn closeArm(level:i32,remaining:i32) -> i32 {
     const base = load32(172)+8*(level-remaining-1)
-    const data = load32(base)
     let prev = load32(base+4)
     let addr = 0
     let z = 0
     if bounded(remaining)!=remaining-1 { z = fail(10) }
     z = expect(11)
     level = level-1
+    // Untargeted outer blocks after the wildcard have no body.
+    while (remaining>1) & !load32(16) & (load32(base+8*(remaining-1)+4)== -1) {
+        z = expect(11)
+        remaining = remaining-1
+        level = level-1
+    }
     if remaining>1 {
         z = put(0xe9)
         store32(base+4,load32(20))
         z = immediate(prev)
         if !load32(16) {
-            addr = data+load32(base+8*(remaining-1)+4)
-            store32(addr,load32(20)-data)
+            z = armTarget(base,remaining-1)
         }
     } else {
         while (prev!=0) & !load32(16) {

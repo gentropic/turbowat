@@ -1,3 +1,8 @@
+import "CALL" "matchWord" fn matchWord(p:i32,end:i32) -> i32
+import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
+import "CALL" "afterCall" fn afterCall(p:i32,end:i32) -> i32
+import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
+import "LEX" "syncNames" fn syncNames(stop:i32) -> i32
 import "LEX" "borrowed" fn borrowed(t:i32) -> i32
 import "LEX" "scalarEnd" fn scalarEnd(p:i32,end:i32) -> i32
 import "LEX" "rawOffset" fn rawOffset() -> i32
@@ -44,6 +49,40 @@ import "PCKD" "typeName" fn typeName(p:i32,end:i32) -> i32
 import "EXPR" "parse" fn parse(p:i32,end:i32,delimiter:i32) -> i32
 import "SHAPE" "transfer" fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32
 
+fn subrange(p:i32,end:i32,i:i32,a:i32,t:i32) -> i32 {
+    let z = 0
+    p = skip(p+1,end)
+    if peek(p,end)==58 { z = small68(0) }
+    else { p = parse(p,end,58) }
+    z = set68(i)
+    p = skip(p+1,end)
+    if peek(p,end)==93 { z = lengthOf(a) }
+    else { p = parse(p,end,93) }
+    z = set68(i+2)
+    p = p+1
+    // Unsigned lo <= hi <= count, including the empty suffix.
+    z = emitLocal(i+2)
+    z = lengthOf(a)
+    z = small68(1)
+    z = put(106)
+    z = guard54()
+    z = emitLocal(i)
+    z = emitLocal(i+2)
+    z = small68(1)
+    z = put(106)
+    z = guard54()
+    z = emitLocal(i+2)
+    z = emitLocal(i)
+    z = put(107)
+    z = set68(i+2)
+    z = sliceBase(a)
+    z = emitLocal(i)
+    z = small68(storage(t))
+    z = put(108)
+    z = put(106)
+    return p
+}
+
 // Local slices are immutable descriptors over live frame storage.
 // The two endpoints are evaluated once, before the new name is visible.
 fn borrow(p:i32,end:i32,i:i32,t:i32) -> i32 {
@@ -58,36 +97,7 @@ fn borrow(p:i32,end:i32,i:i32,t:i32) -> i32 {
     }
     p = skip(q,end)
     if ok() {
-        if peek(p,end)==91 {
-            p = skip(p+1,end)
-            if peek(p,end)==58 { z = small68(0) }
-            else { p = parse(p,end,58) }
-            z = set68(i)
-            p = skip(p+1,end)
-            if peek(p,end)==93 { z = lengthOf(a) }
-            else { p = parse(p,end,93) }
-            z = set68(i+2)
-            p = p+1
-            // Unsigned lo <= hi <= count, including the empty suffix.
-            z = emitLocal(i+2)
-            z = lengthOf(a)
-            z = small68(1)
-            z = put(106)
-            z = guard54()
-            z = emitLocal(i)
-            z = emitLocal(i+2)
-            z = small68(1)
-            z = put(106)
-            z = guard54()
-            z = emitLocal(i+2)
-            z = emitLocal(i)
-            z = put(107)
-            z = set68(i+2)
-            z = sliceBase(a)
-            z = emitLocal(i)
-            z = small68(storage(t))
-            z = put(108)
-            z = put(106)
+        if peek(p,end)==91 { p = subrange(p,end,i,a,t)
         } else {
             z = lengthOf(a)
             z = set68(i+2)
@@ -284,11 +294,111 @@ fn viewLoop(a:i32,i:i32,top:i32) -> i32 {
     return set68(i+1)
 }
 
-// The counter lives immediately before the read-only loop binding.
+// Skip nested calls and subscripts. Only a top-level pair of dots
+// denotes a range. A final subscript may instead bound a shared slice.
+export fn sequenceEnd(p:i32,end:i32) -> i32 {
+    let c = peek(p,end)
+    let q = 0
+    let stop = 0
+    let arms = matchWord(p,end)
+    while (p<end) & (arms | (c!=123)) & ((c!=46) | (peek(p+1,end)!=46)) & ok() {
+        if (c==40) | (c==91) | (c==123) {
+            if c==123 { arms = 0 }
+            stop = afterCall(p,end)
+            if (c==91) & ((skip(stop,end)==end) | (peek(skip(stop,end),end)==123)) {
+                q = skip(p+1,stop)
+                while (q<stop) & (peek(q,stop)!=58) & ok() {
+                    c = peek(q,stop)
+                    if (c==40) | (c==91) | (c==123) { q = afterCall(q,stop) }
+                    else { if c==39 { q = byteLiteral(q,stop) } else { q = q+1 } }
+                    q = skip(q,stop)
+                }
+                if q<stop { stop = p c = 123 }
+            } else { c = 0 }
+            p = stop
+        } else { if c==39 { p = byteLiteral(p,end) } else { p = p+1 } }
+        p = skip(p,end)
+        if c!=123 { c = peek(p,end) }
+    }
+    return p
+}
+
+fn loopElement(a:i32,i:i32,elem:i32,t:i32,w:i32) -> i32 {
+    let z = 0
+    let j = 0
+    z = lengthOf(a)
+    z = testLoop(73)
+    z = startPath(a)
+    z = addIndex(i,localType(a))
+    if memoryType(t) {
+        z = allocateArray(elem,t)
+        store32(948,0)
+        z = transfer(elem,arrayBase(elem),-2,layoutBytes(t))
+    } else {
+        while j<w {
+            if j { z = save(elem+j,0,0) }
+            if t< -2 { z = readSmall(j,t) } else { z = select68(j) }
+            z = set68(elem+j)
+            j = j+1
+        }
+    }
+    return z
+}
+
+// A negative loan marker also records that the hidden descriptor
+// owns a frame mark. A projected path locks its entire root.
+export fn iterate(p:i32,end:i32,i:i32,top:i32,root:i32,t:i32) -> i32 {
+    const index = get(i,0)
+    const name = get(i+1,0)
+    const len = get(i+1,4)
+    const a = i+2
+    const elem = i+5
+    let j = 0
+    let w = 0
+    let z = 0
+    if ok() {
+        z = set68(a)
+        if arrayCount(t) { z = small68(arrayCount(t)) }
+        else { z = lengthOf(root) }
+        z = set68(a+2)
+        t = arrayElement(t)
+        z = bindType(a,arrayType(t,0))
+        z = save(i,0,0)
+        j = i+1
+        while j<elem { z = save(j,0,0) j = j+1 }
+        store32(12,elem)
+        if peek(p,end)==91 {
+            p = subrange(p,end,elem,a,t)
+            z = set68(a)
+            z = emitLocal(elem+2)
+            z = set68(a+2)
+            if load32(856)<elem+3 { store32(856,elem+3) }
+        }
+        w = localSlots(t)
+        if w>2147483647-elem { z = fail(11) }
+    }
+    if ok() {
+        z = syncNames(i)
+        z = save(i,0,index)
+        z = save(elem,0,name)
+        z = save(elem,4,len)
+        z = save(elem,16,1)
+        z = bindType(elem,t)
+        store32(12,elem+w)
+        z = small68(0)
+        z = set68(i)
+        z = openLoop(i,top)
+        z = save(i,12,-2-root)
+        if root>=0 { z = save(root,16,get(root,16)+2) }
+        z = loopElement(a,i,elem,t,w)
+    }
+    return p
+}
+
+// Simple names take the compact path without a hidden descriptor.
 // The statement stack keeps the counter slot in its loop marker.
 export fn beginFor(p:i32,end:i32,top:i32) -> i32 {
     const i = load32(12)
-    let j = 0
     let a = 0
     let t = 0
     let w = 0
@@ -313,14 +423,27 @@ export fn beginFor(p:i32,end:i32,top:i32) -> i32 {
         p = skip(q,end)
         q = word(p,end)
         range = peek(skip(q,end),end)!=123
-        if range {
+        if !range & load32(1392) {
+            if constant(p,q) { range = 1 }
+        }
+        if range & load32(1392) {
+            q = sequenceEnd(p,end)
+            if peek(q,end)!=46 {
+                // The statement parser owns aggregate temporaries,
+                // including matches. Return the source span to it.
+                store32(952,q)
+                p = ~p
+                range = 2
+            }
+        }
+        if range==1 {
             if paired { z = issue(9,p,0,0,0) }
             p = rangeLoop(p,end,i,top)
-        } else {
+        } else { if !range {
             a = lookup(p,q)
             if !isArray(localType(a)) & (localType(a)!=2) { z = issue(24,p,0,0,0) }
             p = need(q,end,123)
-        }
+        } }
     }
     if !range & ok() {
         if localType(a)==2 { t = -3 } else { t = arrayElement(localType(a)) }
@@ -340,22 +463,7 @@ export fn beginFor(p:i32,end:i32,top:i32) -> i32 {
                 z = save(i,12,a+1)
                 z = save(a,16,get(a,16)+2)
             }
-            z = lengthOf(a)
-            z = testLoop(73)
-            z = startPath(a)
-            z = addIndex(i,localType(a))
-            if memoryType(t) {
-                z = allocateArray(i+1,t)
-                store32(948,0)
-                z = transfer(i+1,arrayBase(i+1),-2,layoutBytes(t))
-            } else {
-                while j<w {
-                    if j { z = save(i+1+j,0,0) }
-                    if t< -2 { z = readSmall(j,t) } else { z = select68(j) }
-                    z = set68(i+1+j)
-                    j = j+1
-                }
-            }
+            z = loopElement(a,i,i+1,t,w)
         }
     }
     return p

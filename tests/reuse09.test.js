@@ -51,3 +51,50 @@ for (const frames of ['area32 auto','auto']) for (const [name,body,expected,extr
         const {run} = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
         for (const n of [0,1,2,5,-3]) assert.equal(run(n),expected(n)|0,'n='+n);
     });
+
+for (const frames of ['area32 auto','auto']) for (const block of [1,512]) {
+    const mode = frames+' refill '+block;
+    function compile(body) {
+        const source = 'edition 0.9\nmemory 2 2\nframes '+frames+'\n'+prelude+'enum Tag { A, B(i32), C, D, F }\n'+
+            'const Table=[5,6]\n'+
+            'fn tick(n:i32)->i32 { store32(0,load32(0)*10+n); return n }\n'+
+            'fn row(n:i32)->[2]i32 { return [tick(n),tick(n+1)] }\n'+
+            'export fn run(n:i32)->i32 {\n'+body+'\n}';
+        const wasm = c.compile(Buffer.from(source),modules,block);
+        return new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports.run;
+    }
+    test(mode+' projected and temporary iteration',()=>{
+        assert.equal(compile('let r=mk(n); let t=0\nfor i,x in r.w { if i==1 { continue }\n t+=x }\nr.z+=1; return t+r.z')(3),175);
+        assert.equal(compile('let t=0\nfor i,x in row(n)[tick(1):tick(2)] { t+=x+i }\nreturn load32(0)*10+t')(3),34124);
+        assert.equal(compile('let t=0\nfor x in mk(n).w { let q=mk(x); t+=q.a }\nreturn t')(2),135);
+        assert.equal(compile('let t=0; let a=[[3,4],[5,6]]\nfor x in a[tick(1)] { t+=x }\nreturn load32(0)*100+t')(0),111);
+        assert.equal(compile('let t=0\nfor r in [mk(n),mk(n+1)] { for x in r.w[2:4] {t+=x} }\nreturn t')(2),110);
+        assert.equal(compile('let t=0; let a=[2,3,4]; let s:[]i32=a[:]\nfor x in s[1:] {t+=x}\nfor y in Table {t+=y}\nreturn t')(0),18);
+        assert.equal(compile('let t=0; let a=[2,3,4]\nfor x in (a[1:]) {t+=x}\nreturn t')(0),7);
+        assert.equal(compile('let t=0\nfor x in match E.A {A=>[1,2],_=>[5,6]} {t+=x}\nreturn t')(0),3);
+        assert.equal(compile('let t=0\nfor x in (match E.B {A=>[1,2],_=>[5,6]})[1:] {t+=x}\nreturn t')(0),6);
+        assert.equal(compile('let t=0\nfor x in [1,2,3][3:] {t+=x}\nreturn t')(0),0);
+        assert.throws(()=>compile('let t=0\nfor x in row(n)[2:1] {t+=x}\nreturn t')(0),WebAssembly.RuntimeError);
+        assert.throws(()=>compile('let r=mk(n)\nfor x in r.w {r.w[0]=x}\nreturn n'),/error 53 /);
+        assert.throws(()=>compile('for x in row(n) {x=0}\nreturn n'),/error 12 /);
+    });
+    test(mode+' staged products, discards, arity and aliases',()=>{
+        assert.equal(compile('let a,b=mk(n),mk(8)\na,b=b,a\nreturn sum(a)*11+sum(b)')(2),sum(mk(8))*11+sum(mk(2)));
+        assert.equal(compile('let a,b=[1,2],[3,4]\na,b=(b,a)\nreturn a[0]*10+b[1]')(0),32);
+        assert.equal(compile('let a,b,c=1,2,3\na,_,b,c=tick(b),tick(4),tick(c),tick(a)\nreturn load32(0)*1000+a*100+b*10+c')(0),2431231);
+        assert.equal(compile('let a,b=1u64,2u64\na,b=b,a\nreturn i32(a)*10+i32(b)')(0),21);
+        assert.equal(compile('let a,b=(mk(1),mk(2))\na,b=swap(b),swap(a)\nreturn a.a*10+b.a')(0),98);
+        for (const [stmt,code] of [['a,a=b,a',10],['a,b=mk(1),b',24],['a,b=1,2,3',24],['a,b=1',24]])
+            assert.throws(()=>compile('let a,b=1,2\n'+stmt+'\nreturn a'),new RegExp('error '+code+' '));
+        assert.throws(()=>compile('let a,b=1,a\nreturn b'),/error /);
+        assert.throws(()=>compile('const a=1; let b=2; a,b=b,a; return a'),/error 12 /);
+    });
+    test(mode+' final wildcard checks remaining tags in inline and whole matches',()=>{
+        assert.equal(compile('let tag=Tag.B(n); return 2+match tag { B(x)=>x,_=>0 }')(3),5);
+        assert.equal(compile('let tag=Tag.F; return match tag { B(x)=>tick(3),_=>tick(n) }')(4),4);
+        assert.equal(compile('let tag=E.A; return match tag { B=>0,_=>1 }')(0),1);
+        assert.equal(compile('return match Tag.C { B(x)=>x, _=>n }')(4),4);
+        for (const arms of ['_=>0,A=>1','A=>1,B=>2,_=>0','_=>0,_=>1'])
+            assert.throws(()=>compile('return match E.B {'+arms+'}'),/error 33 /);
+    });
+}

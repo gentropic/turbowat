@@ -734,28 +734,41 @@ fn beginArm(f:i32,tag:i32,n:i32) -> i32 {
     let z = save(f+7,84,arm)
     let w = 0
     let depth = arm
+    let j = 0
+    let selected = mode==tag
     const resume = load32(20)
     if mode== -2 {
-        w = depthBytes(n)
-        store32(20,get(f+8,84)+w*tag)
-        while w>1 {
-            z = put(depth|128)
-            depth = depth>>7
-            w = w-1
+        // All uncovered tags branch to the same final arm. Leave
+        // the default (out-of-domain) depth pointing at the trap.
+        if tag>=0 { j = tag }
+        while (j<n) & ok() {
+            if (tag>=0) | !get(f+9+j,84) {
+                w = depthBytes(n)
+                depth = arm
+                store32(20,get(f+8,84)+w*j)
+                while w>1 {
+                    z = put(depth|128)
+                    depth = depth>>7
+                    w = w-1
+                }
+                z = put(depth)
+            }
+            j = j+1
+            if tag>=0 { j = n }
         }
-        z = put(depth)
         store32(20,resume)
         z = put(11)
     } else { if mode== -1 {
         z = emitLocal(get(f+1,84))
-        z = small68(tag)
-        z = put(70)
+        if tag<0 { z = small68(n) z = put(73) }
+        else { z = small68(tag) z = put(70) }
         z = put(4)
         z = put(64)
     } else {
         // Parse and check even discarded arms. Keep only the selected code.
-        z = save(f+8,84,resume*(mode!=tag))
-        if mode!=tag { store32(20,0) }
+        if tag<0 { selected = !get(f+9+mode,84) }
+        z = save(f+8,84,resume*!selected)
+        if !selected { store32(20,0) }
     } }
     return z
 }
@@ -806,20 +819,33 @@ export fn pattern(p:i32,end:i32,f:i32) -> i32 {
     let tag = 0
     let t = 0
     let z = 0
-    p = variant(p,end,owner,1)
-    if ok() {
-        field = load32(1340)
-        tag = field-owner-1
-        if get(f+9+tag,84) { z = issue(33,at,5,0,0) }
-        z = save(f+9+tag,84,1)
-        if ok() { z = beginArm(f,tag,get(owner,64)) }
-        t = get(field,64)
-        if t!=-1 {
-            p = resultName(skip(p,end),end,slot)
-            p = need(p,end,41)
-            z = payload(slot,t,offset,1)
+    if load32(1392) & (peek(p,end)==95) & (word(p,end)==p+1) {
+        while (tag<get(owner,64)) & ok() {
+            if !get(f+9+tag,84) { field = 1 }
+            tag = tag+1
         }
-        p = skip(need(need(p,end,61),end,62),end)
+        if !field { z = issue(33,p,5,0,0) }
+        if ok() {
+            z = beginArm(f,-1,tag)
+            while tag { tag = tag-1 z = save(f+9+tag,84,1) }
+            p = skip(need(need(p+1,end,61),end,62),end)
+        }
+    } else {
+        p = variant(p,end,owner,1)
+        if ok() {
+            field = load32(1340)
+            tag = field-owner-1
+            if get(f+9+tag,84) { z = issue(33,at,5,0,0) }
+            z = save(f+9+tag,84,1)
+            if ok() { z = beginArm(f,tag,get(owner,64)) }
+            t = get(field,64)
+            if t!=-1 {
+                p = resultName(skip(p,end),end,slot)
+                p = need(p,end,41)
+                z = payload(slot,t,offset,1)
+            }
+            p = skip(need(need(p,end,61),end,62),end)
+        }
     }
     return p
 }
@@ -831,8 +857,12 @@ export fn closeMatch(f:i32,owner:i32,p:i32) -> i32 {
         if !get(f+9+j,84) { z = issue(34,p,0,0,owner+1+j) }
         j = j+1
     }
-    if get(f+6,84)== -2 { z = put(11) }
+    if get(f+6,84)== -2 {
+        while j>get(f+7,84) { z = put(11) j = j-1 }
+        z = put(11)
+    }
     if get(f+6,84)== -1 {
+        j = get(f+7,84)
         z = put(0)
         while j { z = put(11) j = j-1 }
     }
