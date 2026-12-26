@@ -72,8 +72,8 @@ fn isSpecial(c:i32) -> bool {
 // The token at p, its byte if literal, and where the next begins.
 fn token(p:i32, place:Place) -> (Token,i32,i32) {
     let c = at(p)
-    let start = match place { Start => true, Anchored => false, Inside => false }
-    let inside = match place { Start => false, Anchored => false, Inside => true }
+    let start = match place { Start => true, _ => false }
+    let inside = match place { Inside => true, _ => false }
     if c == -1 { return Token.Finish,0,p }
     if c == '.' { return Token.Any,0,p+1 }
     if c == '[' { return Token.Bracket,0,p+1 }
@@ -258,10 +258,7 @@ fn groupEnd(p:i32) -> ?i32 {
     let depth = 1
     while depth > 0 {
         let kind,_,next = token(p,Place.Inside)
-        let change = match kind {
-            Open => 1, Close => -1, Finish => 2, Bad => 2, Bracket => 3,
-            Literal => 0, Any => 0, Bar => 0, Star => 0, Plus => 0, Maybe => 0, Brace => 0, First => 0, Last => 0
-        }
+        let change = match kind { Open => 1, Close => -1, Finish => 2, Bad => 2, Bracket => 3, _ => 0 }
         if change == 2 { return None }
         if change == 3 { next = try bracket(next) }
         if change == 1 || change == -1 { depth += change }
@@ -302,10 +299,7 @@ fn interval(p:i32) -> ?Range {
 
 fn repeats(p:i32) -> ?Range {
     let kind,_,next = token(p,Place.Inside)
-    let code = match kind {
-        Star => 1, Plus => 2, Maybe => 3, Brace => 4,
-        Finish => 0, Literal => 0, Any => 0, Bracket => 0, Open => 0, Close => 0, Bar => 0, First => 0, Last => 0, Bad => 0
-    }
+    let code = match kind { Star => 1, Plus => 2, Maybe => 3, Brace => 4, _ => 0 }
     if code == 0 { return Some(Range{least:1,most:1,next:p}) }
     let range = Range{least:0,most:Unlimited,next:next}
     if code == 2 { range.least = 1 }
@@ -313,11 +307,7 @@ fn repeats(p:i32) -> ?Range {
     if code == 4 { range = try interval(next) }
     // Repeating a repeat is undefined.
     let again,_,_ = token(range.next,Place.Inside)
-    let twice = match again {
-        Star => true, Plus => true, Maybe => true, Brace => true,
-        Finish => false, Literal => false, Any => false, Bracket => false, Open => false, Close => false,
-        Bar => false, First => false, Last => false, Bad => false
-    }
+    let twice = match again { Star => true, Plus => true, Maybe => true, Brace => true, _ => false }
     if twice { return None }
     return Some(range)
 }
@@ -325,10 +315,7 @@ fn repeats(p:i32) -> ?Range {
 // Emit one copy of the item at p. Returns where it ends.
 fn item(p:i32, place:Place, depth:i32) -> ?i32 {
     let kind,byte,next = token(p,place)
-    let code = match kind {
-        Literal => 1, Any => 2, Bracket => 3, Open => 4,
-        Finish => 0, Close => 0, Bar => 0, Star => 0, Plus => 0, Maybe => 0, Brace => 0, First => 0, Last => 0, Bad => 0
-    }
+    let code = match kind { Literal => 1, Any => 2, Bracket => 3, Open => 4, _ => 0 }
     if code == 1 && emit(Byte,byte,byte) { return Some(next) }
     if code == 2 {
         for i in 0..8 { store32(SetAt+4*i,-1) }
@@ -342,11 +329,7 @@ fn item(p:i32, place:Place, depth:i32) -> ?i32 {
         let end = try groupEnd(next)
         let inner = try alternatives(next,depth+1)
         let close,_,after = token(inner,Place.Inside)
-        let closed = match close {
-            Close => true,
-            Finish => false, Literal => false, Any => false, Bracket => false, Open => false, Bar => false, Star => false,
-            Plus => false, Maybe => false, Brace => false, First => false, Last => false, Bad => false
-        }
+        let closed = match close { Close => true, _ => false }
         if closed && after == end { return Some(end) }
     }
     return None
@@ -355,10 +338,7 @@ fn item(p:i32, place:Place, depth:i32) -> ?i32 {
 // Where an item ends, without emitting it.
 fn itemEnd(p:i32, place:Place) -> ?i32 {
     let kind,_,next = token(p,place)
-    let code = match kind {
-        Literal => 1, Any => 1, Bracket => 2, Open => 3,
-        Finish => 0, Close => 0, Bar => 0, Star => 0, Plus => 0, Maybe => 0, Brace => 0, First => 0, Last => 0, Bad => 0
-    }
+    let code = match kind { Literal => 1, Any => 1, Bracket => 2, Open => 3, _ => 0 }
     if code == 0 { return None }
     if code == 2 { return bracket(next) }
     if code == 3 { return groupEnd(next) }
@@ -396,10 +376,7 @@ fn branch(p:i32, depth:i32) -> ?i32 {
     let start = p
     while true {
         let kind,_,next = token(p,place)
-        let code = match kind {
-            Finish => 0, Close => 0, Bar => 0, First => 1, Last => 2,
-            Literal => 3, Any => 3, Bracket => 3, Open => 3, Star => 3, Plus => 3, Maybe => 3, Brace => 3, Bad => 3
-        }
+        let code = match kind { Finish => 0, Close => 0, Bar => 0, First => 1, Last => 2, _ => 3 }
         if code == 0 { break }
         if code == 1 {
             if !emit(Begin,0,0) { return None }
@@ -423,10 +400,7 @@ fn branch(p:i32, depth:i32) -> ?i32 {
 fn hasBar(p:i32) -> ?bool {
     while true {
         let kind,_,next = token(p,Place.Inside)
-        let code = match kind {
-            Bar => 1, Finish => 2, Close => 2, Bad => 3, Open => 4, Bracket => 5,
-            Literal => 0, Any => 0, Star => 0, Plus => 0, Maybe => 0, Brace => 0, First => 0, Last => 0
-        }
+        let code = match kind { Bar => 1, Finish => 2, Close => 2, Bad => 3, Open => 4, Bracket => 5, _ => 0 }
         if code == 1 { return Some(true) }
         if code == 2 { return Some(false) }
         if code == 3 { return None }

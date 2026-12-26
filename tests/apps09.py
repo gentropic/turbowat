@@ -7,6 +7,7 @@ compares stdout bytes, stderr and status with expectations computed here.
 Uses the standard library alone so the same file runs on Windows and Linux.
 """
 import codecs, os, random, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -132,8 +133,9 @@ def tail(option, operands, files, stdin):
 def main(tool):
     rng = random.Random(9)
     env = {k: os.environ[k] for k in ('SYSTEMROOT',) if k in os.environ} | {'PATH': ''}
-    checked = 0
-    with tempfile.TemporaryDirectory() as temp:
+    # Cases only read shared files, so a few can run at once.
+    pending = []
+    with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
         temp = Path(temp)
         apps = {}
         for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'limited', 'limited-grep', 'limited-tail'):
@@ -155,12 +157,13 @@ def main(tool):
         for name, data in files.items():
             (temp/name).write_bytes(data)
 
-        def check(app, args, want, stdin=b''):
-            nonlocal checked
+        def compare(app, args, want, stdin):
             got = subprocess.run([apps[app], *args], input=stdin, capture_output=True,
                                  cwd=temp, env=env, timeout=60)
             assert (got.returncode, got.stdout, got.stderr) == want, (app, args, got, want)
-            checked += 1
+
+        def check(app, args, want, stdin=b''):
+            pending.append(pool.submit(compare, app, args, want, stdin))
 
         for name, data in files.items():
             for columns in ('', 'l', 'w', 'm', 'c', 'lw', 'cl', 'lwmc'):
@@ -257,7 +260,13 @@ def main(tool):
             check(app, ['', 'plain'] if app == 'cat' else ['-l', ''],
                   (1, files['plain'] if app == 'cat' else b'', bad('')))
             check(app, ['.'], (1, b'', bad('.')))
-    print(f'{checked} native wc, cat, sort, grep and tail cases passed on {sys.platform}')
+        try:
+            for case in pending:
+                case.result()
+        except BaseException:
+            pool.shutdown(cancel_futures=True)
+            raise
+    print(f'{len(pending)} native wc, cat, sort, grep and tail cases passed on {sys.platform}')
 
 
 if __name__ == '__main__':

@@ -46,7 +46,7 @@ export fn run(seed:i32) -> i32 {
         }
         if name < NoInput || io.pathOffset(name) < Reserved { return messages.usage() }
         show(name) catch e {
-            let output = match e { OpenFailed => false, ReadFailed => false, CloseFailed => false, WriteFailed => true }
+            let output = match e { WriteFailed => true, _ => false }
             if output { return messages.outputError() }
             status = messages.inputError(name)
             continue
