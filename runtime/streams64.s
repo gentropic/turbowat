@@ -119,7 +119,8 @@ retry:
     cmp eax,-4
     je retry
     cmp r8d,2
-    jne 2f
+    # Keep the fixed-width branch used by the native image writer.
+    {disp32} jne 2f
     # A file must never take over a closed standard stream.
     cmp eax,3
     jae 1f
@@ -193,7 +194,7 @@ host_fs:
     jne 2f
     cmp edi,2
     ja fs_invalid
-    jmp fs_handle
+    jbe fs_handle
 2:
     cmp eax,2
     je fs_handle

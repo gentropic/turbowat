@@ -123,7 +123,14 @@ def test_assembled_adapters(tmp_path_factory, tmp_path, target):
             elf = (box/name).read_bytes()
             ref = (tmp_path/name).read_bytes()
             assert struct.unpack_from('<Q',ref,96)[0] == len(elf)
-            assert elf[232:240]==ref[232:240] and elf[244:]==ref[244:len(elf)]
+            # lea rsi,[rip+pages] follows argv setup. Check the full
+            # instruction and resolve its disp32 against each RW segment.
+            for image in (elf,ref):
+                assert image[240:243]==bytes.fromhex("48 8d 35")
+                entry = struct.unpack_from('<Q',image,24)[0]
+                pages = struct.unpack_from('<Q',image,64+56+16)[0]
+                assert entry+15+struct.unpack_from('<i',image,243)[0]==pages
+            assert elf[232:243]==ref[232:243] and elf[247:]==ref[247:len(elf)]
 
 
 def dos(path, tail, data=b'', limit=None, chunk=4096, files=None, fault=None, usage=None, layout=None, machine=None, reads=None):
