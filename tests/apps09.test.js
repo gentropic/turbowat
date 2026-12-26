@@ -1,5 +1,5 @@
-// Run the edition 0.9 wc, cat, sort, grep and tail as Wasm with controlled transfers and
-// injected failures. Set TWMAKE to a native tool built from this tree.
+// Run the edition 0.9 wc, cat, sort, grep, tail and tee as Wasm with controlled
+// transfers and injected failures. Set TWMAKE to a native tool built from this tree.
 //
 //     TWMAKE=build/twmake.exe node --test tests/apps09.test.js
 //
@@ -107,11 +107,12 @@ test('public interfaces retain signed defaults, wide values and packed records',
     } finally { fs.rmSync(dir,{recursive:true}); }
 });
 
-const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail')} : {};
+const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee')} : {};
 
-// files maps a name to bytes, or to {data,failAt,closeFails}.
-function run(app,args,{input='',files={},read=4096,write=4096,limit=Infinity}={}) {
-    const data = Buffer.from(input), out = [], err = [], closed = [];
+// files maps a name to bytes, or to {data,failAt,closeFails}. outputs does the
+// same for created files, with {limit,closeFails,refuse}, and collects results.
+function run(app,args,{input='',files={},outputs={},failAt=Infinity,read=4096,write=4096,limit=Infinity}={}) {
+    const data = Buffer.from(input), out = [], err = [], closed = [], events = [];
     let pos = 0, written = 0;
     const io = {
         open(p) {
@@ -133,8 +134,30 @@ function run(app,args,{input='',files={},read=4096,write=4096,limit=Infinity}={}
                 }
             };
         },
+        create(p,append) {
+            const name = p.toString(), file = outputs[name] ??= {};
+            if (file.refuse) return null;
+            assert.equal(typeof append,'boolean');
+            events.push('create '+name);
+            if (!append || !file.data) file.data = '';
+            let at = 0;
+            return {
+                write(b) {
+                    const n = Math.min(b.length,write,(file.limit ?? Infinity)-at);
+                    if (n<=0) return -1;
+                    file.data += Buffer.from(b.subarray(0,n)).toString('latin1');
+                    at += n;
+                    return n;
+                },
+                close() {
+                    events.push('close '+name);
+                    if (file.closeFails) throw Object.assign(Error('close'),{code:'EIO'});
+                }
+            };
+        },
         read(b) {
-            if (read<0) return -1;
+            events.push('read');
+            if (read<0 || pos>=failAt) return -1;
             const n = data.copy(b,0,pos,pos+read);
             pos += n;
             return n;
@@ -149,7 +172,7 @@ function run(app,args,{input='',files={},read=4096,write=4096,limit=Infinity}={}
         error(b) { err.push(b[0]); return 1; }
     };
     const status = app===old ? execute(old,args,io) : execute.units(apps[app],args,io);
-    return {status,out:Buffer.concat(out).toString('latin1'),err:Buffer.from(err).toString(),closed};
+    return {status,out:Buffer.concat(out).toString('latin1'),err:Buffer.from(err).toString(),closed,events};
 }
 const same = (got,status,out,err='')=>assert.deepEqual([got.status,got.out,got.err],[status,out,err]);
 const inputError = name=>'twbox: '+name+': input error\n';
@@ -316,6 +339,90 @@ test('tail survives odd transfers and reports failures once',{skip},()=>{
         assert.deepEqual(cut.closed,limit<=whole.indexOf('\n\n') ? ['a'] : ['a','z']);
     }
     same(run('tail',[],{read:-1}),1,'','twbox: I/O error\n');
+});
+
+const outputError = name=>'twbox: '+name+': output error\n';
+const written = outputs=>Object.fromEntries(Object.entries(outputs).map(([k,f])=>[k,f.data]));
+const reads = got=>got.events.filter(e=>e==='read').length;
+const closes = got=>got.events.filter(e=>e.startsWith('close ')).map(e=>e.slice(6));
+
+test('tee sends the same bytes everywhere for any transfer size',{skip},()=>{
+    const data = Buffer.from(Array.from({length:20011},(_,i)=>(i*i>>3)&255)), text = data.toString('latin1');
+    for (const [read,write] of [[1,1],[1031,73],[4096,4095],[4096,4096]]) {
+        const outputs = {b:{data:'old'}};
+        const got = run('tee',['a','b','-'],{input:data,outputs,read,write});
+        same(got,0,text);
+        assert.deepEqual(written(outputs),{b:text,a:text,'-':text});
+        assert.deepEqual(closes(got),['a','b','-']);
+    }
+    for (const args of [['-a'],['-aa'],['-a','-a']]) {
+        const outputs = {b:{data:'old '}};
+        same(run('tee',[...args,'b','new'],{input:'more',outputs}),0,'more');
+        assert.deepEqual(written(outputs),{b:'old more',new:'more'});
+    }
+    const outputs = {};
+    same(run('tee',['--','-a','x'],{outputs}),0,'');
+    assert.deepEqual(written(outputs),{'-a':'',x:''});
+    same(run('tee',[],{input:'only stdout'}),0,'only stdout');
+});
+
+test('tee drops each failed output once and keeps the others whole',{skip},()=>{
+    const input = 'x'.repeat(9000)+'end';
+    for (const limit of [0,1,4095,4096,4097,9002]) for (const closeFails of [false,true]) {
+        const outputs = {a:{},full:{limit,closeFails},z:{}};
+        const got = run('tee',['a','full','z'],{input,outputs});
+        same(got,1,input,outputError('full'));
+        assert.deepEqual(written(outputs),{a:input,full:input.slice(0,limit),z:input});
+        assert.deepEqual(closes(got).sort(),['a','full','z']);
+    }
+    let outputs = {no:{refuse:true},shut:{closeFails:true},z:{}};
+    let got = run('tee',['no','shut','z'],{input,outputs});
+    same(got,1,input,outputError('no')+outputError('shut'));
+    assert.deepEqual(written(outputs),{no:undefined,shut:input,z:input});
+    assert.deepEqual(closes(got),['shut','z']);
+    // Stdout is one more output. The files still receive everything.
+    for (const limit of [0,1,4096,9002]) {
+        outputs = {};
+        same(run('tee',['a'],{input,outputs,limit}),1,input.slice(0,limit),'twbox: I/O error\n');
+        assert.deepEqual(written(outputs),{a:input});
+    }
+    // Two failures on one chunk are both named, after both were attempted.
+    outputs = {a:{limit:0},b:{limit:0},c:{}};
+    same(run('tee',['a','b','c'],{input,outputs}),1,input,outputError('a')+outputError('b'));
+    assert.equal(outputs.c.data,input);
+    // Nothing is left to feed, so stop reading.
+    got = run('tee',['a'],{input,outputs:{a:{limit:0}},limit:0});
+    same(got,1,'','twbox: I/O error\n'+outputError('a'));
+    assert.equal(reads(got),1);
+});
+
+test('tee keeps what it read before an input failure',{skip},()=>{
+    const outputs = {a:{},b:{}};
+    const got = run('tee',['a','b'],{input:'abcdef',read:2,failAt:4,outputs});
+    same(got,1,'abcd','twbox: I/O error\n');
+    assert.deepEqual(written(outputs),{a:'abcd',b:'abcd'});
+    assert.deepEqual(closes(got),['a','b']);
+});
+
+test('tee checks every argument before opening a file',{skip},()=>{
+    const usage = 'twbox: invalid arguments\n';
+    for (const args of [['-x','a'],['-ax','a'],['--append','a'],['a','b','n'.repeat(65476)],['a','n'.repeat(65537)]]) {
+        const outputs = {a:{data:'precious'}}, got = run('tee',args,{input:'x',outputs});
+        same(got,2,'',usage);
+        assert.deepEqual(got.events,[]);
+        assert.deepEqual(written(outputs),{a:'precious'});
+    }
+    // The names together outgrow the initial memory.
+    const names = ['p','q','r','s','t'].map((c,i)=>c.repeat(65475-i)), outputs = {};
+    same(run('tee',names,{input:'x',outputs}),0,'x');
+    assert.deepEqual(Object.keys(outputs),names);
+    const long = {[names[0]]:{limit:0}};
+    same(run('tee',[names[0]],{input:'x',outputs:long}),1,'x',outputError(names[0]));
+    // Every operand gets its own handle, even a repeated one.
+    const many = Array.from({length:300},(_,i)=>'f'+i), all = {};
+    const got = run('tee',many,{input:'y',outputs:all});
+    same(got,0,'y');
+    assert.deepEqual(closes(got),many);
 });
 
 test('both commands agree with the existing TWBox applets',{skip},()=>{

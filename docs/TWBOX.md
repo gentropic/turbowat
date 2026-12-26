@@ -30,8 +30,8 @@ python tests/apps09.py TWMAKE
 TWMAKE=path/to/twmake node --test tests/apps09.test.js
 ~~~
 
-The first command checks these native programs, sort, grep and tail on
-the current host. The second runs the same units as Wasm with short transfers and
+The first command checks these native programs, sort, grep, tail and tee
+on the current host. The second runs the same units as Wasm with short transfers and
 failing I/O, and compares wc and cat with the applets. It reads
 [public Wasm project output](design/HOSTS.md#portable-wasm-projects)
 from `twmake --make --wasm`. It is skipped without `TWMAKE`.
@@ -101,6 +101,20 @@ An unfinished last line counts as a line and stays unfinished.
 Memory grows with the part kept, not the input. If a read fails, tail
 names the input, prints none of its last lines and continues with status 1.
 Following a growing file is not implemented.
+
+## Standalone tee in 0.9
+
+[tee](../src/tee.tw) copies stdin to stdout and to every named file. Each
+file is created or truncated, or extended with `-a`. `--` ends the options,
+and `-` is a file with that name, as in POSIX. There is no `-i`.
+
+All arguments are read before any file is opened, so an invalid command
+line changes nothing. The names are kept in memory that grows with them.
+
+An output that fails is named once, as in `twbox: NAME: output error`, and
+closed. The rest still receive every byte, stdout included, and the final
+status is 1. tee stops reading once no output is left. A failed read ends
+the copy and keeps what was already written.
 
 ## Try it
 

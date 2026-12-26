@@ -1,4 +1,4 @@
-"""Exercise the native edition 0.9 wc, cat, sort, grep and tail on the current host.
+"""Exercise the native edition 0.9 stream programs on the current host.
 
     python tests/apps09.py TWMAKE
 
@@ -133,12 +133,12 @@ def tail(option, operands, files, stdin):
 def main(tool):
     rng = random.Random(9)
     env = {k: os.environ[k] for k in ('SYSTEMROOT',) if k in os.environ} | {'PATH': ''}
-    # Cases only read shared files, so a few can run at once.
+    # Cases share only files they read, so a few can run at once.
     pending = []
     with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
         temp = Path(temp)
         apps = {}
-        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'limited', 'limited-grep', 'limited-tail'):
+        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'limited', 'limited-grep', 'limited-tail'):
             apps[name] = temp/(name + '.exe')
             entry = ROOT/f'src/{name}.tw'
             if name.startswith('limited'):
@@ -256,6 +256,35 @@ def main(tool):
         check('limited-tail', ['-n2'], (0, b'x\n'*2, b''), b'x\n'*1000000)
         check('limited-tail', ['-c200000'], (0, b'y'*200000, b''), b'y'*2000000)
         check('limited-tail', ['-n1'], (1, b'', b'twbox: out of memory\n'), b'z'*600000)
+
+        def compare_tee(number, args, want, stdin, before, after):
+            # Every tee case writes in a directory of its own.
+            home = temp/f'tee-{number}'
+            (home/'folder').mkdir(parents=True)
+            for name, data in before.items():
+                (home/name).write_bytes(data)
+            got = subprocess.run([apps['tee'], *args], input=stdin, capture_output=True,
+                                 cwd=home, env=env, timeout=60)
+            assert (got.returncode, got.stdout, got.stderr) == want, (args, got, want)
+            found = {p.name: p.read_bytes() for p in home.iterdir() if p.is_file()}
+            assert found == after, (args, sorted(found), sorted(after))
+
+        def tee(args, want, stdin=b'', before={}, after={}):
+            pending.append(pool.submit(compare_tee, len(pending), args, want, stdin, before, after))
+
+        old = {'old': b'before\n', 'other': b'untouched'}
+        for data in files.values():
+            tee([], (0, data, b''), data)
+            tee(['new', 'old'], (0, data, b''), data, old, old | {'new': data, 'old': data})
+            tee(['-a', 'new', 'old'], (0, data, b''), data, old, old | {'new': data, 'old': b'before\n' + data})
+        lost = b''.join(b'twbox: ' + n + b': output error\n' for n in (b'folder', b'gone/x', b''))
+        tee(['folder', 'a', 'gone/x', '', 'b'], (1, b'in\n', lost), b'in\n', {}, {'a': b'in\n', 'b': b'in\n'})
+        tee(['--', '-a', '-'], (0, b'q', b''), b'q', {}, {'-a': b'q', '-': b'q'})
+        tee(['caf\u00e9 \u6f22', '-a'], (0, b'q', b''), b'q', {}, {'caf\u00e9 \u6f22': b'q', '-a': b'q'})
+        many = [f'f{i}' for i in range(40)]
+        tee(many, (0, files['random'], b''), files['random'], {}, dict.fromkeys(many, files['random']))
+        for args in (['-x', 'old'], ['-ax', 'old'], ['--append', 'old']):
+            tee(args, (2, b'', USAGE), b'q', old, old)
         for app in ('wc', 'cat'):
             check(app, ['', 'plain'] if app == 'cat' else ['-l', ''],
                   (1, files['plain'] if app == 'cat' else b'', bad('')))
@@ -266,7 +295,7 @@ def main(tool):
         except BaseException:
             pool.shutdown(cancel_futures=True)
             raise
-    print(f'{len(pending)} native wc, cat, sort, grep and tail cases passed on {sys.platform}')
+    print(f'{len(pending)} native stream program cases passed on {sys.platform}')
 
 
 if __name__ == '__main__':

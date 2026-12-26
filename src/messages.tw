@@ -40,6 +40,12 @@ export area32 fn inputError(name:i32) -> i32 {
     return named(name,reason)
 }
 
+// A named destination that could not be opened, written or closed.
+export area32 fn destinationError(name:i32) -> i32 {
+    let reason = ": output error\n"
+    return named(name,reason)
+}
+
 export area32 fn encodingError(name:i32) -> i32 {
     let reason = ": invalid UTF-8\n"
     return named(name,reason)

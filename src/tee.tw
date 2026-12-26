@@ -1,0 +1,159 @@
+edition 0.9
+memory 2 16384
+frames area32 auto
+import libwat.stdio as io
+import messages
+
+// Standalone tee. Copies stdin to stdout and to every named file.
+//
+// Raw memory holds one record per file: its handle, the length of its name
+// and the name itself. All arguments are read before any file is opened,
+// so an invalid command line never truncates anything.
+
+const NoInput = -1
+const Capacity = 65536
+// Diagnostics are written below the name.
+const Reserved = 60
+const Closed = -1
+// Closed after an error that has not been reported yet.
+const Failed = -2
+const Header = 8
+
+fn reserve(end:i32) -> bool {
+    let pages = (end>>16)+2
+    let have = memsize()
+    if pages <= have { return true }
+    return memgrow(pages+(pages>>1)-have) != -1 || memgrow(pages-have) != -1
+}
+
+fn after(file:i32) -> i32 { return file+Header+((load32(file+4)+3)&~3) }
+
+// Append the name libwat holds. Returns the new end of the records.
+fn remember(end:i32, name:i32) -> ?i32 {
+    if !reserve(end+Header+name+3) { return None }
+    store32(end,Closed)
+    store32(end+4,name)
+    for i in 0..name { store8(end+Header+i,io.getByte(i)) }
+    return Some(after(end))
+}
+
+// Copy a name back into the libwat buffer.
+fn recall(file:i32, to:i32) {
+    for i in 0..load32(file+4) { _ = io.putByte(to+i,load8(file+Header+i)) }
+}
+
+fn openAll(end:i32, append:bool) {
+    let file = 0
+    while file < end {
+        recall(file,0)
+        store32(file,match io.openOutput(load32(file+4),append) { Ok(handle) => handle, Err(_) => Failed })
+        file = after(file)
+    }
+}
+
+fn wrote(handle:i32, count:i32) -> bool {
+    _ = io.writeOutput(handle,0,count) catch _ { return false }
+    return true
+}
+
+fn closed(handle:i32) -> bool {
+    io.closeOutput(handle) catch _ { return false }
+    return true
+}
+
+fn printed(count:i32) -> bool {
+    _ = io.writeChunk(count) catch _ { return false }
+    return true
+}
+
+// Send the chunk in the libwat buffer to each healthy file.
+fn writeFiles(end:i32, count:i32) {
+    let file = 0
+    while file < end {
+        let handle = load32(file)
+        if handle >= 0 && !wrote(handle,count) {
+            // The write error is the one to report.
+            _ = closed(handle)
+            store32(file,Failed)
+        }
+        file = after(file)
+    }
+}
+
+fn closeAll(end:i32) {
+    let file = 0
+    while file < end {
+        let handle = load32(file)
+        if handle >= 0 {
+            store32(file,Closed)
+            if !closed(handle) { store32(file,Failed) }
+        }
+        file = after(file)
+    }
+}
+
+// Name each new failure. This overwrites the libwat buffer, so call it only
+// once every output has the chunk. Returns the failures and healthy files.
+fn report(end:i32) -> (i32,i32) {
+    let failures = 0
+    let healthy = 0
+    let file = 0
+    while file < end {
+        let handle = load32(file)
+        if handle == Failed {
+            let name = load32(file+4)
+            recall(file,io.pathOffset(name))
+            _ = messages.destinationError(name)
+            store32(file,Closed)
+            failures += 1
+        }
+        if handle >= 0 { healthy += 1 }
+        file = after(file)
+    }
+    return failures,healthy
+}
+
+export fn run(seed:i32) -> i32 {
+    let append = false
+    let name = io.nextArg(0,Capacity)
+    while name > 1 && io.getByte(0) == '-' {
+        if io.getByte(1) == '-' && name == 2 {
+            name = io.nextArg(0,Capacity)
+            break
+        }
+        for i in 1..name { if io.getByte(i) != 'a' { return messages.usage() } }
+        append = true
+        name = io.nextArg(0,Capacity)
+    }
+    let end = 0
+    while name != NoInput {
+        if name < NoInput || io.pathOffset(name) < Reserved { return messages.usage() }
+        end = remember(end,name) orelse return messages.memoryError()
+        name = io.nextArg(0,Capacity)
+    }
+    openAll(end,append)
+    let failures,healthy = report(end)
+    let status = i32(failures > 0)
+    // A failed output stops alone. Read on while any other remains.
+    let console = true
+    while console || healthy > 0 {
+        let chunk = io.readChunk(-1,-1) catch _ {
+            status = messages.inputError(NoInput)
+            break
+        }
+        let count = match chunk { Some(n) => n, None => 0 }
+        if count == 0 { break }
+        let lost = console && !printed(count)
+        writeFiles(end,count)
+        if lost {
+            console = false
+            status = messages.outputError()
+        }
+        failures,healthy = report(end)
+        if failures > 0 { status = 1 }
+    }
+    closeAll(end)
+    failures,healthy = report(end)
+    if failures > 0 { status = 1 }
+    return status
+}
