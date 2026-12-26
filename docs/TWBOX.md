@@ -36,6 +36,22 @@ failing I/O, and compares wc and cat with the applets. It reads
 [public Wasm project output](design/HOSTS.md#portable-wasm-projects)
 from `twmake --make --wasm`. It is skipped without `TWMAKE`.
 
+Random tests search further than the fixed cases. The first and third run on
+Linux only, the first against GNU coreutils installed with the prefix gnu.
+Raise SEED for new cases, and start several seeds at once for a longer run.
+
+~~~sh
+python3 tests/streams09.py TWMAKE SEED SECONDS --save cases.pkl
+python tests/walk09.py TWMAKE SEED SECONDS
+python3 tests/output09.py TWMAKE
+~~~
+
+streams09 covers the programs that read or write streams.
+`python tests/streams09.py TWMAKE --replay cases.pkl` repeats the saved cases
+on another host. Replay only files you made, since they are pickles. walk09
+covers ls and find on both hosts. output09 makes the final copy of `sort -o`
+and `uniq IN OUT` fail for real, kills sort halfway and runs several at once.
+
 To compare two compilers, `python tests/bench09.py TWMAKE OTHER_TWMAKE`
 builds the programs with each and times them in turn on the same inputs.
 
