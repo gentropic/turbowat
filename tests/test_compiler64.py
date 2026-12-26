@@ -97,11 +97,14 @@ def prepare(folder, *, language_only=False):
                 'fn f(x:i32=Derived)->i32{return x} export fn run(n:i32)->i32{return f()}'));
         add('edition09',fs.readFileSync('examples/edition09.tw'));
         for (const [name,source] of [
+            ['void','edition 0.9\r\nfn f() {\r\nlet x = q }'],
+            ['field','edition 0.9\nstruct P{x:i32}\nfn P.x(p:P)->i32{return p.x}'],
             ['version','edition 1.0\n'],
             ['separator','edition 0.9\r\nexport fn run()->i32 {let x=1 return x}'],
             ['condition','edition 0.9\nexport fn run()->i32 {if 1 {return 2}\nreturn 0}'],
             ['intrinsic','edition 0.9\nfn div_u(x:i32)->i32 {return x}'],
         ]) add('bad-edition-'+name,Buffer.from(source));
+        add('bad-comment',Buffer.concat([Buffer.from('edition 0.9\n//'),Buffer.from([255])]));
         add('bad-namespace',Buffer.from('namespace lib namespace lib export fn run()->i32{return 0}'));
         add('bad-utf8',Buffer.concat([Buffer.from('export fn run()->i32{let s="'),
             Buffer.from([0xed,0xa0,0x80]),Buffer.from('" return s.len}')]));
@@ -938,6 +941,29 @@ def check_project(kit,tool,out,env):
         main.write_bytes(entry.encode())
         invoke(*args)
         assert answer('40')==b'49\n'
+        # Same file and cache with different project defaults. An explicit
+        # header pins its unit. No synthetic prefix may alter source spans.
+        unmarked = b'export fn run(n:i32)->i32{let x=n return x}'
+        main.write_bytes(unmarked)
+        old = ('--edition=0.8','--cache',cache,out,main)
+        new = ('--edition=0.9','--cache',cache,out,main)
+        invoke(*old)
+        assert answer('40')==b'40\n'
+        err = json.loads(invoke('--diagnostics=json',*new,success=False))
+        assert err['code']=='TW0045' and err['offset']==unmarked.index(b'return'),err
+        assert b'up to date' in invoke(*old)
+        invoke('--edition=0.7',out,main,success=False)
+        main.write_bytes(b'edition 0.8\n'+unmarked)
+        invoke(*new)
+        assert answer('40')==b'40\n'
+        other.write_bytes(b'export const Answer=42\n')
+        main.write_bytes(b'import other as data\nexport fn run(n:i32)->i32{return data.Answer}')
+        invoke(*new)
+        assert answer('40')==b'42\n'
+        assert b'up to date' in invoke(*new)
+        invoke(*old,success=False)
+        assert b'up to date' in invoke(*new)
+        assert answer('40')==b'42\n'
         for file in ('layout','fixed'):
             (root/'libwat').mkdir(exist_ok=True)
             shutil.copyfile(kit/f'src/libwat/{file}.tw',root/f'libwat/{file}.tw')
@@ -967,6 +993,20 @@ export fn run(n:i32)->i32 {
     if (x0+x1+x2+x3+x4)!=0 { return 0 }
     return match end { Some(v)=>i32(v), None=>0 }
 }
+""")
+        exercise("""frames area32 auto
+fn noop() {}
+export fn run(n:i32)->i32 {
+    noop()
+    let v=match E.B(4294967296) { A=>0, B(x)=>x }
+    let w=match E.B(4294967296) { B(y)=>y, A=>0 }
+    let xs=[[0,1],[2,3u8]]
+    return Answer+i32(v>>>32)+i32(w>>>32)+sizeof(xs)-4
+}
+const Answer=Later+ // continue
+ 2
+enum E{A,B(u64)}
+const Later=38
 """)
         for bits in (8,16,32,64):
             for sign in ('i','u'):

@@ -767,13 +767,16 @@ export fn run(n:i32) -> i32 {
     ignore = streamLayout(n)
     if ok() & (n>=9) & (load32(1264)!=0) {
         mode = trailerWord(n-4)
-        if (mode==0x39495754) | (mode==0x39485754) {
+        // Lowercase worker kind supplies 0.9 for unmarked files.
+        // A source header still pins the edition of its own unit.
+        if ((mode & ~0x200000)==0x39495754) | ((mode & ~0x200000)==0x39485754) {
             k = trailerWord(n-8)
             if (k>=0) & (k<=n-9) {
                 if !write(0,k) {
                     end = start+k
                     store32(804,end)
-                    store32(800,mode==0x39485754)
+                    store32(1392,(mode>>21)&1)
+                    store32(800,(mode & ~0x200000)==0x39485754)
                 }
             }
         }

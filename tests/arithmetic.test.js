@@ -111,3 +111,33 @@ test('aggregate and product boundaries preserve whole ranges',()=>{
         ['return n',pair+'fn g()->(i64,i32){return f()}'],
     ]) assert.throws(()=>program(body,decl),/Compiler error 24 /);
 });
+
+test('inferred match joins every arm before contextualizing literals',()=>{
+    const types = 'enum E{A,B(u64)}';
+    for (const arms of ['A=>0,B(x)=>x','B(x)=>x,A=>0']) {
+        const code = 'let result=match E.B(4294967296) {'+arms+'}\nreturn i32(result>>>32)';
+        assert.equal(program(code,types),1);
+        assert.equal(program(code.replace('E.B(4294967296)','E.A').replace('A=>0','A=>18446744073709551615'),types),-1);
+        assert.throws(()=>program(code.replace('A=>0','A=>-1'),types),/Compiler error 24 /);
+        assert.throws(()=>program(code.replace('A=>0','A=>1i32'),types),/Compiler error 24 /);
+    }
+    for (const arms of ['A(x)=>x,B(y)=>y','B(y)=>y,A(x)=>x']) {
+        const code = 'let v=match E.A(4294967295) {'+arms+'}\nreturn i32(v>>>32)';
+        const decl = 'enum E{A(u32),B(i32)}';
+        assert.equal(program(code,decl),0);
+        assert.equal(program(code.replace('E.A(4294967295)','E.B(-1)'),decl),-1);
+    }
+    const decl = types+'\nfn next()->E {store32(0,load32(0)+1)\nreturn E.B(4294967296)}';
+    assert.equal(program('let v=match next() {A=>0,B(x)=>match E.A {A=>x,B(y)=>y}}\nreturn load32(0)+i32(v>>>32)',decl),2);
+});
+
+test('array literals take their scalar domain from all typed leaves',()=>{
+    for (const [expr,size] of [['[0,1u8]',2],['[1u8,0]',2],['[[0,0],[0,1u8]]',4],
+                               ['[4294967296,1u64]',16],['[4294967296u64,0]',16]]) {
+        assert.equal(program('let a='+expr+'\nreturn sizeof(a)'),size);
+    }
+    for (const expr of ['[0i32,1u8]','[1u8,0i32]','[0,256,1u8]','[[1u8,0],[0,256]]'])
+        assert.throws(()=>program('let a='+expr+'\nreturn 0'),/Compiler error 24 /);
+    assert.equal(program('let a=[0,next(),next()]\nreturn load32(0)*10+i32(a[2])',
+        'fn next()->u8 {store32(0,load32(0)+1)\nreturn u8(load32(0))}'),22);
+});

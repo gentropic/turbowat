@@ -273,6 +273,10 @@ fn parse(end:i32) -> i32 {
     if equal(p,912) { store32(1088,4) p = p+19 }
     if equal(p,128) { p = p+7 }
     if equal(p,912) { store32(1088,4) p = p+19 }
+    if load32(1660) {
+        if (p!=load32(1660)) | !load32(1612) { return error(64,344) }
+        p = p+14
+    }
     const kit = equal(p,144)
     store32(892,kit)
     if kit { p = p+6 }

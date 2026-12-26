@@ -602,7 +602,9 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 }
                 id = get(top-1,108)
                 if load32(1392) & (!top | ((id!=-1) & (id!=-3))) {
-                    if (scalar==3) | (scalar< -9) { scalar = magnitude(scalar,result,delimiter,top) }
+                    if ((scalar==3) | (scalar< -9)) & ((delimiter!=-5) | (top!=0)) {
+                        scalar = magnitude(scalar,result,delimiter,top)
+                    }
                     store32(1436,scalar==2)
                     if scalar==2 { scalar = 0 }
                 }

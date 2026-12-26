@@ -359,6 +359,10 @@ fn parse(end:i32) -> i32 {
     let tool = 128
     let z = 0
     if equal(p,912) { store32(1088,2) p = p+19 }
+    if load32(1660) {
+        if (p!=load32(1660)) | !load32(1612) { return error(64,344) }
+        p = p+14
+    }
     if p>=end { z = error(64,344) }
     if equal(p,208) {
         cache = p+8

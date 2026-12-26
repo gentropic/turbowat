@@ -1,3 +1,4 @@
+import "LEX" "domain" fn domain(rank:i32,op:i32,l:i32,r:i32,a:i32,b:i32,p:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
 import "LEX" "boundary" fn boundary(p:i32,end:i32) -> i32
@@ -319,7 +320,9 @@ fn pattern(p:i32,end:i32,f:i32) -> i32 {
 // Column 84 extends the statement stack with a parent link, local and
 // frame cursors, type, subject offset, arm allocation base, dispatch
 // mode, ordinal, patch cursor and a coverage mark per variant.
-fn matchValue(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
+fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
+    let common = -1
+    let scalar = 0
     const result = load32(12)
     const start = load32(20)
     let f = base
@@ -409,12 +412,23 @@ fn matchValue(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
                             if resultCount(j) { z = issue(24,p,14,1,resultCount(j)) }
                             if isAggregate(j) { t = j }
                         }
-                        if t>0 { if !cached & ok() { p = returnValue(p,end,t) } }
-                        else {
+                        if t>0 {
+                            if scalar { z = issue(24,p,0,0,0) }
+                            if !cached & ok() { p = returnValue(p,end,t) }
+                        } else {
                             p = parseValue(p,end,-4-(t== -1),t)
                             if t== -1 {
-                                t = 0
-                                if load32(1392) | (load32(4)< -7) { t = load32(4) }
+                                if load32(1392) {
+                                    scalar = 1
+                                    j = load32(4)
+                                    if !load32(1436) & (j!=3) & (j>=-9) {
+                                        if common== -1 { common = j }
+                                        else { common = domain(1,70,common,j,0,0,load32(1336)) }
+                                    }
+                                } else {
+                                    t = 0
+                                    if load32(4)< -7 { t = load32(4) }
+                                }
                             } else { if load32(1392) { z = assignable(t,load32(4),load32(1336)) } }
                             if (t< -2) & (t>= -7) { z = checked(t) }
                             if t< -7 { z = set68(result+1) }
@@ -428,11 +442,31 @@ fn matchValue(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
     }
     if !load32(20) { store32(20,start) }
     z = releaseScope(result)
+    if t== -1 {
+        t = common
+        if t== -1 { t = 0 }
+    }
     if area & (t<=0) { z = emitLocal(0) }
     z = emitLocal(result)
     if t< -7 { z = emitLocal(result+1) }
     store32(4,t)
     return p
+}
+
+// Resolve all typed leaves before committing to a representation.
+// A zero cursor checks without emitting, including nested and dead arms.
+// Replay supplies that domain to literals and performs any extensions.
+fn matchValue(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
+    const output = load32(20)
+    let q = 0
+    if load32(1392) & (t== -1) {
+        store32(20,0)
+        q = matchArms(p,end,base,t,area)
+        store32(20,output)
+        t = load32(4)
+    }
+    if ok() { q = matchArms(p,end,base,t,area) }
+    return q
 }
 
 // Check new names together, then hide them during argument evaluation.

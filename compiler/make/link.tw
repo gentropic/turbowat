@@ -2099,7 +2099,7 @@ fn headerKey(r:i32) -> i32 {
 }
 fn providerHeader(r:i32,json:i32) -> i32 {
     const footer = load32(r+44)+load32(r+48)-4
-    store32(footer,0x39485754)
+    store32(footer,0x39485754|load32(1664))
     let z = 0
     let file = 0
     if load32(1652) {
@@ -2140,7 +2140,7 @@ fn providerHeader(r:i32,json:i32) -> i32 {
             }
         }
     }
-    store32(footer,0x39495754)
+    store32(footer,0x39495754|load32(1664))
     if ok() {
         if load8(stop)!=0 { z = fail(1) }
         let p = start
@@ -2183,7 +2183,7 @@ fn contracts(r:i32,json:i32) -> i32 {
     let z = 0
     if e { z = references(r) }
     const evaluate = load32(r+28)!=0
-    if e | load32(r+88) | evaluate {
+    if e | load32(r+88) | evaluate | load32(1664) {
         const src = load32(r+16)
         const n = load32(r+20)-src
         const start = free()
@@ -2229,7 +2229,7 @@ fn contracts(r:i32,json:i32) -> i32 {
         const footer = reserve(8)
         if ok() {
             store32(footer,n)
-            store32(footer+4,0x39495754)
+            store32(footer+4,0x39495754|load32(1664))
             store32(r+44,start)
             store32(r+48,free()-start)
             if evaluate { z = providerHeader(r,json) }
@@ -2303,6 +2303,11 @@ fn project(n:i32) -> i32 {
     let kit = 0
     let json = 0
     let z = 0
+    // Windows includes the tool and --make. Linux passes the tail.
+    let options = 4096
+    if toolPath()==4096 { options = stringEnd(options)+1 }
+    store32(1660,0)
+    store32(1664,0)
     store32(1652,0)
     store32(1656,0)
     store32(1648,0)
@@ -2316,6 +2321,20 @@ fn project(n:i32) -> i32 {
     while p<end {
         last = p
         p = stringEnd(p)+1
+        if last==options {
+            if (p-last==7) & (load32(last)==0x616d2d2d) { options = p }
+            if (p-last==19) & (load32(last)==0x69642d2d) { options = p }
+            if p-last>=10 {
+                if (load32(last)==0x64652d2d) & (load32(last+4)==0x6f697469) & (load8(last+8)==110) {
+                    store32(1660,last)
+                    if (p-last!=14) | (load8(last+9)!=61) |
+                       ((load32(last+10)!=0x382e30) & (load32(last+10)!=0x392e30)) {
+                        store32(1660,-1)
+                        kit = 1
+                    } else { store32(1664,(load8(last+12)==57)<<21) }
+                }
+            }
+        }
         if (p-last==8) & (p<end) {
             if (load32(last)==0x61632d2d) & (load32(last+4)==0x00656863) { store32(1652,p) }
         }

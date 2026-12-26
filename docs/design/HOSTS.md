@@ -1037,6 +1037,19 @@ compares hashes against Python's hashlib across padding boundaries.
 
 ### Local project input
 
+Both native TWMAKE hosts accept an edition default for entry-file builds.
+
+~~~text
+twmake --make --edition=0.9 --cache cache app main.tw
+~~~
+
+Place the option before the optional cache arguments. Unmarked files in
+the graph use the selected edition. Each explicit source header takes
+precedence, including a 0.8 provider in a 0.9 project. Without the
+option, unmarked files retain 0.8. An unsupported option value is a usage
+error. The kit and explicit unit-list modes keep their existing inputs.
+The driver leaves source bytes and diagnostic offsets intact.
+
 In entry-file mode LINK walks imports iteratively, snapshots each source
 and orders providers before consumers. The provider frontend checks its
 declarations in its own scope. A header job skips bodies. Normal compilation
@@ -1049,7 +1062,10 @@ or initializer expression from the provider's source.
 The private worker stream contains the original source, NUL, file and
 logical owner as NUL-terminated strings, alias and owner pairs, an empty
 alias, binding bytes, the original length as a little-endian u32 and
-`TWI9` for compilation or `TWH9` for a header. This footer is separate
+`TWI9` for compilation or `TWH9` for a header. A lowercase worker kind
+(`TWi9` or `TWh9`) selects the 0.9 default before processing any explicit
+source header. Both the typed header digest and the unit input digest
+include this default. This footer is separate
 from the TWI5 positional linker interface. Nominal TWI5 names use the
 logical owner even when different clients choose different aliases.
 
