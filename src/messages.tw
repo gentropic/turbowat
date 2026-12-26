@@ -1,0 +1,46 @@
+edition 0.9
+memory 1 1
+frames area32 auto
+import libwat.stdio as io
+
+// Diagnostics shared by the standalone stream commands. The wording
+// matches TWBox. Each function returns the exit status to use.
+// Writing a message overwrites the start of the libwat buffer.
+
+fn say(text:[]u8) -> bool {
+    for i,b in text { let _ = io.putByte(i,b) }
+    return io.writeAll(0,text.len,1) == 0
+}
+
+export area32 fn usage() -> i32 {
+    let text = "twbox: invalid arguments\n"
+    let _ = say(text)
+    return 2
+}
+
+export area32 fn outputError() -> i32 {
+    let text = "twbox: I/O error\n"
+    let _ = say(text)
+    return 1
+}
+
+fn named(name:i32, reason:[]u8) -> i32 {
+    let program = "twbox"
+    let colon = ": "
+    let _ = say(program) &&
+        (name == -1 || (say(colon) && io.writeAll(io.pathOffset(name),name,1) == 0)) &&
+        say(reason)
+    return 1
+}
+
+// name is the operand length still held by libwat, -1 for implicit stdin.
+export area32 fn inputError(name:i32) -> i32 {
+    if name == -1 { return outputError() }
+    let reason = ": input error\n"
+    return named(name,reason)
+}
+
+export area32 fn encodingError(name:i32) -> i32 {
+    let reason = ": invalid UTF-8\n"
+    return named(name,reason)
+}

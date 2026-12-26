@@ -1,0 +1,57 @@
+edition 0.9
+memory 1 1
+frames area32 auto
+import libwat.stdio as io
+import messages
+
+// Standalone TWBox cat. Copies each operand to stdout byte for byte.
+
+enum Fault { Input, Output }
+
+const NoInput = -1
+const OpenFailed = -2
+const Capacity = 65536
+// Smallest space worth reading into below the operand name.
+const Reserved = 60
+
+fn copy(handle:i32, name:i32) -> Result(void,Fault) {
+    while true {
+        let got = io.readInput(handle,name)
+        if got < 0 { return Err(Fault.Input) }
+        if got == 0 { break }
+        if io.writeAll(0,got) != 0 { return Err(Fault.Output) }
+    }
+    return Ok
+}
+
+// Close exactly once on every path. A failed copy outranks a failed close.
+fn show(name:i32) -> Result(void,Fault) {
+    let handle = io.beginInput(name)
+    if handle == OpenFailed { return Err(Fault.Input) }
+    let copied = copy(handle,name)
+    let closed = io.endInput(handle) == 0
+    try copied
+    if !closed { return Err(Fault.Input) }
+    return Ok
+}
+
+export fn run(seed:i32) -> i32 {
+    let status = 0
+    let name = io.nextArg(0,Capacity)
+    if name > 1 && io.getByte(0) == '-' {
+        if name != 2 || io.getByte(1) != '-' { return messages.usage() }
+        name = io.nextArg(0,Capacity)
+    }
+    while true {
+        if name < NoInput || io.pathOffset(name) < Reserved { return messages.usage() }
+        let code = match show(name) {
+            Ok => 0,
+            Err(e) => match e { Input => 1, Output => 2 }
+        }
+        if code == 2 { return messages.outputError() }
+        if code == 1 { status = messages.inputError(name) }
+        name = io.nextArg(0,Capacity)
+        if name == NoInput { break }
+    }
+    return status
+}

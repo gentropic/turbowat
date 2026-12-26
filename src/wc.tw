@@ -1,0 +1,226 @@
+edition 0.9
+memory 1 1
+frames area32 auto
+import libwat.stdio as io
+import messages
+
+// Standalone TWBox wc. Counts lines, words, Unicode scalars and bytes.
+// libwat owns the buffer. Bytes are read at offset zero while the name
+// of the current operand stays at the top.
+
+struct Counts { lines:i64, words:i64, chars:i64, bytes:i64 }
+struct Columns { lines:bool, words:bool, chars:bool, bytes:bool }
+
+// Continuation bytes still expected, and the range allowed for the next.
+struct Decoder { left:i32, low:i32, high:i32 }
+
+// The operands left to process start at name.
+struct Request { show:Columns, name:i32 }
+
+enum Fault { Input, Encoding, Output }
+
+const NoInput = -1
+const OpenFailed = -2
+const Capacity = 65536
+// Room below the name for one separator and the widest i64.
+const Reserved = 60
+const Empty = Counts{lines:0,words:0,chars:0,bytes:0}
+
+fn label(text:[]u8) -> bool {
+    for i,b in text { let _ = io.putByte(i,b) }
+    return io.writeAll(0,text.len) == 0
+}
+
+// WORKAROUND. io.utf8.scan does this in the library, but a qualified
+// function inside a module cannot be called from edition 0.9 yet.
+// Each byte costs a call because the buffer belongs to libwat.
+// ASCII is handled by the caller. Returns the scalars completed by
+// this byte, or -1 on invalid input.
+fn decode(d:Decoder, b:i32) -> (Decoder,i32) {
+    let bad = Decoder{left:0,low:0,high:0}
+    if d.left > 0 {
+        if b < d.low || b > d.high { return bad,-1 }
+        let next = Decoder{left:d.left-1,low:0x80,high:0xbf}
+        if next.left == 0 { return next,1 }
+        return next,0
+    }
+    if b < 0xc2 || b > 0xf4 { return bad,-1 }
+    let lead = Decoder{left:1,low:0x80,high:0xbf}
+    if b >= 0xe0 { lead.left = 2 }
+    if b >= 0xf0 { lead.left = 3 }
+    // Overlong forms, surrogates and values above U+10FFFF.
+    if b == 0xe0 { lead.low = 0xa0 }
+    if b == 0xed { lead.high = 0x9f }
+    if b == 0xf0 { lead.low = 0x90 }
+    if b == 0xf4 { lead.high = 0x8f }
+    return lead,0
+}
+
+fn tally(handle:i32, name:i32, chars:bool) -> Result(Counts,Fault) {
+    let sum = Empty
+    let inside = 0
+    let state = Decoder{left:0,low:0,high:0}
+    while true {
+        let got = io.readInput(handle,name)
+        if got < 0 { return Err(Fault.Input) }
+        if got == 0 { break }
+        let lines,words,after = io.scanWords(got,inside)
+        inside = after
+        sum.lines += lines
+        sum.words += words
+        sum.bytes += got
+        if chars {
+            for i in 0..got {
+                let b = io.getByte(i)
+                if state.left == 0 && b < 0x80 { sum.chars += 1 }
+                else {
+                    let next,scalars = decode(state,b)
+                    if scalars < 0 { return Err(Fault.Encoding) }
+                    state = next
+                    sum.chars += scalars
+                }
+            }
+        }
+    }
+    if state.left != 0 { return Err(Fault.Encoding) }
+    return Ok(sum)
+}
+
+// Close exactly once on every path. A failed count outranks a failed close.
+fn count(name:i32, chars:bool) -> Result(Counts,Fault) {
+    let handle = io.beginInput(name)
+    if handle == OpenFailed { return Err(Fault.Input) }
+    let result = tally(handle,name,chars)
+    let closed = io.endInput(handle) == 0
+    let sum = try result
+    if !closed { return Err(Fault.Input) }
+    return Ok(sum)
+}
+
+fn column(value:i64, width:i32, first:bool) -> bool {
+    if !first && io.writeByte(' ') != 0 { return false }
+    let end = io.decimal(0,value,width)
+    return io.writeAll(0,end) == 0
+}
+
+fn columns(sum:Counts, show:Columns, width:i32) -> bool {
+    let first = true
+    if show.lines {
+        if !column(sum.lines,width,first) { return false }
+        first = false
+    }
+    if show.words {
+        if !column(sum.words,width,first) { return false }
+        first = false
+    }
+    if show.chars {
+        if !column(sum.chars,width,first) { return false }
+        first = false
+    }
+    if show.bytes { return column(sum.bytes,width,first) }
+    return true
+}
+
+fn row(sum:Counts, show:Columns, width:i32, name:i32) -> bool {
+    if !columns(sum,show,width) { return false }
+    if name > 0 {
+        if io.writeByte(' ') != 0 { return false }
+        if io.writeAll(io.pathOffset(name),name) != 0 { return false }
+    }
+    return io.writeByte('\n') == 0
+}
+
+fn add(a:Counts, b:Counts) -> Counts {
+    return Counts{lines:a.lines+b.lines, words:a.words+b.words,
+                  chars:a.chars+b.chars, bytes:a.bytes+b.bytes}
+}
+
+fn isOption(n:i32) -> bool { return n > 1 && io.getByte(0) == '-' }
+
+// Read a cluster such as -lw into the selection. None rejects it.
+fn select(show:Columns, n:i32) -> ?Columns {
+    for i in 1..n {
+        let c = io.getByte(i)
+        let known = false
+        if c == 'l' {
+            show.lines = true
+            known = true
+        }
+        if c == 'w' {
+            show.words = true
+            known = true
+        }
+        if c == 'm' {
+            show.chars = true
+            known = true
+        }
+        if c == 'c' {
+            show.bytes = true
+            known = true
+        }
+        if !known { return None }
+    }
+    return Some(show)
+}
+
+fn several(show:Columns) -> bool {
+    return i32(show.lines) + i32(show.words) + i32(show.chars) + i32(show.bytes) > 1
+}
+
+// Options come before the first operand. -- ends them.
+fn parse() -> ?Request {
+    let show = Columns{lines:false,words:false,chars:false,bytes:false}
+    let chosen = false
+    let name = io.nextArg(0,Capacity)
+    while isOption(name) {
+        if name == 2 && io.getByte(1) == '-' {
+            name = io.nextArg(0,Capacity)
+            break
+        }
+        show = try select(show,name)
+        chosen = true
+        name = io.nextArg(0,Capacity)
+    }
+    if !chosen { show = Columns{lines:true,words:true,chars:false,bytes:true} }
+    return Some(Request{show:show,name:name})
+}
+
+fn process(name:i32, show:Columns, width:i32) -> Result(Counts,Fault) {
+    let sum = try count(name,show.chars)
+    if !row(sum,show,width,name) { return Err(Fault.Output) }
+    return Ok(sum)
+}
+
+fn report(request:Request) -> i32 {
+    let show = request.show
+    let name = request.name
+    let many = name != NoInput && io.moreArgs() != 0
+    let width = 0
+    if many || (name == NoInput && several(show)) { width = 7 }
+    let total = Empty
+    let status = 0
+    while true {
+        if name < NoInput || io.pathOffset(name) < Reserved { return messages.usage() }
+        let result = process(name,show,width)
+        let sum = match result { Ok(c) => c, Err(e) => Empty }
+        let code = match result {
+            Ok(c) => 0,
+            Err(e) => match e { Input => 1, Encoding => 2, Output => 3 }
+        }
+        if code == 3 { return messages.outputError() }
+        if code == 2 { status = messages.encodingError(name) }
+        if code == 1 { status = messages.inputError(name) }
+        total = add(total,sum)
+        name = io.nextArg(0,Capacity)
+        if name == NoInput { break }
+    }
+    if many {
+        let text = " total\n"
+        if !columns(total,show,width) || !label(text) { return messages.outputError() }
+    }
+    return status
+}
+
+export fn run(seed:i32) -> i32 {
+    return match parse() { Some(request) => report(request), None => messages.usage() }
+}
