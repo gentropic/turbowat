@@ -140,6 +140,30 @@ export fn lineBefore(p:i32) -> i32 {
     return (c==10) | (c==13)
 }
 
+// Validate one raw source scalar. Escaped bytes remain unrestricted.
+export fn scalarEnd(p:i32,end:i32) -> i32 {
+    const lead = peek(p,end)
+    const n = 2+(lead>=224)+(lead>=240)
+    let i = 1
+    let b = 0
+    let lo = 128
+    let hi = 191
+    let z = 0
+    if (lead<194) | (lead>244) { z = issue(43,p,0,1,0) }
+    if lead==224 { lo = 160 }
+    if lead==237 { hi = 159 }
+    if lead==240 { lo = 144 }
+    if lead==244 { hi = 143 }
+    while (i<n) & ok() {
+        b = peek(p+i,end)
+        if (b<lo) | (b>hi) { z = issue(43,p,0,i,0) }
+        lo = 128
+        hi = 191
+        i = i+1
+    }
+    return p+n
+}
+
 export fn boundary(p:i32,end:i32) -> i32 {
     let z = 0
     p = skip(p,end)

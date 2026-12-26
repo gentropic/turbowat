@@ -177,3 +177,31 @@ test('bad tokens, invalid domains and eager traps',()=>{
         assert.throws(()=>run(program('return '+expr)),WebAssembly.RuntimeError);
     }
 });
+
+test('0.9 validates source even in comments before the header and after the last body',()=>{
+    for (const bytes of [[255],[192,128],[237,160,128],[244,144,128,128],[226,130]]) {
+        const comment = Buffer.from([47,47,...bytes]);
+        const src = Buffer.from(program('return 1'));
+        for (const block of [1,512]) for (const parts of [[comment,Buffer.from('\r\n'),src],[src,comment]])
+            assert.throws(()=>translate(Buffer.concat(parts),block),/Compiler error 43 /);
+    }
+});
+
+test('void shorthand keeps CRLF source offsets and gives the unknown-name diagnostic',()=>{
+    const s = 'edition 0.9\r\nfn f() {\r\nlet x = q }';
+    assert.throws(()=>compile(Buffer.from(s),compiler,1,undefined,undefined,
+        {file:'void.tw',diagnostics:'json'}),e=>{
+        const d = JSON.parse(e.message);
+        assert.deepEqual([d.code,d.line,d.column,d.offset,d.length],['TW0003',3,9,s.indexOf('q'),1]);
+        return true;
+    });
+    assert.equal(run('edition 0.9\nfn noop() {}\nexport fn run(n:i32)->i32{noop()\nreturn n}',7),7);
+});
+
+test('data and functions can alternate without changing name or cycle checks',()=>{
+    const src = 'edition 0.9\nexport fn run(n:i32)->i32{return get(P{x:Answer})}\n'+
+        'const Answer=Base+ // not a terminator\n 2\nfn get(p:P)->i32{return p.x}\nstruct P{x:i32}\nconst Base=40';
+    assert.equal(run(src),42);
+    assert.throws(()=>translate(src.replace('Base=40','Base=Answer')),/Compiler error 50 /);
+    assert.throws(()=>translate(src.replace('get(p:P)','P.x(p:P)')),/duplicate name x/);
+});

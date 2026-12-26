@@ -1,3 +1,4 @@
+import "LEX" "scalarEnd" fn scalarEnd(p:i32,end:i32) -> i32
 import "INIT" "wireFunction" fn wireFunction(f:i32) -> i32
 import "INIT" "wireData" fn wireData(row:i32,kind:i32) -> i32
 import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
@@ -228,6 +229,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     let slot = 0
     let args = 0
     let more = 0
+    let implicitVoid = 0
     let body = 0
     let opening = 0
     let ignore = 0
@@ -318,14 +320,19 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     }
     ignore = save(f,120,param)
     p = need(p,end,41)
-    p = need(p,end,45)
+    implicitVoid = load32(1392) & (pub!=2) & (peek(skip(p,end),end)==123)
+    if !implicitVoid { p = need(p,end,45) }
     if ok() {
-        if peek(p,end)!=62 { ignore = issue(9,p,1,62,0) }
+        if !implicitVoid & (peek(p,end)!=62) { ignore = issue(9,p,1,62,0) }
         else {
-            slot = skip(p+1,end)
-            store32(1336,slot)
-            p = resultName(slot,end,pub)
-            t = pathType()
+            slot = p
+            t = 1
+            if !implicitVoid {
+                slot = skip(p+1,end)
+                store32(1336,slot)
+                p = resultName(slot,end,pub)
+                t = pathType()
+            }
             if t==-1 { ignore = issue(9,slot,6,0,0) }
             if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = issue(30,slot,0,0,0) }
             if (pub!=0) & !area & (t!=0) & (t!=1) { ignore = issue(30,slot,0,0,0) }
@@ -452,29 +459,6 @@ fn edition(p:i32,end:i32) -> i32 {
     return p
 }
 
-fn functions(p:i32,end:i32) -> i32 {
-    let k = 0
-    let pub = 0
-    while (p<end) & ok() {
-        k = convention(p,end)
-        if k==54 { p = skip(p+7,end) }
-        pub = k==9
-        if pub {
-            p = skip(word(p,end),end)
-            if load8(862) {
-                if convention(p,end)==30 {
-                    pub = 3
-                    p = p+6
-                }
-            }
-        }
-        store32(808,pub&1)
-        p = definition(p,end,pub+2*(k==14))
-        if ok() { p = boundary(p,end) }
-    }
-    return p
-}
-
 fn declarations(p:i32,end:i32) -> i32 {
     let k = 0
     let q = 0
@@ -525,11 +509,13 @@ fn dataEnd(p:i32,end:i32,k:i32) -> i32 {
     let depth = 0
     let more = 1
     let c = 0
+    let complete = 0
     while more & (p<end) & ok() {
         p = skip(p,end)
         c = peek(p,end)
-        if (p==end) | ((depth==0) & ((c==59) | ((k==2) & lineBefore(p)))) { more = 0 }
+        if (p==end) | ((depth==0) & ((c==59) | ((k==2) & complete & lineBefore(p)))) { more = 0 }
         else {
+            complete = letter(c) | digit(c) | (c==125) | (c==41) | (c==93) | (c==34) | (c==39)
             if (c==34) | (c==39) { p = afterQuote(p,end) }
             else {
                 depth = depth+(c==40)+(c==91)+(c==123)-(c==41)-(c==93)-(c==125)
@@ -537,6 +523,49 @@ fn dataEnd(p:i32,end:i32,k:i32) -> i32 {
                 p = p+1
             }
         }
+    }
+    return p
+}
+
+// Skip a definition only while indexing data. The ordinary signature
+// pass still validates every header and its exact statement boundary.
+fn afterFunction(p:i32,end:i32) -> i32 {
+    let c = 0
+    let done = 0
+    while (p<end) & !done & ok() {
+        p = skip(p,end)
+        c = peek(p,end)
+        if c==123 { p = nextBody(p+1,end) done = 1 }
+        else { if (c==34) | (c==39) { p = afterQuote(p,end) }
+        else { if p<end { p = p+1 } } }
+    }
+    return p
+}
+
+fn functions(p:i32,end:i32) -> i32 {
+    let k = 0
+    let pub = 0
+    while (p<end) & ok() {
+        k = convention(p,end)
+        if k==54 { p = skip(p+7,end) }
+        pub = k==9
+        if pub {
+            p = skip(word(p,end),end)
+            if load8(862) {
+                if convention(p,end)==30 {
+                    pub = 3
+                    p = p+6
+                }
+            }
+        }
+        if load32(1392) & pub { k = convention(p,end) }
+        if load32(1392) & ((k==2) | (k==18) | (k==48)) {
+            p = dataEnd(word(p,end),end,k)
+        } else {
+            store32(808,pub&1)
+            p = definition(p,end,pub+2*(k==14))
+        }
+        if ok() { p = boundary(p,end) }
     }
     return p
 }
@@ -596,14 +625,12 @@ fn orderedData(p:i32,end:i32) -> i32 {
     let k = 0
     let z = 0
     let first = 0
-    let more = 1
-    let row = 0
-    while more & ok() {
+    const start = p
+    while (p<end) & ok() {
         q = p
         k = convention(p,end)
         if k==9 { q = skip(p+6,end) k = convention(q,end) }
-        more = (k==2) | (k==18) | (k==48)
-        if more {
+        if (k==2) | (k==18) | (k==48) {
             n = n+1
             z = save(n,20,p)
             first = skip(word(q,end),end)
@@ -618,6 +645,11 @@ fn orderedData(p:i32,end:i32) -> i32 {
             p = dataEnd(q,end,k)
             z = save(n,24,p)
             p = boundary(p,end)
+        } else {
+            if k==14 { p = dataEnd(word(q,end),end,2) }
+            else { p = afterFunction(q,end) }
+            p = skip(p,end)
+            if peek(p,end)==59 { p = skip(p+1,end) }
         }
     }
     i = 1
@@ -649,7 +681,7 @@ fn orderedData(p:i32,end:i32) -> i32 {
         }
         i = i+1
     }
-    return p
+    return start
 }
 
 // Native build workers receive the untouched source, a zero byte,
@@ -750,6 +782,15 @@ export fn run(n:i32) -> i32 {
     if ok() {
         if (peek(p,end)==239) & (peek(p+1,end)==187) & (peek(p+2,end)==191) { p = p+3 }
         p = edition(skip(p,end),end)
+        // Include trivia before the edition and bodies skipped by header
+        // jobs. Never decode the worker's binary bindings as source.
+        if load32(1392) {
+            sizePos = start
+            while (sizePos<end) & ok() {
+                if peek(sizePos,end)>=128 { sizePos = scalarEnd(sizePos,end) }
+                else { sizePos = sizePos+1 }
+            }
+        }
     }
     k = keyword(p,word(p,probeEnd(p,end)))
     if (k==22) | (k==25) {
