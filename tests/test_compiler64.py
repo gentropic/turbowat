@@ -97,6 +97,7 @@ def prepare(folder, *, language_only=False):
                 'fn f(x:i32=Derived)->i32{return x} export fn run(n:i32)->i32{return f()}'));
         add('edition09',fs.readFileSync('examples/edition09.tw'));
         for (const [name,source] of [
+            ['overflow','edition 0.9\nframes area32 auto\nimport "U" "f" fn f(a:[2147483641]u8)->i32\nexport fn run(n:i32)->i32{return n}'],
             ['void','edition 0.9\r\nfn f() {\r\nlet x = q }'],
             ['field','edition 0.9\nstruct P{x:i32}\nfn P.x(p:P)->i32{return p.x}'],
             ['version','edition 1.0\n'],
@@ -941,6 +942,22 @@ def check_project(kit,tool,out,env):
         main.write_bytes(entry.encode())
         invoke(*args)
         assert answer('40')==b'49\n'
+        # Keep the alias and receiver spelling fixed while changing the
+        # provider. Both providers declare their record after the method.
+        for label,delta in (('one',2),('two',3)):
+            (root/f'{label}.tw').write_bytes((
+                'edition 0.9\nframes area32 auto\n'
+                f'export area32 fn P.sum(p:P)->i32{{return p.x+{delta}}}\n'
+                'export struct P{x:i32}\n').encode())
+        for label,expected in (('one',b'42\n'),('two',b'43\n'),('one',b'42\n')):
+            main.write_bytes(('edition 0.9\nframes area32 auto\n'
+                              f'import {label} as m\n'
+                              'export fn run(n:i32)->i32{\nlet p=m.P{x:n}\nreturn p.sum()}\n').encode())
+            invoke(out,main)
+            assert answer('40')==expected
+            invoke('--cache',cache,out,main)
+            assert answer('40')==expected
+            assert b'up to date' in invoke('--cache',cache,out,main)
         # Same file and cache with different project defaults. An explicit
         # header pins its unit. No synthetic prefix may alter source spans.
         unmarked = b'export fn run(n:i32)->i32{let x=n return x}'
@@ -981,15 +998,15 @@ import libwat.layout as layout
 export fn run(n:i32)->i32 {
     let end = layout.allocationEnd(3,17,2,8,42)
     let a0 = layout.allocationEnd(4294967295,1,1,2,4294967295)
-    let x0 = match a0 { Some(v0)=>1, None=>0 }
+    let x0 = match a0 { Some(v)=>1, None=>0 }
     let a1 = layout.allocationEnd(0,2147483648,2,1,4294967295)
-    let x1 = match a1 { Some(v1)=>1, None=>0 }
+    let x1 = match a1 { Some(v)=>1, None=>0 }
     let a2 = layout.allocationEnd(4294967294,2,1,1,4294967295)
-    let x2 = match a2 { Some(v2)=>1, None=>0 }
+    let x2 = match a2 { Some(v)=>1, None=>0 }
     let a3 = layout.allocationEnd(3,17,2,8,41)
-    let x3 = match a3 { Some(v3)=>1, None=>0 }
+    let x3 = match a3 { Some(v)=>1, None=>0 }
     let a4 = layout.allocationEnd(0,1,1,3,42)
-    let x4 = match a4 { Some(v4)=>1, None=>0 }
+    let x4 = match a4 { Some(v)=>1, None=>0 }
     if (x0+x1+x2+x3+x4)!=0 { return 0 }
     return match end { Some(v)=>i32(v), None=>0 }
 }

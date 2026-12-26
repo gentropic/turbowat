@@ -81,6 +81,16 @@ export fn layoutBytes(t:i32) -> i32 {
     return product(stride,count)
 }
 
+// Area arguments and results use whole words. Check the aligned end
+// before adding either the payload or its padding to a byte offset.
+export fn areaEnd(offset:i32,t:i32) -> i32 {
+    const n = layoutBytes(t)
+    let z = 0
+    if (offset<0) | (n<0) | (n>2147483644-offset) { z = fail(27) }
+    else { offset = (offset+n+3)& -4 }
+    return offset
+}
+
 export fn lookupName(p:i32,q:i32,t:i32) -> i32 {
     let i = 0
     let hit = -1

@@ -205,3 +205,26 @@ test('data and functions can alternate without changing name or cycle checks',()
     assert.throws(()=>translate(src.replace('Base=40','Base=Answer')),/Compiler error 50 /);
     assert.throws(()=>translate(src.replace('get(p:P)','P.x(p:P)')),/duplicate name x/);
 });
+
+test('a range keeps both dots next to an unsuffixed integer',()=>{
+    assert.equal(run(program('let sum=0\nfor i in 0..3 {sum+=i}\nreturn sum')),3);
+});
+
+test('area signatures include padding, all arguments and the result before publication',()=>{
+    const source = args=>'edition 0.9\nframes area32 auto\nimport "U" "work" fn work('+args+
+        ')->i32\nexport fn run(n:i32)->i32{return n}';
+    for (const args of ['a:[2147483647]u8','a:[1073741824]u8,b:[1073741824]u8',
+                        'a:[2147483644]u8','a:[2147483641]u8'])
+        assert.throws(()=>translate(source(args)),/Compiler error 27 /);
+    assert.ok(WebAssembly.validate(translate(source('a:[2147483640]u8'))));
+});
+
+test('successive matches reuse a payload spelling without exposing it outside the arm',()=>{
+    for (const subject of ['s','E.A','E.B(n)']) {
+        const src = 'edition 0.9\nframes area32 auto\nenum E{A,B(i32)}\n'+
+            'export fn run(n:i32)->i32{let s=E.B(n)\n'+
+            ['a','b','c'].map(k=>'let '+k+'=match '+subject+' {A=>0,B(x)=>x}\n').join('');
+        assert.equal(run(src+'return a+b+c}',7),subject==='E.A'?0:21);
+        assert.throws(()=>translate(src+'return x}'),/unknown name x/);
+    }
+});

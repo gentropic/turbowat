@@ -1,3 +1,4 @@
+import "TYPES" "areaEnd" fn areaEnd(offset:i32,t:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "WIDE" "convert64" fn convert64(id:i32,t:i32) -> i32
 import "TYPES" "packed" fn packed(t:i32) -> i32
@@ -43,7 +44,7 @@ import "LEX" "position69" fn position69() -> i32
 
 export fn reserveFrame(t:i32) -> i32 {
     const p = load32(920)
-    const bytes = (layoutBytes(t)+3)& -4
+    const bytes = areaEnd(0,t)
     const base = load32(916)
     let limit = 2147483647
     let z = 0
@@ -170,7 +171,7 @@ export fn planCall(n:i32,result:i32) -> i32 {
         if t< -7 { area = 1 extra = extra+1 }
         if t>0 {
             if packed(t) { area = 1 }
-            width = (layoutBytes(t)+3)>>2
+            width = areaEnd(0,t)>>2
             // Direct borrows take two signature words but no frame space.
             // Area placement is checked separately during reservation.
             if borrowed(t) { borrowedWords = borrowedWords+width }
@@ -248,10 +249,10 @@ export fn bindArea() -> i32 {
     let t = 0
     let z = 0
     let offset = 0
-    if get(load32(924)-1,32)==2 { z = checkArea((layoutBytes(load32(928))+3)& -4) }
+    if get(load32(924)-1,32)==2 { z = checkArea(areaEnd(0,load32(928))) }
     if load32(12)==2 {
         z = emitLocal(0)
-        z = small68((layoutBytes(load32(928))+3)& -4)
+        z = small68(areaEnd(0,load32(928)))
         z = put(106)
         z = set68(1)
     }
@@ -324,7 +325,7 @@ export fn endArea(f:i32,row:i32) -> i32 {
     let dst = get(row,80)
     let z = frameAddress(out)
     if get(f,120)==get(f-1,120) { z = small68(0) }
-    else { z = frameAddress(out+((layoutBytes(t)+3)& -4)) }
+    else { z = frameAddress(areaEnd(out,t)) }
     store32(940,-1)
     z = put(16)
     z = emitIndex(f)

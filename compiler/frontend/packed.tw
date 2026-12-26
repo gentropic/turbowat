@@ -1,3 +1,4 @@
+import "TYPES" "areaEnd" fn areaEnd(offset:i32,t:i32) -> i32
 import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
 import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "LEX" "select68" fn select68(i:i32) -> i32
@@ -159,7 +160,7 @@ fn wrapper(value:i32,error:i32,end:i32) -> i32 {
     t = i
     if !t & ok() {
         if result { if storage(error)>size { size = storage(error) } }
-        if (size<1) | (size>2147483640) { z = fail(11) }
+        if (size<1) | (size>2147483640) { z = fail(11) size = 0 }
         z = reserveMembers(end)
         t = load32(932)
         store32(932,t+3)
@@ -335,8 +336,7 @@ export fn resultName(p:i32,end:i32,pub:i32) -> i32 {
             if ok() {
                 // Results travel in whole words, including narrow scalars.
                 z = save(i,68,bytes)
-                bytes = bytes+((layoutBytes(kind)+3)& -4)
-                if bytes<0 { z = issue(11,start,0,0,0) }
+                bytes = areaEnd(bytes,kind)
                 z = save(i,64,kind)
                 p = skip(p,end)
                 more = peek(p,end)==44
@@ -427,7 +427,7 @@ export fn declareType(p:i32,end:i32,variants:i32) -> i32 {
                     if ok() {
                         size = storage(kind)
                         if size>2147483640 { z = issue(11,p,0,0,0) }
-                        if size>bytes-4 { bytes = 4+((size+3)& -4) }
+                        if (size<=2147483640) & (size>bytes-4) { bytes = 4+((size+3)& -4) }
                     }
                     p = skip(need(q,end,41),end)
                 }

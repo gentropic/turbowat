@@ -1,3 +1,4 @@
+import "TYPES" "areaEnd" fn areaEnd(offset:i32,t:i32) -> i32
 import "LEX" "scalarEnd" fn scalarEnd(p:i32,end:i32) -> i32
 import "INIT" "wireFunction" fn wireFunction(f:i32) -> i32
 import "INIT" "wireData" fn wireData(row:i32,kind:i32) -> i32
@@ -229,6 +230,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
     let slot = 0
     let args = 0
     let more = 0
+    let inputBytes = 0
     let implicitVoid = 0
     let body = 0
     let opening = 0
@@ -295,6 +297,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         if ok() {
             // Keep one binding per source parameter until the result
             // type is known. Wide inputs need no speculative flat slots.
+            if pub { inputBytes = areaEnd(inputBytes,t) }
             if t>0 { aggregate = 1 }
             if (t< -2) & (t>=-7) { narrow = 1 }
             width = 1
@@ -336,6 +339,8 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
             if t==-1 { ignore = issue(9,slot,6,0,0) }
             if ((t< -1) & (pub!=0) & !area) | ((t< -7) & !(automatic | area)) { ignore = issue(30,slot,0,0,0) }
             if (pub!=0) & !area & (t!=0) & (t!=1) { ignore = issue(30,slot,0,0,0) }
+            // Imports have no local body to reserve and check the call area.
+            if (pub!=0) & ok() { ignore = areaEnd(inputBytes,t) }
             if pub!=2 { ignore = save(f,36,t) }
             else { if area {
                 // Imports need column 36 for the module name.

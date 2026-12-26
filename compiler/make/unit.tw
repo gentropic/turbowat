@@ -5,7 +5,7 @@ import "STREAM" "write" fn write(p:i32,b:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
-import "TYPES" "layoutBytes" fn width(t:i32) -> i32
+import "TYPES" "areaEnd" fn areaEnd(offset:i32,t:i32) -> i32
 import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
 import "LEX" "isArray" fn array(t:i32) -> i32
 import "LEX" "arrayCount" fn count(t:i32) -> i32
@@ -321,12 +321,12 @@ export fn run(n:i32) -> i32 {
                 let p = first
                 let inputs = 0
                 while p<end {
-                    inputs = inputs+((width(param(p))+3)& -4)
+                    inputs = areaEnd(inputs,param(p))
                     p = p+1
                 }
                 z = word(((i<load32(1280)) & (mode!=0) & (mode!=10)) | (mode==2))
                 z = word(inputs)
-                z = word((width(result)+3)& -4)
+                z = word(areaEnd(0,result))
                 z = word(end-first)
                 z = word(id(result))
                 p = first

@@ -234,6 +234,10 @@ fn subject(p:i32,end:i32,f:i32,i:i32,t:i32,call:i32) -> i32 {
     let row = 0
     let at = skip(q,end)
     let empty = 0
+    // All paths reserve three hidden slots, including direct local
+    // subjects and empty variants that never call allocateArray.
+    z = save(i+1,0,0)
+    z = save(i+2,0,0)
     if (src>=0) & (peek(at,end)==123) & (localType(src)==t) {
         z = save(f+4,84,arrayBase(src))
         p = at
