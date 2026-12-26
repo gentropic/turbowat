@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def prepare(folder, *, language_only=False):
     folder.mkdir(parents=True, exist_ok=True)
     for source in [ROOT/'src/echo.tw', ROOT/'examples/edition09.tw', ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'examples/text.tw', ROOT/'src/libwat/stdio.tw',
-                   *ROOT.glob('src/libwat/math/*.tw'), ROOT/'src/libwat/layout.tw', ROOT/'src/libwat/fixed.tw',
+                   ROOT/'src/libwat/layout.tw', ROOT/'src/libwat/fixed.tw',
                    *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
@@ -984,7 +984,6 @@ def check_project(kit,tool,out,env):
         for file in ('layout','fixed'):
             (root/'libwat').mkdir(exist_ok=True)
             shutil.copyfile(kit/f'src/libwat/{file}.tw',root/f'libwat/{file}.tw')
-        shutil.copytree(kit/'src/libwat/math',root/'libwat/math')
         def exercise(program):
             main.write_bytes(('edition 0.9\n'+program).encode())
             invoke(out,main)
@@ -1046,15 +1045,49 @@ export fn run(n:i32)->i32 {
             for sign in ('i','u'):
                 high = (1 << (bits-(sign=='i')))-1
                 exercise(f"""frames area32 auto
-import libwat.math.{sign}{bits} as word
 export fn run(n:i32)->i32 {{
-    let x,bad = word.overflowingAdd({high},1)
-    if !bad {{ return 0 }}
-    let expected:{sign}{bits}={high}
-    if word.saturatingMul(expected,2)!=expected {{ return 0 }}
-    let value = word.checkedSub(expected,1)
+    let upper:{sign}{bits}={high}
+    let lower:{sign}{bits}={-high-1 if sign=='i' else 0}
+    let x,bad = overflowingAdd(upper,1)
+    if !bad | (x!=lower) {{ return 0 }}
+    let y,under = overflowingSub(lower,1)
+    if !under | (y!=upper) {{ return 0 }}
+    let p,large = overflowingMul(upper,2)
+    if !large | (p!=upper*2) {{ return 0 }}
+    if saturatingAdd(upper,1)!=upper {{ return 0 }}
+    if saturatingSub(lower,1)!=lower {{ return 0 }}
+    if saturatingMul(upper,2)!=upper {{ return 0 }}
+    let value = checkedSub(upper,1)
+    let sum = checkedAdd(upper,1)
+    let prod = checkedMul(upper,2)
+    let a = match sum {{ Some(v)=>1, None=>0 }}
+    let b = match prod {{ Some(v)=>1, None=>0 }}
+    if (a+b)!=0 {{ return 0 }}
     return match value {{ Some(v)=>n+2, None=>0 }}
 }}
+""")
+        exercise("""frames area32 auto
+fn next(x:i32)->i32 {
+    store32(0,load32(0)*10+x)
+    return x
+}
+fn scale(n:i32)->?i32 {
+    let v=try checkedAdd(n,2)
+    return checkedMul(v,1)
+}
+export fn run(n:i32)->i32 {
+    let count=checkedAdd(next(1),next(2))
+    if load32(0)!=12 {return 0}
+    let wide,flag=overflowingMul(4294967295u32,2i32)
+    if flag | (i32(wide>>>32)!=1) {return 0}
+    if saturatingAdd(255u8,1i8)!=256i16 {return 0}
+    let bad=scale(2147483647)
+    let fail=match bad {Some(v)=>1,None=>0}
+    if fail!=0 {return 0}
+    let nested=match ((checkedAdd(n,2))) {Some(v)=>v,None=>0}
+    if nested!=n+2 {return 0}
+    return match (scale(n)) {Some(v)=>v,None=>0}
+}
 """)
         exercise("""import libwat.fixed as fx
 export fn run(n:i32)->i32 {

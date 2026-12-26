@@ -12,6 +12,7 @@ import "LEX" "boundary" fn boundary(p:i32,end:i32) -> i32
 import "PCKD" "declareNamespace" fn declareNamespace(p:i32,end:i32) -> i32
 import "TYPES" "checkDefault" fn checkDefault(t:i32,value:i32,p:i32) -> i32
 import "TYPES" "checkSlot" fn checkSlot(t:i32,i:i32) -> i32
+import "NUM" "policyName" fn policyName(p:i32,q:i32) -> i32
 import "NUM" "intrinsic" fn intrinsic(p:i32,q:i32) -> i32
 import "NUM" "evaluateAs" fn evaluateAs(p:i32,end:i32,wide:i32) -> i32
 import "INIT" "declareConstant" fn declareConstant(p:i32,end:i32) -> i32
@@ -264,7 +265,7 @@ fn definition(p:i32,end:i32,pub:i32) -> i32 {
         if load32(1396)>1 { p = p+get(f,24) }
         else {
             p = symbol(p,end,~f)
-            if load32(1392) { if intrinsic(slot,p) { ignore = issue(10,slot,5,0,0) } }
+            if load32(1392) { if intrinsic(slot,p) | (policyName(slot,p)!= -1) { ignore = issue(10,slot,5,0,0) } }
         }
         ignore = save(f,32,(pub==1)+2*(pub==3))
         if (pub&1) & (p-slot==6) {

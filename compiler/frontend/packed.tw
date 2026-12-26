@@ -190,6 +190,36 @@ fn wrapper(value:i32,error:i32,end:i32) -> i32 {
     return t
 }
 
+// The two aggregate policies use the ordinary optional and product
+// layouts. Intern the anonymous product alongside the synthetic sums.
+export fn policyType(t:i32,report:i32) -> i32 {
+    let row = load32(1344)
+    let found = 0
+    let z = 0
+    if !report { found = wrapper(t,-1,0) }
+    else {
+        while (row!=0) & !found & ok() {
+            if (get(row,56)== -1) & (get(row+1,64)==t) { found = row }
+            row = get(row,112)
+        }
+        if !found & ok() {
+            found = load32(932)
+            store32(932,found+3)
+            z = save(found,56,-1)
+            z = save(found,64,2)
+            z = save(found,68,layoutBytes(t)+4)
+            z = save(found,72,3)
+            z = save(found,112,load32(1344))
+            store32(1344,found)
+            z = save(found+1,64,t)
+            z = save(found+1,68,0)
+            z = save(found+2,64,-7)
+            z = save(found+2,68,layoutBytes(t))
+        }
+    }
+    return found
+}
+
 // Pending positive entries are array lengths. Negative entries mark
 // an option, the first Result argument or the pending second argument.
 export fn typeName(p:i32,end:i32) -> i32 {

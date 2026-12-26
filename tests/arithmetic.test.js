@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {build,compile,read} = require('../compiler');
+const {build,compile} = require('../compiler');
 const modules = build();
 
 function instantiate(input) {
@@ -18,7 +18,17 @@ const ops = [
 for (const bits of [8,16,32,64]) for (const signed of [true,false]) {
     const type = (signed?'i':'u')+bits;
     test(type+' checked, saturating and overflow-reporting arithmetic',()=>{
-        const f = instantiate(read('../src/libwat/math/'+type+'.tw'));
+        // Expose the specialized expressions through area32 to supply
+        // exact bit patterns and inspect both output words and flags.
+        const declarations = ['edition 0.9','frames area32 auto'];
+        for (const [op] of ops) for (const [prefix,result] of [
+            ['checked','?'+type],['saturating',type],['overflowing','('+type+',bool)']
+        ]) {
+            const name = prefix+op;
+            declarations.push('export area32 fn test'+name+'(a:'+type+',b:'+type+')->'+result+
+                '{return '+name+'(a,b)}');
+        }
+        const f = instantiate(Buffer.from(declarations.join('\n')));
         const mem = new DataView(f.memory.buffer);
         const size = bits===64 ? 8 : 4;
         const normalize = signed ? BigInt.asIntN : BigInt.asUintN;
@@ -31,7 +41,7 @@ for (const bits of [8,16,32,64]) for (const signed of [true,false]) {
              127n,128n,255n,256n,32768n,65535n,65536n,2147483648n,4294967295n,
              4294967296n,4294967297n,-4294967296n].filter(x=>x>=min && x<=max);
         for (const [name,calc] of ops) {
-            const overflow = f['overflowing'+name], checked = f['checked'+name], sat = f['saturating'+name];
+            const overflow = f['testoverflowing'+name], checked = f['testchecked'+name], sat = f['testsaturating'+name];
             function compare(a,b) {
                 const exact = calc(a,b);
                 const bad = exact<min || exact>max;
@@ -44,7 +54,7 @@ for (const bits of [8,16,32,64]) for (const signed of [true,false]) {
                     assert.fail(type+' overflowing'+name+' '+a+', '+b);
                 put(args,a);
                 put(args+size,b);
-                if (checked(0,args) || mem.getInt32(0,true)!==Number(!bad) || (!bad && get(4)!==exact))
+                if (checked(0,args) || mem.getInt32(0,true)!==Number(!bad) || get(4)!==(bad ? 0n : exact))
                     assert.fail(type+' checked'+name+' '+a+', '+b);
                 put(size,a);
                 put(size*2,b);
@@ -190,4 +200,83 @@ test('contextual array endpoints and their neighbours across all integer widths'
             }
         }
     }
+});
+
+// Use interval containment as the oracle, independently of the frontend's
+// rank and signedness rules. A typed ?T result checks the exact domain.
+test('all ordered pairs of integer types resolve like binary operators',()=>{
+    const types = [];
+    for (const bits of [8,16,32,64]) for (const sign of ['i','u']) {
+        const span = 1n << BigInt(bits-Number(sign==='i'));
+        types.push({name:sign+bits, min:sign==='i' ? -span : 0n, max:span-1n});
+    }
+    for (const a of types) for (const b of types) {
+        const t = types.find(k=>k.min<=a.min && k.min<=b.min && k.max>=a.max && k.max>=b.max);
+        const args = 'let a:'+a.name+'='+a.max+'\nlet b:'+b.name+'='+b.max+'\n';
+        if (!t) {
+            for (const expr of ['checkedAdd(a,b)','saturatingSub(a,b)','overflowingMul(a,b)'])
+                assert.throws(()=>program(args+'let '+(expr.startsWith('overflow')?'x,y':'x')+'='+expr+'\nreturn 0'),
+                    /Compiler error 24 /,expr);
+            continue;
+        }
+        for (const [name,op] of ops) {
+            const exact = op(a.max,b.max);
+            const bad = exact<t.min || exact>t.max;
+            const clamped = bad ? (exact<t.min ? t.min : t.max) : exact;
+            const width = Number(t.name.slice(1));
+            const wrapped = t.min<0 ? BigInt.asIntN(width,exact) : BigInt.asUintN(width,exact);
+            const body = args+
+                'let x:?'+t.name+'=checked'+name+'(a,b)\n'+
+                'let y=saturating'+name+'(a,b)\n'+
+                'let z,flag=overflowing'+name+'(a,b)\n'+
+                'if (flag!='+bad+') | (y!='+clamped+t.name+') | (z!='+wrapped+t.name+') {return 0}\n'+
+                'return match x {Some(v)=>'+(bad?'0':'i32(v=='+exact+t.name+')')+', None=>'+Number(bad)+'}';
+            assert.equal(program(body),1,body);
+        }
+    }
+});
+
+test('arithmetic calls preserve inference, nesting, effects and try propagation',()=>{
+    const decl = 'fn next(x:i32)->i32 {store32(0,load32(0)*10+x)\nreturn x}\n'+
+        'fn limit(n:i32)->?i32 {let k=try checkedAdd(n,1)\nreturn checkedMul(k,2)}\n'+
+        'fn get(x:?i32)->i32 {return match x {Some(v)=>v,None=>-1}}';
+    for (const body of [
+        'let x=checkedAdd(next(1),next(2))\nreturn load32(0)*10+get(x)',
+        'let v,b=overflowingAdd(next(1),next(2))\nreturn load32(0)*10+v',
+        'let x=((checkedAdd(next(1),next(2))))\nreturn get(x)+10*load32(0)',
+        'let v,b=(overflowingAdd(next(1),next(2)))\nreturn load32(0)*10+v',
+        'let v=saturatingAdd(next(1),next(2))\nreturn load32(0)*10+v',
+        'return get(checkedAdd(next(1),next(2)))+10*load32(0)',
+    ]) assert.equal(program(body,decl),123,body);
+    assert.equal(program('return get(limit(2147483647))',decl),-1);
+    assert.equal(program('return get(limit(20))',decl),42);
+    for (const expr of ['limit(20)','checkedAdd(40,2)','checkedMul(6,7)'])
+        assert.equal(program('return match (('+expr+')) {Some(v)=>v,None=>0}',decl),42);
+    assert.equal(program('let a=[checkedAdd(n,1),checkedSub(n,1)]\nreturn get(a[1])',decl),0);
+    assert.equal(program('let a=match E.A {A=>checkedAdd(n,2),B=>checkedMul(n,2)}\nreturn get(a)',
+        decl+'\nenum E{A,B}'),3);
+    assert.equal(program('return saturatingMul(saturatingAdd(n,2),saturatingSub(16,2))'),42);
+    assert.equal(program('let a=saturatingAdd(1i8,255u8)\nreturn sizeof(a)'),2);
+    assert.equal(program('let a=saturatingAdd(4294967295,1u32)\nreturn i32(a)'),-1);
+    assert.equal(program('let a=saturatingSub(-9223372036854775808,1i64)\nreturn i32(a>>>32)'),-2147483648);
+    assert.equal(program('let a=checkedMul(18446744073709551615,2u64)\nreturn match a {None=>1,Some(v)=>0}'),1);
+    for (const body of [
+        'let a=checkedAdd(true,true)','let a=checkedAdd(256,1u8)','let a=checkedMul(1u8,-1)',
+        'let a:?u32=checkedAdd(1,2)','let a=saturatingAdd(1)','let a,b=overflowingSub(1,2,3)',
+        'let a=overflowingAdd(1,2)','let a,b=checkedSub(1,2)','let a=1+checkedMul(1,2)',
+    ]) assert.throws(()=>program(body+'\nreturn 0'),/Compiler error/,body);
+});
+
+test('policy names are edition-specific and add no host dependencies',()=>{
+    const legacy = 'fn checkedAdd(a:i32,b:i32)->i32{return a+b}\n'+
+        'export fn run(n:i32)->i32{return checkedAdd(n,1)}';
+    assert.equal(instantiate(Buffer.from(legacy)).run(7),8);
+    assert.throws(()=>instantiate(Buffer.from('edition 0.9\n'+legacy)),/Compiler error 10 /);
+    const source = Buffer.from('edition 0.9\nexport fn run(n:i32)->i32{\n'+
+        'let a,b=overflowingAdd(n,1)\n'+
+        'let q:?i32=(checkedMul(a,2))\n'+
+        'return match q {Some(v)=>saturatingSub(v,1),None=>0}}');
+    const module = new WebAssembly.Module(compile(source,modules,1));
+    assert.deepEqual(WebAssembly.Module.imports(module),[]);
+    assert.equal(instantiate(source).run(7),15);
 });

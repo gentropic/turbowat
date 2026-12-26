@@ -8,29 +8,40 @@ TurboWAT compilation units. A program can also use neither.
 
 ## Integer arithmetic in edition 0.9
 
-Choose a width with an ordinary project import. Place the [libwat](../src/libwat)
-directory beside the entry file. Only referenced units need to be present.
+Call these functions directly. The compiler selects the integer type at
+compile time and emits the operation inline. Each operand runs once,
+left to right. No library import or runtime type dispatch is required.
 
 ~~~tw
 edition 0.9
 frames area32 auto
-import libwat.math.u32 as word
 
 export fn run(n:i32)->i32 {
-    let bytes = word.checkedMul(u32(n),4)
+    let bytes = checkedMul(u32(n),4)
     return match bytes { Some(size)=>i32(size), None=>-1 }
 }
 ~~~
 
-The [math modules](../src/libwat/math) cover i8, u8, i16, u16, i32, u32,
-i64 and u64. Each takes two operands of its own type T. Use these families
-when modular arithmetic alone would lose information.
+The type `T` follows the same rules as `+`, `-` and `*` for signed and
+unsigned 8-, 16-, 32- and 64-bit integers. A literal must fit its typed
+peer. Two typed operands need a common type that covers both ranges.
+For example, `checkedAdd(1i8,255u8)` gives `Some(256)` of type `?i16`.
+Combining `i64` and `u64` is a compile error.
 
 | Functions | Result |
 | --- | --- |
 | checkedAdd, checkedSub, checkedMul | `?T`, absent on overflow |
 | saturatingAdd, saturatingSub, saturatingMul | T clamped to its range |
 | overflowingAdd, overflowingSub, overflowingMul | `(T,bool)`, low bits and an overflow flag |
+
+For example, `let sum, overflow = overflowingAdd(255u8,1)` binds
+`sum` to zero and `overflow` to true. The same operands give `None`
+with `checkedAdd` and 255 with `saturatingAdd`.
+
+To migrate from the draft `libwat.math.<width>` units, remove the import
+and qualifier. If both operands were unsuffixed literals, spell out the
+intended width, as in `checkedMul(12u32,4)`. The nine names are reserved
+for unqualified calls in edition 0.9.
 
 [layout.allocationEnd](../src/libwat/layout.tw) checks a nonempty array
 request before committing any memory. Pass cursor, element count, stride,

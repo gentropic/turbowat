@@ -6,6 +6,7 @@ import "SHAPE" "endArea" fn endArea(f:i32,row:i32) -> i32
 import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
 import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
 import "TYPES" "checked" fn checked(t:i32) -> i32
+import "NUM" "policyName" fn policyName(p:i32,q:i32) -> i32
 import "NUM" "intrinsic" fn intrinsic(p:i32,q:i32) -> i32
 import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
@@ -229,6 +230,7 @@ fn namedHead(p:i32,end:i32) -> i32 {
             if peek(skip(q,end),end)==40 {
                 field = intrinsic(p,q)
                 if field { id = -300-field }
+                else { if load32(1392) { id = policyName(p,q) } }
             }
         }
     }
@@ -573,6 +575,13 @@ fn emitNumeric(op:i32) -> i32 {
     return z
 }
 
+// Grouping does not change the consumer. Top-level aggregates and
+// propagated results travel by address, ordinary arguments by value.
+export fn needsAddress(top:i32) -> i32 {
+    while (top>0) & (get(top-1,108)==-3) & (get(top-1,76)==0) { top = top-1 }
+    return !top | (((get(top-1,108)==-5) | (get(top-1,108)==-6)) & (get(top-1,76)<=0))
+}
+
 // A direct result feeding an area argument is an ephemeral address.
 // Snapshot it now. In the opposite direction expand the completed area
 // into leaves while its storage is still live.
@@ -581,7 +590,7 @@ export fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
     const t = resultType(id)
     if id>=0 {
         if area { dst = endArea(id,top) }
-        if ((get(top-1,108)==-5) | (get(top-1,108)==-6)) & (get(top-1,76)<=0) { top = 0 }
+        if t>0 { if needsAddress(top) { top = 0 } }
         if area {
             if (t>0) & (top>0) & (dst<0) { ignore = unpack(t) }
         } else {

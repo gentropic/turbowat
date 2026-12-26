@@ -179,6 +179,41 @@ export fn byteLiteral(p:i32,end:i32) -> i32 {
     return p+1
 }
 
+// Negative call IDs -500..-508 encode policy * 3 + operation.
+// Match the complete spelling, including the case of the operation.
+fn spelling(p:i32,n:i32) -> i32 {
+    let x = 0
+    while n {
+        n = n-1
+        x = x*256+peek(p+n,p+n+1)
+    }
+    return x
+}
+
+export fn policyName(p:i32,q:i32) -> i32 {
+    const n = q-p
+    let id = -1
+    let tail = 0
+    if (n>=10) & (n<=14) {
+        if n==10 {
+            if (spelling(p,4)==0x63656863) & (spelling(p+4,3)==0x64656b) { id = -500 } // checked
+        }
+        if n==13 {
+            if (spelling(p,4)==0x75746173) & (spelling(p+4,4)==0x69746172) & (spelling(p+8,2)==0x676e) { id = -503 } // saturating
+        }
+        if n==14 {
+            if (spelling(p,4)==0x7265766f) & (spelling(p+4,4)==0x776f6c66) & (spelling(p+8,3)==0x676e69) { id = -506 } // overflowing
+        }
+        if id!= -1 {
+            tail = spelling(q-3,3)
+            if tail==0x627553 { id = id-1 } // Sub
+            else { if tail==0x6c754d { id = id-2 } // Mul
+            else { if tail!=0x646441 { id = -1 } } } // Add
+        }
+    }
+    return id
+}
+
 // Numeric intrinsics use their Wasm opcode, or 128..131 for explicit
 // truncation and sign extension. Leave user-defined names in scope.
 export fn intrinsic(p:i32,q:i32) -> i32 {

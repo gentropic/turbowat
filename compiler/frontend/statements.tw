@@ -1,3 +1,4 @@
+import "EXPR" "typedHead" fn typedHead(p:i32,end:i32) -> i32
 import "LEX" "domain" fn domain(rank:i32,op:i32,l:i32,r:i32,a:i32,b:i32,p:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
@@ -138,7 +139,11 @@ fn matchWord(p:i32,end:i32) -> i32 {
     let yes = 0
     if word(p,end)==p+5 {
         if (peek(p,end)==109) & (peek(p+1,end)==97) & (peek(p+2,end)==116) & (peek(p+3,end)==99) & (peek(p+4,end)==104) {
-            yes = letter(peek(skip(p+5,end),end))
+            p = skip(p+5,end)
+            yes = letter(peek(p,end))
+            if load32(1392) & (peek(p,end)==40) {
+                yes = peek(skip(afterCall(p,end),end),end)==123
+            }
         }
     }
     return yes
@@ -348,7 +353,7 @@ fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
         if !state {
             p = skip(p+5,end)
             i = load32(12)
-            call = head(p,end)
+            call = typedHead(p,end)
             owner = pathType()
             if (call<0) & (lookup(p,word(p,end))<0) { owner = initialType(p,word(p,end),end) }
             if !sumType(owner) { z = issue(35,p,0,0,0) }
@@ -420,7 +425,7 @@ fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
                             }
                         }
                         if t== -1 {
-                            j = head(p,end)
+                            j = typedHead(p,end)
                             if (j<0) & (lookup(p,word(p,end))<0) { j = initialType(p,word(p,end),end) }
                             else { j = pathType() }
                             if borrowed(j) { z = issue(31,p,0,0,0) }
@@ -817,7 +822,7 @@ fn binding(p:i32,end:i32,immutable:i32,kind:i32,base:i32) -> i32 {
         // Consume a whole path once. A scalar leaf may start a longer expression.
         if !t & !kind & (letter(peek(p,end)) | (peek(p,end)==40) | (peek(p,end)==39) | digit(peek(p,end))) {
             stop = word(p,end)
-            t = head(p,end)
+            t = typedHead(p,end)
             if t>=0 { kind = pathType() if kind<0 { kind = 0 } }
             else { if letter(peek(p,end)) {
                 t = lookup(p,stop)

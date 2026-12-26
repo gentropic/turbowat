@@ -320,3 +320,126 @@ export fn convert64(id:i32,t:i32) -> i32 {
     }
     return t
 }
+
+// Specialize the three arithmetic policies after the ordinary integer
+// domain has been selected. Stage only the two already-evaluated values.
+// The high word of a 32-bit product gives an exact overflow test.
+fn loadPair(i:i32) -> i32 {
+    let z = emitLocal(i)
+    return emitLocal(i+1)
+}
+
+// A wrapped product divided by a nonzero operand must recover the
+// other operand. Handle -1 directly to avoid the signed division trap.
+fn productOverflow(a:i32,b:i32,v:i32,t:i32) -> i32 {
+    const flag = v+2
+    let z = small68(0)
+    z = set68(flag)
+    z = two(b,b+1,114)
+    z = put(4) z = put(64)
+    if t== -8 {
+        z = two(b,b+1,113) z = small68(-1) z = put(70)
+        z = put(4) z = put(64)
+        z = emitLocal(a) z = put(69)
+        z = emitLocal(a+1) z = small68(0x80000000) z = put(70)
+        z = put(113) z = set68(flag)
+        z = put(5)
+    }
+    z = loadPair(v) z = loadPair(b)
+    z = wide(109,7,t,t)
+    z = loadPair(a)
+    z = wide(71,1,t,t)
+    z = set68(flag)
+    if t== -8 { z = put(11) }
+    z = put(11)
+    return emitLocal(flag)
+}
+
+// Leave the normalized value at v and its overflow flag at v+2.
+fn compute(a:i32,b:i32,v:i32,t:i32,op:i32) -> i32 {
+    const pair = t< -7
+    const narrow = (t<=-3) & !pair
+    const shift = 16+8*(t&1)
+    const unsigned = (t== -2) | (t== -9)
+    let z = 0
+    if pair {
+        z = loadPair(a) z = loadPair(b)
+        z = wide(op,7,t,t)
+        z = set68(v+1) z = set68(v)
+    } else { if (op==108) & !narrow {
+        z = emitLocal(a) z = emitLocal(b)
+        z = wide(op,7,t,t)
+        z = set68(v+1) z = set68(v)
+    } else { z = two(a,b,op) z = set68(v) } }
+    if narrow {
+        // Even the largest u16 product fits in one unsigned word.
+        z = emitLocal(v)
+        z = emitLocal(v)
+        z = small68(shift) z = put(116)
+        z = small68(shift) z = put(117+(t>=-4))
+        z = set68(v)
+        z = emitLocal(v) z = put(71)
+    } else { if op==108 {
+        if pair { z = productOverflow(a,b,v,t) }
+        else { z = high(v,t) z = emitLocal(v+1) z = put(71) }
+    } else { if unsigned {
+        // Carry when sum < a, borrow when a < b.
+        if pair {
+            if op==106 { z = loadPair(v) z = loadPair(a) }
+            else { z = loadPair(a) z = loadPair(b) }
+            z = wide(72,1,t,t)
+        } else {
+            if op==106 { z = two(v,a,73) } else { z = two(a,b,73) }
+        }
+    } else {
+        // Signed overflow depends only on the three sign bits.
+        z = two(a+pair,v+pair,115)
+        if op==106 { z = two(b+pair,v+pair,115) }
+        else { z = two(a+pair,b+pair,115) }
+        z = put(113) z = small68(31) z = put(118)
+    } } }
+    return set68(v+2)
+}
+
+fn clamp(a:i32,b:i32,v:i32,t:i32,op:i32) -> i32 {
+    const pair = t< -7
+    const unsigned = (t== -2) | (t== -9) | (t== -3) | (t== -4)
+    let bits = 32
+    let z = emitLocal(v+2)
+    z = put(4) z = put(64)
+    if (t<=-3) & !pair { bits = 16-8*(t&1) }
+    if unsigned {
+        z = small68(((0x7fffffff>>(32-bits)) * 2 + 1)*(op!=107)) z = set68(v)
+        if pair { z = small68(0-(op!=107)) z = set68(v+1) }
+    } else {
+        // XOR the maximum with the sign mask to choose the minimum.
+        if op==108 { z = two(a+pair,b+pair,115) }
+        else { z = emitLocal(a+pair) }
+        z = small68(31) z = put(117)
+        if pair {
+            z = set68(v+1)
+            z = emitLocal(v+1) z = small68(-1) z = put(115) z = set68(v)
+            z = emitLocal(v+1)
+        }
+        z = small68(0x7fffffff>>(32-bits)) z = put(115) z = set68(v+pair)
+    }
+    return put(11)
+}
+
+export fn policy(op:i32,l:i32,r:i32,t:i32,saturate:i32) -> i32 {
+    // Narrow operations need no pair scratch. A 32-bit product uses
+    // seven words for wide(), and only wide division needs all nine.
+    const a = load32(12)+5+7*((t< -7) | ((t>=-2) & (op==108)))+2*((t< -7) & (op==108))
+    const b = a+2
+    const v = b+2
+    let z = 0
+    if load32(856)<v+3 { store32(856,v+3) }
+    if t< -7 {
+        if l==3 { l = -2 }
+        if r==3 { r = -2 }
+        z = spill(b,r) z = spill(a,l)
+    } else { z = set68(b) z = set68(a) }
+    z = compute(a,b,v,t,op)
+    if saturate { z = clamp(a,b,v,t,op) }
+    return v
+}

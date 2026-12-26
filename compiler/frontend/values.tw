@@ -1,3 +1,5 @@
+import "EXPR" "callHead" fn callHead(p:i32,end:i32) -> i32
+import "EXPR" "typedHead" fn typedHead(p:i32,end:i32) -> i32
 import "LEX" "mergeElement" fn mergeElement(t:i32,c:i32,p:i32) -> i32
 import "LEX" "lossless" fn lossless(dst:i32,src:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
@@ -16,7 +18,6 @@ import "TYPES" "reduce" fn reduce(top:i32,strength:i32,t:i32) -> i32
 import "INIT" "initialType" fn initialType(p:i32,q:i32,end:i32) -> i32
 import "INIT" "emitNamed" fn emitNamed(row:i32,p:i32,end:i32,t:i32,dst:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
-import "CALL" "head" fn head(p:i32,end:i32) -> i32
 import "LEX" "memoryType" fn memoryType(t:i32) -> i32
 import "TYPES" "checked" fn checked(t:i32) -> i32
 import "PCKD" "writeSmall" fn writeSmall(t:i32) -> i32
@@ -36,7 +37,6 @@ import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "word" fn word(p:i32,end:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
 import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
-import "LEX" "resultType" fn resultType(f:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
 import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
 import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
@@ -95,7 +95,7 @@ export fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
             if src<0 {
                 p = skip(p,end)
                 q = word(p,end)
-                call = head(p,end)
+                call = callHead(p,end)
                 if call<0 { src = lookup(p,q) }
                 if src>=0 {
                     here = p
@@ -242,7 +242,7 @@ export fn inferArray(p:i32,end:i32,i:i32) -> i32 {
     let z = 0
     let cached = 0
     if ok() {
-        z = head(first,stop)
+        z = typedHead(first,stop)
         if (z>=0) | (lookup(first,q)>=0) { t = pathType() }
         else { if letter(peek(first,stop)) { t = initialType(first,q,stop) } }
         if borrowed(t) { z = issue(31,first,0,0,0) }
@@ -296,7 +296,7 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
             size = layoutBytes(t)
             if src<0 {
                 q = word(p,end)
-                call = head(p,end)
+                call = callHead(p,end)
                 if call<0 { src = lookup(p,q) }
                 if src>=0 { p = resolvePath(q,end,src) src = pathSlot() }
             }
@@ -414,7 +414,8 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
 // expected type). Replace the middle word with the final destination.
 // A zero position discards a component without reserving any storage.
 export fn bindResults(p:i32,end:i32,n:i32,fixed:i32) -> i32 {
-    const t = resultType(head(p,end))
+    const called = typedHead(p,end)
+    const t = pathType()*(called>=0)
     const first = load32(12)
     let base = first
     let dst = 0
@@ -538,7 +539,8 @@ fn widenList(p:i32,end:i32,t:i32,src:i32) -> i32 {
 fn returnList(p:i32,end:i32,t:i32) -> i32 {
     const i = load32(12)
     const n = resultCount(t)
-    const src = resultType(head(p,end))
+    const called = typedHead(p,end)
+    const src = pathType()*(called>=0)
     let field = 0
     let kind = 0
     let j = 0
@@ -595,7 +597,7 @@ export fn returnValue(p:i32,end:i32,t:i32) -> i32 {
     p = skip(p,end)
     q = word(p,end)
     if resultCount(t) { p = returnList(p,end,t) }
-    else { if (head(p,end)>=0) | (keyword(p,q)==49) { p = aggregateCall(p,end,t) }
+    else { if (callHead(p,end)>=0) | (keyword(p,q)==49) { p = aggregateCall(p,end,t) }
     else {
         src = lookup(p,q)
         if src>=0 {
