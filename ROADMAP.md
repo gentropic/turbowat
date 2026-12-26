@@ -365,6 +365,12 @@ Keep the BOOT1 recovery build independent of Memory64.
 
 ### Arithmetic auditing
 
+Measure and replace the 64-step `dividePair` path on modern hosts.
+Compare Wasm i64 division and remainder and native x64 lowering against
+the portable implementation, including zero, signed overflow and the
+zero remainder of minimum signed value divided by minus one. Benchmark
+decimal formatting in `grep -n` and `uniq -c` as well as isolated arithmetic.
+
 Follow the [0.9 integer rules](docs/language/0.9/07-expressions.md). Offer
 optional static diagnostics for suspicious narrowing and wrapping, especially
 before allocation, pointer arithmetic and indexing. Instrument selected builds
@@ -479,10 +485,12 @@ standard-stream milestone builds `true`, `false`, `echo`, `yes`, `cat`,
 files and borrowed stdin. Standalone [tee](src/tee.tw) uses create,
 truncate and append on modern hosts. It shares [caller-local memory
 helpers](docs/LIBWAT.md#caller-local-growth-and-block-transfers) with
-`sort`, `grep`, `tail` and standalone [cp](src/cp.tw). Replace cp's
-comparison pass and path probes with file identity, file kind and
-host-aware path operations. Add exclusive creation, rename and removal
-for safe replacement in `sort -o`. Directory iteration will support `ls`.
+`sort`, `grep`, `tail` and standalone [cp](src/cp.tw). [libwat.fs](docs/LIBWAT.md#filesystem)
+now supplies open-file identity, metadata, host-aware paths, directory
+iteration and mutation on Windows x64, Linux x64 and opt-in Wasm hosts.
+Use exclusive sibling creation, checked close, rename and failure cleanup
+in `sort -o` and the output operand of [uniq](src/uniq.tw). Exercise
+directory traversal with `ls` and directory creation with `mkdir`.
 
 | Next commands | What they exercise |
 | --- | --- |

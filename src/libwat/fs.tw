@@ -1,0 +1,245 @@
+edition 0.9
+memory 2 2
+frames area32 auto
+
+// Paths and returned names use this unit's raw page. The platform never
+// sees pointers into a caller's memory. File tokens are shared with stdio.
+import "platform" "fs" fn service(op:i32,a:i32,b:i32)->i32
+import "platform" "close" fn release(h:i32)->i32
+
+export enum FileError {
+    InvalidPath, Missing, Exists, Denied, NotDirectory, IsDirectory,
+    NotEmpty, CrossDevice, NoSpace, BadHandle, Unsupported, Failed
+}
+export struct Metadata {
+    kind:i32, mode:i32, size:u64,
+    modified:i64, modifiedNs:i32, accessed:i64, accessedNs:i32,
+    volume:u64, idLow:u64, idHigh:u64
+}
+export struct Directory { handle:i32, length:i32 }
+
+const Capacity = 65536
+
+export area32 fn windowsPaths()->bool { return service(0,0,0)>0 }
+
+fn failure(code:i32)->FileError {
+    let n=0-code
+    if service(0,0,0)==1 {
+        if n==2 || n==3 { return FileError.Missing }
+        if n==80 || n==183 { return FileError.Exists }
+        if n==5 || n==32 { return FileError.Denied }
+        if n==267 { return FileError.NotDirectory }
+        if n==145 { return FileError.NotEmpty }
+        if n==17 { return FileError.CrossDevice }
+        if n==39 || n==112 { return FileError.NoSpace }
+        if n==6 { return FileError.BadHandle }
+        if n==87 || n==123 || n==206 || n==1113 { return FileError.InvalidPath }
+        if n==50 { return FileError.Unsupported }
+    } else {
+        if n==2 { return FileError.Missing }
+        if n==17 { return FileError.Exists }
+        if n==13 || n==1 || n==30 { return FileError.Denied }
+        if n==20 { return FileError.NotDirectory }
+        if n==21 { return FileError.IsDirectory }
+        if n==39 { return FileError.NotEmpty }
+        if n==18 { return FileError.CrossDevice }
+        if n==28 { return FileError.NoSpace }
+        if n==9 { return FileError.BadHandle }
+        if n==22 || n==36 { return FileError.InvalidPath }
+        if n==38 || n==95 { return FileError.Unsupported }
+    }
+    return FileError.Failed
+}
+
+export area32 fn putByte(p:i32,b:i32)->bool {
+    if p<0 || p>=Capacity { return false }
+    store8(p,b)
+    return true
+}
+
+export area32 fn getByte(p:i32)->i32 {
+    if p<0 || p>=Capacity { return -1 }
+    return load8(p)
+}
+
+fn path(p:i32,n:i32)->bool {
+    if p<0 || p>=Capacity || n<=0 || n>=Capacity-p { return false }
+    for i in 0..n { if load8(p+i)==0 { return false } }
+    store8(p+n,0)
+    return true
+}
+
+fn result(code:i32)->Result(void,FileError) {
+    if code<0 { return Err(failure(code)) }
+    return Ok
+}
+
+fn named(op:i32,n:i32)->Result(i32,FileError) {
+    if !path(0,n) { return Err(FileError.InvalidPath) }
+    let code=service(op,n,0)
+    if code<0 { return Err(failure(code)) }
+    return Ok(code)
+}
+
+fn wide(p:i32)->u64 {
+    return u64(u32(load32(p))) | (u64(u32(load32(p+4)))<<32)
+}
+
+fn metadata()->Metadata {
+    return Metadata{kind:load32(0),mode:load32(4),size:wide(8),
+        modified:i64(wide(16)),modifiedNs:load32(24),
+        accessed:i64(wide(56)),accessedNs:load32(64),
+        volume:wide(32),idLow:wide(40),idHigh:wide(48)}
+}
+
+export area32 fn stat(n:i32)->Result(Metadata,FileError) {
+    _ = try named(1,n)
+    return Ok(metadata())
+}
+
+export area32 fn info(handle:i32)->Result(Metadata,FileError) {
+    if handle<0 { return Err(FileError.BadHandle) }
+    try result(service(2,handle,0))
+    return Ok(metadata())
+}
+
+export area32 fn sameFile(a:Metadata,b:Metadata)->bool {
+    return a.volume==b.volume && a.idLow==b.idLow && a.idHigh==b.idHigh
+}
+
+export area32 fn isDirectory(m:Metadata)->bool { return m.kind==2 }
+export area32 fn isRegular(m:Metadata)->bool { return m.kind==1 }
+
+export area32 fn openRead(n:i32)->Result(i32,FileError) {
+    return named(13,n)
+}
+
+export area32 fn createExclusive(n:i32)->Result(i32,FileError) { return named(3,n) }
+export area32 fn openUpdate(n:i32)->Result(i32,FileError) { return named(4,n) }
+
+export area32 fn truncate(handle:i32)->Result(void,FileError) {
+    if handle<0 { return Err(FileError.BadHandle) }
+    return result(service(5,handle,0))
+}
+
+export area32 fn close(handle:i32)->Result(void,FileError) {
+    if handle<0 { return Err(FileError.BadHandle) }
+    if release(handle)!=0 { return Err(FileError.Failed) }
+    return Ok
+}
+
+// The first byte after each path is reserved for its terminator.
+export area32 fn rename(from:i32,to:i32)->Result(void,FileError) {
+    if !path(0,from) || !path(from+1,to) { return Err(FileError.InvalidPath) }
+    return result(service(6,from,to))
+}
+
+export area32 fn remove(n:i32)->Result(void,FileError) {
+    _ = try named(7,n)
+    return Ok
+}
+export area32 fn mkdir(n:i32)->Result(void,FileError) {
+    _ = try named(8,n)
+    return Ok
+}
+export area32 fn rmdir(n:i32)->Result(void,FileError) {
+    _ = try named(9,n)
+    return Ok
+}
+
+fn separator(c:i32,win:bool)->bool { return c==47 || (win && c==92) }
+fn root(n:i32,win:bool)->i32 {
+    if win && n>=2 && load8(1)==58 {
+        if n>2 && separator(load8(2),win) { return 3 }
+        return 2
+    }
+    // Keep the server and share together when walking up a UNC path.
+    if win && n>2 && separator(load8(0),win) && separator(load8(1),win) {
+        let i=2
+        while i<n && !separator(load8(i),win) { i+=1 }
+        if i>2 && i<n {
+            let share=i+1
+            i=share
+            while i<n && !separator(load8(i),win) { i+=1 }
+            if i>share { return i }
+        }
+    }
+    if separator(load8(0),win) { return 1 }
+    return 0
+}
+
+// Lexical operations return the resulting byte count at offset zero.
+fn split(n:i32,base:bool)->Result(i32,FileError) {
+    if !path(0,n) { return Err(FileError.InvalidPath) }
+    let win=windowsPaths()
+    let floor=root(n,win)
+    while n>floor && separator(load8(n-1),win) { n-=1 }
+    if n==floor { return Ok(n) }
+    let cut=n
+    while cut>floor && !separator(load8(cut-1),win) { cut-=1 }
+    if base {
+        for i in 0..(n-cut) { store8(i,load8(cut+i)) }
+        return Ok(n-cut)
+    }
+    while cut>floor && separator(load8(cut-1),win) { cut-=1 }
+    if cut==0 { store8(0,46); cut=1 }
+    return Ok(cut)
+}
+
+export area32 fn basename(n:i32)->Result(i32,FileError) { return split(n,true) }
+export area32 fn dirname(n:i32)->Result(i32,FileError) { return split(n,false) }
+export area32 fn join(left:i32,right:i32)->Result(i32,FileError) {
+    if !path(0,left) || !path(left+1,right) { return Err(FileError.InvalidPath) }
+    let win=windowsPaths()
+    let p=left+1
+    let end=p+right
+    while p<end && separator(load8(p),win) { p+=1 }
+    let n=left
+    // C:child is drive-relative. Inserting a slash changes its meaning.
+    let drive=win && n==2 && load8(1)==58
+    if !drive && !separator(load8(n-1),win) { store8(n,47); n+=1 }
+    while p<end { store8(n,load8(p)); n+=1; p+=1 }
+    return Ok(n)
+}
+
+// A cursor owns its handle until closeDir, even at EOF. Copy the name
+// at offset zero before reusing the workspace for another operation.
+fn entry(h:i32,n:i32)->Result(i32,FileError) {
+    while n!=0 {
+        if n<0 { return Err(failure(n)) }
+        if n>Capacity-4 { return Err(FileError.InvalidPath) }
+        if load8(4)!=46 || (n!=1 && (n!=2 || load8(5)!=46)) {
+            for i in 0..n { store8(i,load8(i+4)) }
+            return Ok(n)
+        }
+        n=service(11,h,0)
+    }
+    return Ok(0)
+}
+
+export area32 fn nextDir(handle:i32)->Result(i32,FileError) {
+    if handle<0 { return Err(FileError.BadHandle) }
+    return entry(handle,service(11,handle,0))
+}
+export area32 fn closeDir(handle:i32)->Result(void,FileError) {
+    if handle<0 { return Err(FileError.BadHandle) }
+    return result(service(12,handle,0))
+}
+
+export area32 fn openDir(n:i32)->Result(Directory,FileError) {
+    // FindFirstFile appends a separator and wildcard. Preserve C: as
+    // the drive's current directory by passing C:. to the native adapter.
+    if n==2 && load8(1)==58 && service(0,0,0)==1 {
+        store8(2,46)
+        n+=1
+    }
+    let h=try named(10,n)
+    let size=0
+    if service(0,0,0)==1 { size=load32(0) }
+    else { size=service(11,h,0) }
+    let first=entry(h,size) catch e {
+        _ = service(12,h,0)
+        return Err(e)
+    }
+    return Ok(Directory{handle:h,length:first})
+}

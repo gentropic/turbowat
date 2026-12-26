@@ -56,6 +56,82 @@ function load(name) {
     } finally { fs.rmSync(out,{recursive:true}); }
 }
 
+test('libwat.fs requires capabilities and reports errors without losing handles',{skip},()=>{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(),'tw-files-'));
+    let units;
+    try {
+        fs.mkdirSync(path.join(dir,'libwat'));
+        for (const name of ['fs.tw','stdio.tw'])
+            fs.copyFileSync(path.join(root,'src/libwat',name),path.join(dir,'libwat',name));
+        fs.copyFileSync(path.join(__dirname,'filesystem.tw'),path.join(dir,'filesystem.tw'));
+        execFileSync(tool,['--make','--wasm','fs.wasm','filesystem.tw'],{cwd:dir});
+        units = unpack(fs.readFileSync(path.join(dir,'fs.wasm')));
+    } finally { fs.rmSync(dir,{recursive:true}); }
+    function call(args,io={},status=0,output='') {
+        const bytes = [];
+        const result = execute.units(units,args,{
+            write(b) { bytes.push(Buffer.from(b)); return b.length; }, ...io
+        });
+        assert.equal(result,status,args.join(' '));
+        assert.deepEqual(Buffer.concat(bytes),Buffer.from(output));
+    }
+    for (const op of 'msclruov') call([op,'x','y'],{},20);
+    call(['b','x\\y'],{},0,'x\\y');
+    call(['b','x\\y'],{windowsPaths:true},0,'y');
+    call(['d','C:\\a'],{windowsPaths:true},0,'C:\\');
+    call(['j','a/','/b'],{},0,'a/b');
+    call(['j','C:','name'],{windowsPaths:true},0,'C:name');
+    call(['d','\\\\server\\share\\file'],{windowsPaths:true},0,'\\\\server\\share');
+    call(['d','\\\\server\\share'],{windowsPaths:true},0,'\\\\server\\share');
+    const fail = code=>{throw Object.assign(Error(),{code});};
+    call(['o','x'],{open:()=>fail('EACCES')},13);
+    call(['o','x'],{open:()=>null},11);
+    call(['s','x'],{stat:()=>({kind:1,dev:12,ino:5n,size:1n<<45n})},4);
+    call(['s','x'],{stat:()=>({kind:1,dev:12,ino:5n,size:1,mode:420,
+        mtimeNs:1234567890123456789n,atimeNs:2000000000n})});
+    call(['s','x'],{stat:()=>({kind:1,dev:12,ino:2**55})},10);
+    let closed = 0;
+    const disk = new Map([['old','original']]);
+    const host = {
+        createExclusive(p) {
+            const name = p.toString();
+            if (disk.has(name)) fail('EEXIST');
+            disk.set(name,'');
+            return {write(b){ disk.set(name,disk.get(name)+b.toString()); return b.length; },
+                close(){ closed++; }};
+        },
+        rename(a,b) {
+            if (!disk.has(String(a))) fail('ENOENT');
+            disk.set(String(b),disk.get(String(a)));
+            disk.delete(String(a));
+        },
+        remove(p) { if (!disk.delete(String(p))) fail('ENOENT'); }
+    };
+    call(['c','old'],host,12);
+    call(['c','tmp'],host);
+    assert.equal(closed,1);
+    call(['v','tmp','a\0b'],host,10);
+    call(['v','tmp','old'],{rename:()=>fail('EXDEV')},17);
+    assert.deepEqual([...disk],[['old','original'],['tmp','A']]);
+    call(['v','tmp','old'],host);
+    assert.deepEqual([...disk],[['old','A']]);
+    call(['u','old'],host);
+    assert.equal(disk.size,0);
+    call(['c','tmp'],{createExclusive:()=>({write:()=>0,close(){closed++;}})},53);
+    assert.equal(closed,2);
+    for (const [names,status,out] of [
+        [[],0,''],[['.','..','two words','\u03c0'],0,'two words\0\u03c0\0'],
+        [['a\0b'],10,''],[[false],13,''],[['ok',false],13,'ok\0']
+    ]) {
+        closed=0;
+        call(['l','folder'],{openDir:()=>({
+            read() { const n=names.shift(); return n===false ? fail('EACCES') : n??null; },
+            close() { closed++; }
+        })},status,out);
+        assert.equal(closed,1);
+    }
+});
+
 test('TWMAKE publishes deterministic, linked Wasm interfaces with an empty PATH',{skip},()=>{
     const {link} = require('../compiler/link');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(),'tw portable '));
@@ -111,10 +187,48 @@ const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('
 
 // files maps a name to bytes, or to {data,failAt,closeFails}. outputs does the
 // same for created files, with {limit,closeFails,refuse}, and collects results.
-function run(app,args,{input='',files={},outputs={},failAt=Infinity,read=4096,write=4096,limit=Infinity}={}) {
+function run(app,args,{input='',files={},outputs={},directories=[],failAt=Infinity,read=4096,write=4096,limit=Infinity}={}) {
     const data = Buffer.from(input), out = [], err = [], closed = [], events = [];
     let pos = 0, written = 0;
+    const ids = new Map();
+    function info(name,file) {
+        if (!ids.has(name)) ids.set(name,ids.size+1);
+        return {kind:1,dev:1,ino:file.id ?? ids.get(name)};
+    }
     const io = {
+        stat(p) {
+            const name = p.toString();
+            if (directories.includes(name)) return {kind:2,dev:2,ino:5};
+            return files[name] ? info(name,files[name]) : null;
+        },
+        openUpdate(p) {
+            const name = p.toString(), file = outputs[name] ??= {};
+            if (file.refuse) return null;
+            events.push('update '+name);
+            let at = 0;
+            return {
+                stat(){
+                    if (file.statFails) throw Object.assign(Error('stat'),{code:'EIO'});
+                    return info(name,file);
+                },
+                truncate(){
+                    if (file.resetFails) return false;
+                    events.push('truncate '+name);
+                    file.data = '';
+                },
+                write(b) {
+                    const n = Math.min(b.length,write,(file.limit ?? Infinity)-at);
+                    if (n<=0) return -1;
+                    file.data += Buffer.from(b.subarray(0,n)).toString('latin1');
+                    at += n;
+                    return n;
+                },
+                close() {
+                    events.push('close '+name);
+                    if (file.closeFails) throw Object.assign(Error('close'),{code:'EIO'});
+                }
+            };
+        },
         open(p) {
             const name = p.toString();
             if (!Object.hasOwn(files,name)) return null;
@@ -122,6 +236,7 @@ function run(app,args,{input='',files={},outputs={},failAt=Infinity,read=4096,wr
             const bytes = Buffer.from(file.data);
             let at = 0;
             return {
+                stat(){ return info(name,file); },
                 read(b) {
                     if (at>=(file.failAt ?? Infinity)) return -1;
                     const n = bytes.copy(b,0,at,at+read);
@@ -435,22 +550,22 @@ function copying(args,disk,{refuse=[],limits={},options={}}={}) {
     }
     for (const name of refuse) outputs[name] = {refuse:true};
     for (const [name,limit] of Object.entries(limits)) outputs[name] = Object.assign(files[name] ?? {},{limit});
-    const got = run('cp',args,{files,outputs,...options});
-    return {...got,created:got.events.filter(e=>e.startsWith('create ')).map(e=>e.slice(7)),outputs};
+    const got = run('cp',args,{files,outputs,directories:['d','/'],...options});
+    return {...got,created:got.events.filter(e=>e.startsWith('truncate ')).map(e=>e.slice(9)),outputs};
 }
 
-test('cp compares before it replaces for any transfer size',{skip},()=>{
+test('cp compares open file identities and streams each source once',{skip},()=>{
     const text = Buffer.from(Array.from({length:9001},(_,i)=>(i*i>>3)&255)).toString('latin1');
     const bytes = Buffer.from(text,'latin1');
     for (const [read,write] of [[1,4096],[7,3],[4095,4096],[4096,4096]]) {
         let got = copying(['a','new'],{a:{data:bytes}},{options:{read,write}});
         same(got,0,'');
         assert.equal(got.outputs.new.data,text);
-        // Equal contents are never opened for writing.
+        // Distinct files with equal bytes still copy without reading the destination.
         got = copying(['a','b'],{a:{data:bytes},b:{data:bytes}},{options:{read,write}});
         same(got,0,'');
-        assert.deepEqual(got.created,[]);
-        assert.deepEqual(got.closed.sort(),['a','b']);
+        assert.deepEqual(got.created,['b']);
+        assert.deepEqual(got.closed,['a']);
         for (const other of [bytes.subarray(0,9000),Buffer.concat([bytes,Buffer.from('x')]),Buffer.from(bytes).fill(1,9000),
                 Buffer.from(bytes).fill(1,4096,4097),Buffer.alloc(0)]) {
             got = copying(['a','b'],{a:{data:bytes},b:{data:other}},{options:{read,write}});
@@ -470,20 +585,32 @@ test('cp never opens a destination after an unreadable source',{skip},()=>{
         same(got,1,'',inputError(from));
         assert.deepEqual(got.created,[]);
     }
-    // A failure while comparing, and one halfway through the copy.
+    // A later failure leaves the prefix already written.
     let got = copying(['late','b'],{b:'0123456789',late:{data:'0123456789',failAt:4}},{options:{read:4}});
     same(got,1,'',inputError('late'));
-    assert.deepEqual(got.created,[]);
+    assert.deepEqual(got.created,['b']);
+    assert.equal(got.outputs.b.data,'0123');
     got = copying(['late','new'],{late:{data:'0123456789',failAt:4}},{options:{read:4}});
     same(got,1,'',inputError('late'));
     assert.equal(got.outputs.new.data,'0123');
-    // A destination that cannot be compared to the end stays untouched.
-    got = copying(['a','b'],{a:'0123456789',b:{data:'0123456789',failAt:4}},{refuse:['b/a'],options:{read:4}});
-    same(got,1,'',outputError('b'));
-    assert.ok(!got.events.includes('create b'));
+    for (const error of ['statFails','resetFails']) {
+        got = copying(['a','b'],{a:'new',b:{data:'keep',[error]:true}});
+        same(got,1,'',outputError('b'));
+        assert.deepEqual(got.created,[]);
+        assert.equal(got.outputs.b.data,'keep');
+        assert.ok(got.events.includes('close b'));
+    }
+    // Distinct names with the same full 128-bit file ID.
+    const id = (1n<<110n)+3n;
+    got = copying(['a','b'],{a:{data:'self',id},b:{data:'self',id}});
+    same(got,0,'');
+    assert.deepEqual(got.created,[]);
+    got = copying(['a','b'],{a:{data:'new',id},b:{data:'old',id:3n}});
+    same(got,0,'');
+    assert.equal(got.outputs.b.data,'new');
 });
 
-test('cp falls back to a directory and names what failed',{skip},()=>{
+test('cp recognizes a directory and names what failed',{skip},()=>{
     const disk = {'x/a':'one',b:'two'};
     let got = copying(['x/a','d'],disk,{refuse:['d']});
     same(got,0,'');
@@ -491,7 +618,7 @@ test('cp falls back to a directory and names what failed',{skip},()=>{
     got = copying(['x/a','b','gone','d/'],disk,{limits:{'d/a':1}});
     same(got,1,'',outputError('d/a')+inputError('gone'));
     assert.deepEqual([got.outputs['d/a'].data,got.outputs['d/b'].data],['o','two']);
-    same(copying(['b','d'],disk,{refuse:['d','d/b']}),1,'',outputError('d'));
+    same(copying(['b','d'],disk,{refuse:['d','d/b']}),1,'',outputError('d/b'));
     same(copying(['b','/'],disk),0,'');
     assert.deepEqual(copying(['b','/'],disk).created,['/b']);
     // An empty destination is not the root directory.
@@ -502,9 +629,13 @@ test('cp falls back to a directory and names what failed',{skip},()=>{
     same(got,0,'');
     got = run('cp',['b','new'],{files:{b:'two'},outputs:{new:{closeFails:true}}});
     same(got,1,'',outputError('new'));
-    // The joined name is too long to pass to libwat.
+    // Only the basename has to fit next to the destination directory.
     const long = 'n'.repeat(40000);
-    same(copying([long,'d'.repeat(40000)+'/'],{[long]:'x'}),1,'','twbox: I/O error\n');
+    const src = long+'/a', dir = 'd'.repeat(40000)+'/';
+    got = copying([src,dir],{[src]:'data'});
+    same(got,0,'');
+    assert.equal(got.outputs[dir+'a'].data,'data');
+    same(copying([long,dir],{[long]:'x'}),1,'','twbox: I/O error\n');
 });
 
 test('uniq output does not depend on transfer sizes',{skip},()=>{

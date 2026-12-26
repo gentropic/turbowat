@@ -157,6 +157,182 @@ finish:
     mov [rsi+rcx],eax
     xor eax,eax
     ret 16
+# Filesystem adapter. The importing unit owns the 64 KiB raw page.
+host_fs:
+    mov ecx,[rsp+8]
+    mov eax,[rsi+rcx]
+    mov edx,[rsi+rcx+4]
+    mov r8d,[rsi+rcx+8]
+    push rsi
+    push r11
+    push rbx
+    push r12
+    mov ebx,edx
+    lea r12,[rsi+65536]
+    test eax,eax
+    jz fs_done
+    mov edi,ebx
+    cmp eax,2
+    je fs_handle
+    cmp eax,5
+    je fs_reset
+    cmp eax,11
+    je fs_read
+    cmp eax,12
+    je fs_close
+    # Reject paths outside the raw page before invoking the kernel.
+    test ebx,ebx
+    jle fs_invalid
+    cmp ebx,65535
+    ja fs_invalid
+    cmp byte ptr [r12+rbx],0
+    jne fs_invalid
+    mov rdi,r12
+    cmp eax,1
+    je fs_stat
+    cmp eax,6
+    je fs_rename
+    cmp eax,7
+    je fs_unlink
+    cmp eax,8
+    je fs_mkdir
+    cmp eax,9
+    je fs_rmdir
+    xor esi,esi
+    cmp eax,13
+    je fs_open
+    mov esi,65536
+    cmp eax,10
+    je fs_open
+    mov esi,193
+    cmp eax,3
+    je fs_open
+    cmp eax,4
+    jne fs_invalid
+    mov esi,65
+fs_open:
+    mov edx,438
+    mov eax,2
+    syscall
+    jmp fs_done
+fs_reset:
+    xor esi,esi
+    xor edx,edx
+    mov eax,8
+    syscall
+    test rax,rax
+    js fs_done
+    mov eax,77
+    syscall
+    jmp fs_done
+fs_close:
+    mov eax,3
+    syscall
+    jmp fs_done
+fs_rename:
+    test r8d,r8d
+    jle fs_invalid
+    mov ecx,65534
+    sub ecx,ebx
+    jb fs_invalid
+    cmp r8d,ecx
+    ja fs_invalid
+    lea rsi,[r12+rbx+1]
+    cmp byte ptr [rsi+r8],0
+    jne fs_invalid
+    mov eax,82
+    syscall
+    jmp fs_done
+fs_unlink:
+    mov eax,87
+    syscall
+    jmp fs_done
+fs_mkdir:
+    mov esi,511
+    mov eax,83
+    syscall
+    jmp fs_done
+fs_rmdir:
+    mov eax,84
+    syscall
+    jmp fs_done
+fs_read:
+    # Preserve the next directory cookie even when the kernel
+    # supplies more than one record. No per-handle user buffer.
+    mov rsi,r12
+    mov edx,4096
+    mov eax,217
+    syscall
+    test rax,rax
+    jle fs_done
+    mov rsi,[r12+8]
+    xor edx,edx
+    mov eax,8
+    syscall
+    test rax,rax
+    js fs_done
+    lea rsi,[r12+19]
+    lea rdi,[r12+4]
+    xor eax,eax
+fs_name:
+    cmp byte ptr [rsi],0
+    je fs_done
+    movsb
+    inc eax
+    jmp fs_name
+fs_stat:
+    mov eax,4
+    jmp fs_info
+fs_handle:
+    mov eax,5
+fs_info:
+    # struct stat is host scratch and never becomes a guest record.
+    sub rsp,144
+    mov rsi,rsp
+    syscall
+    test eax,eax
+    js fs_pop
+    mov edx,[rsp+24]
+    mov [r12+4],edx
+    and edx,61440
+    mov ecx,1
+    cmp edx,32768
+    je fs_kind
+    inc ecx
+    cmp edx,16384
+    je fs_kind
+    inc ecx
+fs_kind:
+    mov [r12],ecx
+    mov rcx,[rsp+48]
+    mov [r12+8],rcx
+    mov rcx,[rsp+88]
+    mov [r12+16],rcx
+    mov ecx,[rsp+96]
+    mov [r12+24],ecx
+    mov rcx,[rsp]
+    mov [r12+32],rcx
+    mov rcx,[rsp+8]
+    mov [r12+40],rcx
+    mov [r12+48],rax
+    mov rcx,[rsp+72]
+    mov [r12+56],rcx
+    mov ecx,[rsp+80]
+    mov [r12+64],ecx
+fs_pop:
+    add rsp,144
+    jmp fs_done
+fs_invalid:
+    mov eax,-22
+fs_done:
+    pop r12
+    pop rbx
+    pop r11
+    pop rsi
+    mov ecx,[rsp+16]
+    mov [rsi+rcx],eax
+    xor eax,eax
+    ret 16
 .bss
 .balign 16
 pages: .zero 131072

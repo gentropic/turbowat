@@ -139,21 +139,18 @@ the copy and keeps what was already written.
 into a directory. `--` ends the options and there are no others. `-` is a
 file with that name. It copies contents only, without permissions or times.
 
-libwat cannot tell whether two names mean the same file, and opening a
-destination empties it. cp therefore compares an existing destination with
-the source first. Equal contents are left alone with status 0, which covers
-`cp a ./a`, links and names differing only in case on Windows. Different
-contents cannot be the same file, unless it changes during the comparison.
-A source that cannot be reread, such as a pipe, needs a new destination.
-Use stable regular files. A concurrent change to a path or its contents
-can invalidate the comparison. Identity checks and atomic replacement
-remain open. The backslash separator test also uses a path probe and can
-misclassify a literal Unix backslash if the slash spelling exists too.
+[libwat.fs](LIBWAT.md#filesystem) checks the last operand's kind and
+builds destination paths using host separator rules. With several
+sources or a final slash the destination must be a directory. Two
+sources with the same last component overwrite each other in order.
 
-libwat cannot recognise a directory either. If the last operand cannot be
-opened as a file, cp tries the source's last component inside it. With
-several sources or a final `/` it does only that. Two sources with the same
-last component overwrite each other in order.
+cp reads the first input block before opening the output. It then
+compares the two open file identities before truncating a regular
+destination. Copying to the same file, including through a hard link,
+succeeds without changing it. Distinct files copy even if their bytes
+match. The source is read once and the destination is never read.
+This is an in-place stream copy. A concurrent path change can still
+affect which files get opened.
 
 An unreadable source is reported before its destination is opened. A copy
 that fails halfway leaves the part already written. Each failure is named,

@@ -7,18 +7,103 @@ const consoleIO = {
     error: b=>fs.writeSync(2,b)
 };
 
+const errors = new Map(Object.entries({
+    EPERM:1,ENOENT:2,EIO:5,EBADF:9,EACCES:13,EEXIST:17,EXDEV:18,ENOTDIR:20,
+    EISDIR:21,EINVAL:22,ENOSPC:28,EROFS:30,ENAMETOOLONG:36,ENOSYS:38,ENOTEMPTY:39,ENOTSUP:95
+}));
+
+// Host metadata uses BigInt for values which may exceed JS precision.
+// Accept either a numeric kind or a Node bigint Stats object.
+function metadata(raw,stat) {
+    if (!stat) return -2;
+    const kind = stat.kind ?? (stat.isDirectory?.() ? 2 : stat.isFile?.() ? 1 : 3);
+    function integer(value) {
+        if (typeof value==='bigint' || Number.isSafeInteger(value)) return BigInt(value);
+        throw Object.assign(Error('inexact metadata'),{code:'EINVAL'});
+    }
+    const volume = integer(stat.dev), id = integer(stat.ino);
+    if (volume<0n || volume>=1n<<64n || id<0n || id>=1n<<128n || ![1,2,3].includes(kind)) return -22;
+    function time(value,offset) {
+        const ns = integer(value);
+        const fraction = (ns%1000000000n+1000000000n)%1000000000n;
+        raw.writeBigInt64LE((ns-fraction)/1000000000n,offset);
+        raw.writeUInt32LE(Number(fraction),offset+8);
+    }
+    raw.writeInt32LE(kind);
+    raw.writeUInt32LE(Number(stat.mode ?? 0),4);
+    raw.writeBigUInt64LE(integer(stat.size ?? 0),8);
+    time(stat.mtimeNs ?? 0,16);
+    raw.writeBigUInt64LE(volume,32);
+    raw.writeBigUInt64LE(BigInt.asUintN(64,id),40);
+    raw.writeBigUInt64LE(id>>64n,48);
+    time(stat.atimeNs ?? 0,56);
+    return 0;
+}
+
 function session(args,io,start) {
     let index = 0, next = 0;
     const files = new Map();
+    const directories = new Set();
+    function acquire(file,dir=false) {
+        if (!file) return -13;
+        const handle = next++;
+        files.set(handle,file);
+        if (dir) directories.add(handle);
+        return handle;
+    }
+    function filesystem(raw,op,a,b) {
+        const file = files.get(a);
+        const dir = directories.has(a);
+        if (op===0) return io.windowsPaths ? 2 : 0;
+        if (op===2 || op===5 || op===11 || op===12) {
+            if (!file || dir!==(op>=11)) return -9;
+            if (op===2) return file.stat ? metadata(raw,file.stat()) : -38;
+            if (op===5) {
+                if (!file.truncate) return -38;
+                return file.truncate()===false ? -5 : 0;
+            }
+            if (op===12) {
+                files.delete(a);
+                directories.delete(a);
+                return file.close()===false ? -5 : 0;
+            }
+            const entry = file.read();
+            if (entry===null) return 0;
+            const name = Buffer.from(entry);
+            if (!name.length || name.includes(0) || name.length>raw.length-4) return -22;
+            return name.copy(raw,4);
+        }
+        function path(p,n) {
+            if (n<=0 || p+n>=raw.length || raw[p+n]!==0) return null;
+            const bytes = Buffer.from(raw.subarray(p,p+n));
+            return bytes.includes(0) ? null : bytes;
+        }
+        const first = path(0,a);
+        if (!first) return -22;
+        if (op===1) return io.stat ? metadata(raw,io.stat(first)) : -38;
+        const method = [null,null,null,'createExclusive','openUpdate',null,'rename',
+            'remove','mkdir','rmdir','openDir',null,null,'open'][op];
+        if (!method || !io[method]) return -38;
+        if (op===6) {
+            const second = path(a+1,b);
+            if (!second) return -22;
+            return io.rename(first,second)===false ? -5 : 0;
+        }
+        const result = io[method](first);
+        if (op===13) return result ? acquire(result) : -2;
+        if (op===3 || op===4 || op===10) return acquire(result,op===10);
+        return result===false ? -5 : 0;
+    }
     function transfer(memory,name,input) {
+        if (name==='fs') return filesystem(memory.subarray(65536,131072),
+            memory.readInt32LE(input),memory.readInt32LE(input+4),memory.readInt32LE(input+8));
         if (name==='more') return Number(index<args.length);
         if (name==='close') {
             const handle = memory.readInt32LE(input);
             const file = files.get(handle);
-            if (!file) return -1;
+            if (!file || directories.has(handle)) return -1;
             files.delete(handle);
-            file.close();
-            return 0;
+            return file.close()===false ? -1 : 0;
         }
         const p = memory.readUInt32LE(input), n = memory.readUInt32LE(input+4);
         if (p>65536 || n>65536-p) return name==='arg' ? -3 : -1;
@@ -36,13 +121,12 @@ function session(args,io,start) {
             const mode = name==='open' ? 0 : memory.readUInt32LE(input+8);
             if (mode>1) return -1;
             const file = name==='open' ? io.open?.(path) : io.create?.(path,mode===1);
-            if (!file) return -1;
-            const handle = next++;
-            files.set(handle,file);
-            return handle;
+            return file ? acquire(file) : -1;
         }
         if (name==='readFile' || name==='putFile') {
-            const file = files.get(memory.readInt32LE(input+8));
+            const handle = memory.readInt32LE(input+8);
+            if (directories.has(handle)) return -1;
+            const file = files.get(handle);
             const method = name==='readFile' ? 'read' : 'write';
             if (!file?.[method]) return -1;
             const count = file[method](buffer);
@@ -57,7 +141,7 @@ function session(args,io,start) {
             try { result = transfer(memory,name,input); }
             catch (e) {
                 if (!e.code) throw e;
-                result = -1;
+                result = name==='fs' ? -(errors.get(e?.code) ?? 5) : -1;
             }
             memory.writeInt32LE(result,out);
             return 0;
@@ -73,7 +157,7 @@ function session(args,io,start) {
 
 function execute(wasm,args,io=consoleIO) {
     return session(args,io,service=>{
-        const names = ['arg','read','write','error','more','open','readFile','close','create','putFile'];
+        const names = ['arg','read','write','error','more','open','readFile','close','create','putFile','fs'];
         const memory = ()=>instance.exports.memory;
         const platform = Object.fromEntries(names.map(n=>[n,service(n,memory)]));
         const mod = wasm instanceof WebAssembly.Module ? wasm : new WebAssembly.Module(wasm);

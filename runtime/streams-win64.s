@@ -19,7 +19,7 @@ start:
     api 0                          # GetCommandLineW
     mov rcx,rax
     lea rdx,[rsi-20]
-    api 17                         # CommandLineToArgvW
+    api 28                         # CommandLineToArgvW
     test rax,rax
     jz startup_failed
     add rax,8
@@ -326,3 +326,344 @@ finish:
     xor eax,eax
     leave
     ret 16
+
+# platform.fs. Keep the original raw address and process state distinct.
+service fs
+    push rbx
+    sub rsp,696
+    lea rbx,[rsi+65536]
+    lea r12,[rsi+131072]
+    lea r13,[rip+iat]
+    mov eax,[rdi]
+    test eax,eax
+    jz fs_style
+    cmp eax,2
+    je fs_token
+    cmp eax,5
+    je fs_token
+    cmp eax,11
+    je fs_token
+    cmp eax,12
+    je fs_token
+    mov r9d,[rdi+4]
+    test r9d,r9d
+    jle fs_invalid
+    cmp r9d,65535
+    ja fs_invalid
+    cmp byte ptr [rbx+r9],0
+    jne fs_invalid
+    # Decode adjacent paths together for rename, keeping the separator.
+    cmp eax,6
+    jne fs_decode
+    mov ecx,[rdi+8]
+    test ecx,ecx
+    jle fs_invalid
+    cmp ecx,65535
+    ja fs_invalid
+    lea r9d,[r9+rcx+1]
+    cmp r9d,65535
+    ja fs_invalid
+    cmp byte ptr [rbx+r9],0
+    jne fs_invalid
+fs_decode:
+    inc r9d
+    mov ecx,65001
+    mov edx,8
+    mov r8,rbx
+    mov [rsp+32],r12
+    mov qword ptr [rsp+40],65536
+    call [r13+80]
+    test eax,eax
+    jz fs_error
+    mov [rsp+664],eax
+    mov eax,[rdi]
+    mov rcx,r12
+    xor edx,edx
+    cmp eax,1
+    je fs_stat
+    cmp eax,6
+    je fs_move
+    cmp eax,7
+    je fs_delete
+    cmp eax,8
+    je fs_make
+    cmp eax,9
+    je fs_remove
+    # Reserve a free file slot before modifying the directory.
+    mov r14d,[rsi-36]
+    mov rdx,[rsi-32]
+fs_scan:
+    cmp r14d,[rsi-40]
+    jae fs_grow
+    cmp qword ptr [rdx+r14*8],0
+    je fs_ready
+    inc r14d
+    jmp fs_scan
+fs_grow:
+    test r14d,r14d
+    js fs_memory
+    call [r13+104]
+    mov rcx,rax
+    mov edx,8
+    test r14d,r14d
+    jnz fs_resize
+    mov r8d,128
+    call [r13+112]
+    mov ecx,16
+    jmp fs_install
+fs_resize:
+    mov r8,[rsi-32]
+    mov r9,r14
+    shl r9,4
+    call [r13+120]
+    lea ecx,[r14+r14]
+fs_install:
+    test rax,rax
+    jz fs_memory
+    mov [rsi-32],rax
+    mov [rsi-40],ecx
+fs_ready:
+    cmp dword ptr [rdi],10
+    je fs_first
+    cmp dword ptr [rdi],13
+    jne fs_write
+    mov edx,0x80000000
+    mov eax,3
+    jmp fs_open
+fs_write:
+    mov edx,0x40000000
+    mov eax,1
+    cmp dword ptr [rdi],3
+    je fs_open
+    cmp dword ptr [rdi],4
+    jne fs_invalid
+    mov eax,4
+    jmp fs_open
+fs_stat:
+    mov eax,3
+fs_open:
+    mov rcx,r12
+    mov r8d,7
+    xor r9d,r9d
+    mov [rsp+32],rax
+    mov qword ptr [rsp+40],0x02000000
+    mov qword ptr [rsp+48],0
+    call [r13+40]
+    cmp rax,-1
+    je fs_error
+    mov rcx,rax
+    cmp dword ptr [rdi],1
+    je fs_info
+fs_save:
+    mov rdx,[rsi-32]
+    mov [rdx+r14*8],rax
+    mov eax,r14d
+    inc r14d
+    mov [rsi-36],r14d
+    jmp fs_done
+fs_move:
+    mov rdx,r12
+fs_find:
+    add rdx,2
+    cmp word ptr [rdx-2],0
+    jne fs_find
+    mov r8d,1
+    call [r13+136]
+    jmp fs_check
+fs_delete:
+    call [r13+144]
+    jmp fs_check
+fs_make:
+    call [r13+160]
+    jmp fs_check
+fs_remove:
+    call [r13+168]
+    jmp fs_check
+fs_token:
+    mov r14d,[rdi+4]
+    cmp r14d,[rsi-40]
+    jae fs_bad
+    mov rdx,[rsi-32]
+    lea rdx,[rdx+r14*8]
+    mov rcx,[rdx]
+    test rcx,rcx
+    jz fs_bad
+    cmp eax,2
+    je fs_info
+    cmp eax,11
+    je fs_next
+    cmp eax,12
+    je fs_close
+    cmp eax,5
+    jne fs_invalid
+    mov r14,rcx
+    xor edx,edx
+    xor r8d,r8d
+    xor r9d,r9d
+    call [r13+208]
+    test eax,eax
+    jz fs_error
+    mov rcx,r14
+    call [r13+152]
+    jmp fs_check
+fs_info:
+    mov r14,rcx
+    lea rdx,[rsp+64]
+    call [r13+128]
+    test eax,eax
+    jz fs_info_error
+    # Use the 128-bit identity where available, including on ReFS.
+    mov rcx,r14
+    mov edx,18
+    lea r8,[rbx+32]
+    mov r9d,24
+    call [r13+200]
+    test eax,eax
+    jnz fs_details
+    # Only fall back to the legacy ID for unsupported queries.
+    call [r13+48]
+    cmp eax,87
+    je fs_legacy
+    cmp eax,50
+    je fs_legacy
+    cmp eax,1
+    je fs_legacy
+    neg eax
+    jmp fs_info_done
+fs_legacy:
+    mov eax,[rsp+92]
+    mov [rbx+32],rax
+    mov eax,[rsp+112]
+    mov [rbx+40],eax
+    mov eax,[rsp+108]
+    mov [rbx+44],eax
+    mov qword ptr [rbx+48],0
+fs_details:
+    mov eax,[rsp+64]
+    mov [rbx+4],eax
+    and eax,16
+    shr eax,4
+    inc eax
+    mov [rbx],eax
+    mov eax,[rsp+100]
+    mov [rbx+8],eax
+    mov eax,[rsp+96]
+    mov [rbx+12],eax
+    mov rax,[rsp+84]
+    lea rcx,[rbx+16]
+    call fs_time
+    mov rax,[rsp+76]
+    lea rcx,[rbx+56]
+    call fs_time
+    xor eax,eax
+    jmp fs_info_done
+fs_info_error:
+    call [r13+48]
+    neg eax
+fs_info_done:
+    cmp dword ptr [rdi],1
+    jne fs_done
+    mov ebx,eax
+    mov rcx,r14
+    call [r13+64]
+    mov eax,ebx
+    jmp fs_done
+fs_time:
+    # FILETIME uses 100 ns ticks since 1601, including pre-epoch dates.
+    xor edx,edx
+    mov r8d,10000000
+    div r8
+    mov r8,11644473600
+    sub rax,r8
+    mov [rcx],rax
+    imul edx,edx,100
+    mov [rcx+8],edx
+    ret
+fs_first:
+    mov eax,[rsp+664]
+    cmp eax,65534
+    ja fs_invalid
+    lea rcx,[r12+rax*2-2]
+    cmp word ptr [rcx-2],47
+    je fs_star
+    cmp word ptr [rcx-2],92
+    je fs_star
+    mov word ptr [rcx],92
+    add rcx,2
+fs_star:
+    mov dword ptr [rcx],42
+    mov rcx,r12
+    lea rdx,[rsp+64]
+    call [r13+176]
+    cmp rax,-1
+    je fs_error
+    mov [rsp+672],rax
+    jmp fs_name
+fs_next:
+    lea rdx,[rsp+64]
+    call [r13+184]
+    test eax,eax
+    jnz fs_name
+    call [r13+48]
+    cmp eax,18
+    je fs_ok
+    neg eax
+    jmp fs_done
+fs_name:
+    mov ecx,65001
+    mov edx,128
+    lea r8,[rsp+108]
+    mov r9d,-1
+    lea rax,[rbx+4]
+    mov [rsp+32],rax
+    mov qword ptr [rsp+40],65532
+    mov qword ptr [rsp+48],0
+    mov qword ptr [rsp+56],0
+    call [r13+72]
+    test eax,eax
+    jz fs_decode_error
+    dec eax
+    cmp dword ptr [rdi],11
+    je fs_done
+    mov [rbx],eax
+    mov rax,[rsp+672]
+    jmp fs_save
+fs_decode_error:
+    cmp dword ptr [rdi],11
+    je fs_error
+    mov rcx,[rsp+672]
+    call [r13+192]
+    jmp fs_invalid
+fs_close:
+    mov qword ptr [rdx],0
+    cmp r14d,[rsi-36]
+    jae fs_retire
+    mov [rsi-36],r14d
+fs_retire:
+    call [r13+192]
+fs_check:
+    test eax,eax
+    jz fs_error
+fs_ok:
+    xor eax,eax
+    jmp fs_done
+fs_bad:
+    mov eax,-6
+    jmp fs_done
+fs_memory:
+    mov eax,-8
+    jmp fs_done
+fs_error:
+    call [r13+48]
+    neg eax
+    jmp fs_done
+fs_invalid:
+    mov eax,-87
+    jmp fs_done
+fs_style:
+    mov eax,1
+fs_done:
+    add rsp,696
+    pop rbx
+    .byte 0xe9
+    .long finish-.-4

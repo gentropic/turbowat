@@ -195,6 +195,66 @@ export fn run(n:i32)->i32 {
     assert out.read_bytes() == original
 
 
+def check_filesystem(tool, root, env):
+    lib = root/'libwat'
+    for name in ('fs.tw', 'stdio.tw'):
+        shutil.copyfile(ROOT/'src/libwat'/name, lib/name)
+    src = root/'filesystem.tw'
+    shutil.copyfile(ROOT/'tests/filesystem.tw', src)
+    out = root/'filesystem.exe'
+    subprocess.run([tool, '--make', out, src], env=env, check=True, timeout=60)
+
+    def call(*args, status=0, expected=b''):
+        p = subprocess.run([out, *args], cwd=root, env=env, capture_output=True, timeout=10)
+        assert p.returncode == status and not p.stderr, (args, p)
+        if expected is not None:
+            assert p.stdout == expected, (args, p)
+        return p.stdout
+
+    call('b', 'alpha/beta///', expected=b'beta')
+    call('d', 'alpha/beta///', expected=b'alpha')
+    call('d', 'file', expected=b'.')
+    call('d', '/a', expected=b'/')
+    call('j', 'a/', '/b', expected=b'a/b')
+    call('b', 'a\\b', expected=b'b' if sys.platform == 'win32' else b'a\\b')
+    call('c', '', status=10)
+    folder = 'dir \u03c0'
+    call('m', folder)
+    call('m', folder, status=12)
+    call('s', folder, status=2)
+    call('l', folder)
+    name = folder+'/\u6f22'
+    call('s', name, status=11)
+    call('o', name, status=11)
+    call('c', name)
+    call('o', name)
+    call('s', name)
+    if sys.platform != 'win32':
+        (root/name).chmod(0o640)
+    os.utime(root/name, ns=(1600000000765432100, 1700000000123456700))
+    call('t', name)
+    call('c', name, status=12)
+    assert (root/name).read_bytes() == b'A'
+    call('r', folder, status=16)
+    target = folder+'/old'
+    (root/target).write_bytes(b'old')
+    call('v', folder+'/absent', target, status=11)
+    assert (root/target).read_bytes() == b'old'
+    call('v', name, target)
+    assert not (root/name).exists() and (root/target).read_bytes() == b'A'
+    call('u', target)
+    call('u', target, status=11)
+    names = ['\u6f22', '.hidden', 'two words'] + ['file'+str(i) for i in range(175)]
+    for leaf in names:
+        (root/folder/leaf).touch()
+    listing = call('l', folder, expected=None).split(b'\0')
+    assert listing[-1] == b'' and sorted(listing[:-1]) == sorted(x.encode() for x in names), listing
+    for leaf in names:
+        (root/folder/leaf).unlink()
+    call('r', folder)
+    call('s', folder, status=11)
+
+
 def main(tool):
     rng = random.Random(9)
     env = {k: os.environ[k] for k in ('SYSTEMROOT',) if k in os.environ} | {'PATH': ''}
@@ -203,6 +263,7 @@ def main(tool):
     with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
         temp = Path(temp)
         check_helpers(tool, temp, env)
+        check_filesystem(tool, temp, env)
         apps = {}
         for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'uniq', 'limited', 'limited-grep', 'limited-tail', 'limited-uniq'):
             apps[name] = temp/(name + '.exe')

@@ -1025,7 +1025,7 @@ A frameless unit can drop its page reservation if no live body accesses
 memory or queries or grows its size. The growth header remains. APP64
 writes a mask of reachable services at byte 48 for the graph adapters.
 Bits in ascending order represent more, close, open, readFile, read,
-write, error, arg, create and putFile. Both the Linux and Windows code writers consult it. Branches within a function remain unchanged.
+write, error, arg, create, putFile and fs. Both the Linux and Windows code writers consult it. Branches within a function remain unchanged.
 This depends on the current direct-call subset. Indirect calls would
 require additional roots. The pass reuses dead input space where
 possible and otherwise reserves a second plan-sized buffer.
@@ -1045,6 +1045,45 @@ Only `--link` creates executable files. The [SHA-256 implementation](../../compi
 uses fixed scratch for the message schedule and final blocks. The
 Linux driver still holds the input in memory. The verification suite
 compares hashes against Python's hashlib across padding boundaries.
+
+### Filesystem service
+
+[libwat.fs](../LIBWAT.md#filesystem) owns the path policy, directory
+filtering and typed errors. The area32 import `platform.fs(op,a,b)`
+takes and returns i32 words. File tokens work with the existing stream
+operations across units. Paths are NUL-terminated bytes at raw offset
+zero with length a. Rename takes the second length in b and reads its
+path at a+1. Other unused inputs are zero. Negative results encode
+Linux errno, Windows GetLastError or the embedded adapter's errno
+mapping. Nonnegative status means success.
+
+| op | Input a | Result |
+| --- | --- | --- |
+| 0 | unused | 0 for Unix syntax, 1 for native Windows, 2 for Windows syntax with errno |
+| 1, 2 | path length, file token respectively | metadata at raw zero |
+| 3, 4, 13 | path length | exclusive output, non-truncating output, read-only input token respectively |
+| 5 | file token | rewind and truncate |
+| 6 | first path length | rename with replacement |
+| 7, 8, 9 | path length | unlink, make directory, remove empty directory |
+| 10 | path length | directory token, plus first entry on native Windows |
+| 11 | directory token | next byte count or zero at EOF |
+| 12 | directory token | release cursor |
+
+Metadata is little endian. Offsets 0 and 4 are kind and mode (32 bits).
+Size at 8, modification seconds at 16, volume at 32, file ID halves at
+40 and 48, and access seconds at 56 each take 64 bits. Nanoseconds at
+24 and 64 take 32 bits. Other bytes are unspecified. Windows uses
+[handle metadata](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/ns-fileapi-by_handle_file_information)
+with FileIdInfo where available. It opens with sharing enabled and
+[OPEN_ALWAYS](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
+for update. Linux reads stat or fstat into private scratch.
+
+Directory names start at raw byte 4. Windows FindFirstFileW also puts
+the first byte count at zero. Linux reads a bounded
+[getdents64](https://man7.org/linux/man-pages/man2/getdents.2.html)
+block and seeks to the first record's next cookie. This trades extra
+system calls for constant scratch independent of open directory count.
+Hosts must use the matching close operation for each token kind.
 
 ### Portable Wasm projects
 

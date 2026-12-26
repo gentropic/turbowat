@@ -208,6 +208,98 @@ accepted. Throw an I/O error with a code on failure. Without this
 capability a guest cannot open an output. The session closes outstanding
 files on exit or trap. DOS has no writable adapter yet.
 
+## Filesystem
+
+Import [libwat.fs](../src/libwat/fs.tw) as `fs` in a 0.9 project. It
+owns one raw page separate from `libwat.stdio`. Use `fs.putByte(p,b)`
+and `fs.getByte(p)` for this workspace. Stage a nonempty path at zero
+and pass its byte count. Leave room for a terminating zero. Embedded
+NULs are invalid and a dash names a file. For two paths place the second
+at `firstLength+1`, again leaving room for its terminator. The entire
+record must fit the 65,536-byte raw page. The host may reject shorter
+paths too. Treat the page as scratch across calls.
+
+| Operation | Success |
+| --- | --- |
+| `windowsPaths()` | True for Windows path syntax. |
+| `basename(n)`, `dirname(n)` | Return the length of the final component or its parent at zero. They skip trailing separators and preserve roots. A plain filename has parent dot. |
+| `join(left,right)` | Append a child, skipping its leading separators. Return the new length at zero. |
+| `stat(n)`, `info(h)` | Return metadata for a path (following links) or an open file. |
+| `openRead(n)` | Open an existing input. |
+| `openUpdate(n)` | Open for writing from offset zero, creating if missing. Preserve existing contents until a write or explicit truncate. |
+| `createExclusive(n)` | Create a new writable file. An existing name fails with `Exists`. |
+| `truncate(h)` | Rewind and empty a writable regular file. |
+| `close(h)` | Consume an owned file handle, including zero. |
+| `rename(from,to)` | Move to the second name, requesting replacement of an existing file. |
+| `remove(n)`, `mkdir(n)`, `rmdir(n)` | Unlink a file, create one directory or remove an empty directory. |
+| `openDir(n)` | Return a `Directory` with a handle and the first name's byte length. |
+| `nextDir(h)`, `closeDir(h)` | Return the next name's length or consume the directory handle. |
+
+Path operations are lexical. Slash works on both hosts. Backslash
+separates components on Windows and is an ordinary byte on Linux.
+Joining a child does not resolve links or dot components, enforce
+containment or validate the host's filename rules. Windows paths use
+UTF-8 at the guest boundary. Linux passes bytes through.
+
+Fallible operations return `Result` with a `FileError` from the module.
+Hosts report the distinctions they support. For example, a path lookup
+can return `Missing`, `Denied` or `NotDirectory`. An unavailable operation
+returns `Unsupported` and unclassified I/O errors return `Failed`.
+Use file handles with stdio's `readChunk` and `writeOutput`. Close each
+handle once, even after failure. Directory enumeration returns names
+at zero in host order, skipping dot and dot-dot. Copy the current name
+before reusing the workspace. A zero length means EOF, including on
+the first call. Close even an empty directory. A failed `openDir`
+releases any cursor it acquired. See the [shared client](../tests/filesystem.tw).
+
+### Metadata and replacement
+
+`Metadata.kind` is 1 for regular files, 2 for directories and 3 for
+other objects. Use `isRegular(m)` and `isDirectory(m)`. `size` holds
+an unsigned 64-bit byte count. `modified` and `accessed` are signed
+Unix seconds plus `modifiedNs` and `accessedNs` in 0 through 999,999,999.
+Resolution depends on the host filesystem. Linux `mode` is st_mode,
+including permission bits. Windows exposes file attributes in that
+field. Neither determines effective access under ACLs.
+
+`sameFile(a,b)` compares the volume and both halves of the file ID.
+For overwrite decisions compare two live handles, as in
+[cp](../src/cp.tw). A path can change between lookup and open. IDs
+may be reused after deletion. Linux creates files with mode 0666 and
+directories with 0777 subject to umask. Windows uses host defaults.
+
+For replacement, create a fresh sibling with `createExclusive`, retrying
+only name collisions. Write and check close before calling `rename`.
+On failure remove only the temporary name you created. Never delete
+the old destination first. Rename uses the host operation without a
+cross-volume copy fallback. This pattern assumes control of the parent
+directory. It does not flush data for crash durability, preserve old
+metadata or update other links to the old file.
+
+### Embedded Wasm
+
+The [synchronous adapter](../runtime/streams.js) grants no filesystem
+access by default. Supply individual callbacks on the I/O object.
+Paths arrive as copied byte buffers. Set `windowsPaths:true` for Windows
+lexical rules. The host owns path policy and must enforce its own
+access restrictions.
+
+- `stat(path)` and a file's `stat()` return bigint Node Stats or a
+  record with numeric kind, dev, ino, mode, size, mtimeNs and atimeNs.
+  Use BigInt beyond the safe integer range. The identity requires a
+  64-bit unsigned device and a 128-bit unsigned file number. Use null
+  for a missing path.
+- `open(path)`, `openUpdate(path)` and `createExclusive(path)` return
+  file objects with `close()` and the appropriate stdio `read(buffer)`
+  or `write(buffer)`. For copying provide `stat()` on both handles and
+  `truncate()` on the destination. Truncate must reset the position.
+- `openDir(path)` returns an object with `read()` yielding one name as
+  bytes or a string, null at EOF, and `close()`.
+- `rename(from,to)`, `remove(path)`, `mkdir(path)` and `rmdir(path)`
+  perform the named operation. Throw errors with codes such as
+  `ENOENT`, `EEXIST`, `EACCES` or `EXDEV` to preserve the distinction.
+  The session closes outstanding handles on exit or trap.
+
 ## Caller-local growth and block transfers
 
 In an edition 0.9 native TWMAKE entry-file build, use

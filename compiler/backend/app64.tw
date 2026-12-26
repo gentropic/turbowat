@@ -337,24 +337,201 @@ fn Shost_error() -> i32 { return load32(4)+40 }
 fn Shost_arg() -> i32 { return load32(4)+44 }
 fn Shost_create() -> i32 { return load32(4)+48 }
 fn Shost_putFile() -> i32 { return load32(4)+52 }
-fn Stransfer() -> i32 { return load32(4)+56 }
-fn Sstandard() -> i32 { return load32(4)+60 }
-fn Sbuffer() -> i32 { return load32(4)+64 }
-fn Sopen_path() -> i32 { return load32(4)+68 }
-fn Stransfer_syscall() -> i32 { return load32(4)+72 }
-fn Sretry() -> i32 { return load32(4)+76 }
-fn Sargument() -> i32 { return load32(4)+80 }
-fn Sscan() -> i32 { return load32(4)+84 }
-fn Scopy() -> i32 { return load32(4)+88 }
-fn Soversized() -> i32 { return load32(4)+92 }
-fn Sinvalid() -> i32 { return load32(4)+96 }
-fn Sfailed() -> i32 { return load32(4)+100 }
-fn Sfinish() -> i32 { return load32(4)+104 }
+fn Shost_fs() -> i32 { return load32(4)+56 }
+fn Stransfer() -> i32 { return load32(4)+60 }
+fn Sstandard() -> i32 { return load32(4)+64 }
+fn Sbuffer() -> i32 { return load32(4)+68 }
+fn Sopen_path() -> i32 { return load32(4)+72 }
+fn Stransfer_syscall() -> i32 { return load32(4)+76 }
+fn Sretry() -> i32 { return load32(4)+80 }
+fn Sargument() -> i32 { return load32(4)+84 }
+fn Sscan() -> i32 { return load32(4)+88 }
+fn Scopy() -> i32 { return load32(4)+92 }
+fn Soversized() -> i32 { return load32(4)+96 }
+fn Sinvalid() -> i32 { return load32(4)+100 }
+fn Sfailed() -> i32 { return load32(4)+104 }
+fn Sfinish() -> i32 { return load32(4)+108 }
 
-fn Sopen_flags() -> i32 { return load32(4)+108 }
+fn Sopen_flags() -> i32 { return load32(4)+112 }
+
+// See runtime/streams64.s for the assembly reference.
+fn filesystem() -> i32 {
+    let z = mark(Shost_fs())
+    z = d(0x8b4c2408) // mov ecx,[rsp+0x8]
+    z = t(0x8b040e) // mov eax,[rsi+rcx*1]
+    z = d(0x8b540e04) // mov edx,[rsi+rcx*1+0x4]
+    z = b(0x44) z = imm(0x080e448b) // mov r8d,[rsi+rcx*1+0x8]
+    z = b(0x56) // push rsi
+    z = w(0x4153) // push r11
+    z = b(0x53) // push rbx
+    z = w(0x4154) // push r12
+    z = w(0x89d3) // mov ebx,edx
+    z = t(0x4c8da6) z = imm(0x00010000) // lea r12,[rsi+0x10000]
+    z = w(0x85c0) // test eax,eax
+    z = w(0x0f84) z = imm(load32(load32(4)+176)-pos()-4) // je fs_done
+    z = w(0x89df) // mov edi,ebx
+    z = t(0x83f802) // cmp eax,0x2
+    z = w(0x0f84) z = imm(load32(load32(4)+156)-pos()-4) // je fs_handle
+    z = t(0x83f805) // cmp eax,0x5
+    z = w(0x0f84) z = imm(load32(load32(4)+120)-pos()-4) // je fs_reset
+    z = t(0x83f80b) // cmp eax,0xb
+    z = w(0x0f84) z = imm(load32(load32(4)+144)-pos()-4) // je fs_read
+    z = t(0x83f80c) // cmp eax,0xc
+    z = w(0x0f84) z = imm(load32(load32(4)+124)-pos()-4) // je fs_close
+    z = w(0x85db) // test ebx,ebx
+    z = w(0x0f8e) z = imm(load32(load32(4)+172)-pos()-4) // jle fs_invalid
+    z = w(0x81fb) z = imm(0x0000ffff) // cmp ebx,0xffff
+    z = w(0x0f87) z = imm(load32(load32(4)+172)-pos()-4) // ja fs_invalid
+    z = b(0x41) z = imm(0x001c3c80) // cmp [r12+rbx*1],0x0
+    z = w(0x0f85) z = imm(load32(load32(4)+172)-pos()-4) // jne fs_invalid
+    z = t(0x4c89e7) // mov rdi,r12
+    z = t(0x83f801) // cmp eax,0x1
+    z = w(0x0f84) z = imm(load32(load32(4)+152)-pos()-4) // je fs_stat
+    z = t(0x83f806) // cmp eax,0x6
+    z = w(0x0f84) z = imm(load32(load32(4)+128)-pos()-4) // je fs_rename
+    z = t(0x83f807) // cmp eax,0x7
+    z = w(0x0f84) z = imm(load32(load32(4)+132)-pos()-4) // je fs_unlink
+    z = t(0x83f808) // cmp eax,0x8
+    z = w(0x0f84) z = imm(load32(load32(4)+136)-pos()-4) // je fs_mkdir
+    z = t(0x83f809) // cmp eax,0x9
+    z = w(0x0f84) z = imm(load32(load32(4)+140)-pos()-4) // je fs_rmdir
+    z = w(0x31f6) // xor esi,esi
+    z = t(0x83f80d) // cmp eax,0xd
+    z = short(0x74,load32(4)+116) // je fs_open
+    z = b(0xbe) z = imm(0x00010000) // mov esi,0x10000
+    z = t(0x83f80a) // cmp eax,0xa
+    z = short(0x74,load32(4)+116) // je fs_open
+    z = b(0xbe) z = imm(0x000000c1) // mov esi,0xc1
+    z = t(0x83f803) // cmp eax,0x3
+    z = short(0x74,load32(4)+116) // je fs_open
+    z = t(0x83f804) // cmp eax,0x4
+    z = w(0x0f85) z = imm(load32(load32(4)+172)-pos()-4) // jne fs_invalid
+    z = b(0xbe) z = imm(0x00000041) // mov esi,0x41
+    z = mark(load32(4)+116) // fs_open
+    z = b(0xba) z = imm(0x000001b6) // mov edx,0x1b6
+    z = b(0xb8) z = imm(0x00000002) // mov eax,0x2
+    z = w(0x0f05) // syscall
+    z = b(0xe9) z = imm(load32(load32(4)+176)-pos()-4) // jmp fs_done
+    z = mark(load32(4)+120) // fs_reset
+    z = w(0x31f6) // xor esi,esi
+    z = w(0x31d2) // xor edx,edx
+    z = b(0xb8) z = imm(0x00000008) // mov eax,0x8
+    z = w(0x0f05) // syscall
+    z = t(0x4885c0) // test rax,rax
+    z = w(0x0f88) z = imm(load32(load32(4)+176)-pos()-4) // js fs_done
+    z = b(0xb8) z = imm(0x0000004d) // mov eax,0x4d
+    z = w(0x0f05) // syscall
+    z = b(0xe9) z = imm(load32(load32(4)+176)-pos()-4) // jmp fs_done
+    z = mark(load32(4)+124) // fs_close
+    z = b(0xb8) z = imm(0x00000003) // mov eax,0x3
+    z = w(0x0f05) // syscall
+    z = b(0xe9) z = imm(load32(load32(4)+176)-pos()-4) // jmp fs_done
+    z = mark(load32(4)+128) // fs_rename
+    z = t(0x4585c0) // test r8d,r8d
+    z = w(0x0f8e) z = imm(load32(load32(4)+172)-pos()-4) // jle fs_invalid
+    z = b(0xb9) z = imm(0x0000fffe) // mov ecx,0xfffe
+    z = w(0x29d9) // sub ecx,ebx
+    z = w(0x0f82) z = imm(load32(load32(4)+172)-pos()-4) // jb fs_invalid
+    z = t(0x4139c8) // cmp r8d,ecx
+    z = w(0x0f87) z = imm(load32(load32(4)+172)-pos()-4) // ja fs_invalid
+    z = b(0x49) z = imm(0x011c748d) // lea rsi,[r12+rbx*1+0x1]
+    z = b(0x42) z = imm(0x00063c80) // cmp [rsi+r8*1],0x0
+    z = w(0x0f85) z = imm(load32(load32(4)+172)-pos()-4) // jne fs_invalid
+    z = b(0xb8) z = imm(0x00000052) // mov eax,0x52
+    z = w(0x0f05) // syscall
+    z = b(0xe9) z = imm(load32(load32(4)+176)-pos()-4) // jmp fs_done
+    z = mark(load32(4)+132) // fs_unlink
+    z = b(0xb8) z = imm(0x00000057) // mov eax,0x57
+    z = w(0x0f05) // syscall
+    z = b(0xe9) z = imm(load32(load32(4)+176)-pos()-4) // jmp fs_done
+    z = mark(load32(4)+136) // fs_mkdir
+    z = b(0xbe) z = imm(0x000001ff) // mov esi,0x1ff
+    z = b(0xb8) z = imm(0x00000053) // mov eax,0x53
+    z = w(0x0f05) // syscall
+    z = b(0xe9) z = imm(load32(load32(4)+176)-pos()-4) // jmp fs_done
+    z = mark(load32(4)+140) // fs_rmdir
+    z = b(0xb8) z = imm(0x00000054) // mov eax,0x54
+    z = w(0x0f05) // syscall
+    z = b(0xe9) z = imm(load32(load32(4)+176)-pos()-4) // jmp fs_done
+    z = mark(load32(4)+144) // fs_read
+    z = t(0x4c89e6) // mov rsi,r12
+    z = b(0xba) z = imm(0x00001000) // mov edx,0x1000
+    z = b(0xb8) z = imm(0x000000d9) // mov eax,0xd9
+    z = w(0x0f05) // syscall
+    z = t(0x4885c0) // test rax,rax
+    z = w(0x0f8e) z = imm(load32(load32(4)+176)-pos()-4) // jle fs_done
+    z = b(0x49) z = imm(0x0824748b) // mov rsi,[r12+0x8]
+    z = w(0x31d2) // xor edx,edx
+    z = b(0xb8) z = imm(0x00000008) // mov eax,0x8
+    z = w(0x0f05) // syscall
+    z = t(0x4885c0) // test rax,rax
+    z = w(0x0f88) z = imm(load32(load32(4)+176)-pos()-4) // js fs_done
+    z = b(0x49) z = imm(0x1324748d) // lea rsi,[r12+0x13]
+    z = b(0x49) z = imm(0x04247c8d) // lea rdi,[r12+0x4]
+    z = w(0x31c0) // xor eax,eax
+    z = mark(load32(4)+148) // fs_name
+    z = t(0x803e00) // cmp [rsi],0x0
+    z = w(0x0f84) z = imm(load32(load32(4)+176)-pos()-4) // je fs_done
+    z = b(0xa4) // movs [rdi],[rsi]
+    z = w(0xffc0) // inc eax
+    z = short(0xeb,load32(4)+148) // jmp fs_name
+    z = mark(load32(4)+152) // fs_stat
+    z = b(0xb8) z = imm(0x00000004) // mov eax,0x4
+    z = short(0xeb,load32(4)+160) // jmp fs_info
+    z = mark(load32(4)+156) // fs_handle
+    z = b(0xb8) z = imm(0x00000005) // mov eax,0x5
+    z = mark(load32(4)+160) // fs_info
+    z = t(0x4881ec) z = imm(0x00000090) // sub rsp,0x90
+    z = t(0x4889e6) // mov rsi,rsp
+    z = w(0x0f05) // syscall
+    z = w(0x85c0) // test eax,eax
+    z = short(0x78,load32(4)+168) // js fs_pop
+    z = d(0x8b542418) // mov edx,[rsp+0x18]
+    z = b(0x41) z = imm(0x04245489) // mov [r12+0x4],edx
+    z = w(0x81e2) z = imm(0x0000f000) // and edx,0xf000
+    z = b(0xb9) z = imm(0x00000001) // mov ecx,0x1
+    z = w(0x81fa) z = imm(0x00008000) // cmp edx,0x8000
+    z = short(0x74,load32(4)+164) // je fs_kind
+    z = w(0xffc1) // inc ecx
+    z = w(0x81fa) z = imm(0x00004000) // cmp edx,0x4000
+    z = short(0x74,load32(4)+164) // je fs_kind
+    z = w(0xffc1) // inc ecx
+    z = mark(load32(4)+164) // fs_kind
+    z = d(0x41890c24) // mov [r12],ecx
+    z = b(0x48) z = imm(0x30244c8b) // mov rcx,[rsp+0x30]
+    z = b(0x49) z = imm(0x08244c89) // mov [r12+0x8],rcx
+    z = b(0x48) z = imm(0x58244c8b) // mov rcx,[rsp+0x58]
+    z = b(0x49) z = imm(0x10244c89) // mov [r12+0x10],rcx
+    z = d(0x8b4c2460) // mov ecx,[rsp+0x60]
+    z = b(0x41) z = imm(0x18244c89) // mov [r12+0x18],ecx
+    z = d(0x488b0c24) // mov rcx,[rsp]
+    z = b(0x49) z = imm(0x20244c89) // mov [r12+0x20],rcx
+    z = b(0x48) z = imm(0x08244c8b) // mov rcx,[rsp+0x8]
+    z = b(0x49) z = imm(0x28244c89) // mov [r12+0x28],rcx
+    z = b(0x49) z = imm(0x30244489) // mov [r12+0x30],rax
+    z = b(0x48) z = imm(0x48244c8b) // mov rcx,[rsp+0x48]
+    z = b(0x49) z = imm(0x38244c89) // mov [r12+0x38],rcx
+    z = d(0x8b4c2450) // mov ecx,[rsp+0x50]
+    z = b(0x41) z = imm(0x40244c89) // mov [r12+0x40],ecx
+    z = mark(load32(4)+168) // fs_pop
+    z = t(0x4881c4) z = imm(0x00000090) // add rsp,0x90
+    z = short(0xeb,load32(4)+176) // jmp fs_done
+    z = mark(load32(4)+172) // fs_invalid
+    z = b(0xb8) z = imm(0xffffffea) // mov eax,0xffffffea
+    z = mark(load32(4)+176) // fs_done
+    z = w(0x415c) // pop r12
+    z = b(0x5b) // pop rbx
+    z = w(0x415b) // pop r11
+    z = b(0x5e) // pop rsi
+    z = d(0x8b4c2410) // mov ecx,[rsp+0x10]
+    z = t(0x89040e) // mov [rsi+rcx*1],eax
+    z = w(0x31c0) // xor eax,eax
+    z = t(0xc21000) // ret 0x10
+    return z
+}
 
 fn streamCode(graph:i32) -> i32 {
-    let mask = 1023
+    let mask = 2047
     if graph { mask = load32(48) }
     let z = 0
     z = mark(S_start())
@@ -574,6 +751,7 @@ fn streamCode(graph:i32) -> i32 {
     z = t(0x89040e) // mov DWORD PTR [rsi+rcx*1],eax
     z = w(0x31c0) // xor eax,eax
     z = t(0xc21000) // ret 0x10
+    if mask&1024 { z = filesystem() }
     return z
 }
 
@@ -585,6 +763,7 @@ fn serviceKey(p:i32) -> i32 {
     let n = load32(p+8)
     if n<0 { n = 0-n }
     let target = -1
+    if (n==2) & (a==0x7366) & !tail { target = Shost_fs()-load32(4)+3 }
     if (n==4) & (a==0x65726f6d) & (tail==0x0) { target = Shost_more()-load32(4)+0 }
     if (n==3) & (a==0x677261) & (tail==0x0) { target = Shost_arg()-load32(4)+2 }
     if (n==4) & (a==0x6e65706f) & (tail==0x0) { target = Shost_open()-load32(4)+2 }

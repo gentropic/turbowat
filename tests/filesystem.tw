@@ -1,0 +1,88 @@
+edition 0.9
+frames area32 auto
+import libwat.fs as fs
+import libwat.stdio as io
+
+// Test client shared by the native and Wasm suites. Exit codes let the
+// caller distinguish a typed file error from a trap or internal failure.
+fn code(e:fs.FileError)->i32 {
+    return match e {
+        InvalidPath=>10, Missing=>11, Exists=>12, Denied=>13, NotDirectory=>14,
+        IsDirectory=>15, NotEmpty=>16, CrossDevice=>17, NoSpace=>18,
+        BadHandle=>19, Unsupported=>20, Failed=>21
+    }
+}
+
+fn arg(p:i32)->i32 {
+    let n=io.nextArg(0,65536)
+    for i in 0..n { _ = fs.putByte(p+i,io.getByte(i)) }
+    return n
+}
+
+fn print(n:i32)->i32 {
+    for i in 0..n {
+        if io.writeByte(fs.getByte(i))!=0 { return 51 }
+    }
+    return 0
+}
+
+fn list(n:i32)->i32 {
+    let dir=fs.openDir(n) catch e { return code(e) }
+    let size=dir.length
+    let status=0
+    while size>0 {
+        if print(size)!=0 || io.writeByte(0)!=0 { status=52; break }
+        size=fs.nextDir(dir.handle) catch e { status=code(e); break }
+    }
+    fs.closeDir(dir.handle) catch e { return code(e) }
+    return status
+}
+
+fn create(n:i32)->i32 {
+    let h=fs.createExclusive(n) catch e { return code(e) }
+    _ = io.putByte(0,65)
+    let write=io.writeOutput(h,0,1)
+    let closed=fs.close(h)
+    _ = write catch _ { return 53 }
+    _ = closed catch e { return code(e) }
+    return 0
+}
+
+fn report(n:i32)->i32 {
+    let m=fs.stat(n) catch e { return code(e) }
+    if fs.isDirectory(m) { return 2 }
+    if !fs.isRegular(m) { return 3 }
+    if m.size>4294967295u64 { return 4 }
+    if m.size!=1u64 || m.modified<=0 || m.accessed<=0 || m.mode==0 { return 54 }
+    if m.modifiedNs<0 || m.modifiedNs>=1000000000 { return 55 }
+    return 0
+}
+
+export fn run(seed:i32)->i32 {
+    if io.nextArg(0,65536)!=1 { return 50 }
+    let op=io.getByte(0)
+    let n=arg(0)
+    if op=='m' { fs.mkdir(n) catch e { return code(e) }; return 0 }
+    if op=='r' { fs.rmdir(n) catch e { return code(e) }; return 0 }
+    if op=='u' { fs.remove(n) catch e { return code(e) }; return 0 }
+    if op=='c' { return create(n) }
+    if op=='o' {
+        let h=fs.openRead(n) catch e { return code(e) }
+        fs.close(h) catch e { return code(e) }
+        return 0
+    }
+    if op=='t' {
+        let m=fs.stat(n) catch e { return code(e) }
+        if m.modified!=1700000000 || m.modifiedNs!=123456700 { return 56 }
+        if m.accessed!=1600000000 || m.accessedNs!=765432100 { return 57 }
+        if !fs.windowsPaths() && (m.mode&511)!=416 { return 58 }
+        return 0
+    }
+    if op=='s' { return report(n) }
+    if op=='l' { return list(n) }
+    if op=='b' { let k=fs.basename(n) catch e { return code(e) }; return print(k) }
+    if op=='d' { let k=fs.dirname(n) catch e { return code(e) }; return print(k) }
+    if op=='j' { let k=fs.join(n,arg(n+1)) catch e { return code(e) }; return print(k) }
+    if op=='v' { fs.rename(n,arg(n+1)) catch e { return code(e) }; return 0 }
+    return 50
+}

@@ -1851,6 +1851,169 @@ fn imports(p:i32) -> i32 {
 // Stream applications enter at the first byte of .text. Reuse the
 // lookup table space for console and conversion names. Slots 0..5,
 // 7 and 8 match the compiler driver. See runtime/streams-win64.s.
+// Repack the stream IAT and hint/name strings only for filesystem clients.
+fn fileImports(out:i32,p:i32) -> i32 {
+    let i = 64
+    while i<384 { store32(p+i,0) i = i+4 }
+    i = 416
+    while i<992 { store32(p+i,0) i = i+4 }
+    store32(p+36,4096+288)
+    store32(out+152+212,240)
+    store32(p+64,4096+304) // 0 GetCommandLineW
+    store32(p+304,0x65470000)
+    store32(p+308,0x6d6f4374)
+    store32(p+312,0x646e616d)
+    store32(p+316,0x656e694c)
+    store32(p+320,0x57)
+    store32(p+72,4096+324) // 1 VirtualAlloc
+    store32(p+324,0x69560000)
+    store32(p+328,0x61757472)
+    store32(p+332,0x6c6c416c)
+    store32(p+336,0x636f)
+    store32(p+80,4096+340) // 2 GetStdHandle
+    store32(p+340,0x65470000)
+    store32(p+344,0x64745374)
+    store32(p+348,0x646e6148)
+    store32(p+352,0x656c)
+    store32(p+88,4096+356) // 3 WriteFile
+    store32(p+356,0x72570000)
+    store32(p+360,0x46657469)
+    store32(p+364,0x656c69)
+    store32(p+96,4096+368) // 4 ExitProcess
+    store32(p+368,0x78450000)
+    store32(p+372,0x72507469)
+    store32(p+376,0x7365636f)
+    store32(p+380,0x73)
+    store32(p+104,4096+416) // 5 CreateFileW
+    store32(p+416,0x72430000)
+    store32(p+420,0x65746165)
+    store32(p+424,0x656c6946)
+    store32(p+428,0x57)
+    store32(p+112,4096+432) // 6 GetLastError
+    store32(p+432,0x65470000)
+    store32(p+436,0x73614c74)
+    store32(p+440,0x72724574)
+    store32(p+444,0x726f)
+    store32(p+120,4096+448) // 7 ReadFile
+    store32(p+448,0x65520000)
+    store32(p+452,0x69466461)
+    store32(p+456,0x656c)
+    store32(p+128,4096+460) // 8 CloseHandle
+    store32(p+460,0x6c430000)
+    store32(p+464,0x4865736f)
+    store32(p+468,0x6c646e61)
+    store32(p+472,0x65)
+    store32(p+136,4096+476) // 9 WideCharToMultiByte
+    store32(p+476,0x69570000)
+    store32(p+480,0x68436564)
+    store32(p+484,0x6f547261)
+    store32(p+488,0x746c754d)
+    store32(p+492,0x74794269)
+    store32(p+496,0x65)
+    store32(p+144,4096+500) // 10 MultiByteToWideChar
+    store32(p+500,0x754d0000)
+    store32(p+504,0x4269746c)
+    store32(p+508,0x54657479)
+    store32(p+512,0x6469576f)
+    store32(p+516,0x61684365)
+    store32(p+520,0x72)
+    store32(p+152,4096+524) // 11 GetConsoleMode
+    store32(p+524,0x65470000)
+    store32(p+528,0x6e6f4374)
+    store32(p+532,0x656c6f73)
+    store32(p+536,0x65646f4d)
+    store32(p+160,4096+544) // 12 WriteConsoleW
+    store32(p+544,0x72570000)
+    store32(p+548,0x43657469)
+    store32(p+552,0x6f736e6f)
+    store32(p+556,0x57656c)
+    store32(p+168,4096+560) // 13 GetProcessHeap
+    store32(p+560,0x65470000)
+    store32(p+564,0x6f725074)
+    store32(p+568,0x73736563)
+    store32(p+572,0x70616548)
+    store32(p+176,4096+580) // 14 HeapAlloc
+    store32(p+580,0x65480000)
+    store32(p+584,0x6c417061)
+    store32(p+588,0x636f6c)
+    store32(p+184,4096+592) // 15 HeapReAlloc
+    store32(p+592,0x65480000)
+    store32(p+596,0x65527061)
+    store32(p+600,0x6f6c6c41)
+    store32(p+604,0x63)
+    store32(p+192,4096+608) // 16 GetFileInformationByHandle
+    store32(p+608,0x65470000)
+    store32(p+612,0x6c694674)
+    store32(p+616,0x666e4965)
+    store32(p+620,0x616d726f)
+    store32(p+624,0x6e6f6974)
+    store32(p+628,0x61487942)
+    store32(p+632,0x656c646e)
+    store32(p+200,4096+640) // 17 MoveFileExW
+    store32(p+640,0x6f4d0000)
+    store32(p+644,0x69466576)
+    store32(p+648,0x7845656c)
+    store32(p+652,0x57)
+    store32(p+208,4096+656) // 18 DeleteFileW
+    store32(p+656,0x65440000)
+    store32(p+660,0x6574656c)
+    store32(p+664,0x656c6946)
+    store32(p+668,0x57)
+    store32(p+216,4096+672) // 19 SetEndOfFile
+    store32(p+672,0x65530000)
+    store32(p+676,0x646e4574)
+    store32(p+680,0x6946664f)
+    store32(p+684,0x656c)
+    store32(p+224,4096+688) // 20 CreateDirectoryW
+    store32(p+688,0x72430000)
+    store32(p+692,0x65746165)
+    store32(p+696,0x65726944)
+    store32(p+700,0x726f7463)
+    store32(p+704,0x5779)
+    store32(p+232,4096+708) // 21 RemoveDirectoryW
+    store32(p+708,0x65520000)
+    store32(p+712,0x65766f6d)
+    store32(p+716,0x65726944)
+    store32(p+720,0x726f7463)
+    store32(p+724,0x5779)
+    store32(p+240,4096+728) // 22 FindFirstFileW
+    store32(p+728,0x69460000)
+    store32(p+732,0x6946646e)
+    store32(p+736,0x46747372)
+    store32(p+740,0x57656c69)
+    store32(p+248,4096+748) // 23 FindNextFileW
+    store32(p+748,0x69460000)
+    store32(p+752,0x654e646e)
+    store32(p+756,0x69467478)
+    store32(p+760,0x57656c)
+    store32(p+256,4096+764) // 24 FindClose
+    store32(p+764,0x69460000)
+    store32(p+768,0x6c43646e)
+    store32(p+772,0x65736f)
+    store32(p+264,4096+776) // 25 GetFileInformationByHandleEx
+    store32(p+776,0x65470000)
+    store32(p+780,0x6c694674)
+    store32(p+784,0x666e4965)
+    store32(p+788,0x616d726f)
+    store32(p+792,0x6e6f6974)
+    store32(p+796,0x61487942)
+    store32(p+800,0x656c646e)
+    store32(p+804,0x7845)
+    store32(p+272,4096+808) // 26 SetFilePointerEx
+    store32(p+808,0x65530000)
+    store32(p+812,0x6c694674)
+    store32(p+816,0x696f5065)
+    store32(p+820,0x7265746e)
+    store32(p+824,0x7845)
+    store32(p+288,4096+828) // 28 CommandLineToArgvW
+    store32(p+828,0x6f430000)
+    store32(p+832,0x6e616d6d)
+    store32(p+836,0x6e694c64)
+    store32(p+840,0x416f5465)
+    store32(p+844,0x57766772)
+    return 0
+}
+
 fn streamImports(out:i32) -> i32 {
     const p = out+512
     let i = 192
@@ -1880,6 +2043,7 @@ fn streamImports(out:i32) -> i32 {
     store32(p+208,0)
     store32(p+36,4096+200)
     store32(out+152+212,152)
+    if !load32(1704) | (load32(48)&1024) { z = fileImports(out,p) }
     // Distinct ABSOLUTE padding entries in the empty relocation block.
     store32(p+1000,65536)
     // The loader can use the image's IAT as its lookup table.
@@ -2062,9 +2226,351 @@ fn fileSlot() -> i32 {
     return jump(0x0f84,Sfailed())
 }
 
+fn Shost_fs() -> i32 { return 1748 }
+
+// See runtime/streams-win64.s for the assembly reference.
+fn filesystem() -> i32 {
+    let z = mark(Shost_fs())
+    z = streamEnter()
+    z = op(0x53) // push rbx
+    z = op(0x4881ec) z = word(0x000002b8) // sub rsp,0x2b8
+    if streamGraph() { z = operand(0x498d9f,65536) } // raw page of the importing unit
+    else { z = operand(0x488d9e,65536) }
+    z = operand(0x4c8da6,scratchOffset()) // r12 = UTF-16 scratch
+    z = op(0x4c8d2d) z = word(-4032-here()-4) // r13 = kernel IAT
+    z = op(0x8b07) // mov eax,[rdi]
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,1892) // je fs_style
+    z = op(0x83f802) // cmp eax,0x2
+    z = jump(0x0f84,1812) // je fs_token
+    z = op(0x83f805) // cmp eax,0x5
+    z = jump(0x0f84,1812) // je fs_token
+    z = op(0x83f80b) // cmp eax,0xb
+    z = jump(0x0f84,1812) // je fs_token
+    z = op(0x83f80c) // cmp eax,0xc
+    z = jump(0x0f84,1812) // je fs_token
+    z = op(0x448b4f04) // mov r9d,[rdi+0x4]
+    z = op(0x4585c9) // test r9d,r9d
+    z = jump(0x0f8e,1888) // jle fs_invalid
+    z = op(0x4181f9) z = word(0x0000ffff) // cmp r9d,0xffff
+    z = jump(0x0f87,1888) // ja fs_invalid
+    z = op(0x42) z = word(0x000b3c80) // cmp [rbx+r9*1],0x0
+    z = jump(0x0f85,1888) // jne fs_invalid
+    z = op(0x83f806) // cmp eax,0x6
+    z = short(0x75,1752) // jne fs_decode
+    z = op(0x8b4f08) // mov ecx,[rdi+0x8]
+    z = op(0x85c9) // test ecx,ecx
+    z = jump(0x0f8e,1888) // jle fs_invalid
+    z = op(0x81f9) z = word(0x0000ffff) // cmp ecx,0xffff
+    z = jump(0x0f87,1888) // ja fs_invalid
+    z = op(0x45) z = word(0x01094c8d) // lea r9d,[r9+rcx*1+0x1]
+    z = op(0x4181f9) z = word(0x0000ffff) // cmp r9d,0xffff
+    z = jump(0x0f87,1888) // ja fs_invalid
+    z = op(0x42) z = word(0x000b3c80) // cmp [rbx+r9*1],0x0
+    z = jump(0x0f85,1888) // jne fs_invalid
+    z = mark(1752) // fs_decode
+    z = op(0x41ffc1) // inc r9d
+    z = op(0xb9) z = word(0x0000fde9) // mov ecx,0xfde9
+    z = op(0xba) z = word(0x00000008) // mov edx,0x8
+    z = op(0x4989d8) // mov r8,rbx
+    z = op(0x4c) z = word(0x20246489) // mov [rsp+0x20],r12
+    z = op(0x48c74424) z = op(0x28) z = word(0x00010000) // mov [rsp+0x28],0x10000
+    z = op(0x41ff5550) // call [r13+0x50]
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,1884) // je fs_error
+    z = op(0x898424) z = word(0x00000298) // mov [rsp+0x298],eax
+    z = op(0x8b07) // mov eax,[rdi]
+    z = op(0x4c89e1) // mov rcx,r12
+    z = op(0x31d2) // xor edx,edx
+    z = op(0x83f801) // cmp eax,0x1
+    z = jump(0x0f84,1780) // je fs_stat
+    z = op(0x83f806) // cmp eax,0x6
+    z = jump(0x0f84,1792) // je fs_move
+    z = op(0x83f807) // cmp eax,0x7
+    z = jump(0x0f84,1800) // je fs_delete
+    z = op(0x83f808) // cmp eax,0x8
+    z = jump(0x0f84,1804) // je fs_make
+    z = op(0x83f809) // cmp eax,0x9
+    z = jump(0x0f84,1808) // je fs_remove
+    z = op(0x448b76dc) // mov r14d,[rsi-0x24]
+    z = op(0x488b56e0) // mov rdx,[rsi-0x20]
+    z = mark(1756) // fs_scan
+    z = op(0x443b76d8) // cmp r14d,[rsi-0x28]
+    z = short(0x73,1760) // jae fs_grow
+    z = op(0x4a) z = word(0x00f23c83) // cmp [rdx+r14*8],0x0
+    z = short(0x74,1772) // je fs_ready
+    z = op(0x41ffc6) // inc r14d
+    z = short(0xeb,1756) // jmp fs_scan
+    z = mark(1760) // fs_grow
+    z = op(0x4585f6) // test r14d,r14d
+    z = jump(0x0f88,1880) // js fs_memory
+    z = op(0x41ff5568) // call [r13+0x68]
+    z = op(0x4889c1) // mov rcx,rax
+    z = op(0xba) z = word(0x00000008) // mov edx,0x8
+    z = op(0x4585f6) // test r14d,r14d
+    z = short(0x75,1764) // jne fs_resize
+    z = op(0x41b8) z = word(0x00000080) // mov r8d,0x80
+    z = op(0x41ff5570) // call [r13+0x70]
+    z = op(0xb9) z = word(0x00000010) // mov ecx,0x10
+    z = short(0xeb,1768) // jmp fs_install
+    z = mark(1764) // fs_resize
+    z = op(0x4c8b46e0) // mov r8,[rsi-0x20]
+    z = op(0x4d89f1) // mov r9,r14
+    z = op(0x49c1e104) // shl r9,0x4
+    z = op(0x41ff5578) // call [r13+0x78]
+    z = op(0x438d0c36) // lea ecx,[r14+r14*1]
+    z = mark(1768) // fs_install
+    z = op(0x4885c0) // test rax,rax
+    z = jump(0x0f84,1880) // je fs_memory
+    z = op(0x488946e0) // mov [rsi-0x20],rax
+    z = op(0x894ed8) // mov [rsi-0x28],ecx
+    z = mark(1772) // fs_ready
+    z = op(0x833f0a) // cmp [rdi],0xa
+    z = jump(0x0f84,1840) // je fs_first
+    z = op(0x833f0d) // cmp [rdi],0xd
+    z = short(0x75,1776) // jne fs_write
+    z = op(0xba) z = word(0x80000000) // mov edx,0x80000000
+    z = op(0xb8) z = word(0x00000003) // mov eax,0x3
+    z = short(0xeb,1784) // jmp fs_open
+    z = mark(1776) // fs_write
+    z = op(0xba) z = word(0x40000000) // mov edx,0x40000000
+    z = op(0xb8) z = word(0x00000001) // mov eax,0x1
+    z = op(0x833f03) // cmp [rdi],0x3
+    z = short(0x74,1784) // je fs_open
+    z = op(0x833f04) // cmp [rdi],0x4
+    z = jump(0x0f85,1888) // jne fs_invalid
+    z = op(0xb8) z = word(0x00000004) // mov eax,0x4
+    z = short(0xeb,1784) // jmp fs_open
+    z = mark(1780) // fs_stat
+    z = op(0xb8) z = word(0x00000003) // mov eax,0x3
+    z = mark(1784) // fs_open
+    z = op(0x4c89e1) // mov rcx,r12
+    z = op(0x41b8) z = word(0x00000007) // mov r8d,0x7
+    z = op(0x4531c9) // xor r9d,r9d
+    z = op(0x48) z = word(0x20244489) // mov [rsp+0x20],rax
+    z = op(0x48c74424) z = op(0x28) z = word(0x02000000) // mov [rsp+0x28],0x2000000
+    z = op(0x48c74424) z = op(0x30) z = word(0x00000000) // mov [rsp+0x30],0x0
+    z = op(0x41ff5528) // call [r13+0x28]
+    z = op(0x4883f8ff) // cmp rax,0xffffffffffffffff
+    z = jump(0x0f84,1884) // je fs_error
+    z = op(0x4889c1) // mov rcx,rax
+    z = op(0x833f01) // cmp [rdi],0x1
+    z = jump(0x0f84,1816) // je fs_info
+    z = mark(1788) // fs_save
+    z = op(0x488b56e0) // mov rdx,[rsi-0x20]
+    z = op(0x4a8904f2) // mov [rdx+r14*8],rax
+    z = op(0x4489f0) // mov eax,r14d
+    z = op(0x41ffc6) // inc r14d
+    z = op(0x448976dc) // mov [rsi-0x24],r14d
+    z = jump(0xe9,1896) // jmp fs_done
+    z = mark(1792) // fs_move
+    z = op(0x4c89e2) // mov rdx,r12
+    z = mark(1796) // fs_find
+    z = op(0x4883c202) // add rdx,0x2
+    z = op(0x66) z = word(0x00fe7a83) // cmp [rdx-0x2],0x0
+    z = short(0x75,1796) // jne fs_find
+    z = op(0x41b8) z = word(0x00000001) // mov r8d,0x1
+    z = op(0x41ff95) z = word(0x00000088) // call [r13+0x88]
+    z = jump(0xe9,1868) // jmp fs_check
+    z = mark(1800) // fs_delete
+    z = op(0x41ff95) z = word(0x00000090) // call [r13+0x90]
+    z = jump(0xe9,1868) // jmp fs_check
+    z = mark(1804) // fs_make
+    z = op(0x41ff95) z = word(0x000000a0) // call [r13+0xa0]
+    z = jump(0xe9,1868) // jmp fs_check
+    z = mark(1808) // fs_remove
+    z = op(0x41ff95) z = word(0x000000a8) // call [r13+0xa8]
+    z = jump(0xe9,1868) // jmp fs_check
+    z = mark(1812) // fs_token
+    z = op(0x448b7704) // mov r14d,[rdi+0x4]
+    z = op(0x443b76d8) // cmp r14d,[rsi-0x28]
+    z = jump(0x0f83,1876) // jae fs_bad
+    z = op(0x488b56e0) // mov rdx,[rsi-0x20]
+    z = op(0x4a8d14f2) // lea rdx,[rdx+r14*8]
+    z = op(0x488b0a) // mov rcx,[rdx]
+    z = op(0x4885c9) // test rcx,rcx
+    z = jump(0x0f84,1876) // je fs_bad
+    z = op(0x83f802) // cmp eax,0x2
+    z = short(0x74,1816) // je fs_info
+    z = op(0x83f80b) // cmp eax,0xb
+    z = jump(0x0f84,1848) // je fs_next
+    z = op(0x83f80c) // cmp eax,0xc
+    z = jump(0x0f84,1860) // je fs_close
+    z = op(0x83f805) // cmp eax,0x5
+    z = jump(0x0f85,1888) // jne fs_invalid
+    z = op(0x4989ce) // mov r14,rcx
+    z = op(0x31d2) // xor edx,edx
+    z = op(0x4531c0) // xor r8d,r8d
+    z = op(0x4531c9) // xor r9d,r9d
+    z = op(0x41ff95) z = word(0x000000d0) // call [r13+0xd0]
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,1884) // je fs_error
+    z = op(0x4c89f1) // mov rcx,r14
+    z = op(0x41ff95) z = word(0x00000098) // call [r13+0x98]
+    z = jump(0xe9,1868) // jmp fs_check
+    z = mark(1816) // fs_info
+    z = op(0x4989ce) // mov r14,rcx
+    z = op(0x48) z = word(0x4024548d) // lea rdx,[rsp+0x40]
+    z = op(0x41ff95) z = word(0x00000080) // call [r13+0x80]
+    z = op(0x85c0) // test eax,eax
+    z = jump(0x0f84,1828) // je fs_info_error
+    z = op(0x4c89f1) // mov rcx,r14
+    z = op(0xba) z = word(0x00000012) // mov edx,0x12
+    z = op(0x4c8d4320) // lea r8,[rbx+0x20]
+    z = op(0x41b9) z = word(0x00000018) // mov r9d,0x18
+    z = op(0x41ff95) z = word(0x000000c8) // call [r13+0xc8]
+    z = op(0x85c0) // test eax,eax
+    z = short(0x75,1824) // jne fs_details
+    z = op(0x41ff5530) // call [r13+0x30]
+    z = op(0x83f857) // cmp eax,0x57
+    z = short(0x74,1820) // je fs_legacy
+    z = op(0x83f832) // cmp eax,0x32
+    z = short(0x74,1820) // je fs_legacy
+    z = op(0x83f801) // cmp eax,0x1
+    z = short(0x74,1820) // je fs_legacy
+    z = op(0xf7d8) // neg eax
+    z = short(0xeb,1832) // jmp fs_info_done
+    z = mark(1820) // fs_legacy
+    z = op(0x8b44245c) // mov eax,[rsp+0x5c]
+    z = op(0x48894320) // mov [rbx+0x20],rax
+    z = op(0x8b442470) // mov eax,[rsp+0x70]
+    z = op(0x894328) // mov [rbx+0x28],eax
+    z = op(0x8b44246c) // mov eax,[rsp+0x6c]
+    z = op(0x89432c) // mov [rbx+0x2c],eax
+    z = op(0x48c74330) z = word(0x00000000) // mov [rbx+0x30],0x0
+    z = mark(1824) // fs_details
+    z = op(0x8b442440) // mov eax,[rsp+0x40]
+    z = op(0x894304) // mov [rbx+0x4],eax
+    z = op(0x83e010) // and eax,0x10
+    z = op(0xc1e804) // shr eax,0x4
+    z = op(0xffc0) // inc eax
+    z = op(0x8903) // mov [rbx],eax
+    z = op(0x8b442464) // mov eax,[rsp+0x64]
+    z = op(0x894308) // mov [rbx+0x8],eax
+    z = op(0x8b442460) // mov eax,[rsp+0x60]
+    z = op(0x89430c) // mov [rbx+0xc],eax
+    z = op(0x48) z = word(0x5424448b) // mov rax,[rsp+0x54]
+    z = op(0x488d4b10) // lea rcx,[rbx+0x10]
+    z = jump(0xe8,1836) // call fs_time
+    z = op(0x48) z = word(0x4c24448b) // mov rax,[rsp+0x4c]
+    z = op(0x488d4b38) // lea rcx,[rbx+0x38]
+    z = jump(0xe8,1836) // call fs_time
+    z = op(0x31c0) // xor eax,eax
+    z = short(0xeb,1832) // jmp fs_info_done
+    z = mark(1828) // fs_info_error
+    z = op(0x41ff5530) // call [r13+0x30]
+    z = op(0xf7d8) // neg eax
+    z = mark(1832) // fs_info_done
+    z = op(0x833f01) // cmp [rdi],0x1
+    z = jump(0x0f85,1896) // jne fs_done
+    z = op(0x89c3) // mov ebx,eax
+    z = op(0x4c89f1) // mov rcx,r14
+    z = op(0x41ff5540) // call [r13+0x40]
+    z = op(0x89d8) // mov eax,ebx
+    z = jump(0xe9,1896) // jmp fs_done
+    z = mark(1836) // fs_time
+    z = op(0x31d2) // xor edx,edx
+    z = op(0x41b8) z = word(0x00989680) // mov r8d,0x989680
+    z = op(0x49f7f0) // div r8
+    z = op(0x49b80091) z = op(0x10b6) z = word(0x00000002) // movabs r8,0x2b6109100
+    z = op(0x4c29c0) // sub rax,r8
+    z = op(0x488901) // mov [rcx],rax
+    z = op(0x6bd264) // imul edx,edx,0x64
+    z = op(0x895108) // mov [rcx+0x8],edx
+    z = op(0xc3) // ret
+    z = mark(1840) // fs_first
+    z = op(0x8b8424) z = word(0x00000298) // mov eax,[rsp+0x298]
+    z = op(0x3d) z = word(0x0000fffe) // cmp eax,0xfffe
+    z = jump(0x0f87,1888) // ja fs_invalid
+    z = op(0x49) z = word(0xfe444c8d) // lea rcx,[r12+rax*2-0x2]
+    z = op(0x66) z = word(0x2ffe7983) // cmp [rcx-0x2],0x2f
+    z = short(0x74,1844) // je fs_star
+    z = op(0x66) z = word(0x5cfe7983) // cmp [rcx-0x2],0x5c
+    z = short(0x74,1844) // je fs_star
+    z = op(0x66) z = word(0x005c01c7) // mov [rcx],0x5c
+    z = op(0x4883c102) // add rcx,0x2
+    z = mark(1844) // fs_star
+    z = op(0xc701) z = word(0x0000002a) // mov [rcx],0x2a
+    z = op(0x4c89e1) // mov rcx,r12
+    z = op(0x48) z = word(0x4024548d) // lea rdx,[rsp+0x40]
+    z = op(0x41ff95) z = word(0x000000b0) // call [r13+0xb0]
+    z = op(0x4883f8ff) // cmp rax,0xffffffffffffffff
+    z = jump(0x0f84,1884) // je fs_error
+    z = op(0x48898424) z = word(0x000002a0) // mov [rsp+0x2a0],rax
+    z = short(0xeb,1852) // jmp fs_name
+    z = mark(1848) // fs_next
+    z = op(0x48) z = word(0x4024548d) // lea rdx,[rsp+0x40]
+    z = op(0x41ff95) z = word(0x000000b8) // call [r13+0xb8]
+    z = op(0x85c0) // test eax,eax
+    z = short(0x75,1852) // jne fs_name
+    z = op(0x41ff5530) // call [r13+0x30]
+    z = op(0x83f812) // cmp eax,0x12
+    z = jump(0x0f84,1872) // je fs_ok
+    z = op(0xf7d8) // neg eax
+    z = jump(0xe9,1896) // jmp fs_done
+    z = mark(1852) // fs_name
+    z = op(0xb9) z = word(0x0000fde9) // mov ecx,0xfde9
+    z = op(0xba) z = word(0x00000080) // mov edx,0x80
+    z = op(0x4c) z = word(0x6c24448d) // lea r8,[rsp+0x6c]
+    z = op(0x41b9) z = word(0xffffffff) // mov r9d,0xffffffff
+    z = op(0x488d4304) // lea rax,[rbx+0x4]
+    z = op(0x48) z = word(0x20244489) // mov [rsp+0x20],rax
+    z = op(0x48c74424) z = op(0x28) z = word(0x0000fffc) // mov [rsp+0x28],0xfffc
+    z = op(0x48c74424) z = op(0x30) z = word(0x00000000) // mov [rsp+0x30],0x0
+    z = op(0x48c74424) z = op(0x38) z = word(0x00000000) // mov [rsp+0x38],0x0
+    z = op(0x41ff5548) // call [r13+0x48]
+    z = op(0x85c0) // test eax,eax
+    z = short(0x74,1856) // je fs_decode_error
+    z = op(0xffc8) // dec eax
+    z = op(0x833f0b) // cmp [rdi],0xb
+    z = short(0x74,1896) // je fs_done
+    z = op(0x8903) // mov [rbx],eax
+    z = op(0x488b8424) z = word(0x000002a0) // mov rax,[rsp+0x2a0]
+    z = jump(0xe9,1788) // jmp fs_save
+    z = mark(1856) // fs_decode_error
+    z = op(0x833f0b) // cmp [rdi],0xb
+    z = short(0x74,1884) // je fs_error
+    z = op(0x488b8c24) z = word(0x000002a0) // mov rcx,[rsp+0x2a0]
+    z = op(0x41ff95) z = word(0x000000c0) // call [r13+0xc0]
+    z = short(0xeb,1888) // jmp fs_invalid
+    z = mark(1860) // fs_close
+    z = op(0x48c702) z = word(0x00000000) // mov [rdx],0x0
+    z = op(0x443b76dc) // cmp r14d,[rsi-0x24]
+    z = short(0x73,1864) // jae fs_retire
+    z = op(0x448976dc) // mov [rsi-0x24],r14d
+    z = mark(1864) // fs_retire
+    z = op(0x41ff95) z = word(0x000000c0) // call [r13+0xc0]
+    z = mark(1868) // fs_check
+    z = op(0x85c0) // test eax,eax
+    z = short(0x74,1884) // je fs_error
+    z = mark(1872) // fs_ok
+    z = op(0x31c0) // xor eax,eax
+    z = short(0xeb,1896) // jmp fs_done
+    z = mark(1876) // fs_bad
+    z = op(0xb8) z = word(0xfffffffa) // mov eax,0xfffffffa
+    z = short(0xeb,1896) // jmp fs_done
+    z = mark(1880) // fs_memory
+    z = op(0xb8) z = word(0xfffffff8) // mov eax,0xfffffff8
+    z = short(0xeb,1896) // jmp fs_done
+    z = mark(1884) // fs_error
+    z = op(0x41ff5530) // call [r13+0x30]
+    z = op(0xf7d8) // neg eax
+    z = short(0xeb,1896) // jmp fs_done
+    z = mark(1888) // fs_invalid
+    z = op(0xb8) z = word(0xffffffa9) // mov eax,0xffffffa9
+    z = short(0xeb,1896) // jmp fs_done
+    z = mark(1892) // fs_style
+    z = op(0xb8) z = word(0x00000001) // mov eax,0x1
+    z = mark(1896) // fs_done
+    z = op(0x4881c4) z = word(0x000002b8) // add rsp,0x2b8
+    z = op(0x5b) // pop rbx
+    z = jump(0xe9,Sfinish())
+    return z
+}
+
 fn streamCode() -> i32 {
     // APP64 supplies the reachable service mask for graph images.
-    let mask = 1023
+    let mask = 2047
     if streamGraph() { mask = load32(48) }
     let z = mark(Sstart())
     z = op(0x4883ec38) // sub rsp,0x38
@@ -2084,7 +2590,8 @@ fn streamCode() -> i32 {
         z = streamApi(0) // GetCommandLineW
         z = op(0x4889c1) // mov rcx,rax
         z = op(0x488d56ec) // lea rdx,[rsi-0x14]
-        z = streamApi(17) // CommandLineToArgvW
+        if mask&1024 { z = streamApi(28) } // CommandLineToArgvW
+        else { z = streamApi(17) }
         z = op(0x4885c0) // test rax,rax
         z = short(0x74,Sstartup_failed()) // je
         z = op(0x4883c008) // add rax,0x8
@@ -2357,6 +2864,7 @@ fn streamCode() -> i32 {
     z = op(0x31c0) // xor eax,eax
     z = op(0xc9) // leave
     z = op(0xc21000) // ret 0x10
+    if mask&1024 { z = filesystem() }
     return z
 }
 
@@ -2369,6 +2877,7 @@ fn service(p:i32) -> i32 {
     if streamGraph() { n = 0-n }
     const args = load32(p+12)
     let target = -1
+    if (n==2) & (args==3) & (a==0x7366) & !b { target = load32(Shost_fs()) }
     if (n==4) & (args==0) & (a==0x65726f6d) & (b==0x0) { target = load32(Shost_more()) }
     if (n==3) & (args==2) & (a==0x677261) & (b==0x0) { target = load32(Shost_arg()) }
     if (n==4) & (args==2) & (a==0x6e65706f) & (b==0x0) { target = load32(Shost_open()) }
