@@ -183,7 +183,7 @@ test('public interfaces retain signed defaults, wide values and packed records',
     } finally { fs.rmSync(dir,{recursive:true}); }
 });
 
-const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp'),uniq:load('uniq')} : {};
+const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp'),uniq:load('uniq'),cut:load('cut')} : {};
 
 // files maps a name to bytes, or to {data,failAt,closeFails}. outputs does the
 // same for created files, with {limit,closeFails,refuse}, and collects results.
@@ -666,6 +666,30 @@ test('uniq reports failures once and keeps finished runs',{skip},()=>{
         got = run('uniq',['a'],{files:{a:'x\nx\ny'},limit});
         same(got,1,'x\ny\n'.slice(0,limit),'twbox: I/O error\n');
         assert.deepEqual(got.closed,['a']);
+    }
+});
+
+test('cut splits characters and delimiters across any reads',{skip},()=>{
+    const rows = Array.from({length:900},(_,i)=>['k'+i,'\u6f22'.repeat(i%4)+'x','\u00e9\u{1f600}'+i%7]);
+    for (const [read,write] of [[1,1],[2,4096],[3,5],[4095,4095],[4096,4096]]) {
+        const input = rows.map(r=>r.join('\u20ac')).join('\n');
+        const want = f=>Buffer.from(rows.map(f).join('\n')+'\n').toString('latin1');
+        same(run('cut',['-d\u20ac','-f2'],{input,read,write}),0,want(r=>r[1]));
+        same(run('cut',['-f','3,1','-d','\u20ac'],{input,read,write}),0,want(r=>r[0]+'\u20ac'+r[2]));
+        same(run('cut',['-c4-6'],{input,read,write}),0,want(r=>[...r.join('\u20ac')].slice(3,6).join('')));
+    }
+});
+
+test('cut reports failures once and keeps finished lines',{skip},()=>{
+    const files = {a:'12\n34\n',late:{data:'56\n78\n',failAt:4},shut:{data:'90\n',closeFails:true},z:'ab'};
+    const got = run('cut',['-b2','a','gone','late','shut','z'],{files,read:1});
+    same(got,1,'2\n4\n6\n0\nb\n',['gone','late','shut'].map(inputError).join(''));
+    assert.deepEqual(got.closed,['a','late','shut','z']);
+    same(run('cut',['-b1'],{read:-1}),1,'','twbox: I/O error\n');
+    for (let limit=0;limit<4;limit++) {
+        const cut = run('cut',['-b2','a','z'],{files,limit});
+        same(cut,1,'2\n4\n'.slice(0,limit),'twbox: I/O error\n');
+        assert.deepEqual(cut.closed,['a']);
     }
 });
 

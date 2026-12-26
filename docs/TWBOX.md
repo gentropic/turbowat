@@ -30,8 +30,8 @@ python tests/apps09.py TWMAKE
 TWMAKE=path/to/twmake node --test tests/apps09.test.js
 ~~~
 
-The first command checks these native programs, sort, grep, uniq, tail,
-tee and cp on the current host. The second runs the same units as Wasm with short transfers and
+The first command checks these native programs, sort, grep, uniq, cut,
+tail, tee and cp on the current host. The second runs the same units as Wasm with short transfers and
 failing I/O, and compares wc and cat with the applets. It reads
 [public Wasm project output](design/HOSTS.md#portable-wasm-projects)
 from `twmake --make --wasm`. It is skipped without `TWMAKE`.
@@ -104,8 +104,24 @@ a read fails, the runs already finished are written and the last is not.
 There is no output operand. Opening it would empty the input if both name
 the same file, so redirect stdout instead.
 
-uniq and grep share [output staging](../src/staging.tw), a fragment that
-each unit includes to work on its own memory.
+uniq, cut and grep share [output staging](../src/staging.tw), a fragment
+that each unit includes to work on its own memory.
+
+## Standalone cut in 0.9
+
+[cut](../src/cut.tw) writes chosen parts of every line: bytes with `-b LIST`,
+characters with `-c LIST` or fields with `-f LIST`. A list has `N`, `N-`,
+`-M` and `N-M` separated by commas or blanks. Order and overlaps in it do
+not matter, since parts are written once and in input order.
+
+Fields end at a tab, or at the character given with `-d`. A line without
+the delimiter is written whole, or left out with `-s`. The last line always
+gets an LF.
+
+A character is a byte with any UTF-8 continuation bytes after it, so `-c`
+never splits one and invalid text passes through. GNU 9.7 counts bytes for
+`-c` and accepts only a single byte for `-d`. The POSIX option `-n` is not
+implemented. Memory follows the longest line.
 
 ## Standalone tail in 0.9
 

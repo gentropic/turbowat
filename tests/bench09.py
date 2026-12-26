@@ -46,6 +46,9 @@ def main():
         ('grep -n', 'grep', ['-n', 'a'], 'shuffled', b''.join(
             b'%d:%s' % (i, x) for i, x in enumerate(data['shuffled'].splitlines(True), 1) if b'a' in x)),
         ('uniq -c', 'uniq', ['-c'], 'shuffled', b''.join(b'      1 ' + x for x in data['shuffled'].splitlines(True))),
+        ('cut -c', 'cut', ['-c', '5-14'], 'shuffled', b''.join(x[4:14] + b'\n' for x in data['shuffled'].splitlines())),
+        ('cut -f', 'cut', ['-da', '-f2'], 'shuffled', b''.join(
+            (x.split(b'a')[1] if b'a' in x else x) + b'\n' for x in data['shuffled'].splitlines())),
         ('tail', 'tail', [], 'shuffled', b''.join(data['shuffled'].splitlines(True)[-10:])),
         ('grep -cE', 'grep', ['-cE', '(ab|cd)+e.*[m-p]$'], 'shuffled',
          b'%d\n' % sum(bool(re.search(b'(ab|cd)+e.*[m-p]$', x)) for x in data['shuffled'].splitlines())),
@@ -55,7 +58,7 @@ def main():
         for name, value in data.items():
             (temp/name).write_bytes(value)
         for i, tool in enumerate(args.twmake):
-            for app in ('wc', 'cat', 'sort', 'grep', 'tail', 'uniq'):
+            for app in ('wc', 'cat', 'sort', 'grep', 'tail', 'uniq', 'cut'):
                 subprocess.run([tool.resolve(), '--make', temp/f'{app}{i}.exe', f'src/{app}.tw'],
                                cwd=args.source, check=True, stdout=subprocess.DEVNULL)
         print(f'{sys.platform}, {args.runs} runs, seconds: min / median / max')

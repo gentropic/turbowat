@@ -1,0 +1,304 @@
+edition 0.9
+memory 2 16384
+frames area32 auto
+import libwat.stdio as io
+import libwat.blocks as blocks
+import messages
+include staging
+
+// Standalone cut. Writes chosen bytes, characters or fields of every line.
+//
+// Raw memory holds the staged output, the chosen ranges and one window. The
+// window starts with the line being read, so memory follows the longest one.
+
+const NoInput = -1
+const Capacity = 65536
+// Diagnostics are written below the name.
+const Reserved = 60
+// Pairs of first and last position, sorted and apart, then one at Never.
+const Table = 4096
+const Never = 0x7fffffff
+
+enum Fault { Input, Output, Memory }
+enum Kind { Unset, Bytes, Characters, Fields }
+
+// mark holds the delimiter's size bytes, low byte first.
+struct Options { kind:Kind, mark:i32, size:i32, only:bool, window:i32 }
+
+// Positions past any possible line all behave the same.
+fn number(p:i32, n:i32) -> (i32,i32) {
+    let value = 0
+    while p < n && io.getByte(p) >= '0' && io.getByte(p) <= '9' {
+        if value > 100000000 { value = Never }
+        else { value = 10*value+io.getByte(p)-'0' }
+        p += 1
+    }
+    return value,p
+}
+
+fn swap(p:i32, q:i32) {
+    for i in 0..2 {
+        let word = load32(p+4*i)
+        store32(p+4*i,load32(q+4*i))
+        store32(q+4*i,word)
+    }
+}
+
+// Shell sort by first position.
+fn sort(count:i32) {
+    let gap = count/2
+    while gap > 0 {
+        for i in gap..count {
+            let j = i
+            while j >= gap && load32(Table+8*(j-gap)) > load32(Table+8*j) {
+                swap(Table+8*(j-gap),Table+8*j)
+                j -= gap
+            }
+        }
+        gap /= 2
+    }
+}
+
+// Join ranges that touch. Returns how many are left.
+fn join(count:i32) -> i32 {
+    let last = 0
+    for i in 1..count {
+        let from = load32(Table+8*i)
+        let to = load32(Table+8*i+4)
+        if from-1 <= load32(Table+8*last+4) {
+            if to > load32(Table+8*last+4) { store32(Table+8*last+4,to) }
+        } else {
+            last += 1
+            store32(Table+8*last,from)
+            store32(Table+8*last+4,to)
+        }
+    }
+    return last+1
+}
+
+// Read N, N-, -M and N-M separated by commas or blanks from the argument
+// bytes [p,n). Returns where the window can start.
+fn ranges(p:i32, n:i32) -> Result(?i32,Fault) {
+    let count = 0
+    while true {
+        let start = p
+        let from,next = number(p,n)
+        let to = from
+        let given = next > start
+        p = next
+        if p < n && io.getByte(p) == '-' {
+            let limit,after = number(p+1,n)
+            to = limit
+            if after == p+1 {
+                // A dash alone chooses nothing.
+                if !given { return Ok(None) }
+                to = Never
+            }
+            if !given { from = 1 }
+            given = true
+            p = after
+        }
+        if !given || from == 0 || to < from { return Ok(None) }
+        // Two more, for this range and the one at the end.
+        if !reserveBytes(Table+8*count+16) { return Err(Fault.Memory) }
+        store32(Table+8*count,from)
+        store32(Table+8*count+4,to)
+        count += 1
+        if p == n { break }
+        let c = io.getByte(p)
+        if c != ',' && c != ' ' && c != '\t' { return Ok(None) }
+        p += 1
+    }
+    sort(count)
+    count = join(count)
+    store32(Table+8*count,Never)
+    store32(Table+8*count+4,Never)
+    return Ok(Some(Table+8*count+8))
+}
+
+fn continues(b:i32) -> bool { return (b&0xc0) == 0x80 }
+
+// One UTF-8 character or any single byte except LF.
+fn delimiter(options:Options, p:i32, n:i32) -> ?Options {
+    if n <= p || n-p > 4 || io.getByte(p) == Newline { return None }
+    options.mark = 0
+    options.size = n-p
+    for i in p..n {
+        if i > p && !continues(io.getByte(i)) { return None }
+        options.mark = options.mark|(io.getByte(i)<<(8*(i-p)))
+    }
+    return Some(options)
+}
+
+// The line [p,end) by byte or character. A character is a byte with any
+// continuation bytes after it, so invalid text is never lost or refused.
+fn positions(used:i32, p:i32, end:i32, characters:bool) -> i32 {
+    let range = Table
+    let position = 0
+    for q in p..end {
+        let b = load8(q)
+        if !characters || position == 0 || !continues(b) { position += 1 }
+        while position > load32(range+4) { range += 8 }
+        if position >= load32(range) { used = putByte(used,b) }
+    }
+    return putByte(used,Newline)
+}
+
+fn marked(q:i32, options:Options) -> bool {
+    for i in 1..options.size { if load8(q+i) != ((options.mark>>(8*i))&255) { return false } }
+    return true
+}
+
+// The end of the field at p, or of the line. LF stops a partial match.
+fn fieldEnd(p:i32, end:i32, options:Options) -> i32 {
+    let first = options.mark&255
+    while p < end {
+        if load8(p) == first && marked(p,options) { break }
+        p += 1
+    }
+    return p
+}
+
+fn fields(used:i32, p:i32, end:i32, options:Options) -> i32 {
+    let range = Table
+    let field = 1
+    let written = false
+    let stop = fieldEnd(p,end,options)
+    if stop == end {
+        if options.only { return used }
+        return putByte(putBytes(used,p,end-p),Newline)
+    }
+    while true {
+        while field > load32(range+4) { range += 8 }
+        if field >= load32(range) {
+            if written { for i in 0..options.size { used = putByte(used,(options.mark>>(8*i))&255) } }
+            used = putBytes(used,p,stop-p)
+            written = true
+        }
+        if stop == end || load32(range) == Never { break }
+        p = stop+options.size
+        field += 1
+        stop = fieldEnd(p,end,options)
+    }
+    return putByte(used,Newline)
+}
+
+// On a failed read the finished lines are written and the last is not.
+fn filter(input:i32, options:Options) -> Result(void,Fault) {
+    let code = match options.kind { Fields => 2, Characters => 1, _ => 0 }
+    let window = options.window
+    let used = 0
+    let line = window
+    let end = window
+    let more = true
+    while more {
+        let next = readBlockAt(input,end,1) catch e {
+            let memory = match e { Memory => true, _ => false }
+            if used > 0 && !flush(used) { return Err(Fault.Output) }
+            if memory { return Err(Fault.Memory) }
+            return Err(Fault.Input)
+        }
+        if next == end {
+            more = false
+            // End an unfinished last line. Space for it is reserved.
+            if line < end {
+                store8(end,Newline)
+                next = end+1
+            }
+        }
+        for p in end..next {
+            if load8(p) != Newline { continue }
+            if code == 2 { used = fields(used,line,p,options) }
+            else { used = positions(used,line,p,code == 1) }
+            line = p+1
+        }
+        end = next
+        if used < 0 { return Err(Fault.Output) }
+        if !moveBytes(window,line,end-line) { return Err(Fault.Memory) }
+        end = window+end-line
+        line = window
+    }
+    if !flush(used) { return Err(Fault.Output) }
+    return Ok
+}
+
+// Close exactly once on every path. A failed copy outranks a failed close.
+fn show(input:i32, options:Options) -> Result(void,Fault) {
+    let filtered = filter(input,options)
+    let closed = io.closeInput(input)
+    try filtered
+    _ = closed catch _ { return Err(Fault.Input) }
+    return Ok
+}
+
+fn unset(kind:Kind) -> bool { return match kind { Unset => true, _ => false } }
+
+// Add one argument of flags. A value is the rest of it or the next one.
+fn select(options:Options, name:i32) -> Result(?Options,Fault) {
+    for i in 1..name {
+        let c = io.getByte(i)
+        if c == 's' {
+            options.only = true
+            continue
+        }
+        if c != 'b' && c != 'c' && c != 'f' && c != 'd' { return Ok(None) }
+        let from = i+1
+        let to = name
+        if from == name {
+            from = 0
+            to = io.nextArg(0,Capacity)
+        }
+        if c == 'd' { return Ok(delimiter(options,from,to)) }
+        // Only one list.
+        if !unset(options.kind) { return Ok(None) }
+        options.kind = Kind.Bytes
+        if c == 'c' { options.kind = Kind.Characters }
+        if c == 'f' { options.kind = Kind.Fields }
+        let window = try ranges(from,to)
+        options.window = window orelse return Ok(None)
+        break
+    }
+    return Ok(Some(options))
+}
+
+export fn run(seed:i32) -> i32 {
+    let options = Options{kind:Kind.Unset,mark:0,size:0,only:false,window:0}
+    let name = io.nextArg(0,Capacity)
+    while name > 1 && io.getByte(0) == '-' {
+        if name == 2 && io.getByte(1) == '-' {
+            name = io.nextArg(0,Capacity)
+            break
+        }
+        let selected = select(options,name) catch _ { return messages.memoryError() }
+        options = selected orelse return messages.usage()
+        name = io.nextArg(0,Capacity)
+    }
+    if unset(options.kind) { return messages.usage() }
+    let byField = match options.kind { Fields => true, _ => false }
+    if !byField && (options.only || options.size > 0) { return messages.usage() }
+    if options.size == 0 {
+        options.mark = '\t'
+        options.size = 1
+    }
+    let status = 0
+    let more = true
+    while more {
+        defer {
+            name = io.nextArg(0,Capacity)
+            more = name != NoInput
+        }
+        if name < NoInput || io.pathOffset(name) < Reserved { return messages.usage() }
+        let input = io.openInput(name) catch _ {
+            status = messages.inputError(name)
+            continue
+        }
+        show(input,options) catch e {
+            let code = match e { Input => 1, Output => 2, Memory => 3 }
+            if code == 2 { return messages.outputError() }
+            if code == 3 { return messages.memoryError() }
+            status = messages.inputError(name)
+            continue
+        }
+    }
+    return status
+}
