@@ -785,3 +785,33 @@ after prepare. This measures fresh processes using cached input files.
 Installed `twc` compiles source to Wasm and rebuilds the compiler.
 Use installed `twmake` for typed native application links. The Node path
 still supplies JSON `.twi` sidecars and standalone Wasm pruning. See the [host contract](design/HOSTS.md#linux-x86-64-compiler).
+
+## Native upgrade check
+
+Use the last published native compiler to build the edited source on
+each host. Repeat with the resulting compiler. Compare both compiler
+images and both TWMAKE images byte for byte. The separate seed check
+can pass even when the previous compiler cannot make the transition.
+
+On Linux, from the checkout with an existing build directory and the
+prior compiler at `build/prior`, run
+
+```sh
+sh tools/rebuild-linux.sh build/prior build/next
+sh tools/rebuild-linux.sh build/prior build/next-make --twmake
+sh tools/rebuild-linux.sh build/next build/check
+sh tools/rebuild-linux.sh build/next build/check-make --twmake
+cmp build/next build/check
+cmp build/next-make build/check-make
+sh tests/audit09/all.sh build/next build/next-make
+```
+
+On Windows use `tools/rebuild-windows.ps1` with equivalent paths ending
+in `.exe`, the switch `-TwMake` and `Get-FileHash` to compare each pair.
+
+**Upgrading from df31f1d.** Its prefix writer can emit an invalid Wasm
+section count for the larger frontend at `4d9cf58` while reporting
+success. Rebuild the old source with just `compiler/frontend/prefix.tw`
+from `4d9cf58` first, or rebuild from the seed. Use that working
+compiler to cross the transition. A compiler already built from
+`4d9cf58` can upgrade directly.

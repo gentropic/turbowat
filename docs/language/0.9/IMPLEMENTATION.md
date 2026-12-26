@@ -18,9 +18,9 @@ with the old grammar. See [the running example](../../../examples/edition09.tw).
 | Source | Newline and semicolon boundaries, comments, CRLF, parenthesized continuations, byte strings, decoded UTF-8 checks, integer bases, separators and suffixes. Invalid postfix dereferences report TW0048. | Project and driver selection, full token validation in all contexts, reference execution and the complete chapter F matrix. |
 | Declarations | Forward type and constant dependencies, cycle diagnostics, function headers before bodies, later calls, mutual recursion, rejection of numeric intrinsic function names, ordinary identifiers named `private`, `namespace` and `scan`. | Unified declaration and shadowing checks across all kinds. Quoted imports still require signatures. |
 | Arithmetic | Shared domain selection for constant and runtime expressions, explicit modular casts including exact literal magnitudes through u64, range checks on implicit scalar assignments and calls, contextual integer magnitudes through u64, scalar fields, array elements, variant payloads, typed match arms, product widening and [libwat arithmetic families](../../LIBWAT.md#integer-arithmetic-in-edition-09), narrow wrapping, checked signed division, mixed signed widths, boolean conditions, short circuit and eager logic. | Audit layout arithmetic across the compiler and runtime. Check every conversion against the declared target profile. |
-| Values | Shared inference for option and result constructors in constant arrays, local arrays and matches, including arrays split across arms. Repeated discards, matches in conditions, assignments, arguments and arithmetic. | Unconstrained payloads require annotations. Generics and general conversion of already stored aggregates remain open. |
-| Products | Structural types, literals, projections on literals, bindings and calls, assignment, copies, exact typed destructuring and forwarding. Nested products, arrays and optional payloads contribute evidence to match inference. | General conversions of stored aggregates remain open. |
-| Calls and constants | [Product and default example](../../../examples/products09.tw), keyword-only arguments, source signatures in generated bindings, cache invalidation, scalar and aggregate `comptime fn`, `comptime(expr)` and constant matches. | Exported evaluator bodies and full dependency-chain diagnostics. |
+| Values | Shared inference for option and result constructors in constant arrays, local arrays and matches, including arrays split across arms. Repeated discards, matches in conditions, assignments, arguments and arithmetic. | Unconstrained payloads require annotations. Generics remain open. See the structural conversion rules below. |
+| Products | Structural types, literals, projections on literals, bindings and calls, assignment, copies, exact typed destructuring and forwarding. Nested products, arrays and optional payloads contribute evidence to match inference. | Standalone record and array literal projections still have gaps. |
+| Calls and constants | [Product and default example](../../../examples/products09.tw), keyword-only arguments, source signatures in generated bindings, cache invalidation, scalar and aggregate `comptime fn`, `comptime(expr)` and constant matches. Native TWMAKE binds exported evaluators and reports dependency chains. | Cross-edition evaluator interfaces remain open. |
 | Wide memory | Unaligned `load64` and `store64` on Wasm and x86-64, including a store with no matching load. | Additional native targets. |
 | Errors | [Recovery cases](../../../tests/recovery09.test.js) cover lazy `orelse` with value, return and loop exits, `catch`, translation, cleanup, assignment and propagation. | Embedded handlers support void calls followed by return. Put handlers needing local declarations or control flow on bindings, simple assignments or call statements. |
 | Array safety | Reject implicit zero fill of results and enums, including nested fields. Protect arrays during shared slice bindings and iteration. | Lexical scopes only. Last-use analysis, moves and exclusive loans remain open. |
@@ -44,6 +44,26 @@ and projects the default from the product result. The caller also projects
 a runtime literal. The tests cover both arm orders, skipped traps, checked
 indices, nested projections, and the difference between exact unpacking
 and widening a result on return.
+
+In an explicitly typed destination, an existing fixed array, product,
+option or result may widen when every component fits, including inactive
+payloads. Length, arity and the family of a sum must match. Records and
+user-defined enums retain their nominal identity. Typed destructuring
+checks exact component identity. A runtime subscript on a folded array
+uses ordinary bounds checks. The evaluator still requires constant inputs.
+
+[Independent probes](../../../tests/audit09/README.md) exercise nested
+matches, call statements, provider-owned methods, deferred argument
+capture and compile-time return lists. The outstanding cases in
+[the probe list](../../../tests/audit09/probes.py) include literal
+receivers, control-flow completion, 64-bit ranges and field loans.
+The count refers to examples. Several describe the same language rule.
+
+Relative to `4d9cf58`, these changes add 6,627 bytes of combined frontend
+Wasm. The x86-64 emitter is unchanged. The previous native tools can
+rebuild both programs to a fixed point on Windows and Linux. See the
+[upgrade check](../../DEVELOPMENT.md#native-upgrade-check) for the
+earlier section-count incompatibility.
 
 Relative to `eb68754`, these changes add 9,532 bytes to the combined
 frontend Wasm and 26 bytes to the x86-64 backend. The frontend total includes

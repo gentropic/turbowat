@@ -67,6 +67,12 @@ and a compiler routine. For each, compare the source, diagnostics for a
 plausible mistake, and how much unrelated code a correction touches.
 Keep runnable examples and machine-readable diagnostics in sync.
 
+The [independent language audit](tests/audit09/README.md) tracks open
+examples for expression forms, method receivers, completion of branches
+and loops, 64-bit iteration, constant recovery and field loans. Keep
+the examples executable when closing a gap. Check [native upgrades](docs/DEVELOPMENT.md#native-upgrade-check)
+alongside the two seed paths.
+
 Use the [five aspirational programs](docs/language/0.9/aspirations/README.md)
 as design clients. Keep experimental syntax and proposed APIs distinguishable
 from examples that build with the current compiler.
@@ -398,7 +404,7 @@ Treat section names as proposals. Prefer existing conventions where they fit. Pl
 * **Native scripts.** Build a [single-executable runner](#native-scripts-and-the-gslib-port) for modern hosts and use it to run a TurboWAT port of Atra's GSLIB.
 * **Libraries.** [libwat](docs/LIBWAT.md) now has independent WATIO and FIXED units. TWBox links WATIO for arguments, files, scanning and decimal I/O. Add bulk byte transfers across private memories, reduce unused code and page costs, and extend formatting and file access. Keep the existing argument iterator usable.
 * **Workstation.** Build terminal controls, menus, an editor and graphics on the portable services. Track the [hardware and boot paths](#workstation-direction) separately from language releases.
-* **Portability.** Keep [WASI](#long-term-goal--compile-prebuilt-wasi-programs-to-native-code), ARM, RISC-V and disk-equipped 8-bit hosts as distinct investigations. Separate running programs from hosting the compiler.
+* **Portability.** Keep [WASI](#compile-prebuilt-wasi-programs-to-native-code), ARM, RISC-V and disk-equipped 8-bit hosts as distinct investigations. Separate running programs from hosting the compiler.
 * **Distribution.** Preserve the [offline disks and printed manuals](#offline-distribution-and-manuals) alongside the recovery procedure.
 
 ## libwat ambitions
@@ -638,7 +644,7 @@ and bringing up a new machine. Keep canonical Wasm as the interchange format.
   guest memory, stack, scratch I/O and elapsed time separately. Investigate
   whether the combined workspace can serve the 48 KiB recovery path.
 
-## Long-term goal Â· Compile prebuilt WASI programs to native code
+## Compile prebuilt WASI programs to native code
 
 Use Wasm as a distribution format. Given a supported precompiled module,
 produce a standalone native executable without needing the original source
