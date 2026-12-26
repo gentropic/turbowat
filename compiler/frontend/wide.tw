@@ -8,10 +8,16 @@ import "LEX" "small68" fn small68(n:i32) -> i32
 
 // Wide values travel low word first. Spill only the operands of the
 // current reduction. Outer values remain on the Wasm operand stack.
-fn scratch() -> i32 {
+fn scratch(words:i32) -> i32 {
     const i = load32(12)+5
-    if load32(856)<i+7 { store32(856,i+7) }
+    if !load32(1392) { words = 7 }
+    if load32(856)<i+words { store32(856,i+words) }
     return i
+}
+
+// Only a variable shift needs three more words. Carry and borrow need one.
+fn pairWords(op:i32) -> i32 {
+    return 4+((op==106) | (op==107))+3*((op>=116) & (op<=118))
 }
 
 fn high(i:i32,t:i32) -> i32 {
@@ -215,8 +221,36 @@ fn dividePair(a:i32,signed:i32,rem:i32) -> i32 {
     return emitLocal(a+1)
 }
 
+// Keep the public pair representation. Pack only already-evaluated
+// operands, then split a single result before any call or branch.
+// The private module temporary never holds a live value across operations.
+fn pack64(i:i32) -> i32 {
+    let z = emitLocal(i)
+    z = put(173) // i64.extend_i32_u
+    z = emitLocal(i+1)
+    z = put(173)
+    z = put(66) z = put(32) // i64.const 32
+    z = put(134) // i64.shl
+    return put(132) // i64.or
+}
+
+fn arithmetic64(i:i32,op:i32,unsigned:i32) -> i32 {
+    let z = pack64(i)
+    z = pack64(i+2)
+    if op==108 { z = put(126) } // i64.mul
+    else { z = put(op+18+unsigned) } // i64.div_s/u, i64.rem_s/u
+    store32(1452,1)
+    z = put(36) z = put(0) // global.set
+    z = put(35) z = put(0)
+    z = put(167) // i32.wrap_i64
+    z = put(35) z = put(0)
+    z = put(66) z = put(32)
+    z = put(136) // i64.shr_u
+    return put(167)
+}
+
 export fn wide(op:i32,rank:i32,l:i32,r:i32) -> i32 {
-    const i = scratch()
+    const i = scratch(pairWords(op))
     const j = i+2
     let t = -8
     let z = spill(j,r)
@@ -267,8 +301,9 @@ export fn wide(op:i32,rank:i32,l:i32,r:i32) -> i32 {
         } else { if (op>=113) & (op<=115) {
             z = two(i,j,op)
             z = two(i+1,j+1,op)
-        } else { if op==108 { z = productPair(i,j) }
-        else { z = dividePair(i,t==-8,op==111) } } } } }
+        } else { if load32(1392) { z = arithmetic64(i,op,t==-9) }
+        else { if op==108 { z = productPair(i,j) }
+        else { z = dividePair(i,t==-8,op==111) } } } } } }
     }
     if op<80 { t = 0 }
     return t
@@ -277,7 +312,7 @@ export fn wide(op:i32,rank:i32,l:i32,r:i32) -> i32 {
 // A checked narrowing compares the discarded word to the extension
 // of the retained word. wrap32 deliberately discards it.
 export fn convert64(id:i32,t:i32) -> i32 {
-    const i = scratch()
+    const i = scratch(2)
     let z = 0
     if id<=-439 {
         if id==-441 {
@@ -426,10 +461,16 @@ fn clamp(a:i32,b:i32,v:i32,t:i32,op:i32) -> i32 {
     return put(11)
 }
 
+fn policyWords(t:i32,op:i32) -> i32 {
+    // Place policy inputs above the reusable operands, including the
+    // division used to check a product. Only the paired loop needs nine.
+    let words = 7+2*((t< -7) & (op==108))
+    if load32(1392) { words = pairWords(op) }
+    return words*((t< -7) | ((t>=-2) & (op==108)))
+}
+
 export fn policy(op:i32,l:i32,r:i32,t:i32,saturate:i32) -> i32 {
-    // Narrow operations need no pair scratch. A 32-bit product uses
-    // seven words for wide(), and only wide division needs all nine.
-    const a = load32(12)+5+7*((t< -7) | ((t>=-2) & (op==108)))+2*((t< -7) & (op==108))
+    const a = load32(12)+5+policyWords(t,op)
     const b = a+2
     const v = b+2
     let z = 0

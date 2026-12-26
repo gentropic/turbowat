@@ -180,6 +180,16 @@ fn header(end:i32) -> i32 {
     store32(1055,bounded(65536))
     if load32(1051)>load32(1055) { z = fail(7) }
     z = leave(end)
+    store32(192,0)
+    if load32(12)<end {
+        if load8(load32(12))==6 {
+            z = section(6)
+            z = expect(1) z = expect(126) z = expect(1)
+            z = expect(66) z = expect(0) z = expect(11)
+            z = leave(end)
+            store32(192,1)
+        }
+    }
     z = section(7)
     if load32(176) { store32(12,load32(24)) }
     else {
@@ -400,6 +410,64 @@ fn divide(op:i32) -> i32 {
     } else { z = four(0x31d2f7f1) } // xor edx,edx / div ecx
     if op>=111 { z = pair(0x89d0) }
     return z
+}
+
+// The compiler packs two words, performs one i64 operation and splits
+// the result immediately. Check the complete straight-line Wasm sequence.
+// No global survives it, so the native temporary is just RAX.
+fn packOperand(lo:i32,slots:i32,reg:i32) -> i32 {
+    let z = expect(173)
+    z = expect(32)
+    const hi = -4*(bounded(slots-1)+1)
+    z = expect(173)
+    z = expect(66) z = expect(32)
+    z = expect(134) z = expect(132)
+    z = put(0x8b) z = slotOperand(lo,reg)
+    z = put(0x8b) z = slotOperand(hi,2)
+    z = four(0x48c1e220) // shl rdx,32
+    z = pair(0x4809)
+    return put(0xd0+reg) // or rax/rcx,rdx
+}
+
+fn divide64(op:i32) -> i32 {
+    let z = pair(0x4885) z = put(0xc9) // test rcx,rcx
+    z = pair(0x750f)
+    z = trap()
+    if op&1 {
+        // IDIV would fault on MIN / -1. Use negation with an explicit
+        // overflow trap for division, and zero for every remainder by -1.
+        z = four(0x4883f9ff)
+        if op==127 {
+            z = pair(0x7514) // jne past neg, jno and trap
+            z = pair(0x48f7) z = put(0xd8) // neg rax
+            z = pair(0x7114) // jno past trap, cqo and idiv
+            z = trap()
+        } else {
+            z = pair(0x7504)
+            z = four(0x31d2eb05) // xor edx,edx / skip cqo and idiv
+        }
+        z = four(0x489948f7) z = put(0xf9) // cqo / idiv rcx
+    } else {
+        z = four(0x31d248f7) z = put(0xf1) // xor edx,edx / div rcx
+    }
+    if op>=129 { z = pair(0x4889) z = put(0xd0) } // mov rax,rdx
+    return z
+}
+
+fn arithmetic64(d:i32,slots:i32) -> i32 {
+    let z = packOperand(d,slots,0)
+    z = expect(32)
+    z = packOperand(-4*(bounded(slots-1)+1),slots,1)
+    const op = read()
+    if (op<126) | (op>130) { z = fail(8) }
+    z = expect(36) z = expect(0)
+    z = expect(35) z = expect(0) z = expect(167)
+    z = expect(35) z = expect(0)
+    z = expect(66) z = expect(32) z = expect(136) z = expect(167)
+    if op==126 { z = four(0x480fafc1) } // imul rax,rcx
+    else { z = divide64(op) }
+    z = put(0x50) // low word in the physical stack slot
+    return four(0x48c1e820) // high word cached in EAX
 }
 
 fn isBinary(op:i32) -> i32 {
@@ -1156,7 +1224,14 @@ fn body(f:i32) -> i32 {
         } else {
             if (op==32) | (op==65) {
                 z = spill(live)
-                if op==32 { z = shifted(d) }
+                if op==32 {
+                    if load32(192) & (load32(12)<load32(24)) {
+                        if load8(load32(12))==173 {
+                            z = arithmetic64(d,slots)
+                            sp = sp+1
+                        } else { z = shifted(d) }
+                    } else { z = shifted(d) }
+                }
                 else { z = put(0xb8) z = immediate(d) }
                 live = 1
                 sp = sp+1

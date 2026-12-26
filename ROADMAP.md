@@ -365,11 +365,12 @@ Keep the BOOT1 recovery build independent of Memory64.
 
 ### Arithmetic auditing
 
-Measure and replace the 64-step `dividePair` path on modern hosts.
-Compare Wasm i64 division and remainder and native x64 lowering against
-the portable implementation, including zero, signed overflow and the
-zero remainder of minimum signed value divided by minus one. Benchmark
-decimal formatting in `grep -n` and `uniq -c` as well as isolated arithmetic.
+Edition 0.9 [wide arithmetic](docs/design/TYPES.md#wide-scalar-lowering)
+uses Wasm and x64 multiplication, division and remainder with the same
+pair ABI as 0.8. Keep comparing the [checked loops](tests/benchwide.js)
+and [application workloads](tests/bench09.py), including decimal
+formatting in `grep -n` and `uniq -c`. Look for redundant pair packing
+and repeated quotient/remainder work in hot loops.
 
 Follow the [0.9 integer rules](docs/language/0.9/07-expressions.md). Offer
 optional static diagnostics for suspicious narrowing and wrapping, especially

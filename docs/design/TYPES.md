@@ -159,17 +159,37 @@ operator depth table or additional resident workspace is needed.
 
 The operand stack carries the low word first. A reduction temporarily
 spills only its operands to reusable locals, preserving suspended outer
-values. The high word uses an unsigned carry or borrow. Multiplication
-combines the upper half of the low-word product with both cross products.
-Shifts use a word mask and a separate carry so counts 0 and 32 remain
-distinct. Comparisons examine low words as unsigned when high words tie.
-The compiler emits ordinary core i32 instructions and needs no helper
-imports, linear memory or native 64-bit support for these operations.
+values. The high word uses an unsigned carry or borrow. Shifts use a
+word mask and a separate carry so counts 0 and 32 remain distinct.
+Comparisons examine low words as unsigned when high words tie. Packed
+fields store low then high words at offsets 0 and 4 relative to the field.
 
-Division emits a 64-step restoring loop. Signed operands use unsigned
-magnitudes, then restore the quotient sign and the dividend's sign for
-the remainder. Nested loops preserve surrounding operands. Packed fields
-store low then high words at offsets 0 and 4 relative to the field.
+Edition 0.9 packs each operand with zero extensions, a 32-bit shift
+and a bitwise OR. It emits one core Wasm i64 multiply, signed or unsigned
+divide, or signed or unsigned remainder. Both halves come from a single
+result. A private mutable i64 global lets the compiler split it without
+a linear-memory spill or a second arithmetic operation. The generated
+sequence contains no call, branch or other suspension point between
+the write and the two reads. No live temporary crosses a function call.
+Word 1452 tells PREFIX to declare this global. Units without these
+operations need no global. Functions keep the existing pair ABI.
+
+The [x64 backend](../../compiler/backend/x86_64.tw) verifies the complete
+sequence, including local bounds, global indices, shift amounts and
+conversions. It packs into RAX and RCX, operates directly and splits
+the result back into two stack words. There is no native global slot.
+Division by zero and signed minimum divided by -1 use the ordinary trap
+exit. Signed remainder by -1 returns zero even at the minimum. This
+backend accepts only the emitted subset of Wasm globals and i64 operations.
+
+The 0.8 compatibility path stays i32-only. Multiplication combines the
+upper half of the low-word product with both cross products. Division
+uses a 64-step restoring loop with unsigned magnitudes and sign restoration.
+[Tests](../../tests/wide.test.js) compare both paths to BigInt.
+Run `node tests/benchwide.js OLD_TWMAKE NEW_TWMAKE` to compare checked
+native and Wasm loop timings on the same machine. The script reports
+median nanoseconds per iteration, including the running checksum and
+loop overhead. Native timings also include process startup.
 
 ## Inferred array and record literals
 

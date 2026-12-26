@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {build,compile} = require('../compiler');
+const {build,compile,compileUnit} = require('../compiler');
 const modules = build();
 const compileBody = body=>compile(Buffer.from('export fn run(n:i32)->i32{'+body+'}'),modules);
 const run = body=>new WebAssembly.Instance(new WebAssembly.Module(compileBody(body))).exports.run;
@@ -277,4 +277,89 @@ test('wide constant conversions reject lossy narrowing before code generation',(
         'struct R {data:[2u64]i32}'])
         assert.throws(()=>compile(Buffer.from(src+' export fn run(n:i32)->i32{return n}'),modules),
                       /Compiler error/,src);
+});
+
+// The compatibility frontend remains an independent two-word oracle.
+// In 0.9 require a single standard arithmetic instruction per expression.
+test('0.9 hardware arithmetic preserves both words, including suspended operands',()=>{
+    const {calls,parse} = require('../compiler/prune').decode;
+    for (const [type,op,opcode] of [['i64','/',127],['u64','/',128],
+            ['i64','%',129],['u64','%',130],['i64','*',126],['u64','*',126]]) {
+        const norm = x=>type==='i64'?BigInt.asIntN(64,x):BigInt.asUintN(64,x);
+        for (const high of [false,true]) {
+            const source = `export fn run(n:i32)->i32{
+                let a=(${type}(n)<<32)|u32(~n)
+                let b=(${type}(n^0x5a5a5a5a)<<31)|1
+                let r=17+(a${op}b)
+                return wrap32(r${high?'>>>32':''})
+            }`;
+            const legacy = new WebAssembly.Instance(new WebAssembly.Module(
+                compile(Buffer.from(source),modules))).exports.run;
+            const input=Buffer.from('edition 0.9\n'+source);
+            const spec=compileUnit('MAIN',input,modules,1);
+            assert.deepEqual(spec.wasm,compile(input,modules,512));
+            const ops=[];
+            calls(parse(spec).bodies[0],()=>{},code=>ops.push(code));
+            assert.equal(ops.filter(x=>x===opcode).length,1);
+            assert.ok(!ops.includes(3),'unexpected software loop');
+            const f=new WebAssembly.Instance(new WebAssembly.Module(spec.wasm)).exports.run;
+            for (const n of values) {
+                const a=norm(BigInt(n)<<32n|BigInt(~n>>>0));
+                const b=norm(BigInt(n^0x5a5a5a5a)<<31n|1n);
+                const answer=norm(17n+(op==='/'?a/b:op==='%'?a%b:a*b));
+                const result=f(n);
+                assert.equal(result,low(high?answer>>32n:answer));
+                assert.equal(result,legacy(n));
+            }
+        }
+    }
+});
+
+test('0.9 division traps, signed remainder and pruned modules',()=>{
+    const prune=require('../compiler/prune');
+    const make=body=>compileUnit('MAIN',Buffer.from(
+        'edition 0.9\n'+body),modules);
+    const app=spec=>new WebAssembly.Instance(new WebAssembly.Module(
+        prune({MAIN:spec}).get('MAIN').wasm)).exports;
+    for (const type of ['i64','u64']) for (const op of ['/','%']) {
+        const {run}=app(make(`export fn run(n:i32)->i32{
+            let x=${type}(0x8000000000000000u64)
+            return wrap32(x${op}${type}(n))
+        }`));
+        assert.throws(()=>run(0),WebAssembly.RuntimeError);
+        if (type==='i64' && op==='/') assert.throws(()=>run(-1),WebAssembly.RuntimeError);
+        else assert.equal(run(-1),0);
+        assert.equal(run(1),0);
+    }
+    const dead=make('fn f(n:i32)->i32{return wrap32(42i64/n)}\nexport fn run(n:i32)->i32{return n}');
+    const plain=make('export fn run(n:i32)->i32{return n}');
+    assert.deepEqual(prune({MAIN:dead}).get('MAIN').wasm,prune({MAIN:plain}).get('MAIN').wasm);
+});
+
+test('x64 lowers only complete pack, arithmetic and split sequences',()=>{
+    const {backend,filter}=require('../compiler');
+    const x64=backend('x86_64',modules);
+    for (const [op,type,instruction] of [['/','i64','48f7f9'],['%','i64','48f7f9'],
+            ['/','u64','48f7f1'],['%','u64','48f7f1'],['*','i64','480fafc1']]) {
+        const src=Buffer.from(`edition 0.9
+            export fn run(n:i32)->i32{return wrap32(5${type}${op}${type}(n))}`);
+        const wasm=compile(src,modules);
+        assert.ok(filter(x64,wasm).includes(Buffer.from(instruction,'hex')));
+        const start=wasm.indexOf(Buffer.of(173,66,32,134,132));
+        const end=wasm.indexOf(Buffer.of(36,0,35,0,167,35,0,66,32,136,167));
+        assert.ok(start>0 && end>start);
+        // Other valid core instructions must never be silently reinterpreted.
+        for (const [offset,value] of [[start,172],[start+2,31],[start+3,136],
+                [end-1,124],[end+8,33],[end+9,135]]) {
+            const other=Buffer.from(wasm);
+            other[offset]=value;
+            assert.ok(WebAssembly.validate(other));
+            assert.throws(()=>filter(x64,other),/Filter error/);
+        }
+        for (const offset of [start-1,end+1,end+3,end+6]) {
+            const bad=Buffer.from(wasm);
+            bad[offset]=127;
+            assert.throws(()=>filter(x64,bad),/Filter error/);
+        }
+    }
 });
