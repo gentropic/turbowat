@@ -695,7 +695,7 @@ test('cut reports failures once and keeps finished lines',{skip},()=>{
 
 // A small disk that can refuse any one operation, or every write from one on.
 // Names in links share one file, so writing through either changes both.
-function onDisk(app,args,names,{input='',failAt=Infinity,full=Infinity,read=4096,swap=false}={}) {
+function onDisk(app,args,names,{input='',failAt=Infinity,full=Infinity,read=4096,swap=false,short=false}={}) {
     const disk = new Map(), ops = [];
     for (const [name,data] of Object.entries(names)) disk.set(name.split('=')[0],{data:Buffer.from(data)});
     for (const name of Object.keys(names)) if (name.includes('=')) for (const x of name.split('=')) disk.set(x,disk.get(name.split('=')[0]));
@@ -711,6 +711,7 @@ function onDisk(app,args,names,{input='',failAt=Infinity,full=Infinity,read=4096
             stat() { step('info',name); return {kind:name==='null' ? 3 : 1,dev:1,ino:id(file),size:file.data.length}; },
             read(b) {
                 step('read',name);
+                if (short && name.includes('.twbox-') && at>0) return 0;
                 const n = file.data.copy(b,0,at,at+Math.min(read,b.length));
                 at += n;
                 return n;
@@ -822,6 +823,13 @@ test('a replaced temporary name is neither trusted nor removed',{skip},()=>{
         assert.deepEqual([got.status,got.err],[1,outputError(to)]);
         assert.equal(got.files['./.twbox-00'],'decoy');
     }
+});
+
+test('a result that reads back short is kept and reported',{skip},()=>{
+    const got = onDisk('uniq',['x','x'],{x:sortedLines+'more\n'.padStart(5000,'m')},{short:true});
+    const kept = './.twbox-00', want = uniqLines+'more\n'.padStart(5000,'m');
+    assert.deepEqual([got.status,got.err],[1,'twbox: '+kept+': complete result kept here\n'+outputError('x')]);
+    assert.equal(got.files[kept],want);
 });
 
 test('no single failure loses the old contents and the new',{skip},()=>{
