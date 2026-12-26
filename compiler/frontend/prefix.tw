@@ -149,6 +149,14 @@ export fn finish(out:i32) -> i32 {
         p = index(p,flags)
         p = index(p,load32(28))
         p = index(p,load32(1292))
+        if load32(1452) {
+            // One private (mut i64) initialized to zero. Never exported.
+            p = section(p,6,5,1)
+            p = room(p)
+            store32(p,0x0042017e)
+            store8(p+4,11)
+            p = p+5
+        }
         p = section(p,7,exports,1+ne)
         store32(p,0x6d656d06)
         store32(p+4,0x0279726f)

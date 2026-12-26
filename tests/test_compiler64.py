@@ -1231,6 +1231,33 @@ export fn run(n:i32)->i32 {
     return n+i32(x[0]>>>32)+i32(y[0]>>>32)
 }
 """)
+        # Keep all four divide/remainder variants live, with nonzero
+        # high halves and outer operands suspended across each operation.
+        exercise('''frames area32 auto
+fn calc(x:i64,y:i64)->i64 {return 3+(x/y)*y+x%y}
+export fn run(n:i32)->i32 {
+    let min=-9223372036854775808i64
+    let neg=i64(n)-41
+    let a=0xffffffffffffffffu64
+    let b=0x100000001u64
+    if min%neg!=0 || min/1!=min || min%1!=0 {return 1}
+    if (min+1)/neg!=9223372036854775807i64 {return 2}
+    if calc(min,3)!=min+3 || calc(min,-3)!=min+3 {return 3}
+    if (a/b!=4294967295u64) || (a%b!=0) {return 4}
+    if a/(b+1)!=4294967294u64 || a%(b+1)!=3 {return 5}
+    if (min+1)%(-3)!=-1 || (min+1)/3!=-3074457345618258602i64 {return 6}
+    if a/0x8000000000000000u64!=1 || a%0x8000000000000000u64!=a>>>1 {return 7}
+    if (b*b)!=0x200000001u64 {return 8}
+    return n+2
+}
+''')
+        for expression in ('a/b','a%b','u64(a)/u64(b)','u64(a)%u64(b)','a/(b-1)'):
+            main.write_text('edition 0.9\nexport fn run(n:i32)->i32{\n'
+                            'let a=-9223372036854775808i64\nlet b=i64(n)\n'
+                            f'return wrap32({expression})\n}}')
+            invoke(out,main)
+            fault = subprocess.run([out,'0'],env=env,capture_output=True,timeout=10)
+            assert fault.returncode==70 and not fault.stdout, (expression,fault)
         for bits in (8,16,32,64):
             for sign in ('i','u'):
                 high = (1 << (bits-(sign=='i')))-1

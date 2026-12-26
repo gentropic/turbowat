@@ -37,8 +37,8 @@ fn putSmall(used:i32, value:i32, width:i32, fill:i32) -> i32 {
     return used
 }
 
-// The same for any nonnegative i64, with leading spaces. Division of i64 is
-// slow, so split off nine digits at a time and only when there are that many.
+// Split nonnegative i64 values into nine-digit groups. This keeps small
+// counters on the short path and avoids a wide division for every digit.
 fn putNumber(used:i32, value:i64, width:i32=0) -> i32 {
     if value < 1000000000 { return putSmall(used,i32(value),width,' ') }
     used = putNumber(used,value/1000000000,width-9)

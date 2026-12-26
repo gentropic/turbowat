@@ -64,11 +64,12 @@ function calls(body,visit,instruction) {
         } else if (op===14) {
             for (let n=r.number();n;n--) r.number();
             r.number(); // default
-        } else if ([2,3,4,12,13,32,33,34,63,64,65].includes(op)) {
+        } else if ([2,3,4,12,13,32,33,34,35,36,63,64,65,66].includes(op)) {
             arg = op===65 ? r.i32() : r.number();
         } else if (op>=40 && op<=62) { r.number(); r.number(); }
         else if (![0,1,5,11,15,26,27].includes(op) &&
-                 !(op>=69 && op<=79) && !(op>=103 && op<=120))
+                 !(op>=69 && op<=79) && !(op>=103 && op<=120) &&
+                 ![126,127,128,129,130,132,134,136,167,173].includes(op))
             throw Error('Unsupported opcode in closed Wasm graph: '+op);
         if (instruction) instruction(op,arg,pos);
     }
@@ -79,7 +80,7 @@ function parse(spec) {
     const src = reader(wasm);
     const header = src.take(8);
     const types = [], imports = [], bodies = [], signatures = [], names = new Map();
-    let memory;
+    let memory, temporary;
     while (src.more()) {
         const id = src.byte(), data = src.blob(), r = reader(data);
         if (id===1) r.vector(()=>{
@@ -97,6 +98,8 @@ function parse(spec) {
         });
         else if (id===3) r.vector(()=>signatures.push(r.number()));
         else if (id===5) memory = Buffer.concat([Buffer.of(5),sized(data)]);
+        else if (id===6 && data.equals(Buffer.of(1,126,1,66,0,11)))
+            temporary = Buffer.concat([Buffer.of(6),sized(data)]);
         else if (id===7) r.vector(()=>{
             const start = r.pos(), name = r.blob().toString();
             const kind = r.byte();
@@ -126,6 +129,7 @@ function parse(spec) {
             if (index<imports.length) external.push(Buffer.concat([imports[index],sig]));
             else functions.push(sig);
         }
+        let wide = false;
         for (const [i,body] of bodies.entries()) {
             if (!live.has(i+imports.length)) continue;
             const parts = [];
@@ -133,7 +137,7 @@ function parse(spec) {
             calls(body,(callee,start,end)=>{
                 parts.push(body.subarray(p,start),uint(ids.get(callee)));
                 p = end;
-            });
+            },op=>{ if (op===35 || op===36) wide = true; });
             parts.push(body.subarray(p));
             code.push(sized(Buffer.concat(parts)));
         }
@@ -142,7 +146,7 @@ function parse(spec) {
             else if (visible.has(name)) exports.push(Buffer.concat([prefix,uint(ids.get(index))]));
         }
         const wasm = Buffer.concat([header,section(1,used),...(external.length?[section(2,external)]:[]),
-            section(3,functions),memory,section(7,exports),section(10,code)]);
+            section(3,functions),memory,...(wide?[temporary]:[]),section(7,exports),section(10,code)]);
         const reindex = sig=>({...sig,index:ids.get(sig.index)});
         return {wasm,interface:{...m,wasmSHA256:createHash('sha256').update(wasm).digest('hex'),
             imports:m.imports.filter(sig=>live.has(sig.index)).map(reindex),

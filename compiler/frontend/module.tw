@@ -755,6 +755,7 @@ export fn run(n:i32) -> i32 {
     store32(1440,0)
     store32(1444,0)
     store32(1448,0)
+    store32(1452,0)
     store32(12,0)
     store32(16,0)
     store32(1236,0)
