@@ -1,0 +1,456 @@
+edition 0.9
+memory 2 16384
+frames area32 auto
+import libwat.stdio as io
+import libwat.blocks as blocks
+import libwat.fs as fs
+import messages
+include staging
+include order
+
+// Standalone ls. Lists directories one name per line, sorted by byte value.
+//
+// Raw memory holds, from offset zero:
+//
+//     output staging | cells | ancestors | waiting directories | one listing
+//
+// A listing is complete before anything in it is printed. Its directories
+// then replace it on the stack of those waiting, so memory follows the
+// largest listing and the waiting names, not the whole tree.
+
+const NoInput = -1
+const Capacity = 65536
+
+const KeyAt = 4096
+const UsedAt = 4100
+const StatusAt = 4104
+const PrintedAt = 4108
+const Ancestors = 8192
+// A path has fewer components than this. Each identity takes 24 bytes.
+const Deepest = 32768
+
+const ByName = 0
+const ByTime = 1
+const BySize = 2
+
+// One entry of a listing, followed by its name and padded to eight bytes.
+const Length = 0
+const Kind = 4
+const Mode = 8
+const Nanoseconds = 12
+const Size = 16
+const Seconds = 24
+const Name = 32
+const Unknown = 0
+const Directory = 2
+// Named by an operand that could not be examined, and already reported.
+const Refused = -1
+
+// A waiting directory: name length, depth, padded name, and its own size.
+const PathName = 8
+
+struct Options { all:bool, almost:bool, directory:bool, long:bool, recursive:bool, reverse:bool }
+struct Span { at:i32, size:i32 }
+
+fn flush(count:i32) -> bool { return writeBlockAt(0,count) }
+
+fn put(b:i32) { store32(UsedAt,putByte(load32(UsedAt),b)) }
+fn putSpan(p:i32, n:i32) { store32(UsedAt,putBytes(load32(UsedAt),p,n)) }
+fn putPadded(value:i32) { store32(UsedAt,putSmall(load32(UsedAt),value,2,'0')) }
+
+fn padded(n:i32) -> i32 { return (n+7)&-8 }
+fn loadLong(p:i32) -> i64 { return i64(u64(u32(load32(p)))|(u64(u32(load32(p+4)))<<32)) }
+fn storeLong(p:i32, value:i64) {
+    store32(p,wrap32(value))
+    store32(p+4,wrap32(value>>32))
+}
+
+// The order of two entries under the chosen key, then by name.
+fn compare(a:i32, b:i32) -> i32 {
+    let kind = load32(KeyAt)
+    if kind != ByName {
+        let field = Seconds
+        if kind == BySize { field = Size }
+        let x = loadLong(a+field)
+        let y = loadLong(b+field)
+        if x == y && kind == ByTime {
+            x = i64(load32(a+Nanoseconds))
+            y = i64(load32(b+Nanoseconds))
+        }
+        // Newest and largest first.
+        if x > y { return -1 }
+        if x < y { return 1 }
+    }
+    let m = load32(a+Length)
+    let n = load32(b+Length)
+    let i = 0
+    while i < m && i < n {
+        let order = load8(a+Name+i)-load8(b+Name+i)
+        if order != 0 { return order }
+        i += 1
+    }
+    return m-n
+}
+
+fn stagePath(path:Span) -> i32 {
+    for i in 0..path.size { _ = fs.putByte(i,load8(path.at+i)) }
+    return path.size
+}
+
+// Stage a name inside a directory, or alone if the directory is empty.
+fn stageChild(directory:Span, name:Span) -> ?i32 {
+    if directory.size == 0 { return Some(stagePath(name)) }
+    if directory.size+1+name.size >= Capacity { return None }
+    let left = stagePath(directory)
+    for i in 0..name.size { _ = fs.putByte(left+1+i,load8(name.at+i)) }
+    return match fs.join(left,name.size) { Ok(n) => Some(n), Err(_) => None }
+}
+
+// Report a path that could not be read and carry on.
+fn complain(directory:Span, name:Span) {
+    store32(StatusAt,1)
+    let size = stageChild(directory,name) orelse 0
+    let at = io.pathOffset(size)
+    for i in 0..size { _ = io.putByte(at+i,fs.getByte(i)) }
+    _ = messages.inputError(size)
+}
+
+// Begin an entry whose name follows. None means out of memory.
+fn reserveEntry(end:i32, size:i32) -> ?i32 {
+    _ = try reserveSpan(end,Name+padded(size))
+    for i in 0..Name/4 { store32(end+4*i,0) }
+    store32(end+Length,size)
+    return Some(end+Name+padded(size))
+}
+
+fn examine(entry:i32, directory:Span) -> bool {
+    let size = stageChild(directory,Span{at:entry+Name,size:load32(entry+Length)}) orelse return false
+    let about = fs.stat(size) catch _ { return false }
+    store32(entry+Kind,about.kind)
+    store32(entry+Mode,about.mode)
+    storeLong(entry+Size,i64(about.size))
+    storeLong(entry+Seconds,about.modified)
+    store32(entry+Nanoseconds,about.modifiedNs)
+    return true
+}
+
+fn isDots(entry:i32) -> bool {
+    let size = load32(entry+Length)
+    return load8(entry+Name) == '.' && (size == 1 || (size == 2 && load8(entry+Name+1) == '.'))
+}
+
+fn shut(handle:i32) -> bool {
+    fs.closeDir(handle) catch _ { return false }
+    return true
+}
+
+// Read the names in a directory to end. None means out of memory.
+fn scan(path:Span, end:i32, options:Options) -> ?i32 {
+    let nothing = Span{at:0,size:0}
+    let opened = fs.openDir(stagePath(path)) catch _ {
+        complain(nothing,path)
+        return Some(-1)
+    }
+    if options.all {
+        // The library leaves these out.
+        for size in 1..3 {
+            let entry = end
+            end = reserveEntry(end,size) orelse -1
+            if end < 0 { break }
+            store8(entry+Name,'.')
+            store8(entry+Name+1,'.')
+        }
+    }
+    let size = opened.length
+    while size > 0 && end >= 0 {
+        if options.all || options.almost || fs.getByte(0) != '.' {
+            let entry = end
+            end = reserveEntry(end,size) orelse -1
+            if end < 0 { break }
+            for i in 0..size { store8(entry+Name+i,fs.getByte(i)) }
+        }
+        size = fs.nextDir(opened.handle) catch _ {
+            complain(nothing,path)
+            break
+        }
+    }
+    if !shut(opened.handle) { complain(nothing,path) }
+    if end < 0 { return None }
+    return Some(end)
+}
+
+fn putMode(entry:i32, windows:bool) {
+    let kind = load32(entry+Kind)
+    let mode = load32(entry+Mode)
+    if kind == Unknown {
+        for i in 0..10 { put('?') }
+        return
+    }
+    let letter = '-'
+    if kind == Directory { letter = 'd' }
+    if windows {
+        // Attributes. Only the read-only bit concerns access.
+        put(letter)
+        put('r')
+        if (mode&1) != 0 { put('-') } else { put('w') }
+        return
+    }
+    let type = (mode>>12)&15
+    if type == 1 { letter = 'p' }
+    if type == 2 { letter = 'c' }
+    if type == 6 { letter = 'b' }
+    if type == 12 { letter = 's' }
+    put(letter)
+    for i in 0..3 {
+        let bits = mode>>(6-3*i)
+        if (bits&4) != 0 { put('r') } else { put('-') }
+        if (bits&2) != 0 { put('w') } else { put('-') }
+        // Set-user, set-group and sticky share the execute column.
+        let special = (mode>>(11-i))&1
+        let execute = '-'
+        if (bits&1) != 0 { execute = 'x' }
+        if special != 0 {
+            execute = 's'
+            if i == 2 { execute = 't' }
+            if (bits&1) == 0 { execute = execute-32 }
+        }
+        put(execute)
+    }
+}
+
+// UTC, since the host's time zone is not available.
+fn putTime(seconds:i64) {
+    // Years 1 to 9999.
+    if seconds < -62135596800 || seconds >= 253402300800 {
+        put('?')
+        return
+    }
+    // Days since 1 March of year 0, in eras of 400 years.
+    let shifted = seconds+62162035200
+    let days = i32(shifted/86400)
+    let rest = i32(shifted%86400)
+    let era = days/146097
+    let day = days%146097
+    let year = (day-day/1460+day/36524-day/146096)/365
+    day -= 365*year+year/4-year/100
+    let month = (5*day+2)/153
+    day -= (153*month+2)/5
+    year += 400*era
+    month += 3
+    if month > 12 {
+        month -= 12
+        year += 1
+    }
+    store32(UsedAt,putSmall(load32(UsedAt),year,4,'0'))
+    put('-')
+    putPadded(month)
+    put('-')
+    putPadded(day+1)
+    put('T')
+    putPadded(rest/3600)
+    put(':')
+    putPadded(rest/60%60)
+    put(':')
+    putPadded(rest%60)
+    put('Z')
+}
+
+fn columns(value:i64) -> i32 {
+    let count = 1
+    let limit:i64 = 10
+    while count < 19 && value >= limit {
+        count += 1
+        if count < 19 { limit *= 10 }
+    }
+    return count
+}
+
+fn printEntry(entry:i32, long:bool, width:i32, windows:bool) {
+    if long {
+        putMode(entry,windows)
+        put(' ')
+        if load32(entry+Kind) == Unknown {
+            for i in 1..width { put(' ') }
+            put('?')
+            put(' ')
+            put('?')
+        } else {
+            store32(UsedAt,putNumber(load32(UsedAt),loadLong(entry+Size),width))
+            put(' ')
+            putTime(loadLong(entry+Seconds))
+        }
+        put(' ')
+    }
+    putSpan(entry+Name,load32(entry+Length))
+    put(Newline)
+    store32(PrintedAt,1)
+}
+
+fn heading(path:Span) {
+    if load32(PrintedAt) != 0 { put(Newline) }
+    putSpan(path.at,path.size)
+    put(':')
+    put(Newline)
+    store32(PrintedAt,1)
+}
+
+// Print the listing [start,end) and leave its directories waiting from top.
+// Returns the new top of the stack, or None when out of memory. path is
+// empty for the listing of operands, whose directories are not printed.
+fn show(top:i32, start:i32, end:i32, path:Span, depth:i32, options:Options, named:bool) -> ?i32 {
+    let operands = path.size == 0
+    let details = options.long || load32(KeyAt) != ByName
+    let count = 0
+    let p = start
+    while p < end {
+        if (details || options.recursive || operands) && !examine(p,path) {
+            // Say so only if the listing lacks something that was asked for.
+            if details || operands { complain(path,Span{at:p+Name,size:load32(p+Length)}) }
+            if operands { store32(p+Kind,Refused) }
+        }
+        count += 1
+        p += Name+padded(load32(p+Length))
+    }
+    let table = end
+    let spare = try reserveSpan(table,4*count)
+    let after = try reserveSpan(spare,4*count)
+    p = start
+    for i in 0..count {
+        store32(table+4*i,p)
+        p += Name+padded(load32(p+Length))
+    }
+    let sorted = arrange(table,spare,count,options.reverse)
+    // Operands wait even without -R, unless -d lists them like files.
+    let descend = options.recursive || operands
+    if options.directory { descend = false }
+    let width = 1
+    for i in 0..count {
+        let n = columns(loadLong(load32(sorted+4*i)+Size))
+        if n > width { width = n }
+    }
+    if named { heading(path) }
+    let windows = fs.windowsPaths()
+    for i in 0..count {
+        let entry = load32(sorted+4*i)
+        let kind = load32(entry+Kind)
+        if kind == Refused || (operands && descend && kind == Directory) { continue }
+        printEntry(entry,options.long,width,windows)
+    }
+    if !descend { return Some(top) }
+    // Last first, so that the first is on top.
+    after = padded(after)
+    let next = after
+    let i = count
+    while i > 0 {
+        i -= 1
+        let entry = load32(sorted+4*i)
+        if load32(entry+Kind) != Directory || (!operands && isDots(entry)) { continue }
+        let name = Span{at:entry+Name,size:load32(entry+Length)}
+        let size = stageChild(path,name) orelse 0
+        if size == 0 || depth+1 >= Deepest {
+            complain(path,name)
+            continue
+        }
+        let whole = PathName+padded(size)+8
+        let beyond = try reserveSpan(next,whole)
+        store32(next,size)
+        store32(next+4,depth+1)
+        for j in 0..size { store8(next+PathName+j,fs.getByte(j)) }
+        store32(beyond-8,whole)
+        next = beyond
+    }
+    if !moveBytes(top,after,next-after) { return None }
+    return Some(top+next-after)
+}
+
+fn sameWords(p:i32, q:i32) -> bool {
+    for i in 0..6 { if load32(p+4*i) != load32(q+4*i) { return false } }
+    return true
+}
+
+// Record a directory at its depth. False if it is already being listed
+// further up, which only a link can cause.
+fn enter(path:Span, depth:i32) -> bool {
+    let about = fs.stat(stagePath(path)) catch _ { return true }
+    let at = Ancestors+24*depth
+    storeLong(at,i64(about.volume))
+    storeLong(at+8,i64(about.idLow))
+    storeLong(at+16,i64(about.idHigh))
+    for i in 0..depth { if sameWords(Ancestors+24*i,at) { return false } }
+    return true
+}
+
+// List every waiting directory above base.
+fn listAll(base:i32, top:i32, options:Options, named:bool) -> bool {
+    while top > base {
+        if load32(UsedAt) < 0 { return true }
+        let below = top-load32(top-8)
+        let path = Span{at:below+PathName,size:load32(below)}
+        let depth = load32(below+4)
+        if options.recursive && !enter(path,depth) {
+            top = below
+            continue
+        }
+        let end = scan(path,top,options) orelse return false
+        if end < 0 {
+            top = below
+            continue
+        }
+        top = show(below,top,end,path,depth,options,named) orelse return false
+    }
+    return true
+}
+
+fn select(options:Options, name:i32) -> ?Options {
+    for i in 1..name {
+        let c = io.getByte(i)
+        if c == 'a' { options.all = true; continue }
+        if c == 'A' { options.almost = true; continue }
+        if c == 'd' { options.directory = true; continue }
+        if c == 'l' { options.long = true; continue }
+        if c == 'R' { options.recursive = true; continue }
+        if c == 'r' { options.reverse = true; continue }
+        if c == 't' { store32(KeyAt,ByTime); continue }
+        if c == 'S' { store32(KeyAt,BySize); continue }
+        // Always one name per line.
+        if c != '1' { return None }
+    }
+    return Some(options)
+}
+
+export fn run(seed:i32) -> i32 {
+    let options = Options{all:false,almost:false,directory:false,long:false,recursive:false,reverse:false}
+    let name = io.nextArg(0,Capacity)
+    while name > 1 && io.getByte(0) == '-' {
+        if name == 2 && io.getByte(1) == '-' {
+            name = io.nextArg(0,Capacity)
+            break
+        }
+        options = select(options,name) orelse return messages.usage()
+        name = io.nextArg(0,Capacity)
+    }
+    let base = Ancestors
+    if options.recursive { base += 24*Deepest }
+    let end = base
+    let operands = 0
+    if name == NoInput {
+        _ = io.putByte(0,'.')
+        name = 1
+    }
+    while name != NoInput {
+        if name < NoInput { return messages.usage() }
+        let entry = end
+        end = reserveEntry(end,name) orelse return messages.memoryError()
+        for i in 0..name { store8(entry+Name+i,io.getByte(i)) }
+        operands += 1
+        name = io.nextArg(0,Capacity)
+    }
+    let nothing = Span{at:0,size:0}
+    let top = show(base,base,end,nothing,-1,options,false) orelse -1
+    if top < 0 || !listAll(base,top,options,options.recursive || operands > 1) {
+        if load32(UsedAt) > 0 { _ = flush(load32(UsedAt)) }
+        return messages.memoryError()
+    }
+    if load32(UsedAt) < 0 || !flush(load32(UsedAt)) { return messages.outputError() }
+    return load32(StatusAt)
+}

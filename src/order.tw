@@ -1,0 +1,48 @@
+// Stable merge sort for a table of i32 values in raw memory. The including
+// unit supplies compare(a,b) -> i32, which is negative, zero or positive as
+// value a sorts before, with or after value b.
+
+// Merge the sorted runs [low,middle) and [middle,high) of one table.
+fn merge(from:i32, to:i32, low:i32, middle:i32, high:i32, reverse:bool) {
+    let left = low
+    let right = middle
+    for at in low..high {
+        let takeLeft = right == high
+        if left < middle && right < high {
+            let order = compare(load32(from+4*left),load32(from+4*right))
+            if reverse { order = -order }
+            takeLeft = order <= 0
+        }
+        if takeLeft {
+            store32(to+4*at,load32(from+4*left))
+            left += 1
+        } else {
+            store32(to+4*at,load32(from+4*right))
+            right += 1
+        }
+    }
+}
+
+fn smaller(a:i32, b:i32) -> i32 {
+    if a < b { return a }
+    return b
+}
+
+// Merge ever longer runs between the two tables. Returns the sorted one.
+fn arrange(table:i32, spare:i32, lines:i32, reverse:bool) -> i32 {
+    let span = 1
+    while span < lines {
+        let low = 0
+        while low < lines {
+            let middle = smaller(low+span,lines)
+            let high = smaller(middle+span,lines)
+            merge(table,spare,low,middle,high,reverse)
+            low = high
+        }
+        let swap = table
+        table = spare
+        spare = swap
+        span *= 2
+    }
+    return table
+}

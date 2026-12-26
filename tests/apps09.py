@@ -6,8 +6,9 @@ Builds the programs with the given native TWMAKE and an empty PATH, then
 compares stdout bytes, stderr and status with expectations computed here.
 Uses the standard library alone so the same file runs on Windows and Linux.
 """
-import codecs, os, random, re, shutil, subprocess, sys, tempfile
+import codecs, os, random, re, shutil, stat, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,7 +70,7 @@ def limited(temp, app, pages):
     """A source tree whose program may only grow to the given page count."""
     tree = temp/f'limited-{app}'
     (tree/'libwat').mkdir(parents=True)
-    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw', 'libwat/blockio.tw', 'libwat/memory.tw', 'libwat/fs.tw', 'staging.tw', 'output.tw'):
+    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw', 'libwat/blockio.tw', 'libwat/memory.tw', 'libwat/fs.tw', 'staging.tw', 'output.tw', 'order.tw'):
         shutil.copyfile(ROOT/'src'/name, tree/name)
     text = (ROOT/f'src/{app}.tw').read_text(encoding='utf-8')
     assert text.count(' 16384\n') == 1
@@ -144,6 +145,74 @@ def cut(kind, chosen, data, mark=b'\t', only=False):
             parts, glue = [line[i:i+1] for i in range(len(line))], b''
         out += glue.join(x for i, x in enumerate(parts, 1) if any(a <= i <= b for a, b in spans)) + b'\n'
     return out
+
+
+def ls(home, options, operands):
+    """Expected ls output for a tree that nothing else is changing."""
+    out, err, printed = [], b'', False
+    windows = sys.platform == 'win32'
+
+    def about(path):
+        try:
+            return os.stat(home/path if path else '')
+        except OSError:
+            return None
+
+    def arrange(names, where):
+        info = {n: about(where(n)) for n in names}
+        names = sorted(names, key=os.fsencode)
+        if 't' in options or 'S' in options:
+            last = max(options.rfind('t'), options.rfind('S'))
+            field = (lambda i: (i.st_mtime_ns if options[last] == 't' else i.st_size) if i else 0)
+            names.sort(key=lambda n: -field(info[n]))
+        # Only a tie in every key, so names never tie, keeps its order.
+        return names[::-1] if 'r' in options else names, info
+
+    def lines(names, info, width):
+        for n in names:
+            if 'l' in options:
+                i = info[n]
+                if i is None:
+                    out.append('?'*10 + ' ' + '?'.rjust(width) + ' ? ')
+                else:
+                    when = datetime.fromtimestamp(0, timezone.utc) + timedelta(seconds=i.st_mtime_ns//10**9)
+                    mode = stat.filemode(i.st_mode)
+                    if windows:
+                        mode = mode[0] + 'r' + '-w'[not i.st_file_attributes & 1]
+                    out.append(f'{mode} {str(i.st_size).rjust(width)} {when:%Y-%m-%dT%H:%M:%SZ} ')
+            else:
+                out.append('')
+            out[-1] = out[-1].encode() + os.fsencode(n) + b'\n'
+
+    def wide(info):
+        return max([len(str(i.st_size)) for i in info.values() if i] + [1])
+
+    names, info = arrange(operands or ['.'], lambda n: n)
+    for n in names:
+        if info[n] is None:
+            err += bad(n)
+    flat = [n for n in names if info[n] and ('d' in options or not stat.S_ISDIR(info[n].st_mode))]
+    lines(flat, info, wide(info))
+    waiting = [(n, ()) for n in names if info[n] and n not in flat]
+    while waiting:
+        path, above = waiting.pop(0)
+        here = about(path)
+        if 'R' in options and (here.st_dev, here.st_ino) in above:
+            continue
+        above += ((here.st_dev, here.st_ino),)
+        join = lambda n: path + ('' if path[-1] == '/' else '/') + n
+        names = [n for n in os.listdir(home/path) if n[0] != '.' or 'a' in options or 'A' in options]
+        names, info = arrange(names + ['.', '..']*('a' in options), join)
+        if len(operands) > 1 or 'R' in options:
+            out.append((b'\n' if out else b'') + os.fsencode(path) + b':\n')
+        lines(names, info, wide(info))
+        if any(c in options for c in 'ltS'):
+            for n in sorted(names, key=os.fsencode):
+                if info[n] is None:
+                    err += bad(join(n))
+        if 'R' in options:
+            waiting[:0] = [(join(n), above) for n in names if n not in ('.', '..') and info[n] and stat.S_ISDIR(info[n].st_mode)]
+    return (1 if err else 0), b''.join(out), err
 
 
 def tail(option, operands, files, stdin):
@@ -288,7 +357,7 @@ def main(tool):
         check_helpers(tool, temp, env)
         check_filesystem(tool, temp, env)
         apps = {}
-        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'uniq', 'cut', 'limited', 'limited-grep', 'limited-tail', 'limited-uniq',
+        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'uniq', 'cut', 'ls', 'limited', 'limited-grep', 'limited-tail', 'limited-uniq',
                      'limited-cut'):
             apps[name] = temp/(name + '.exe')
             entry = ROOT/f'src/{name}.tw'
@@ -667,6 +736,58 @@ def main(tool):
         for args in (['-o'], ['-o', 'a', '-o', 'b', 'x'], ['-oa', '-ob', 'x'], ['-o', 'n'*4077, 'x']):
             output('sort', args, {'x': lines}, {}, 2, USAGE)
         output('uniq', ['x', 'new', 'more'], {'x': lines}, {}, 2, USAGE)
+
+        # One tree that every ls case only reads.
+        tree = temp/'tree'
+        for i, name in enumerate(['b', 'a', 'B', 'a.txt', '.hidden', 'caf\u00e9', '\u6f22', 'sub/x', 'sub/y y', 'sub/deep/er/z', '.dot/in',
+                                  '-l', 'Sub2/one', 'same1', 'same2']):
+            path = tree/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'.'*(i*i*37 % 1201))
+            seconds = [-14182940, 0, 951782399, 951782400, 951868800, 1e9, 4102444799, 1703980800][i % 8]
+            os.utime(path, ns=(0, int(seconds)*10**9 + i*100))
+        for name in ('same1', 'same2'):
+            (tree/name).write_bytes(b'')
+            os.utime(tree/name, (5, 5))
+        (tree/'empty').mkdir()
+        os.chmod(tree/'b', 0o444)
+        if sys.platform != 'win32':
+            os.mkfifo(tree/'fifo')
+            for i, mode in enumerate((0o4755, 0o2644, 0o1777, 0o7000)):
+                (tree/f'mode{i}').write_bytes(b'')
+                os.chmod(tree/f'mode{i}', mode)
+            os.symlink('gone', tree/'broken')
+            os.symlink('.', tree/'sub/loop')
+            os.symlink('../sub', tree/'Sub2/across')
+            (tree/'new\nline').write_bytes(b'')
+
+        def compare_ls(options, operands):
+            args = (['-' + options] if options else []) + (['--'] if operands and operands[0].startswith('-') else []) + operands
+            got = subprocess.run([apps['ls'], *args], capture_output=True, cwd=tree, env=env, timeout=60)
+            code, out, err = ls(tree, options, operands)
+            # Errors for one listing come in reading order, which the host decides.
+            assert (got.returncode, got.stdout, sorted(got.stderr.splitlines())) == (code, out, sorted(err.splitlines())), (args, got, out, err)
+
+        for options in ('', '1', 'a', 'A', 'l', 'la', 'r', 't', 'tr', 'S', 'Sr', 'tS', 'St', 'R', 'Ra', 'RA', 'lR', 'lRAt', 'd', 'ld', 'dR', 'lSr'):
+            for operands in ([], ['sub'], ['b'], ['sub', 'b', 'Sub2', 'a'], ['sub/'], ['gone', 'a', '.'], ['-l'], ['empty'],
+                             ['./sub/../sub'], ['caf\u00e9', '\u6f22'], ['a', 'a'], ['', 'a']):
+                pending.append(pool.submit(compare_ls, options, operands))
+        for args in (['-x'], ['-lx'], ['--all'], ['-']):
+            check('ls', args, (2, b'', USAGE) if args != ['-'] else (1, b'', bad('-')))
+        # Many entries, and a path deeper than one component name can be long.
+        crowd = temp/'crowd'
+        crowd.mkdir()
+        crowded = sorted(f'{rng.randrange(10**9)}-{"n"*(i % 90)}' for i in range(3000))
+        for name in crowded:
+            (crowd/name).touch()
+        check('ls', ['crowd'], (0, ''.join(n + '\n' for n in crowded).encode(), b''))
+        check('ls', ['-r', 'crowd'], (0, ''.join(n + '\n' for n in crowded[::-1]).encode(), b''))
+        deep = ['d'*20]*(9 if sys.platform == 'win32' else 150)
+        (temp/'deep').mkdir()
+        os.makedirs(temp/'deep'/'/'.join(deep))
+        want = ''.join('\n'*(i > 0) + '/'.join(['deep'] + deep[:i]) + ':\n' + (deep[0] + '\n' if i < len(deep) else '')
+                       for i in range(len(deep)+1))
+        check('ls', ['-R', 'deep'], (0, want.encode(), b''))
         for app in ('wc', 'cat', 'uniq'):
             if app == 'uniq':
                 check(app, [''], (1, b'', bad('')))

@@ -183,7 +183,7 @@ test('public interfaces retain signed defaults, wide values and packed records',
     } finally { fs.rmSync(dir,{recursive:true}); }
 });
 
-const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp'),uniq:load('uniq'),cut:load('cut')} : {};
+const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp'),uniq:load('uniq'),cut:load('cut'),ls:load('ls')} : {};
 
 // files maps a name to bytes, or to {data,failAt,closeFails}. outputs does the
 // same for created files, with {limit,closeFails,refuse}, and collects results.
@@ -815,6 +815,77 @@ test('no single failure loses the old contents and the new',{skip},()=>{
             assert.deepEqual(extra,[],what);
             assert.deepEqual(got.files,before,what);
         }
+    }
+});
+
+// A tree is an object for a directory and a number for a file of that size.
+function listing(args,tree,{failAt=Infinity,limit=Infinity}={}) {
+    const ops = [], out = [], err = [], ids = new Map();
+    let written = 0;
+    function find(p) {
+        const trail = [tree];
+        for (const x of p.toString().split('/')) {
+            if (x==='..') { if (trail.length>1) trail.pop(); }
+            else if (x && x!=='.') trail.push(trail.at(-1)?.[x]);
+        }
+        return trail.at(-1);
+    }
+    function step(op,p) {
+        ops.push(op+' '+p);
+        if (ops.length-1===failAt) throw Object.assign(Error(op),{code:'EACCES'});
+    }
+    const io = {
+        stat(p) {
+            step('stat',p);
+            const node = find(p);
+            if (node===undefined) return null;
+            if (!ids.has(node) || typeof node!=='object') ids.set(node,ids.size+1);
+            return {kind:typeof node==='object' ? 2 : 1,dev:1,ino:ids.get(node),mode:0o644+(typeof node==='object' ? 0o40000 : 0o100000),
+                size:typeof node==='object' ? 0 : node,mtimeNs:-1n};
+        },
+        openDir(p) {
+            step('open',p);
+            const names = Object.keys(find(p)).reverse();
+            return {read(){ step('next',p); return names.pop() ?? null; },close(){ step('close',p); }};
+        },
+        write(b) {
+            if (written>=limit) return -1;
+            const n = Math.min(b.length,limit-written);
+            out.push(Buffer.from(b.subarray(0,n)));
+            written += n;
+            return n;
+        },
+        error(b) { err.push(b[0]); return 1; }
+    };
+    const status = execute.units(apps.ls,args,io);
+    return {status,ops,out:Buffer.concat(out).toString(),err:Buffer.from(err).toString()};
+}
+
+test('ls lists trees, stops at loops and survives any failure',{skip},()=>{
+    const tree = {b:5,a:12345,d:{y:1,x:{deep:7}},'.h':1};
+    tree.d.loop = tree;
+    tree.d.x.up = tree.d;
+    const whole = './d:\nloop\nx\ny\n\n./d/x:\ndeep\nup\n';
+    let got = listing(['-R'],tree);
+    same(got,0,'.:\na\nb\nd\n\n'+whole);
+    // Every directory opened is closed.
+    const tally = (g,op)=>g.ops.filter(x=>x.startsWith(op+' ')).length;
+    assert.equal(tally(got,'open'),tally(got,'close'));
+    assert.equal(tally(listing([],tree),'stat'),1);
+    got = listing(['-l','a','b'],tree);
+    same(got,0,'-rw-r--r-- 12345 1969-12-31T23:59:59Z a\n-rw-r--r--     5 1969-12-31T23:59:59Z b\n');
+    for (const args of [['-R'],['-laR','d','b'],['-t'],['d','a']]) {
+        const clean = listing(args,tree);
+        for (let k=0;k<clean.ops.length;k++) {
+            const bad = listing(args,tree,{failAt:k}), what = args.join(' ')+' '+clean.ops[k];
+            // Closing and the loop check leave the listing itself complete.
+            assert.ok(bad.status===1 || clean.ops[k].startsWith('stat'),what);
+            assert.equal(bad.status===1,bad.err.includes(': input error\n'),what);
+            // A cursor whose close failed was still consumed.
+            assert.equal(tally(bad,'open')-(clean.ops[k].startsWith('open')?1:0),tally(bad,'close'),what);
+        }
+        for (let limit=0;limit<clean.out.length;limit++)
+            same(listing(args,tree,{limit}),1,clean.out.slice(0,limit),'twbox: I/O error\n');
     }
 });
 

@@ -31,7 +31,7 @@ TWMAKE=path/to/twmake node --test tests/apps09.test.js
 ~~~
 
 The first command checks these native programs, sort, grep, uniq, cut,
-tail, tee and cp on the current host. The second runs the same units as Wasm with short transfers and
+ls, tail, tee and cp on the current host. The second runs the same units as Wasm with short transfers and
 failing I/O, and compares wc and cat with the applets. It reads
 [public Wasm project output](design/HOSTS.md#portable-wasm-projects)
 from `twmake --make --wasm`. It is skipped without `TWMAKE`.
@@ -141,6 +141,33 @@ A character is a byte with any UTF-8 continuation bytes after it, so `-c`
 never splits one and invalid text passes through. GNU 9.7 counts bytes for
 `-c` and accepts only a single byte for `-d`. The POSIX option `-n` is not
 implemented. Memory follows the longest line.
+
+## Standalone ls in 0.9
+
+[ls](../src/ls.tw) lists files and directories, one name per line, in order
+of unsigned byte value. Files named as operands come first.
+
+| Option | Effect |
+| --- | --- |
+| `-a`, `-A` | Include names starting with a dot, with or without `.` and `..`. |
+| `-d` | List a directory itself, not its contents. |
+| `-l` | Add mode, size in bytes and modification time. |
+| `-R` | List subdirectories too. |
+| `-t`, `-S`, `-r` | Newest first, largest first, reverse the order. |
+| `-1` | Accepted, since it is always on. |
+
+Times are UTC in ISO form, because the host's time zone is not available.
+On Windows the mode shows the type and whether the file is read-only.
+Owners, link counts and link targets are not available either. Names are
+written as they are, including any control characters.
+
+Links are followed everywhere. `-R` passes over a directory that is already
+being listed further up, so a loop ends, but a tree reached through several
+links is listed several times. `-l` marks a link to nothing with `?`.
+
+A name that cannot be read is reported, the rest is listed and the final
+status is 1. Memory follows the largest directory and the names of the
+directories still waiting.
 
 ## Standalone tail in 0.9
 
