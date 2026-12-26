@@ -27,11 +27,12 @@ import "LEX" "boundary" fn boundary(p:i32,end:i32) -> i32
 import "TYPES" "lookupName" fn lookupName(p:i32,q:i32,t:i32) -> i32
 import "EXPR" "trySource" fn trySource(p:i32,end:i32) -> i32
 import "EXPR" "propagate" fn propagate(i:i32,src:i32,out:i32,kind:i32,dynamic:i32) -> i32
+import "EXPR" "loopJump" fn loopJump(top:i32,exit:i32,p:i32) -> i32
+import "EXPR" "advanceFor" fn advanceFor(i:i32) -> i32
 import "EXPR" "cleanups" fn cleanups(depth:i32,mode:i32,retire:i32) -> i32
 import "EXPR" "family" fn family(t:i32) -> i32
 import "EXPR" "aggregateCall" fn aggregateCall(p:i32,end:i32,t:i32) -> i32
 import "SHAPE" "reserveFrame" fn reserveFrame(t:i32) -> i32
-import "TYPES" "storage" fn storage(t:i32) -> i32
 import "LEX" "guard54" fn guard54() -> i32
 import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "LEX" "tree" fn tree(p:i32,q:i32,t:i32,change:i32) -> i32
@@ -1147,37 +1148,6 @@ fn assign(p:i32,stop:i32,end:i32) -> i32 {
     return p
 }
 
-fn advanceFor(i:i32) -> i32 {
-    let z = emitLocal(i)
-    z = small68(1)
-    z = put(106)
-    return set68(i)
-}
-
-// Each intervening if contributes one label. A loop has two:
-// the back edge and its enclosing exit. A trailing continue directly
-// in the loop already reaches the usual increment and back edge.
-fn loopJump(top:i32,exit:i32,p:i32) -> i32 {
-    let i = top
-    let kind = 0
-    let z = 0
-    while (i>0) & (kind!=4) & (kind!=6) {
-        i = i-1
-        kind = get(2*i,84)
-        if kind==7 { z = issue(41,p,0,0,0) i = 0 }
-    }
-    if (kind!=4) & (kind!=6) { z = issue(13,p,0,0,0) }
-    else {
-        z = cleanups(i+1,0,0)
-        if exit | (top>i+1) {
-            if !exit & (kind==6) { z = advanceFor(get(2*i+1,84)) }
-            z = put(12)
-            z = emitIndex(top-i-1+exit)
-        }
-    }
-    return z
-}
-
 // 3 = then, 4 = loop, 5 = else. Delay the end of a then arm
 // until the next token tells us whether there is an else.
 // Branch to the function-wide cleanup suffix. Every loop contributes
@@ -1270,6 +1240,8 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
             pending = 0
         }
         store32(1440,2*top+2)
+        store32(1444,top)
+        store32(1448,0)
         depthBefore = top
         scanLoop = k==17
         if scanLoop { k = 4 }
@@ -1340,6 +1312,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                     top = top+1
                     p = stop
                     if k==4 {
+                        store32(1444,top)
                         ignore = put(2)
                         ignore = put(64)
                         ignore = put(3)

@@ -904,7 +904,11 @@ A unit calling a built-in `platform` service on either x64 host needs
 `memory 2 2` and 65,536 bytes of frame space (`frames area32 auto`).
 Other units in the same program can grow independently. An incompatible
 layout produces `TW0072` at the importing declaration with the logical
-unit, service and required layout. An explicit provider named `platform`
+unit, service and required layout. Before pruning, LINK checks service
+names and arities with APP64's own service table. Unknown names and
+invalid signatures produce the same located text or JSON diagnostic,
+including on portable Wasm builds. For a recognized name the message
+gives the expected area32 signature. An explicit provider named `platform`
 continues to take precedence over built-in services.
 
 ### Cross-unit type diagnostics

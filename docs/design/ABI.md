@@ -585,6 +585,11 @@ the Wasm digest stays the same. The compiler resolves labels and inserts
 constants from the declaration visible to the caller, including an explicit
 import declaration. The binary linker checks the resulting positional types.
 Relinking an existing caller leaves its embedded defaults intact.
+When passing a scalar by area32, the caller writes every byte of each
+argument word, including for omitted and reordered arguments. A bool
+or narrow unsigned value is zero-extended. A narrow signed value is
+sign-extended. Packed fields inside an aggregate keep their own widths.
+The receiver can validate a full word even when the frame was reused.
 
 ### Host costs
 

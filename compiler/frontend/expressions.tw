@@ -1,3 +1,4 @@
+import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
 import "CALL" "afterCall" fn afterCall(p:i32,end:i32) -> i32
 import "LEX" "boundary" fn boundary(p:i32,end:i32) -> i32
 import "SHAPE" "finishArea" fn finishArea(t:i32) -> i32
@@ -468,6 +469,7 @@ fn alternate(f:i32,p:i32,end:i32) -> i32 {
             store32(12,i+3)
         }
         z = put(5)
+        store32(1448,load32(1448)+1)
         if kind==2 {
             p = resultName(skip(p+5,end),end,i+3)
             p = skip(need(p,end,123),end)
@@ -477,6 +479,40 @@ fn alternate(f:i32,p:i32,end:i32) -> i32 {
         store32(940,-1)
     }
     return p
+}
+
+export fn advanceFor(i:i32) -> i32 {
+    let z = emitLocal(i)
+    z = small68(1)
+    z = put(106)
+    return set68(i)
+}
+
+// Each intervening if contributes one label. A loop has two:
+// the back edge and its enclosing exit. A trailing continue directly
+// in the loop already reaches the usual increment and back edge.
+// Statement rows describe lexical scopes. Expression labels (short
+// circuits, match arms and recovery) affect branch depth only.
+export fn loopJump(top:i32,exit:i32,p:i32) -> i32 {
+    const labels = load32(1448)
+    let i = top
+    let kind = 0
+    let z = 0
+    while (i>0) & (kind!=4) & (kind!=6) {
+        i = i-1
+        kind = get(2*i,84)
+        if kind==7 { z = issue(41,p,0,0,0) i = 0 }
+    }
+    if (kind!=4) & (kind!=6) { z = issue(13,p,0,0,0) }
+    else {
+        z = cleanups(i+1,0,0)
+        if exit | (top>i+1) | labels {
+            if !exit & (kind==6) { z = advanceFor(get(2*i+1,84)) }
+            z = put(12)
+            z = emitIndex(top-i-1+exit+labels)
+        }
+    }
+    return z
 }
 
 fn earlyReturn(t:i32,dst:i32) -> i32 {
@@ -898,7 +934,13 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         record = 0
                         expected = get(field-5,84)
                         dst = get(field-6,84)
-                        if keyword(p,word(p,end))==6 {
+                        q = word(p,end)
+                        k = keyword(p,q)
+                        if (get(field-4,84)<0) & ((k==33) | (k==34)) {
+                            ignore = loopJump(load32(1444),k==33,p)
+                            p = q
+                            id = -14
+                        } else { if k==6 {
                             if load32(1364) { ignore = issue(41,p,0,0,0) }
                             p = skip(p+6,end)
                             expected = load32(928)
@@ -927,29 +969,34 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                                 if (expected>0) & (dst<0) { dst = get(field+4,84)+4 }
                                 ignore = save(top-1,108,-11)
                             }
-                        }
-                    } else {
-                        wanted = get(field-5,84)
-                        if id== -12 { wanted = load32(928) }
-                        if record!=(wanted>1) { ignore = issue(24,p,0,0,0) }
-                        if !record & (wanted!=1) {
-                            scalar = context(scalar,wanted,load32(1336))
-                            store32(1436,scalar==2)
-                            if scalar==2 { scalar = 0 }
-                            ignore = assignable(wanted,scalar,load32(1336))
-                            if wanted< -7 { scalar = convert64(wanted-431,scalar) }
-                        }
-                        if id== -12 {
-                            if wanted==1 { wanted = 0 }
-                            ignore = earlyReturn(wanted,get(field-1,84))
-                            if get(field-4,84)>0 {
-                                if c==59 { p = skip(p+1,end) }
-                                p = need(p,end,125)
-                            }
-                        } else { if !record {
-                            if wanted< -7 { ignore = set68(arity+1) }
-                            ignore = set68(arity)
                         } }
+                    }
+                    if (id== -11) | (id== -12) | (id== -14) {
+                        // A loop branch has no value to assign on failure.
+                        if id!= -14 {
+                            wanted = get(field-5,84)
+                            if id== -12 { wanted = load32(928) }
+                            if record!=(wanted>1) { ignore = issue(24,p,0,0,0) }
+                            if !record & (wanted!=1) {
+                                scalar = context(scalar,wanted,load32(1336))
+                                store32(1436,scalar==2)
+                                if scalar==2 { scalar = 0 }
+                                ignore = assignable(wanted,scalar,load32(1336))
+                                if wanted< -7 { scalar = convert64(wanted-431,scalar) }
+                            }
+                            if id== -12 {
+                                if wanted==1 { wanted = 0 }
+                                ignore = earlyReturn(wanted,get(field-1,84))
+                                if get(field-4,84)>0 {
+                                    if c==59 { p = skip(p+1,end) }
+                                    p = need(p,end,125)
+                                }
+                            } else { if !record {
+                                if wanted< -7 { ignore = set68(arity+1) }
+                                ignore = set68(arity)
+                            } }
+                        }
+                        store32(1448,load32(1448)-1)
                         ignore = put(11)
                         store32(940,-1)
                         scalar = get(field-5,84)

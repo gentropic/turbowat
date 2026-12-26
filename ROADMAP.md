@@ -479,12 +479,14 @@ standard-stream milestone builds `true`, `false`, `echo`, `yes`, `cat`,
 files and borrowed stdin. Standalone [tee](src/tee.tw) uses create,
 truncate and append on modern hosts. It shares [caller-local memory
 helpers](docs/LIBWAT.md#caller-local-growth-and-block-transfers) with
-`sort`, `grep` and `tail`. Next define exclusive creation, safe replacement,
-file identity and directory iteration before building `cp` and `ls`.
+`sort`, `grep`, `tail` and standalone [cp](src/cp.tw). Replace cp's
+comparison pass and path probes with file identity, file kind and
+host-aware path operations. Add exclusive creation, rename and removal
+for safe replacement in `sort -o`. Directory iteration will support `ls`.
 
 | Next commands | What they exercise |
 | --- | --- |
-| `ls`, `cp`, `mkdir`, `find` | File handles, paths, directory iteration, metadata and error reporting |
+| `ls`, `mkdir`, `find` | File handles, paths, directory iteration, metadata and error reporting |
 | `grep`, `sed`, `sort`, `uniq` | Pattern matching, text processing and external merge sorting with bounded RAM |
 | `tar`, `gzip` | Binary formats, streaming compression and large file offsets |
 | `sh`, `ps`, networking tools | Processes, pipes, signals and sockets on hosts that provide them |

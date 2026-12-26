@@ -67,6 +67,37 @@ test('moves match copyWithin for overlapping and unaligned spans right up to the
     }
 });
 
+test('area32 omitted arguments overwrite reused words just like explicit values',()=>{
+    const {link} = require('../compiler/link');
+    const start = 'edition 0.9\nmemory 1 1\nframes area32 auto\n';
+    for (const [type,literal,value] of [
+        ['bool','false',0],['bool','true',1],['u8','250',250],
+        ['i8','-7',-7],['u16','45000',45000],['i16','-1000',-1000]
+    ]) {
+        const signature = `fn flag(n:i32,on:${type}=${literal},k:i32=0)->i32`;
+        const provider = start+`export area32 ${signature} {return 10*n+i32(on)+k}`;
+        const client = start+`import "LIB" "flag" ${signature}
+struct P { a:i32,b:i32,d:i32 }
+fn dirty(p:P)->i32 { let q=p; return q.a+q.b+q.d }
+fn use(p:P,n:i32)->i32 {
+    let z=dirty(p)
+    if n==0 { return flag(3) }
+    if n==1 { return flag(k=1,n=3) }
+    return flag(3,${literal})
+}
+export fn run(n:i32)->i32 {
+    let p=P{a:0x7a7a7a7a,b:0x7b7b7b7b,d:0x7c7c7c7c}
+    return use(p,n)
+}`;
+        const units = {
+            LIB:c.compileUnit('LIB',Buffer.from(provider),modules,1),
+            MAIN:c.compileUnit('MAIN',Buffer.from(client),modules,1)
+        };
+        const {run} = link(units).MAIN;
+        assert.deepEqual([run(0),run(1),run(2)],[30+value,31+value,30+value],type);
+    }
+});
+
 test('output paths and short writes preserve the buffer and failed closes retire handles',()=>{
     const declarations = c.read('../src/libwat/stdio-imports.tw').toString().split('\n')
         .filter(line=>/^enum | fn (nextArg|getByte|openOutput|writeOutput|closeOutput)\(/.test(line));

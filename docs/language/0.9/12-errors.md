@@ -14,7 +14,9 @@ A standalone `try f()` explicitly discards the successful value if discardable. 
 
 **Implemented in 0.9.** [wc](../../../src/wc.tw) translates an input error and continues with the next file. [grep](../../../src/grep.tw) uses `options = select(options,n) orelse return messages.usage()`. A binding, simple local assignment or call statement can use a handler with local variables, nested handlers, both branches of an `if`, and exits to an enclosing loop. A failed assignment leaves the destination unchanged. A handler that can fall through is rejected with TW0056.
 
-Inside a larger expression, including a call argument or return, the implemented handler form is a sequence of zero or more void calls followed by a return. Arbitrary nested statements in that position remain open. The [executable cases](../../../tests/recovery09.test.js) check effect order, cleanup and traps. Explicit discards `_ = expr` and `let _ = expr` evaluate once and introduce no name. Unused stored errors and release obligations still need analysis.
+Inside a loop, `value orelse break` and `value orelse continue` exit or advance the nearest loop on absence. Both skip the rest of the expression and run the normal cleanups for scopes they leave. A counted loop advances once on continue. [tee](../../../src/tee.tw) uses `let count = chunk orelse break` to stop at EOF.
+
+Inside a larger expression, including a call argument or return, the implemented `catch` handler form is a sequence of zero or more void calls followed by a return. Arbitrary nested statements in that position remain open. The [executable cases](../../../tests/recovery09.test.js) check effect order, cleanup and traps. Explicit discards `_ = expr` and `let _ = expr` evaluate once and introduce no name. Unused stored errors and release obligations still need analysis.
 
 ## Exit protocol
 

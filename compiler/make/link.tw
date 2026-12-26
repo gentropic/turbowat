@@ -8,6 +8,7 @@ import "JOBS" "run" fn jobs(n:i32) -> i32
 import "HASH" "read" fn read(path:i32,dst:i32,cap:i32) -> i32
 import "HASH" "run" fn hash(n:i32) -> i32
 import "EMIT" "run" fn emit(n:i32) -> i32
+import "HOST" "serviceArity" fn serviceArity(p:i32) -> i32
 import "HOST" "run" fn pack(n:i32) -> i32
 
 fn fail(n:i32) -> i32 {
@@ -878,7 +879,7 @@ fn platform(p:i32,n:i32) -> i32 {
     }
     return valid
 }
-fn serviceLayout(r:i32,p:i32,n:i32,sig:i32) -> i32 {
+fn serviceError(r:i32,p:i32,n:i32,sig:i32,want:i32) -> i32 {
     const start = free()
     const json = load32(1092)>=4
     let z = 0
@@ -886,7 +887,20 @@ fn serviceLayout(r:i32,p:i32,n:i32,sig:i32) -> i32 {
     z = quoted(load32(r+4),load32(r+8),json)
     z = ascii(0x706d6920) z = ascii(0x7374726f) z = ascii(0x616c7020) z = ascii(0x726f6674) z = ascii(0x2e6d)
     z = quoted(p,n,json)
-    z = ascii(0x69687720) z = ascii(0x72206863) z = ascii(0x69757165) z = ascii(0x20736572) z = ascii(0x6f6d656d) z = ascii(0x32207972) z = ascii(0x61203220) z = ascii(0x6120646e) z = ascii(0x35353620) z = ascii(0x622d3633) z = ascii(0x20657479) z = ascii(0x6d617266) z = ascii(0x61702065) z = ascii(0x74697472) z = ascii(0x6e6f69) // requires memory 2 2 and a 65536-byte frame partition
+    if want== -2 {
+        z = ascii(0x69687720) z = ascii(0x72206863) z = ascii(0x69757165) z = ascii(0x20736572) z = ascii(0x6f6d656d) z = ascii(0x32207972) z = ascii(0x61203220) z = ascii(0x6120646e) z = ascii(0x35353620) z = ascii(0x622d3633) z = ascii(0x20657479) z = ascii(0x6d617266) z = ascii(0x61702065) z = ascii(0x74697472) z = ascii(0x6e6f69) // requires memory 2 2 and a 65536-byte frame partition
+    } else { if want<0 {
+        z = ascii(0x69687720) z = ascii(0x69206863) z = ascii(0x6f6e2073) z = ascii(0x20612074) z = ascii(0x776f6e6b) z = ascii(0x6f68206e) z = ascii(0x73207473) z = ascii(0x69767265) z = ascii(0x6563) //  which is not a known host service
+    } else {
+        z = ascii(0x69687720) z = ascii(0x72206863) z = ascii(0x69757165) z = ascii(0x20736572) z = ascii(0x61657261) z = ascii(0x28203233) //  which requires area32 (
+        let i = 0
+        while i<want {
+            if i { z = ascii(0x202c) }
+            z = ascii(0x323369)
+            i = i+1
+        }
+        z = ascii(0x3e2d2029) z = ascii(0x32336920) // ) -> i32
+    } }
     if json { z = ascii(0x2c22) } else { z = put(10) }
     z = declaration(r,sig,0,json)
     if json { z = put(125) }
@@ -896,20 +910,27 @@ fn serviceLayout(r:i32,p:i32,n:i32,sig:i32) -> i32 {
 fn serviceEdge(r:i32,e:i32,p:i32,n:i32,sig:i32) -> i32 {
     let z = 0
     const args = load32(sig+12)
-    if (load32(r+16)!=2) | (load32(r+20)!=2) | (load32(r+24)!=65536) {
-        z = serviceLayout(r,p,n,sig)
-    }
-    if (n<1) | (n>8) | (load32(sig)!=1) | (load32(sig+4)!=4*args) |
-       (load32(sig+8)!=4) { z = fail(3) }
-    let i = 0
-    while (i<=args) & ok() {
-        if load32(sig+16+4*i) { z = fail(3) }
-        i = i+1
-    }
-    if ok() {
+    let want = -1
+    if (n>0) & (n<=8) {
         store32(e,0)
         store32(e+4,0)
         z = copy(e,p,n)
+        store32(e+8,n)
+        want = serviceArity(e)
+    }
+    if want<0 { z = serviceError(r,p,n,sig,-1) }
+    else { if (load32(r+16)!=2) | (load32(r+20)!=2) | (load32(r+24)!=65536) {
+        z = serviceError(r,p,n,sig,-2)
+    } else {
+        let valid = (args==want) & (load32(sig)==1) & (load32(sig+4)==4*args) & (load32(sig+8)==4)
+        let i = 0
+        while (i<=args) & valid {
+            valid = !load32(sig+16+4*i)
+            i = i+1
+        }
+        if !valid { z = serviceError(r,p,n,sig,want) }
+    } }
+    if ok() {
         // Negative length distinguishes services from ordinary graph
         // edges. Preserve the compact, untagged single-unit layout.
         store32(1096,1)

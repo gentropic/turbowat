@@ -135,8 +135,7 @@ export fn run(seed:i32) -> i32 {
             status = messages.inputError(NoInput)
             break
         }
-        let count = match chunk { Some(n) => n, None => 0 }
-        if count == 0 { break }
+        let count = chunk orelse break
         let lost = console && !printed(count)
         writeFiles(end,count)
         if lost {

@@ -98,6 +98,24 @@ def prepare(folder, *, language_only=False, all_backends=False):
                 'fn f(x:i32=Derived)->i32{return x} export fn run(n:i32)->i32{return f()}'));
         add('edition09',fs.readFileSync('examples/edition09.tw'));
         const recovery = 'edition 0.9\nframes area32 auto\n';
+        add('loop-recovery',Buffer.from(recovery+`
+            enum Tag { A,B,C,D }
+            fn pick(i:i32)->Tag { if i==0 {return Tag.A}; return Tag.B }
+            fn some(i:i32)->?i32 { if i==0 {return None}; return Some(i) }
+            fn add(a:i32,b:i32)->i32 { return a+b }
+            export fn run(n:i32)->i32 {
+                let total=0
+                for i in 0..4 {
+                    defer { total+=1 }
+                    let x=add(0,match pick(i) {A=>add(0,some(i) orelse continue),B=>2,C=>3,D=>4})
+                    if i>0 && (some(i-n) orelse break)>0 { total+=x }
+                }
+                while (some(n) orelse break)>0 {
+                    n-=1
+                    if n==4 {break}
+                }
+                return total+n
+            }`));
         add('recover-values',Buffer.from(recovery+`
             enum E { A, B }
             const Values = [None,Some(9u64)]
@@ -117,6 +135,7 @@ def prepare(folder, *, language_only=False, all_backends=False):
                 return 0
             }`));
         for (const [name,body] of [
+            ['no-loop','let x:?i32=None;let v=x orelse break'],
             ['missing-payload','let a=[None]'],
             ['borrowed-array','let a=[n,n]\nlet s:[]i32=a\na[0]=3'],
             ['zero-result','let a:[1]Result(i32,i32)=[]'],
@@ -848,6 +867,50 @@ export fn run(n:i32)->i32 {
         invoke(*args)
         assert answer('40')==b'42\n'
 
+    # Reuse a dirty frame. Every omitted scalar must overwrite a full ABI word.
+    for kind,default,value in [('bool','false',0),('bool','true',1),('u8','250',250),
+                               ('u16','45000',45000),('i8','-7',-7),('i16','-1000',-1000)]:
+        other.write_bytes(('edition 0.9\nmemory 1 1\nframes area32 auto\n'
+                           f'export area32 fn flag(n:i32,on:{kind}={default},k:i32=0)->i32 '
+                           '{return 10*n+i32(on)+k}').encode())
+        main.write_bytes(b"""edition 0.9
+memory 1 1
+frames area32 auto
+import other
+struct P { a:i32, b:i32, d:i32 }
+fn dirty(p:P)->i32 { let q=p; return q.a+q.b+q.d }
+fn use(p:P,n:i32)->i32 {
+    let z=dirty(p)
+    if n==0 { return other.flag(3) }
+    return other.flag(k=1,n=3)
+}
+export fn run(n:i32)->i32 {
+    let p=P{a:0x7a7a7a7a,b:0x7b7b7b7b,d:0x7c7c7c7c}
+    return use(p,n)
+}
+""")
+        invoke(*args)
+        assert answer('0')==f'{30+value}\n'.encode()
+        assert answer('1')==f'{31+value}\n'.encode()
+
+    # Validate before dead-code pruning or publication, including --wasm.
+    for name,signature,reason in [
+        ('missing','(p:i32)->i32','known host service'),
+        ('tooLongForAnEdge','(p:i32)->i32','known host service'),
+        ('write','(p:i32)->i32','area32 (i32, i32) -> i32'),
+        ('create','(p:i32,n:i32,b:bool)->i32','area32 (i32, i32, i32) -> i32'),
+        ('more','()->bool','area32 () -> i32'),
+    ]:
+        main.write_bytes(('edition 0.9\nmemory 2 2\nframes area32 auto\n'
+                          f'import "platform" "{name}" fn probe{signature}\n'
+                          'export fn run(n:i32)->i32{return n}\n').encode())
+        for options in [(),('--cache',cache),('--wasm',)]:
+            cmd = (*options,out,main)
+            text = invoke(*cmd,success=False).decode()
+            err = json.loads(invoke('--diagnostics=json',*cmd,success=False))
+            assert err['code']=='TW0072' and err['file']==str(main) and err['line']==4,err
+            for part in ('MAIN','platform.'+name,reason):
+                assert part in text and part in err['message'], (text,err)
     for layout in ('memory 2 16\nframes area32 auto','memory 2 2\nframes 32768 area32 auto'):
         src = (f'edition 0.9\n{layout}\n'
                'import "platform" "write" fn write(p:i32,n:i32)->i32\n'
@@ -1284,6 +1347,11 @@ def check_twmake(folder,cases,exe,wd, *, language_only=False):
     build(f'MAIN={folder}/{recovery}.tw')
     answer(0,7)
     answer(5,17)
+    loop = next(i for i,case in enumerate(cases) if case['name']=='loop-recovery')
+    build(f'MAIN={folder}/{loop}.tw')
+    answer(0,10)
+    answer(2,3)
+    answer(5,8)
     build('MAIN=examples/iteration.tw')
     answer(0,19)
     answer(3,29)
@@ -1786,7 +1854,7 @@ def verify_windows(folder, *, language_only=False):
     def run(*args):
         return subprocess.run([exe, *args], cwd=folder, env=env, capture_output=True, timeout=20)
 
-    src, out = folder/'fonte aÃƒÂ§ÃƒÂ£o.tw', folder/'saÃƒÂ­da final.wasm'
+    src, out = folder/'fonte aÃƒÆ’Ã‚Â§ÃƒÆ’Ã‚Â£o.tw', folder/'saÃƒÆ’Ã‚Â­da final.wasm'
     previous = b'previous'
     for i, case in enumerate(cases):
         src.write_bytes((folder/f'{i}.tw').read_bytes())

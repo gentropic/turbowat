@@ -339,7 +339,12 @@ fn omitted(param:i32,p:i32,dst:i32) -> i32 {
     else {
         z = small68(get(param,68))
         if t< -7 { z = small68(get(param,112)) }
-        if dst>=0 { dst = capture(dst,t,0) }
+        // Like an explicit argument, a narrow scalar occupies a full
+        // canonical i32 slot. Never inherit bytes from a previous call.
+        if dst>=0 {
+            if t>= -7 { dst = capture(dst,0,0) }
+            else { dst = capture(dst,t,0) }
+        }
     } }
     return dst
 }
@@ -716,6 +721,7 @@ export fn dispatch(f:i32,i:i32,t:i32,known:i32) -> i32 {
         z = set68(i)
         if n>=4 {
             known = -2
+            store32(1448,load32(1448)+n+1)
             // Outer join, one block per arm and a depth-zero trap.
             while (j<=n+1) & ok() { z = put(2) z = put(64) j = j+1 }
             z = emitLocal(i)
@@ -763,7 +769,9 @@ fn beginArm(f:i32,tag:i32,n:i32) -> i32 {
         }
         store32(20,resume)
         z = put(11)
+        store32(1448,load32(1448)-1)
     } else { if mode== -1 {
+        store32(1448,load32(1448)+1)
         z = emitLocal(get(f+1,84))
         if tag<0 { z = small68(n) z = put(73) }
         else { z = small68(tag) z = put(70) }
@@ -863,11 +871,13 @@ export fn closeMatch(f:i32,owner:i32,p:i32) -> i32 {
         j = j+1
     }
     if get(f+6,84)== -2 {
+        store32(1448,load32(1448)-(j-get(f+7,84)+1))
         while j>get(f+7,84) { z = put(11) j = j-1 }
         z = put(11)
     }
     if get(f+6,84)== -1 {
         j = get(f+7,84)
+        store32(1448,load32(1448)-j)
         z = put(0)
         while j { z = put(11) j = j-1 }
     }

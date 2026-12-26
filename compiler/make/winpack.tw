@@ -1,8 +1,11 @@
 // Adapt TWMAKE's graph to the raw application linker and PE writer.
 memory 2 65536
+import "APP" "serviceArity" fn arity(p:i32) -> i32
 import "APP" "run" fn graph(n:i32) -> i32
 import "WIN" "run" fn windows(n:i32) -> i32
 import "PACK" "run" fn pe(n:i32) -> i32
+
+export fn serviceArity(p:i32) -> i32 { return arity(p) }
 
 export fn run(n:i32) -> i32 {
     const src = load32(0)

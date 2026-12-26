@@ -122,8 +122,7 @@ fn transfer(source:i32, output:i32, first:i32) -> Result(void,Fault) {
     try send(output,first)
     while true {
         let chunk = io.readChunk(source,NoInput) catch _ { return Err(Fault.Input) }
-        let count = match chunk { Some(n) => n, None => 0 }
-        if count == 0 { break }
+        let count = chunk orelse break
         try send(output,count)
     }
     return Ok
@@ -136,8 +135,7 @@ fn write(source:i32, to:Path) -> Result(void,Fault) {
         return Err(match e { Input => Fault.Input, Memory => Fault.Memory })
     }
     place(to,0)
-    // Give append explicitly. An omitted imported bool default can trap.
-    let output = io.openOutput(length(to),false) catch _ { return Err(Fault.Refused) }
+    let output = io.openOutput(length(to)) catch _ { return Err(Fault.Refused) }
     let sent = transfer(source,output,first)
     let closed = io.closeOutput(output)
     try sent

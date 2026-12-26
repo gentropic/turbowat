@@ -276,6 +276,7 @@ fn arithmetic(top:i32,rank:i32,op:i32,r:i32,p:i32) -> i32 {
     if !p { p = load32(1336) }
     t = domain(rank,op,l,r,a,load32(1432),p)
     if rank>8 {
+        store32(1448,load32(1448)-1)
         // Both arms end in a write. A nested RHS finishes before
         // either write, so all logical operations share one local.
         if load32(856)<=tmp { store32(856,tmp+1) }
@@ -425,6 +426,7 @@ export fn infix(p:i32,end:i32,top:i32,t:i32,c:i32,b:i32) -> i32 {
         if ok() {
             if (op>>8)>8 {
                 if load32(4)!=-7 { z = issue(24,p,0,2,0) }
+                store32(1448,load32(1448)+1)
                 if (op>>8)==10 { z = put(69) }
                 z = put(4)
                 z = put(64)

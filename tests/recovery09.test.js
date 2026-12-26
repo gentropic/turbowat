@@ -189,6 +189,59 @@ test('catch can end an argument',()=>{
     assert.deepEqual(f(0,2,5),[-1,3,5]);
 });
 
+test('orelse exits the nearest loop and runs the cleanups it crosses exactly once',()=>{
+    for (const action of ['break','continue']) {
+        const body = entry(`let sum=0
+            for i in 0..3 {
+                defer mark(9)
+                if i==1 {
+                    defer mark(8)
+                    let v=find(n) orelse ${action}
+                    sum+=v
+                }
+                sum+=1
+            }
+            return load32(0)*10+sum`);
+        assert.deepEqual(runner(body)(0),[action==='break' ? 91891 : 918992]);
+        assert.deepEqual(runner(body)(2),[918995]);
+        rejects(entry('let x=find(n) orelse '+action+'\nreturn x'),'outside loop');
+        rejects(entry('while n>0 { defer { let x=find(n) orelse '+action+' }\nbreak }\nreturn 0'),'cleanup');
+    }
+});
+
+test('loop recovery crosses calls, logical operators, nested options and both match layouts',()=>{
+    const body = `enum Four { A, B, C, D }
+        fn add(a:i32,b:i32)->i32 {return a+b}
+        fn tag(n:i32)->Four {if n==0 {return Four.A}; return Four.D}
+    `+entry(`let total=0
+        for i in 0..4 {
+            let w=match tag(i) {A=>find(i) orelse continue, B=>7, C=>8, D=>2}
+            if i>0 && (find(i-1) orelse continue)>0 {
+                let x=add(w,find(0) orelse (find(i-2) orelse continue))
+                total+=x
+            }
+        }
+        while n>0 {
+            n-=1
+            total+=match get(n) {Ok(x)=>x,Err(e)=>find(0) orelse break}
+        }
+        return total`);
+    assert.deepEqual(runner(body)(0,4),[3,8]);
+});
+
+test('absent values skip pending stores and remaining arguments without losing wide payloads',()=>{
+    const body = `fn value(n:i32)->?u64 { if n==0 { return None }; return Some(9u64) }
+        fn effect()->u64 { mark(2); return 1u64 }
+        fn add(a:u64,b:u64)->u64 {return a+b}
+    `+entry(`let x=4u64
+        while n>0 {
+            n-=1
+            x=add(value(n) orelse break,effect())
+        }
+        return i32(x)+load32(0)`);
+    assert.deepEqual(runner(body)(1,2),[4,12]);
+});
+
 test('orelse evaluates its fallback only on absence',()=>{
     const f = runner(`fn other() -> i32 { mark(2)
         return 7 }

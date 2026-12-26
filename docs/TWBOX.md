@@ -128,6 +128,10 @@ the source first. Equal contents are left alone with status 0, which covers
 `cp a ./a`, links and names differing only in case on Windows. Different
 contents cannot be the same file, unless it changes during the comparison.
 A source that cannot be reread, such as a pipe, needs a new destination.
+Use stable regular files. A concurrent change to a path or its contents
+can invalidate the comparison. Identity checks and atomic replacement
+remain open. The backslash separator test also uses a path probe and can
+misclassify a literal Unix backslash if the slash spelling exists too.
 
 libwat cannot recognise a directory either. If the last operand cannot be
 opened as a file, cp tries the source's last component inside it. With

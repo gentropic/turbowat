@@ -577,24 +577,39 @@ fn streamCode(graph:i32) -> i32 {
     return z
 }
 
-fn serviceSlot(p:i32) -> i32 {
+// The low two bits of each relative label offset hold its arity.
+// TWMAKE checks this same dictionary before emitting either format.
+fn serviceKey(p:i32) -> i32 {
     const a = load32(p)
     const tail = load32(p+4)
     let n = load32(p+8)
     if n<0 { n = 0-n }
-    const args = load32(p+12)
     let target = -1
-    if (n==4) & (args==0) & (a==0x65726f6d) & (tail==0x0) { target = Shost_more() }
-    if (n==3) & (args==2) & (a==0x677261) & (tail==0x0) { target = Shost_arg() }
-    if (n==4) & (args==2) & (a==0x6e65706f) & (tail==0x0) { target = Shost_open() }
-    if (n==5) & (args==1) & (a==0x736f6c63) & (tail==0x65) { target = Shost_close() }
-    if (n==7) & (args==3) & (a==0x46747570) & (tail==0x656c69) { target = Shost_putFile() }
-    if (n==6) & (args==3) & (a==0x61657263) & (tail==0x6574) { target = Shost_create() }
-    if (n==8) & (args==3) & (a==0x64616572) & (tail==0x656c6946) { target = Shost_readFile() }
-    if (n==4) & (args==2) & (a==0x64616572) & (tail==0x0) { target = Shost_read() }
-    if (n==5) & (args==2) & (a==0x74697277) & (tail==0x65) { target = Shost_write() }
-    if (n==5) & (args==2) & (a==0x6f727265) & (tail==0x72) { target = Shost_error() }
+    if (n==4) & (a==0x65726f6d) & (tail==0x0) { target = Shost_more()-load32(4)+0 }
+    if (n==3) & (a==0x677261) & (tail==0x0) { target = Shost_arg()-load32(4)+2 }
+    if (n==4) & (a==0x6e65706f) & (tail==0x0) { target = Shost_open()-load32(4)+2 }
+    if (n==5) & (a==0x736f6c63) & (tail==0x65) { target = Shost_close()-load32(4)+1 }
+    if (n==7) & (a==0x46747570) & (tail==0x656c69) { target = Shost_putFile()-load32(4)+3 }
+    if (n==6) & (a==0x61657263) & (tail==0x6574) { target = Shost_create()-load32(4)+3 }
+    if (n==8) & (a==0x64616572) & (tail==0x656c6946) { target = Shost_readFile()-load32(4)+3 }
+    if (n==4) & (a==0x64616572) & (tail==0x0) { target = Shost_read()-load32(4)+2 }
+    if (n==5) & (a==0x74697277) & (tail==0x65) { target = Shost_write()-load32(4)+2 }
+    if (n==5) & (a==0x6f727265) & (tail==0x72) { target = Shost_error()-load32(4)+2 }
     return target
+}
+
+export fn serviceArity(p:i32) -> i32 {
+    const key = serviceKey(p)
+    let args = -1
+    if key>=0 { args = key&3 }
+    return args
+}
+
+fn serviceSlot(p:i32) -> i32 {
+    const key = serviceKey(p)
+    let slot = -1
+    if (key>=0) & ((key&3)==load32(p+12)) { slot = load32(4)+(key&~3) }
+    return slot
 }
 
 fn service(p:i32) -> i32 {

@@ -610,7 +610,8 @@ fn patch(p:i32,target:i32) -> i32 {
 }
 
 // Frame: 1 for then, 2 for else, or the absolute loop head (always >=36).
-// The second field is the exit patch, zero while reading a loop test.
+// Loop exit patches form a list through their rel32 fields. A negative
+// head marks a break emitted while the condition is still being read.
 fn control(op:i32,level:i32,sp:i32,live:i32) -> i32 {
     const p = load32(172)+8*level
     let tag = 0
@@ -654,10 +655,14 @@ fn control(op:i32,level:i32,sp:i32,live:i32) -> i32 {
     } else {
         if op==13 {
             // Only the fused eqz / br_if 1 path can reach here.
-            if (tag<=2) | exit | (sp!=1) { z = fail(10) }
+            if (tag<=4) | (exit>0) | (sp!=1) { z = fail(10) }
             else {
                 z = expect(1)
-                store32(p-4,branch(onFalse(live)))
+                const site = branch(onFalse(live))
+                if !load32(16) {
+                    store32(site,0-exit)
+                    store32(p-4,site)
+                }
             }
         } else {
             if sp { z = fail(9) }
@@ -670,14 +675,19 @@ fn control(op:i32,level:i32,sp:i32,live:i32) -> i32 {
                 }
             } else {
                 if op==12 {
-                    if (tag<=2) | !exit { z = fail(10) }
+                    if (tag<=4) | (exit<=0) { z = fail(10) }
                     z = expect(11)
                     z = expect(11)
                     z = patch(branch(0),tag)
+                    while (exit!=0) & !load32(16) {
+                        const prev = load32(exit)
+                        z = patch(exit,load32(20))
+                        exit = prev
+                    }
                 } else {
                     if (op!=11) | (tag<=0) | (tag>2) { z = fail(10) }
                 }
-                z = patch(exit,load32(20))
+                if op==11 { z = patch(exit,load32(20)) }
                 next = level-1
             }
         }
@@ -716,9 +726,6 @@ fn invoke(f:i32,sp:i32) -> i32 {
     return sp-args+1
 }
 
-// A nonzero branch depth targets the nearest loop or its exit.
-// Thread exits forward through the next unconditional jump. This
-// needs just the original patch slot even in the streaming emitter.
 // A top-level block with a nop marks the shared return suffix. Thread
 // its forward jumps through their displacement fields until block end.
 fn joinBranch() -> i32 {
@@ -742,29 +749,39 @@ fn closeJoin(sp:i32) -> i32 {
     return z
 }
 
+// Count Wasm labels, excluding the emitter's table base and saved
+// operand rows. Only the taken branch discards the suspended operands.
 fn loopJump(level:i32,depth:i32) -> i32 {
+    const base = load32(172)
     let i = level
     let tag = 0
-    let exit = 0
     let z = 0
-    while (i>0) & (tag<=2) {
+    while (i>0) & (tag<=3) & !load32(16) {
         i = i-1
-        tag = load32(load32(172)+8*i)
+        const row = base+8*i
+        tag = load32(row)
+        if tag<0 {
+            // One real label per remaining arm, then the table base.
+            depth = depth+tag
+            i = i+tag
+        } else { if tag==3 {
+            const count = load32(row+4)
+            if count>0x0fffffff { z = fail(9) }
+            z = pair(0x4881)
+            z = put(0xc4) // add rsp,8*count
+            z = immediate(8*count)
+        } else { if tag<=2 { depth = depth-1 } } }
     }
-    if tag<=4 { z = fail(10) }
-    else {
-        exit = load32(load32(172)+8*i+4)
-        if !exit { z = fail(10) }
-        else {
-            if depth==level-i-1 { z = patch(branch(0),tag) }
-            else {
-                if depth!=level-i { z = fail(10) }
-                else {
-                    z = patch(exit,load32(20))
-                    store32(load32(172)+8*i+4,branch(0))
-                }
-            }
-        }
+    if (tag<=4) | (depth<0) | (depth>1) { z = fail(10) }
+    if !load32(16) {
+        const site = branch(0)
+        if !depth { z = patch(site,tag) }
+        else { if !load32(16) {
+            const head = base+8*i+4
+            const prev = load32(head)
+            if prev<=0 { store32(site,0-prev) store32(head,0-site) }
+            else { store32(site,prev) store32(head,site) }
+        } }
     }
     return z
 }
@@ -1052,12 +1069,30 @@ fn body(f:i32) -> i32 {
         depth = 0
         if op==2 { depth = tableStart() }
         if (op==12) & (level>0) { depth = load32(load32(172)+8*level-8) }
-        if (op==2) & (depth!=0) {
-            if sp { z = fail(9) }
-            else { level = table(level,slots) }
-        } else { if (op==12) & (depth<0) {
-            if sp { z = fail(9) }
-            else { level = closeArm(level,0-depth) }
+        if ((op==2) & (depth!=0)) | ((op==12) & (depth<0)) {
+            if op==2 {
+                if sp {
+                    z = reserve(load32(172),level+1)
+                    if !load32(16) {
+                        store32(load32(172)+8*level,3)
+                        store32(load32(172)+8*level+4,sp)
+                        level = level+1
+                        sp = 0
+                    }
+                }
+                if !load32(16) { level = table(level,slots) }
+            } else {
+                if sp { z = fail(9) }
+                else { level = closeArm(level,0-depth) }
+            }
+            // Folded tables finish at the start. Otherwise restore
+            // suspended operands after the last arm.
+            if (level>0) & !load32(16) {
+                if load32(load32(172)+8*level-8)==3 {
+                    level = level-1
+                    sp = load32(load32(172)+8*level+4)
+                }
+            }
         } else { if op<=16 {
             if !op {
                 if !level | sp { z = fail(10) }
@@ -1173,7 +1208,7 @@ fn body(f:i32) -> i32 {
                 } else { z = fail(8) }
             } } } } }
         }
-        } }
+        }
         if sp>load32(32) { store32(32,sp) }
     }
     if sp!=1 { z = fail(9) }
