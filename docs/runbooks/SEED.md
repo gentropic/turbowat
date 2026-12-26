@@ -72,6 +72,30 @@ directory, use fresh output names to rebuild the installed pair.
 ./source/twmake --make --kit ./source/twc ./new-twmake tools/twmake.units
 ~~~
 
+## Instructions available during recovery
+
+The interpreter checks every function body as it loads the seed, bridge
+and the units in tools/twc.units. This includes uncalled helpers. It
+reports the module, zero-based function index (including imports) and
+decimal opcode for an unsupported instruction. Use the manifest to map
+a module such as HOST back to its source file.
+
+| Group | Accepted Wasm instructions |
+| --- | --- |
+| Control | block, loop, if, else, end, br, br_if, call |
+| Locals and memory | local.get, local.set, i32.load, i32.load8_u, i32.store, i32.store8, memory.size, memory.grow |
+| i32 comparisons | eqz, eq, ne, lt_s, gt_s, le_s, ge_s |
+| i32 values and arithmetic | const, add, sub, mul, div_s, rem_s, and, or, xor, shr_s |
+
+Blocks have empty signatures. Branches target blocks and loops with
+empty operand stacks. Signed division truncates toward zero. Both signed
+division and remainder trap on a zero divisor. For the minimum signed
+integer and minus one, division traps and the remainder is zero.
+
+This subset applies only to modules executed by seed/recover.c. Once
+twc is native, the subsequent TWMAKE build and application programs
+use the ordinary native compiler and backend.
+
 ## Trust boundary
 
 Both paths share the host C toolchain, interpreter and maintained sources.

@@ -79,7 +79,15 @@ The [packer](../tools/pack_recovery.py) follows both unit manifests and
 adds the two seed routes, the recovery scripts, instructions and a
 two-unit application. Python is only used for packaging and testing.
 
-On Linux x86-64, test the archive with the standard library alone.
+On Linux x86-64 with a C99 compiler, run the interpreter checks and
+both recovery routes directly from the checkout. The test creates a
+fresh archive under a temporary directory.
+
+~~~sh
+python3 tests/test_recovery.py --checkout
+~~~
+
+To test an existing trusted archive directly, use
 
 ~~~sh
 python3 tests/test_recovery.py build/twseed.tar
@@ -89,7 +97,7 @@ Append the prepared [cross-build directory](#standalone-linux-compiler)
 as a second argument to compare the compiler and example ELF against
 Node. The test extracts into two separate temporary roots. The frozen
 route excludes the historical C frontend and its header. The source
-route excludes every Wasm binary. It checks both generations, compares
+route excludes every Wasm binary. It checks all three generations, compares
 the two kits, runs the example, and verifies rejection of a truncated
 seed and a mismatch between seed and source. Use trusted archives only.
 
@@ -717,6 +725,14 @@ python tests/test_compiler64.py prepare-language build/language
 python3 tests/test_compiler64.py verify-language build/language
 python tests/test_compiler64.py relink build/language
 ~~~
+
+On Linux x86-64, `verify-language` also runs the checkout recovery test
+and compares the recovered twc byte for byte with the prepared compiler.
+Use the same source revision for both commands. If CC (default cc) is
+unavailable, verification reports a skip and the native checks alone
+cannot establish recovery. Run the explicit checkout test on a C99 host
+before claiming recovery. Changes to the [interpreter subset](runbooks/SEED.md#instructions-available-during-recovery)
+must cover decoding, execution and the relevant traps.
 
 For Windows language parity, choose a fresh directory. The verifier uses
 an empty PATH for the standalone tools, compares two native rebuilds,

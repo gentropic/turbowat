@@ -1743,6 +1743,12 @@ if __name__ == '__main__':
     elif action in ('prepare-language', 'verify-language'):
         operation = prepare if action == 'prepare-language' else verify
         operation(folder, language_only=True)
+        if action=='verify-language':
+            if shutil.which(os.environ.get('CC','cc')):
+                subprocess.run([sys.executable,ROOT/'tests/test_recovery.py','--checkout',folder/'twc'],
+                               check=True)
+            else:
+                print('Linux seed recovery skipped: no C99 compiler found', file=sys.stderr)
     else:
         {'prepare': prepare, 'verify': verify, 'relink': relink}[action](folder)
 else:

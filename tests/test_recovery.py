@@ -25,6 +25,40 @@ def test_archive(tmp_path):
         assert [m.name for m in files if m.name.endswith('.wasm')] == ['bootstrap/module.wasm']
 
 
+def check_instructions(tmp):
+    root = Path(__file__).resolve().parents[1]
+    probe = tmp/'recovery-ops'
+    subprocess.run([os.environ.get('CC','cc'), '-std=c99', '-O2', '-I', root/'seed',
+                    root/'tests/recovery_ops.c', '-o', probe], check=True)
+
+    def run(op, *args, error=None):
+        p = subprocess.run([probe, str(op), *map(str,args)], capture_output=True, text=True)
+        if error:
+            assert p.returncode==1 and not p.stdout, (op,args,p)
+            assert p.stderr.strip()==f'recovery: probe function 2 opcode {op}: {error}', p
+        else:
+            assert p.returncode==0 and not p.stderr, (op,args,p)
+            return int(p.stdout)
+
+    low = -(1<<31)
+    for x in [low,low+1,-74,-1,0,1,74,2**31-1]:
+        for y in [low,-10,-1,1,10,2**31-1]:
+            # Python // rounds down. Wasm truncates toward zero.
+            q = abs(x)//abs(y)
+            if (x<0)!=(y<0):
+                q = -q
+            if x==low and y==-1:
+                run(109,x,y,error='integer overflow')
+            else:
+                assert run(109,x,y)==q % 2**32, (x,y)
+            assert run(111,x,y)==(x-q*y) % 2**32, (x,y)
+    for op in (109,111):
+        run(op,1,0,error='integer division by zero')
+    # Decode only. Unsupported opcodes must fail even in uncalled functions.
+    for op in (73,75,77,79,110,112,116,118):
+        run(op,error='unsupported instruction')
+
+
 def recover(tmp, archive, reference=None):
     products = {}
     env = {'PATH':'/nonexistent'}
@@ -80,11 +114,27 @@ def recover(tmp, archive, reference=None):
                     assert b'seed does not reproduce' in p.stderr
     assert products['frozen'] == products['source']
     print('Both seed routes reproduced the same native kit and ran the example')
+    return products['source']['twc']
+
+
+def check_checkout(tmp):
+    check_instructions(tmp)
+    archive = tmp/'twseed.tar'
+    pack(archive)
+    return recover(tmp,archive)
 
 
 if __name__ == '__main__':
+    if len(sys.argv) not in (2,3):
+        sys.exit('Usage: test_recovery.py --checkout [TWC] | ARCHIVE [CROSS_BUILD_DIR]')
     with TemporaryDirectory() as tmp:
-        recover(Path(tmp),Path(sys.argv[1]),Path(sys.argv[2]) if len(sys.argv)>2 else None)
+        if sys.argv[1]=='--checkout':
+            compiler = check_checkout(Path(tmp))
+            if len(sys.argv)>2:
+                assert compiler == Path(sys.argv[2]).read_bytes(), 'recovered compiler differs from cross-build'
+                print('Recovered twc matches the cross-build byte for byte')
+        else:
+            recover(Path(tmp),Path(sys.argv[1]),Path(sys.argv[2]) if len(sys.argv)>2 else None)
 else:
     import pytest
 
@@ -92,6 +142,4 @@ else:
     @pytest.mark.skipif(sys.platform!='linux' or platform.machine()!='x86_64' or
                         not shutil.which(os.environ.get('CC','cc')),reason='requires Linux x86-64 and C99')
     def test_seed_recovery(tmp_path):
-        archive = tmp_path/'twseed.tar'
-        pack(archive)
-        recover(tmp_path,archive)
+        check_checkout(tmp_path)
