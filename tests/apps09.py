@@ -1,12 +1,12 @@
-"""Exercise the native edition 0.9 wc and cat on the current host.
+"""Exercise the native edition 0.9 wc, cat and sort on the current host.
 
     python tests/apps09.py TWMAKE
 
-Builds both programs with the given native TWMAKE and an empty PATH, then
+Builds the programs with the given native TWMAKE and an empty PATH, then
 compares stdout bytes, stderr and status with expectations computed here.
 Uses the standard library alone so the same file runs on Windows and Linux.
 """
-import codecs, os, random, subprocess, sys, tempfile
+import codecs, os, random, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +56,27 @@ def wc(columns, operands, files, stdin):
     return status, out, err
 
 
+def ordered(parts, options=''):
+    """Expected sort output. Each input ends its own last line."""
+    lines = [line for data in parts for line in (data[:-1] if data[-1:] == b'\n' else data).split(b'\n') if data]
+    if 'u' in options:
+        lines = set(lines)
+    return b''.join(line + b'\n' for line in sorted(lines, reverse='r' in options))
+
+
+def limited(temp, pages):
+    """A source tree whose sort may only grow to the given page count."""
+    tree = temp/'limited'
+    (tree/'libwat').mkdir(parents=True)
+    for name in ('blocks.tw', 'messages.tw', 'libwat/stdio.tw'):
+        shutil.copyfile(ROOT/'src'/name, tree/name)
+    text = (ROOT/'src/sort.tw').read_text(encoding='utf-8')
+    assert text.count('memory 2 16384\n') == 1
+    (tree/'sort.tw').write_text(text.replace('memory 2 16384\n', f'memory 2 {pages}\n'),
+                                encoding='utf-8', newline='\n')
+    return tree/'sort.tw'
+
+
 def main(tool):
     rng = random.Random(9)
     env = {k: os.environ[k] for k in ('SYSTEMROOT',) if k in os.environ} | {'PATH': ''}
@@ -63,9 +84,10 @@ def main(tool):
     with tempfile.TemporaryDirectory() as temp:
         temp = Path(temp)
         apps = {}
-        for name in ('wc', 'cat'):
+        for name in ('wc', 'cat', 'sort', 'limited'):
             apps[name] = temp/(name + '.exe')
-            subprocess.run([tool, '--make', apps[name], ROOT/f'src/{name}.tw'],
+            entry = limited(temp, 8) if name == 'limited' else ROOT/f'src/{name}.tw'
+            subprocess.run([tool, '--make', apps[name], entry],
                            cwd=ROOT, env=env, check=True, timeout=60)
         text = 'h\u00e9llo \u6f22\u5b57 \U0001f600\n'.encode()
         files = {
@@ -95,6 +117,10 @@ def main(tool):
                 check('wc', option, wc(chosen, [], files, data), data)
             check('cat', operand, (0, data, b''))
             check('cat', [], (0, data, b''), data)
+            for options in ('', 'r', 'u', 'ru'):
+                option = ['-' + options] if options else []
+                check('sort', option + operand, (0, ordered([data], options), b''))
+                check('sort', option, (0, ordered([data], options), b''), data)
         names = ['plain', 'missing', 'overlong', '-', 'text', '-', 'empty']
         for columns in ('l', 'm', 'lwmc', 'lwc'):
             check('wc', ['-' + columns, *names], wc(columns, names, files, b'in put'), b'in put')
@@ -106,11 +132,30 @@ def main(tool):
             check('wc', args, (2, b'', USAGE))
             check('cat', args, (2, b'', USAGE))
         check('cat', ['-n', 'plain'], (2, b'', USAGE))
-        for app in apps:
+        # Sizes around the block and page boundaries, and runs of odd length.
+        for size in (0, 1, 2, 3, 5, 4095, 4096, 4097, 61439, 61440, 61441, 131072):
+            data = bytes(rng.choices(b'\0\t\nab\xff', k=size))
+            check('sort', [], (0, ordered([data]), b''), data)
+        for count in range(18):
+            data = b''.join(b'%d\n' % rng.randrange(9) for _ in range(count))
+            check('sort', ['-u', '-r'], (0, ordered([data], 'ru'), b''), data)
+        parts = [files['tail'], b'in\nput', files['plain'], b'', files['empty']]
+        check('sort', ['tail', '-', 'plain', '-', 'empty'], (0, ordered(parts), b''), b'in\nput')
+        check('sort', ['plain', '-r'], (1, b'', bad('-r')))
+        check('sort', ['plain', 'missing', 'gone'], (1, b'', bad('missing')))
+        check('sort', ['-n', 'plain'], (2, b'', USAGE))
+        # Eight pages hold seven of raw data: one input is too long to read,
+        # the next fits as text but leaves no room for its line tables.
+        full = (1, b'', b'twbox: out of memory\n')
+        check('limited', [], full, b'x'*600000)
+        check('limited', [], full, b'\n'*60000)
+        check('limited', [], (0, b'\n'*40000, b''), b'\n'*40000)
+        check('limited', [], (0, b'x'*400000 + b'\n', b''), b'x'*400000)
+        for app in ('wc', 'cat'):
             check(app, ['', 'plain'] if app == 'cat' else ['-l', ''],
                   (1, files['plain'] if app == 'cat' else b'', bad('')))
             check(app, ['.'], (1, b'', bad('.')))
-    print(f'{checked} native wc and cat cases passed on {sys.platform}')
+    print(f'{checked} native wc, cat and sort cases passed on {sys.platform}')
 
 
 if __name__ == '__main__':

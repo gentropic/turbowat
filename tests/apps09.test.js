@@ -1,4 +1,4 @@
-// Run the edition 0.9 wc and cat as Wasm with controlled transfers and
+// Run the edition 0.9 wc, cat and sort as Wasm with controlled transfers and
 // injected failures. Set TWMAKE to a native tool built from this tree.
 //
 //     TWMAKE=build/twmake.exe node --test tests/apps09.test.js
@@ -21,6 +21,7 @@ const tool = process.env.TWMAKE && path.resolve(process.env.TWMAKE);
 const skip = !tool && 'set TWMAKE to a native tool';
 const modules = c.build();
 const library = c.compileUnit('WATIO',c.read('../src/libwat/stdio.tw'),modules);
+const blocks = c.compileUnit('blocks',c.read('../src/blocks.tw'),modules);
 const old = new WebAssembly.Module(c.compile(source(),modules,1));
 
 function wasmPart(bytes) {
@@ -56,19 +57,29 @@ function load(name) {
                 units['libwat.stdio'] = {wasm,interface:{...library.interface,unit:'libwat.stdio'}};
                 continue;
             }
+            if (exported.includes('put')) {
+                assert.ok(wasm.equals(blocks.wasm),'native and Node block units differ');
+                units.blocks = blocks;
+                continue;
+            }
             const last = i===found.length-1, unit = last ? 'MAIN' : 'messages';
             const imports = WebAssembly.Module.imports(mod).filter(e=>e.kind==='function').map((e,index)=>{
                 const sig = units[e.module].interface.exports.find(x=>x.fn===e.name);
                 return {...sig,unit:e.module,index};
             });
             const exports = last ? [{fn:'run',index:0,params:[0],arity:1,result:0,form:'direct32'}] :
-                ['usage','outputError','inputError','encodingError'].map(fn=>({fn,index:0,
-                    params:fn.startsWith('output')||fn==='usage'?[]:[0],arity:2,result:0,form:'area32'}));
+                ['usage','outputError','inputError','encodingError','memoryError'].map(fn=>({fn,index:0,
+                    params:fn==='inputError'||fn==='encodingError'?[0]:[],arity:2,result:0,form:'area32'}));
             for (const e of exports) e.sourceParams = e.params.map((_,k)=>({name:'p'+k}));
             const bodies = fnIndices(wasm);
             for (const e of exports) e.index = bodies[e.fn];
-            units[unit] = {wasm,interface:{...library.interface,unit,wasmSHA256:digest(wasm),
-                memory:{min:1,max:1},imports,exports}};
+            // Type numbers are local to a provider. A program importing
+            // block types may use nothing but i32 from the other units.
+            const typed = imports.some(e=>e.unit==='blocks');
+            if (typed) for (const e of imports)
+                assert.ok(e.unit==='blocks' || [...e.params,e.result].every(t=>t===0));
+            units[unit] = {wasm,interface:{...(typed ? blocks : library).interface,unit,wasmSHA256:digest(wasm),
+                memory:typed ? {min:2,max:16384} : {min:1,max:1},imports,exports}};
         }
         return units;
     } finally { fs.rmSync(out,{recursive:true}); }
@@ -90,7 +101,7 @@ function fnIndices(wasm) {
     return result;
 }
 
-const apps = tool ? {wc:load('wc'),cat:load('cat')} : {};
+const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort')} : {};
 
 // files maps a name to bytes, or to {data,failAt,closeFails}.
 function run(app,args,{input='',files={},read=4096,write=4096,limit=Infinity}={}) {
@@ -218,6 +229,30 @@ test('argument limits match the documented workspace',{skip},()=>{
         same(run(app,['-q']),2,'',usage);
     }
     same(run('wc',['--','-l'],{files:{'-l':'1\n'}}),0,'1 1 2 -l\n');
+});
+
+test('sort output does not depend on transfer sizes',{skip},()=>{
+    const lines = Array.from({length:3000},(_,i)=>'k'+(i*7919%1009)+'\u00e9'.repeat(i%5));
+    const input = lines.join('\n');
+    const sorted = list=>list.map(x=>Buffer.from(x)).sort(Buffer.compare).map(b=>b.toString('latin1')+'\n');
+    for (const [read,write] of [[1,4096],[3,1],[4095,4095],[4096,4096]]) {
+        same(run('sort',[],{input,read,write}),0,sorted(lines).join(''));
+        same(run('sort',['-r'],{input,read,write}),0,sorted(lines).reverse().join(''));
+        same(run('sort',['-u'],{input,read,write}),0,sorted([...new Set(lines)]).join(''));
+    }
+    same(run('sort',['a','-','b'],{input:'m',files:{a:'z\na',b:'a\0\n\n'}}),0,'\na\na\0\nm\nz\n');
+});
+
+test('sort writes nothing when an input fails',{skip},()=>{
+    const files = {a:'x\n',late:{data:'abc\ndef\n',failAt:4},shut:{data:'q\n',closeFails:true},z:'end'};
+    for (const name of ['gone','late','shut']) {
+        const got = run('sort',['a',name,'z'],{files,read:4});
+        same(got,1,'',inputError(name));
+        assert.deepEqual(got.closed,name==='gone' ? ['a'] : ['a',name]);
+    }
+    same(run('sort',[],{read:-1}),1,'','twbox: I/O error\n');
+    for (let limit=0;limit<6;limit++)
+        same(run('sort',['a','z'],{files,limit}),1,'end\nx\n'.slice(0,limit),'twbox: I/O error\n');
 });
 
 test('both commands agree with the existing TWBox applets',{skip},()=>{

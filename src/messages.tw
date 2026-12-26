@@ -44,3 +44,9 @@ export area32 fn encodingError(name:i32) -> i32 {
     let reason = ": invalid UTF-8\n"
     return named(name,reason)
 }
+
+export area32 fn memoryError() -> i32 {
+    let text = "twbox: out of memory\n"
+    let _ = say(text)
+    return 1
+}

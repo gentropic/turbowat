@@ -1,0 +1,238 @@
+edition 0.9
+memory 2 16384
+frames area32 auto
+import libwat.stdio as io
+import blocks
+import messages
+
+// Standalone sort. Orders the lines of every input by unsigned byte value.
+//
+// Raw memory holds, from offset zero:
+//
+//     output staging | text | line starts | merge space
+//
+// All input is read before the tables are placed, so only the end moves.
+// Every line in text ends with LF, which makes a start offset enough to
+// identify a line.
+
+enum Fault { Input, Memory }
+
+struct Order { reverse:bool, unique:bool }
+struct Request { order:Order, name:i32 }
+
+const NoInput = -1
+const OpenFailed = -2
+const Capacity = 65536
+const Staging = 4096
+const Newline = 10
+
+// Make raw bytes [0,end) usable. Prefer spare room, accept an exact fit.
+// The frame page precedes raw offset zero.
+fn reserve(end:i32) -> bool {
+    let pages = (end>>16)+2
+    let have = memsize()
+    if pages <= have { return true }
+    return memgrow(pages+(pages>>1)-have) != -1 || memgrow(pages-have) != -1
+}
+
+fn flatten(got:Result(?blocks.Block,blocks.ReadError)) -> Result(?blocks.Block,Fault) {
+    return match got { Ok(block) => Ok(block), Err(e) => Err(Fault.Input) }
+}
+
+// Append the rest of an input at end. The result is the new end.
+fn load(handle:i32, end:i32) -> Result(i32,Fault) {
+    let start = end
+    while true {
+        let next = try flatten(blocks.next(handle))
+        let count = match next { Some(block) => block.count, None => 0 }
+        if count == 0 { break }
+        // Leave room for a whole block and a final newline.
+        if !reserve(end+Staging+1) { return Err(Fault.Memory) }
+        let words:[1024]i32 = match next { Some(block) => block.words, None => [] }
+        for i in 0..(count+3)>>2 { store32(end+4*i,words[i]) }
+        end += count
+    }
+    if end > start && load8(end-1) != Newline {
+        store8(end,Newline)
+        end += 1
+    }
+    return Ok(end)
+}
+
+// Close exactly once on every path. A failed read outranks a failed close.
+fn read(name:i32, end:i32) -> Result(i32,Fault) {
+    let handle = io.beginInput(name)
+    if handle == OpenFailed { return Err(Fault.Input) }
+    let loaded = load(handle,end)
+    let closed = io.endInput(handle) == 0
+    let last = try loaded
+    if !closed { return Err(Fault.Input) }
+    return Ok(last)
+}
+
+// Negative, zero or positive as line a sorts before, with or after line b.
+// A line that is a prefix of another sorts first, even before NUL.
+fn compare(a:i32, b:i32) -> i32 {
+    if a == b { return 0 }
+    while true {
+        let x = load8(a)
+        let y = load8(b)
+        if x != y {
+            if x == Newline { return -1 }
+            if y == Newline { return 1 }
+            return x-y
+        }
+        if x == Newline { break }
+        a += 1
+        b += 1
+    }
+    return 0
+}
+
+// Merge the sorted runs [low,middle) and [middle,high) of one table.
+fn merge(from:i32, to:i32, low:i32, middle:i32, high:i32, reverse:bool) {
+    let left = low
+    let right = middle
+    for at in low..high {
+        let takeLeft = right == high
+        if left < middle && right < high {
+            let order = compare(load32(from+4*left),load32(from+4*right))
+            if reverse { order = -order }
+            takeLeft = order <= 0
+        }
+        if takeLeft {
+            store32(to+4*at,load32(from+4*left))
+            left += 1
+        } else {
+            store32(to+4*at,load32(from+4*right))
+            right += 1
+        }
+    }
+}
+
+fn smaller(a:i32, b:i32) -> i32 {
+    if a < b { return a }
+    return b
+}
+
+// Merge ever longer runs between the two tables. Returns the sorted one.
+fn arrange(table:i32, spare:i32, lines:i32, reverse:bool) -> i32 {
+    let span = 1
+    while span < lines {
+        let low = 0
+        while low < lines {
+            let middle = smaller(low+span,lines)
+            let high = smaller(middle+span,lines)
+            merge(table,spare,low,middle,high,reverse)
+            low = high
+        }
+        let swap = table
+        table = spare
+        spare = swap
+        span *= 2
+    }
+    return table
+}
+
+fn flush(count:i32) -> bool {
+    let block:blocks.Block = blocks.Block{count:count,words:[]}
+    for i in 0..(count+3)>>2 { block.words[i] = load32(4*i) }
+    return blocks.put(block)
+}
+
+fn write(table:i32, lines:i32, unique:bool) -> bool {
+    let used = 0
+    for i in 0..lines {
+        let p = load32(table+4*i)
+        let repeated = false
+        if unique && i > 0 { repeated = compare(load32(table+4*(i-1)),p) == 0 }
+        while !repeated {
+            let b = load8(p)
+            store8(used,b)
+            p += 1
+            used += 1
+            if used == Staging {
+                if !flush(used) { return false }
+                used = 0
+            }
+            if b == Newline { break }
+        }
+    }
+    return used == 0 || flush(used)
+}
+
+fn emit(end:i32, order:Order) -> i32 {
+    let lines = 0
+    for p in Staging..end { if load8(p) == Newline { lines += 1 } }
+    let table = (end+3)&-4
+    // Two tables of four-byte offsets. Divide first so the sum cannot wrap.
+    if lines > (0x3fff0000-table)/8 { return messages.memoryError() }
+    let spare = table+4*lines
+    if !reserve(spare+4*lines) { return messages.memoryError() }
+    let start = Staging
+    let line = 0
+    for p in Staging..end {
+        if load8(p) == Newline {
+            store32(table+4*line,start)
+            line += 1
+            start = p+1
+        }
+    }
+    let sorted = arrange(table,spare,lines,order.reverse)
+    if !write(sorted,lines,order.unique) { return messages.outputError() }
+    return 0
+}
+
+fn isOption(n:i32) -> bool { return n > 1 && io.getByte(0) == '-' }
+
+// Read a cluster such as -ru. None rejects it.
+fn select(order:Order, n:i32) -> ?Order {
+    for i in 1..n {
+        let c = io.getByte(i)
+        if c != 'r' && c != 'u' { return None }
+        if c == 'r' { order.reverse = true }
+        if c == 'u' { order.unique = true }
+    }
+    return Some(order)
+}
+
+// Options come before the first operand. -- ends them.
+fn parse() -> ?Request {
+    let order = Order{reverse:false,unique:false}
+    let name = io.nextArg(0,Capacity)
+    while isOption(name) {
+        if name == 2 && io.getByte(1) == '-' {
+            name = io.nextArg(0,Capacity)
+            break
+        }
+        order = try select(order,name)
+        name = io.nextArg(0,Capacity)
+    }
+    return Some(Request{order:order,name:name})
+}
+
+// Nothing is written unless every input was read. A partial result would
+// look complete to whatever consumes it.
+fn sort(request:Request) -> i32 {
+    let name = request.name
+    let end = Staging
+    while true {
+        if name < NoInput || io.pathOffset(name) < 0 { return messages.usage() }
+        let loaded = read(name,end)
+        let code = match loaded {
+            Ok(n) => 0,
+            Err(e) => match e { Input => 1, Memory => 2 }
+        }
+        if code == 1 { return messages.inputError(name) }
+        if code == 2 { return messages.memoryError() }
+        let last = match loaded { Ok(n) => n, Err(e) => end }
+        end = last
+        name = io.nextArg(0,Capacity)
+        if name == NoInput { break }
+    }
+    return emit(end,request.order)
+}
+
+export fn run(seed:i32) -> i32 {
+    return match parse() { Some(request) => sort(request), None => messages.usage() }
+}

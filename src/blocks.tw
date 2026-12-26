@@ -1,0 +1,45 @@
+edition 0.9
+memory 2 2
+frames area32 auto
+import "platform" "read" fn read(p:i32,n:i32)->i32
+import "platform" "readFile" fn readFile(p:i32,n:i32,handle:i32)->i32
+import "platform" "write" fn write(p:i32,n:i32)->i32
+
+// Bulk stream transfers by value. The caller owns every byte it receives,
+// and no offset into this unit's buffer leaves it. A stand-in until libwat
+// offers the same thing. libwat still opens and closes the handles.
+//
+// A unit with platform imports needs exactly two pages. Keeping them here
+// lets the application grow its own memory.
+
+const Bytes = 4096
+
+export enum ReadError { ReadFailed }
+
+// Bytes are packed low byte first. Those past count are unspecified.
+export struct Block { count:i32, words:[1024]i32 }
+
+// handle comes from libwat beginInput, where -1 is stdin. None is the end.
+export area32 fn next(handle:i32) -> Result(?Block,ReadError) {
+    let got = -1
+    if handle == -1 { got = read(0,Bytes) }
+    if handle >= 0 { got = readFile(0,Bytes,handle) }
+    if got < 0 || got > Bytes { return Err(ReadError.ReadFailed) }
+    if got == 0 { return Ok(None) }
+    let block:Block = Block{count:got,words:[]}
+    for i in 0..(got+3)>>2 { block.words[i] = load32(4*i) }
+    return Ok(Some(block))
+}
+
+// Write the whole block to stdout. A stalled stream is a failure.
+export area32 fn put(block:Block) -> bool {
+    if block.count < 0 || block.count > Bytes { return false }
+    for i in 0..(block.count+3)>>2 { store32(4*i,block.words[i]) }
+    let p = 0
+    while p < block.count {
+        let sent = write(p,block.count-p)
+        if sent <= 0 || sent > block.count-p { return false }
+        p += sent
+    }
+    return true
+}

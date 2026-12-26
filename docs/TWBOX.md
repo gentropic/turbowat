@@ -25,9 +25,30 @@ python tests/apps09.py TWMAKE
 TWMAKE=path/to/twmake node --test tests/apps09.test.js
 ~~~
 
-The first command checks the native programs on the current host. The
-second runs the same units as Wasm with short transfers and failing I/O,
-and compares them with the applets. It is skipped without `TWMAKE`.
+The first command checks these native programs and sort on the current
+host. The second runs the same units as Wasm with short transfers and
+failing I/O, and compares wc and cat with the applets. It is skipped
+without `TWMAKE`.
+
+## Standalone sort in 0.9
+
+[sort](../src/sort.tw) has no multicall applet. It writes the lines of
+all its inputs in order of unsigned byte value, like other tools in the C
+locale. `-r` reverses the order and `-u` keeps one of each line. Options
+combine and come before the first file. `--` ends them and `-` is stdin.
+Each input's last line gains an LF if it lacks one. NUL is ordinary data.
+
+It reads everything before writing. If any input fails, sort names it and
+stops with status 1 and no output, unlike `cat` and `wc`. Running out of
+memory also gives status 1 with no output. Failed output can leave a
+partial result. Invalid arguments give status 2.
+
+Text and tables live in the program's own memory, declared to grow to 1 GiB. Each line
+costs its length plus eight bytes. Ordering is a merge sort without
+recursion. Numeric keys, fields and external merging are not implemented.
+
+[blocks](../src/blocks.tw) passes 4 KiB blocks by value, so no pointer
+into another unit's buffer is kept. It stands in for a libwat equivalent.
 
 ## Try it
 
