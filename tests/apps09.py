@@ -896,6 +896,7 @@ def main(tool):
                 got = subprocess.run([apps['find'], *args], capture_output=True, cwd=inside, env=env, timeout=60)
                 assert (got.returncode, got.stdout, got.stderr) == (0, ''.join(x + '\n' for x in want).encode(), b''), (args, got)
             pending.append(pool.submit(compare_find, args, want))
+        check('find', ['plain/'], (1, b'', bad('plain/')))
         check('find', ['gone', 'plain'], (1, b'plain\n', bad('gone')))
         check('find', ['plain', '-newer', 'gone'], (1, b'', bad('gone')))
         check('find', ['plain', '-delete'], (2, b'', USAGE))

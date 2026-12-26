@@ -123,9 +123,12 @@ export area32 fn statLink(n:i32)->Result(Metadata,FileError) {
     if !path(0,n) { return Err(FileError.InvalidPath) }
     let win=windowsPaths()
     let floor=root(n,win)
+    let original=n
     while n>floor && separator(load8(n-1),win) { n-=1 }
     _ = try named(14,n)
-    return Ok(metadata())
+    let m=metadata()
+    if original!=n && m.kind!=2 && m.kind!=4 { return Err(FileError.NotDirectory) }
+    return Ok(m)
 }
 
 export area32 fn isLink(m:Metadata)->bool { return m.kind==4 }

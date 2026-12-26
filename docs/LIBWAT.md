@@ -259,7 +259,8 @@ releases any cursor it acquired. See the [shared client](../tests/filesystem.tw)
 ### No-follow metadata and private files
 
 `statLink` strips trailing separators beyond the root and inspects the
-last component. `isLink(m)` recognizes kind 4. Linux uses lstat. Windows
+last component. A trailing separator on a non-directory is an error
+except on a link, which remains opaque. `isLink(m)` recognizes kind 4. Linux uses lstat. Windows
 opens the reparse point itself and treats all reparse points as opaque,
 including junctions. [ls](../src/ls.tw) uses this distinction for
 recursion. Earlier components can still resolve links. Inspecting a
