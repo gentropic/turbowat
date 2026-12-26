@@ -63,9 +63,29 @@ function load(name) {
                 continue;
             }
             const last = i===found.length-1, unit = last ? 'MAIN' : 'messages';
+            // The test reconstructs the caller interface from the two
+            // providers. Rebase each provider's local type indices once.
+            const types = ['i32'], maps = new Map();
+            function local(unit) {
+                if (!maps.has(unit)) {
+                    const ids = [0];
+                    const fields = xs => xs.map(([k,t])=>[k,t===null ? null : ids[t]]);
+                    for (const t of units[unit].interface.types.slice(1)) {
+                        const item = typeof t==='string' ? t :
+                            t.fields ? {...t,fields:fields(t.fields)} :
+                            t.variants ? {...t,variants:fields(t.variants)} : {...t,element:ids[t.element]};
+                        ids.push(types.push(item)-1);
+                    }
+                    maps.set(unit,ids);
+                }
+                return maps.get(unit);
+            }
             const imports = WebAssembly.Module.imports(mod).filter(e=>e.kind==='function').map((e,index)=>{
                 const sig = units[e.module].interface.exports.find(x=>x.fn===e.name);
-                return {...sig,unit:e.module,index};
+                if ([...sig.params,...(sig.results ?? [sig.result])].every(t=>t===0)) return {...sig,unit:e.module,index};
+                const ids = local(e.module);
+                return {...sig,unit:e.module,index,params:sig.params.map(t=>ids[t]),
+                    ...(sig.results ? {results:sig.results.map(t=>ids[t])} : {result:ids[sig.result]})};
             });
             const exports = last ? [{fn:'run',index:0,params:[0],arity:1,result:0,form:'direct32'}] :
                 ['usage','outputError','inputError','encodingError','memoryError'].map(fn=>({fn,index:0,
@@ -73,12 +93,8 @@ function load(name) {
             for (const e of exports) e.sourceParams = e.params.map((_,k)=>({name:'p'+k}));
             const bodies = fnIndices(wasm);
             for (const e of exports) e.index = bodies[e.fn];
-            // Type numbers are local to a provider. A program importing
-            // block types may use nothing but i32 from the other units.
             const typed = imports.some(e=>e.unit==='libwat.blocks');
-            if (typed) for (const e of imports)
-                assert.ok(e.unit==='libwat.blocks' || [...e.params,e.result].every(t=>t===0));
-            units[unit] = {wasm,interface:{...(typed ? blocks : library).interface,unit,wasmSHA256:digest(wasm),
+            units[unit] = {wasm,interface:{...library.interface,types,unit,wasmSHA256:digest(wasm),
                 memory:typed ? {min:name==='grep'?4:2,max:16384} : {min:1,max:1},imports,exports}};
         }
         return units;

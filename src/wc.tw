@@ -17,7 +17,6 @@ struct Request { show:Columns, name:i32 }
 enum Fault { Input, Encoding, Output }
 
 const NoInput = -1
-const OpenFailed = -2
 const Capacity = 65536
 // Room below the name for one separator and the widest i64.
 const Reserved = 60
@@ -34,8 +33,8 @@ fn tally(handle:i32, name:i32, chars:bool) -> Result(Counts,Fault) {
     // A scalar split across reads. Zero between scalars.
     let partial = 0
     while true {
-        let got = io.readInput(handle,name)
-        if got < 0 { return Err(Fault.Input) }
+        let chunk = io.readChunk(handle,name) catch _ { return Err(Fault.Input) }
+        let got = match chunk { Some(n) => n, None => 0 }
         if got == 0 { break }
         let lines,words,after = io.scanWords(got,inside)
         inside = after
@@ -55,12 +54,11 @@ fn tally(handle:i32, name:i32, chars:bool) -> Result(Counts,Fault) {
 
 // Close exactly once on every path. A failed count outranks a failed close.
 fn count(name:i32, chars:bool) -> Result(Counts,Fault) {
-    let handle = io.beginInput(name)
-    if handle == OpenFailed { return Err(Fault.Input) }
+    let handle = io.openInput(name) catch _ { return Err(Fault.Input) }
     let result = tally(handle,name,chars)
-    let closed = io.endInput(handle) == 0
+    let closed = io.closeInput(handle)
     let sum = try result
-    if !closed { return Err(Fault.Input) }
+    _ = closed catch _ { return Err(Fault.Input) }
     return Ok(sum)
 }
 
@@ -168,15 +166,15 @@ fn report(request:Request) -> i32 {
     let status = 0
     while true {
         if name < NoInput || io.pathOffset(name) < Reserved { return messages.usage() }
-        let result = process(name,show,width)
-        let sum = match result { Ok(c) => c, Err(e) => Empty }
-        let code = match result {
-            Ok(c) => 0,
-            Err(e) => match e { Input => 1, Encoding => 2, Output => 3 }
+        let sum = process(name,show,width) catch e {
+            let code = match e { Input => 1, Encoding => 2, Output => 3 }
+            if code == 3 { return messages.outputError() }
+            if code == 2 { status = messages.encodingError(name) }
+            if code == 1 { status = messages.inputError(name) }
+            name = io.nextArg(0,Capacity)
+            if name == NoInput { break }
+            continue
         }
-        if code == 3 { return messages.outputError() }
-        if code == 2 { status = messages.encodingError(name) }
-        if code == 1 { status = messages.inputError(name) }
         total = add(total,sum)
         name = io.nextArg(0,Capacity)
         if name == NoInput { break }

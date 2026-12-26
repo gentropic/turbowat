@@ -39,12 +39,14 @@ export fn run(seed:i32) -> i32 {
     }
     while true {
         if name < NoInput || io.pathOffset(name) < Reserved { return messages.usage() }
-        let code = match show(name) {
-            Ok => 0,
-            Err(e) => match e { OpenFailed => 1, ReadFailed => 1, CloseFailed => 1, WriteFailed => 2 }
+        show(name) catch e {
+            let output = match e { OpenFailed => false, ReadFailed => false, CloseFailed => false, WriteFailed => true }
+            if output { return messages.outputError() }
+            status = messages.inputError(name)
+            name = io.nextArg(0,Capacity)
+            if name == NoInput { break }
+            continue
         }
-        if code == 2 { return messages.outputError() }
-        if code == 1 { status = messages.inputError(name) }
         name = io.nextArg(0,Capacity)
         if name == NoInput { break }
     }

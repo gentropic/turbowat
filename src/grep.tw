@@ -280,11 +280,7 @@ export fn run(seed:i32) -> i32 {
             n = io.nextArg(0,Capacity)
             break
         }
-        let chosen = select(options,n)
-        let known = match chosen { Some(o) => true, None => false }
-        if !known { return messages.usage() }
-        let next = match chosen { Some(o) => o, None => options }
-        options = next
+        options = select(options,n) orelse return messages.usage()
         n = io.nextArg(0,Capacity)
     }
     if n < 0 || !keep(n,options.fixed) { return messages.usage() }

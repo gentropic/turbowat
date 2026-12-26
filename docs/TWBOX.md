@@ -19,6 +19,12 @@ described below, independently of the applets. Both share
 with native TWMAKE. Output, diagnostics and exit status match the
 multicall commands.
 
+The 0.9 clients use typed libwat results. `cat` propagates an input
+failure, `wc` translates errors and can continue to the next file, and
+`sort` exits on a failed block read. In `grep`, the progress record keeps
+the number of matches already staged even if reading the next block fails.
+Its option parser uses `orelse return` to stop on an invalid flag.
+
 ~~~sh
 python tests/apps09.py TWMAKE
 TWMAKE=path/to/twmake node --test tests/apps09.test.js

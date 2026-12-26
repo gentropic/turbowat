@@ -21,9 +21,6 @@ struct Order { reverse:bool, unique:bool }
 struct Request { order:Order, name:i32 }
 
 const NoInput = -1
-const OpenFailed = -2
-const ReadFailed = -1
-const NoMemory = -2
 const Capacity = 65536
 const Staging = 4096
 const Newline = 10
@@ -37,15 +34,14 @@ fn reserve(end:i32) -> bool {
     return memgrow(pages+(pages>>1)-have) != -1 || memgrow(pages-have) != -1
 }
 
-// Append the rest of an input at end. The result is the new end, or
-// NoMemory. Passing the read error through as it is avoids copying the block.
-fn load(handle:i32, end:i32) -> Result(i32,blocks.ReadError) {
+// Append one input. Preserve the distinction between read and allocation failures.
+fn load(handle:i32, end:i32) -> Result(i32,Fault) {
     let start = end
     while true {
-        let block = try blocks.next(handle)
+        let block = blocks.next(handle) catch _ { return Err(Fault.Input) }
         let count = block.count
         if count == 0 { break }
-        if !reserve(end+Staging+1) { return Ok(NoMemory) }
+        if !reserve(end+Staging+1) { return Err(Fault.Memory) }
         for i in 0..(count+3)>>2 { store32(end+4*i,block.words[i]) }
         end += count
     }
@@ -58,14 +54,11 @@ fn load(handle:i32, end:i32) -> Result(i32,blocks.ReadError) {
 
 // Close exactly once on every path. A failed read outranks a failed close.
 fn read(name:i32, end:i32) -> Result(i32,Fault) {
-    let handle = io.beginInput(name)
-    if handle == OpenFailed { return Err(Fault.Input) }
+    let handle = io.openInput(name) catch _ { return Err(Fault.Input) }
     let loaded = load(handle,end)
-    let closed = io.endInput(handle) == 0
-    let last = match loaded { Ok(n) => n, Err(e) => ReadFailed }
-    if last == ReadFailed { return Err(Fault.Input) }
-    if last == NoMemory { return Err(Fault.Memory) }
-    if !closed { return Err(Fault.Input) }
+    let closed = io.closeInput(handle)
+    let last = try loaded
+    _ = closed catch _ { return Err(Fault.Input) }
     return Ok(last)
 }
 
@@ -216,14 +209,9 @@ fn sort(request:Request) -> i32 {
     let end = Staging
     while true {
         if name < NoInput || io.pathOffset(name) < 0 { return messages.usage() }
-        let loaded = read(name,end)
-        let code = match loaded {
-            Ok(n) => 0,
-            Err(e) => match e { Input => 1, Memory => 2 }
+        let last = read(name,end) catch e {
+            return match e { Input => messages.inputError(name), Memory => messages.memoryError() }
         }
-        if code == 1 { return messages.inputError(name) }
-        if code == 2 { return messages.memoryError() }
-        let last = match loaded { Ok(n) => n, Err(e) => end }
         end = last
         name = io.nextArg(0,Capacity)
         if name == NoInput { break }
