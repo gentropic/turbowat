@@ -669,6 +669,18 @@ export fn context(t:i32,dst:i32,p:i32) -> i32 {
     return t
 }
 
+// Shared by the constant and runtime array walks. Bare magnitudes wait
+// for a typed element, even across nested dimensions. A -1 result means
+// the entire prefix can still take its type from context.
+export fn mergeElement(t:i32,c:i32,p:i32) -> i32 {
+    let z = 0
+    if !load32(1436) & (c!=3) & (c>=-9) {
+        if (t!= -1) & (t!=c) { z = issue(24,p,2,t,c) }
+        t = c
+    }
+    return t
+}
+
 // Shared by emission and folding. Select the smallest lossless domain.
 export fn domain(rank:i32,op:i32,l:i32,r:i32,a:i32,b:i32,p:i32) -> i32 {
     let z = 0

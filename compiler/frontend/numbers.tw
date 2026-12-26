@@ -343,7 +343,8 @@ export fn evaluateAs(p:i32,end:i32,wide:i32) -> i32 {
                     operand = 1
                 } else {
                     if load32(1392) {
-                        if !top { t = context(t,destination,at) }
+                        // -1 probes an inferred array. Its typed replay checks range.
+                        if !top & (destination!= -1) { t = context(t,destination,at) }
                         store32(1436,t==2)
                         if t==2 { store32(1432,value) }
                     }

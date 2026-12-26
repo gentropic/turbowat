@@ -1,3 +1,4 @@
+import "LEX" "mergeElement" fn mergeElement(t:i32,c:i32,p:i32) -> i32
 import "LEX" "lossless" fn lossless(dst:i32,src:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
@@ -220,16 +221,12 @@ fn elementDomain(p:i32,end:i32,depth:i32) -> i32 {
             k = p
             p = parseValue(p,end,-5,-1)
             if (k==p) | ((peek(p,end)!=44) & (peek(p,end)!=93)) { z = issue(9,p,1,44,0) }
-            c = load32(4)
-            if !load32(1436) & (c!=3) & (c>=-9) {
-                if (t!= -1) & (t!=c) { z = issue(24,k,2,t,c) }
-                t = c
-            }
+            t = mergeElement(t,load32(4),k)
         }
     }
     store32(20,output)
     store32(920,frame)
-    if t== -1 { t = 0 }
+    store32(948,p)
     return t
 }
 
@@ -254,6 +251,10 @@ export fn inferArray(p:i32,end:i32,i:i32) -> i32 {
     if (t<3) & ok() {
         if load32(1392) {
             t = elementDomain(first,end,depth)
+            // During a match probe, report the end and keep the type
+            // provisional until all arms have supplied their evidence.
+            if i<0 { cached = ~load32(948) store32(1436,t== -1) }
+            if t== -1 { t = 0 }
         } else {
             p = parse(first,stop,-2)
             if p!=stop { z = issue(9,p,1,44,0) }

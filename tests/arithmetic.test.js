@@ -141,3 +141,53 @@ test('array literals take their scalar domain from all typed leaves',()=>{
     assert.equal(program('let a=[0,next(),next()]\nreturn load32(0)*10+i32(a[2])',
         'fn next()->u8 {store32(0,load32(0)+1)\nreturn u8(load32(0))}'),22);
 });
+
+test('module constants, locals and array-valued matches agree in both orders',()=>{
+    const tag = 'enum E{A,B}';
+    for (const [lhs,rhs,width] of [
+        ['0','1u8',1],['0','1u64',8],['4294967295','1u32',4],
+        ['18446744073709551615','1u64',8],['[0]','[1u8]',1],
+    ]) {
+        for (const [x,y] of [[lhs,rhs],[rhs,lhs]]) {
+            const pair = '['+x+','+y+']';
+            assert.equal(program('let a=Values\nreturn sizeof(a)','const Values='+pair),2*width);
+            assert.equal(program('let a='+pair+'\nreturn sizeof(a)'),2*width);
+            const arms = x===lhs ? 'A=>['+x+'],B=>['+y+']' : 'B=>['+x+'],A=>['+y+']';
+            for (const selected of ['A','B'])
+                assert.equal(program('let a=match E.'+selected+' {'+arms+'}\nreturn sizeof(a)',tag),width);
+        }
+    }
+    for (const [x,y] of [['1i32','1u8'],['1u8','1i32'],['256','1u8'],['1u8','256']]) {
+        const pair = '['+x+','+y+']';
+        assert.throws(()=>program('return n','const Values='+pair),/Compiler error 24 /);
+        assert.throws(()=>program('let a='+pair+'\nreturn 0'),/Compiler error 24 /);
+        assert.throws(()=>program('let a=match E.A {A=>['+x+'],B=>['+y+']}\nreturn 0',tag),/Compiler error 24 /);
+    }
+    assert.equal(program('let a=Values\nreturn i32(a[0]>>>32)','const Values=[18446744073709551615,0u64]'),-1);
+    assert.equal(program('let a=match E.A {A=>[[4294967296]],B=>[[1u64]]}\nreturn i32(a[0][0]>>>32)',tag),1);
+    assert.equal(program('let b=[2u8]\nlet a=match E.A {A=>[1],B=>b}\nreturn sizeof(a)+i32(a[0])',tag),2);
+    assert.throws(()=>program('let a=match E.A {A=>[0],B=>[1u8,0]}\nreturn sizeof(a)',tag));
+    assert.throws(()=>program('let a=match E.A {A=>[0],B=>1u8}\nreturn sizeof(a)',tag));
+});
+
+test('contextual array endpoints and their neighbours across all integer widths',()=>{
+    for (const bits of [8,16,32,64]) for (const sign of ['i','u']) {
+        const type = sign+bits;
+        const max = (1n << BigInt(bits-Number(sign==='i')))-1n;
+        const min = sign==='i' ? -max-1n : 0n;
+        for (const value of [min-1n,min,max,max+1n]) {
+            for (const [x,y] of [[value,'1'+type],['1'+type,value]]) {
+                const pair = '['+x+','+y+']';
+                for (const [expr,decl,count] of [
+                    [pair,'',2],['Values','const Values='+pair,2],
+                    ['match E.A {A=>['+x+'],B=>['+y+']}','enum E{A,B}',1],
+                ]) {
+                    const run = ()=>program('let a='+expr+'\nreturn sizeof(a)',decl);
+                    const label = type+' '+expr+' '+decl;
+                    if (value<min || value>max) assert.throws(run,/Compiler error (4|24) /,label);
+                    else assert.equal(run(),count*bits/8,label);
+                }
+            }
+        }
+    }
+});

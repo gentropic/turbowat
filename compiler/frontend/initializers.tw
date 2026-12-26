@@ -1,3 +1,4 @@
+import "LEX" "mergeElement" fn mergeElement(t:i32,c:i32,p:i32) -> i32
 import "PCKD" "resultCount" fn resultCount(t:i32) -> i32
 import "LEX" "put" fn put(b:i32) -> i32
 import "LEX" "valueWord" fn valueWord(x:i32) -> i32
@@ -272,10 +273,31 @@ fn constantArray(p:i32,end:i32) -> i32 {
     const stop = load32(952)
     let t = 0
     let z = 0
+    let level = depth
+    let at = 0
+    let c = 0
     if ok() & letter(peek(first,stop)) { t = initialType(first,word(first,stop),stop) }
     if ok() & (t<=0) {
-        z = evaluateAs(first,stop,0)
-        t = load32(952)
+        if load32(1392) {
+            p = first
+            t = -1
+            while (level>0) & ok() {
+                c = peek(p,end)
+                if (c==91) | (c==93) | (c==44) {
+                    level = level+(c==91)-(c==93)
+                    p = skip(p+1,end)
+                } else {
+                    at = p
+                    p = evaluateAs(p,end,-1)
+                    if (at==p) | ((peek(p,end)!=44) & (peek(p,end)!=93)) { z = issue(9,p,1,44,0) }
+                    t = mergeElement(t,load32(952),at)
+                }
+            }
+            if t== -1 { t = 0 }
+        } else {
+            z = evaluateAs(first,stop,0)
+            t = load32(952)
+        }
     }
     return dimensions(depth,t)
 }

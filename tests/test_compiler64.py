@@ -1025,6 +1025,23 @@ const Answer=Later+ // continue
 enum E{A,B(u64)}
 const Later=38
 """)
+        other.write_bytes(b'edition 0.9\nexport const Values=[4294967296,1u64]\n')
+        exercise("""frames area32 auto
+import other as data
+enum E{A,B}
+const Left=[0,1u8]
+const Right=[1u8,0]
+export fn run(n:i32)->i32 {
+    let a=Left
+    let b=Right
+    let c=data.Values
+    let x=match E.A {A=>[4294967296],B=>[1u64]}
+    let y=match E.A {B=>[1u64],A=>[4294967296]}
+    if (sizeof(a)!=2) | (sizeof(b)!=2) | (sizeof(c)!=16) {return 0}
+    if (sizeof(x)!=8) | (sizeof(y)!=8) | (i32(c[0]>>>32)!=1) {return 0}
+    return n+i32(x[0]>>>32)+i32(y[0]>>>32)
+}
+""")
         for bits in (8,16,32,64):
             for sign in ('i','u'):
                 high = (1 << (bits-(sign=='i')))-1
