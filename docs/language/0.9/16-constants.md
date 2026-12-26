@@ -26,7 +26,19 @@ comptime fn square(n:i32) -> i32 { return n*n }
 fn limit(n:i32 = square(16)) -> i32 { return n }
 ```
 
-**Implemented subset.** The [scalar evaluator](../../../compiler/frontend/numbers.tw) accepts integer and boolean functions local to the providing unit. It checks parameters, named and keyword-only calls, constant defaults, local `const` bindings, nested calls, conditionals and returns. Bodies are checked even when unused. Recursive dependencies are rejected. A skipped division by zero does not trap. The evaluator keeps explicit call frames on the paged operator stack. While binding arguments it reads only the caller's visible locals. An inactive call checks its arguments against the signature without revisiting the already checked body. Aggregate constant initializers still have their own walker. Aggregate parameters and results, general constant matches and exported evaluator bodies remain open.
+**Implemented subset.** The [evaluator](../../../compiler/frontend/numbers.tw) supports unit-local functions with integers, booleans, records, fixed arrays, products and tagged values, including options and results. It checks parameters, named and keyword-only calls, constant defaults, local `const` bindings, nested calls, conditionals and returns. Bodies are checked even when unused. Recursive dependencies are rejected. A skipped division by zero does not trap. The evaluator keeps explicit call frames on the paged operator stack. While binding arguments it reads only the caller's visible locals. An inactive call checks its arguments against the signature without revisiting the already checked body. Aggregate values refer to immutable child rows. A call can return an aggregate, select fields or compute an array index from its arguments. The ordinary initializer walker still handles typed constant declarations and defaults.
+
+A constant `match` checks every pattern and result expression. Duplicate and missing variants are errors. A payload binding exists only in its arm. Only the selected arm can trigger an evaluation trap. Inferred structural arms contribute type evidence before the evaluator checks literal ranges against the selected shape.
+
+```tw
+enum Factor { Missing, Value(i32) }
+comptime fn weights(f:Factor) -> (i32,i32) {
+    return match f { Missing => (0,0), Value(x) => (x,x*x) }
+}
+const bias = weights(Factor.Value(3)).1
+```
+
+Exported evaluator bodies and full dependency traces remain open. A provider can already publish the computed value as a default.
 
 The provider exports the value 256 in the default if it publishes `limit`. No evaluator is needed at an ordinary call site.
 

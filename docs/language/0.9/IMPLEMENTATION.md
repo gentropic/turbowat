@@ -19,8 +19,8 @@ with the old grammar. See [the running example](../../../examples/edition09.tw).
 | Declarations | Forward type and constant dependencies, cycle diagnostics, function headers before bodies, later calls, mutual recursion, rejection of numeric intrinsic function names, ordinary identifiers named `private`, `namespace` and `scan`. | Unified declaration and shadowing checks across all kinds. Quoted imports still require signatures. |
 | Arithmetic | Shared domain selection for constant and runtime expressions, explicit modular casts including exact literal magnitudes through u64, range checks on implicit scalar assignments and calls, contextual integer magnitudes through u64, scalar fields, array elements, variant payloads, typed match arms, product widening and [libwat arithmetic families](../../LIBWAT.md#integer-arithmetic-in-edition-09), narrow wrapping, checked signed division, mixed signed widths, boolean conditions, short circuit and eager logic. | Audit layout arithmetic across the compiler and runtime. Check every conversion against the declared target profile. |
 | Values | Shared inference for option and result constructors in constant arrays, local arrays and matches, including arrays split across arms. Repeated discards, matches in conditions, assignments, arguments and arithmetic. | Unconstrained payloads require annotations. Generics and general conversion of already stored aggregates remain open. |
-| Products | Structural types, literals, projections on bindings and calls, assignment, copies, destructuring and forwarding. Nested products, arrays and optional payloads contribute evidence to match inference. | Direct projection on a fresh tuple literal and exact typed destructuring. |
-| Calls and constants | [Product and default example](../../../examples/products09.tw), keyword-only arguments, source signatures in generated bindings, cache invalidation, scalar `comptime fn` and `comptime(expr)`. | Aggregate constant functions, constant match expressions and full dependency-chain diagnostics. |
+| Products | Structural types, literals, projections on literals, bindings and calls, assignment, copies, exact typed destructuring and forwarding. Nested products, arrays and optional payloads contribute evidence to match inference. | General conversions of stored aggregates remain open. |
+| Calls and constants | [Product and default example](../../../examples/products09.tw), keyword-only arguments, source signatures in generated bindings, cache invalidation, scalar and aggregate `comptime fn`, `comptime(expr)` and constant matches. | Exported evaluator bodies and full dependency-chain diagnostics. |
 | Wide memory | Unaligned `load64` and `store64` on Wasm and x86-64, including a store with no matching load. | Additional native targets. |
 | Errors | [Recovery cases](../../../tests/recovery09.test.js) cover lazy `orelse` with value, return and loop exits, `catch`, translation, cleanup, assignment and propagation. | Embedded handlers support void calls followed by return. Put handlers needing local declarations or control flow on bindings, simple assignments or call statements. |
 | Array safety | Reject implicit zero fill of results and enums, including nested fields. Protect arrays during shared slice bindings and iteration. | Lexical scopes only. Last-use analysis, moves and exclusive loans remain open. |
@@ -39,7 +39,18 @@ change the body of a constant function supplying a default. The same cached
 project must first reject a positional argument, then change its output from
 42 to 39 after the default changes.
 
-Relative to `5cd15e7`, the combined frontend Wasm modules grew by 9,747 bytes
+The provider passes a tagged value into a constant function, matches it
+and projects the default from the product result. The caller also projects
+a runtime literal. The tests cover both arm orders, skipped traps, checked
+indices, nested projections, and the difference between exact unpacking
+and widening a result on return.
+
+Relative to `eb68754`, these changes add 9,532 bytes to the combined
+frontend Wasm and 26 bytes to the x86-64 backend. The frontend total includes
+a six-byte fix to flush the code section count before restoring the header
+flag. The one-byte refill rebuild reproduces all frontend modules.
+
+In the earlier round starting at `5cd15e7`, the combined frontend Wasm modules grew by 9,747 bytes
 and the x86-64 backend module by 207 bytes. The constant evaluator accounts
 for 4,006 bytes of the frontend increase. These are artifact sizes. Live
 workspace and stack usage require separate measurements.

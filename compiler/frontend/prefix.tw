@@ -172,6 +172,9 @@ export fn finish(out:i32) -> i32 {
             i = i+1
         }
         p = section(p,10,bodies,nf-ni)
+        // MODULE restores the header-job flag at byte 800 after finish.
+        // The last count can straddle it without another index to flush it.
+        p = room(p)
         if bodies>load32(24)-p-load32(844) { z = fail(6) }
         else {
             store32(20,load32(844)+p+bodies)

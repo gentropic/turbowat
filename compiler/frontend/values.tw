@@ -1,13 +1,16 @@
+import "FOLD" "selection" fn selection(p:i32,end:i32) -> i32
+import "NUM" "foldName" fn foldName(p:i32,q:i32) -> i32
+import "INIT" "emitFold" fn emitFold(p:i32,end:i32,t:i32,dst:i32,top:i32) -> i32
 import "INIT" "nextPart" fn nextPart(p:i32,end:i32,first:i32,t:i32) -> i32
-import "PCKD" "tupleAt" fn tupleAt(p:i32,end:i32) -> i32
-import "PCKD" "partEnd" fn partEnd(p:i32,end:i32) -> i32
+import "FOLD" "tupleAt" fn tupleAt(p:i32,end:i32) -> i32
+import "FOLD" "partEnd" fn partEnd(p:i32,end:i32) -> i32
 import "EXPR" "family" fn family(t:i32) -> i32
 import "CALL" "matchWord" fn matchWord(p:i32,end:i32) -> i32
 import "CALL" "recoveryAt" fn recoveryAt(p:i32,end:i32) -> i32
 import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
-import "INIT" "finishShape" fn finishShape(t:i32,p:i32,end:i32) -> i32
-import "INIT" "joinShape" fn joinShape(a:i32,b:i32,p:i32,end:i32) -> i32
-import "INIT" "constructor" fn constructor(p:i32,q:i32) -> i32
+import "FOLD" "finishShape" fn finishShape(t:i32,p:i32,end:i32) -> i32
+import "FOLD" "joinShape" fn joinShape(a:i32,b:i32,p:i32,end:i32) -> i32
+import "FOLD" "constructor" fn constructor(p:i32,q:i32) -> i32
 import "CALL" "afterCall" fn afterCall(p:i32,end:i32) -> i32
 import "LEX" "requireZero" fn requireZero(t:i32,p:i32) -> i32
 import "EXPR" "callHead" fn callHead(p:i32,end:i32) -> i32
@@ -17,7 +20,7 @@ import "LEX" "lossless" fn lossless(dst:i32,src:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "INIT" "tagValue" fn tagValue(dst:i32,t:i32,field:i32) -> i32
-import "INIT" "variant" fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32
+import "FOLD" "variant" fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32
 import "LEX" "sumType" fn sumType(t:i32) -> i32
 import "PCKD" "literalShape" fn literalShape(p:i32,end:i32) -> i32
 import "PCKD" "dimensions" fn dimensions(depth:i32,t:i32) -> i32
@@ -37,7 +40,7 @@ import "TYPES" "storage" fn storage(t:i32) -> i32
 import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
 import "SHAPE" "transfer" fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32
 import "SHAPE" "destination" fn destination(i:i32,dst:i32) -> i32
-import "PCKD" "resultCount" fn resultCount(t:i32) -> i32
+import "FOLD" "resultCount" fn resultCount(t:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "STREAM" "ok" fn ok() -> i32
@@ -54,10 +57,10 @@ import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
 import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
 import "TYPES" "localSlots" fn localSlots(t:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
-import "INIT" "fieldStart" fn fieldStart(p:i32,end:i32,field:i32) -> i32
+import "FOLD" "fieldStart" fn fieldStart(p:i32,end:i32,field:i32) -> i32
 import "LEX" "fieldType" fn fieldType(id:i32) -> i32
 import "LEX" "lastField" fn lastField(id:i32) -> i32
-import "INIT" "recordStart" fn recordStart(p:i32,q:i32,end:i32,t:i32) -> i32
+import "FOLD" "recordStart" fn recordStart(p:i32,q:i32,end:i32,t:i32) -> i32
 import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
@@ -134,8 +137,9 @@ export fn recordValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
             } else { if (call>=0) | (keyword(p,q)==49) {
                 p = aggregateCall(p,end,t)
                 z = unpack(t)
-            } else { if constant(p,q) {
-                p = emitNamed(constant(p,q),q,end,t,-1)
+            } else { if constant(p,q) | foldName(p,q) | (keyword(p,q)==57) {
+                if constant(p,q) { p = emitNamed(constant(p,q),q,end,t,-1) }
+                else { p = emitFold(p,end,t,-1,0) }
             } else {
                 p = recordStart(p,q,end,t)
                 // Earlier types only. Each level costs at least two tags.
@@ -268,9 +272,10 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                 store32(948,0)
                 if ok() { z = transfer(i,dst,-2,size) }
                 dst = dst+size
-            } else { if constant(p,q) {
+            } else { if constant(p,q) | foldName(p,q) | (keyword(p,q)==57) {
                 if dst<0 { stage = reserveFrame(t) dst = stage }
-                p = emitNamed(constant(p,q),q,end,t,dst)
+                if constant(p,q) { p = emitNamed(constant(p,q),q,end,t,dst) }
+                else { p = emitFold(p,end,t,dst,0) }
                 dst = load32(4)
             } else {
                 if isArray(t) {
@@ -409,11 +414,12 @@ export fn bindResults(p:i32,end:i32,n:i32,fixed:i32,prepared:i32) -> i32 {
             if resultCount(t) { z = address69(pathSlot()) }
         } else {
             local = constant(p,word(p,end))
-            if local {
+            if local | foldName(p,word(p,end)) | (keyword(p,word(p,end))==57) {
                 t = initialType(p,word(p,end),end)
                 if resultCount(t) {
                     width = reserveFrame(t)
-                    p = emitNamed(local,word(p,end),end,t,width)
+                    if local { p = emitNamed(local,word(p,end),end,t,width) }
+                    else { p = emitFold(p,end,t,width,0) }
                     z = frameAddress(width)
                     store32(920,width)
                 }
@@ -431,7 +437,7 @@ export fn bindResults(p:i32,end:i32,n:i32,fixed:i32,prepared:i32) -> i32 {
         dst = get(3*j+1,92)
         want = get(3*j+2,92)
         if want!=-1 {
-            if !lossless(want,kind) {
+            if want!=kind {
                 if !pos { pos = dst }
                 z = issue(24,pos,-1-j,want,kind)
             }
@@ -530,6 +536,76 @@ fn widenList(p:i32,end:i32,t:i32,src:i32) -> i32 {
 
 // Stage components in declaration order. A forwarded list has a distinct
 // anonymous header, so compare the ordered component types explicitly.
+// Probe the components without publishing names or emitting effects.
+// Hidden local rows store the outer cursor and completed child types.
+// The expression, match and array stacks remain available to each leaf.
+fn parts(p:i32,end:i32,force:i32) -> i32 {
+    const first = load32(12)
+    const frame = load32(920)
+    const output = load32(20)
+    let t = 0
+    let stop = 0
+    let q = 0
+    let id = 0
+    let z = 0
+    if force | tupleAt(p,end) | (peek(p,end)==91) {
+        store32(20,0)
+        p = nextPart(p,end,first,0)
+        while (p>=0) & ok() {
+            stop = partEnd(p,end)
+            q = word(p,stop)
+            id = typedHead(p,stop)
+            if (id>=0) | (lookup(p,q)>=0) { t = pathType() }
+            else { t = initialType(p,q,stop) }
+            if !isAggregate(t) {
+                q = parseValue(p,stop,-5,-1)
+                if skip(q,stop)!=stop { z = issue(2,q,0,0,0) }
+                t = load32(4)
+                if load32(1436) | (t==3) | (t< -9) { t = -11 }
+            }
+            p = nextPart(stop,end,first,t)
+        }
+        t = pathType()
+        store32(20,output)
+        store32(920,frame)
+        store32(12,first)
+        store32(948,~p)
+    }
+    return t
+}
+
+
+// Scalar-only projections stream through EXPR. If a component is
+// itself an aggregate, materialize the tuple once and use ordinary
+// path resolution, including further fields and checked subscripts.
+export fn productType(p:i32,end:i32,stage:i32) -> i32 {
+    const i = load32(12)
+    let stop = 0
+    let t = 0
+    let j = 0
+    let z = 0
+    let nested = 0
+    if stage & (selection(p,end)!=0) {
+        stop = afterCall(p,end)
+        t = finishShape(parts(p,stop,0),p,end)
+        j = resultCount(t)
+        while (j>0) & ok() {
+            if isAggregate(get(t+j,64)) { nested = 1 }
+            j = j-1
+        }
+        if nested & ok() {
+            z = bindType(i,t)
+            z = allocateArray(i,t)
+            p = memoryValue(p,stop,i,t,-1)
+            if load32(856)<i+3 { store32(856,i+3) }
+            stop = resolvePath(stop,end,i)
+            t = pathType()
+        } else { stop = 0 t = 0 }
+    } else { if stage!=3 { t = parts(p,end,0) } }
+    if stage { store32(4,stop) }
+    return t
+}
+
 fn returnList(p:i32,end:i32,t:i32) -> i32 {
     const i = load32(12)
     const n = resultCount(t)
@@ -590,10 +666,20 @@ export fn returnValue(p:i32,end:i32,t:i32) -> i32 {
     let z = 0
     p = skip(p,end)
     q = word(p,end)
+    if (peek(p,end)==40) & load32(1392) {
+        z = productType(p,end,3)
+        if load32(4) {
+            if z!=t { here = issue(24,p,2,t,z) }
+            p = load32(4)
+            src = pathSlot()
+            z = address69(src)
+        }
+    }
+    if src<0 {
     if load32(1392) & (resultCount(t)!=0) {
         if tupleAt(p,end) { here = 1 }
         if (resultCount(localType(lookup(p,q)))!=0) & (peek(q,end)!=46) { here = 1 }
-        if constant(p,q) { here = resultCount(initialType(p,q,end)) }
+        if constant(p,q) | foldName(p,q) | (keyword(p,q)==57) { here = resultCount(initialType(p,q,end)) }
     }
     if (resultCount(t)!=0) & !here { p = returnList(p,end,t) }
     else { if (expressionHead(p,end)>=0) | (keyword(p,q)==49) { p = aggregateCall(p,end,t) }
@@ -613,7 +699,7 @@ export fn returnValue(p:i32,end:i32,t:i32) -> i32 {
             if load32(856)<i+3 { store32(856,i+3) }
             z = frameAddress(arrayBase(i))
         }
-    } }
+    } } }
     return p
 }
 
@@ -670,46 +756,6 @@ export fn updateArray(p:i32,end:i32,i:i32,t:i32) -> i32 {
     }
     return p
 }
-
-// Probe the components without publishing names or emitting effects.
-// Hidden local rows store the outer cursor and completed child types.
-// The expression, match and array stacks remain available to each leaf.
-fn parts(p:i32,end:i32,force:i32) -> i32 {
-    const first = load32(12)
-    const frame = load32(920)
-    const output = load32(20)
-    let t = 0
-    let stop = 0
-    let q = 0
-    let id = 0
-    let z = 0
-    if force | tupleAt(p,end) | (peek(p,end)==91) {
-        store32(20,0)
-        p = nextPart(p,end,first,0)
-        while (p>=0) & ok() {
-            stop = partEnd(p,end)
-            q = word(p,stop)
-            id = typedHead(p,stop)
-            if (id>=0) | (lookup(p,q)>=0) { t = pathType() }
-            else { t = initialType(p,q,stop) }
-            if !isAggregate(t) {
-                q = parseValue(p,stop,-5,-1)
-                if skip(q,stop)!=stop { z = issue(2,q,0,0,0) }
-                t = load32(4)
-                if load32(1436) | (t==3) | (t< -9) { t = -11 }
-            }
-            p = nextPart(stop,end,first,t)
-        }
-        t = pathType()
-        store32(20,output)
-        store32(920,frame)
-        store32(12,first)
-        store32(948,~p)
-    }
-    return t
-}
-
-export fn productType(p:i32,end:i32) -> i32 { return parts(p,end,0) }
 
 export fn variantProbe(p:i32,end:i32,k:i32) -> i32 {
     k = parts(p,end,1)
@@ -777,7 +823,7 @@ export fn inferArray(p:i32,end:i32,i:i32) -> i32 {
         if (z>=0) | (lookup(first,q)>=0) { t = pathType() }
         else { if letter(peek(first,stop)) { t = initialType(first,q,stop) } }
         if tupleAt(first,stop) {
-            t = productType(p,end)
+            t = productType(p,end,0)
             depth = 0
             if i<0 { cached = ~load32(948) store32(1436,0) }
             else { t = finishShape(t,p,end) }

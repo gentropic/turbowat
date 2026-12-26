@@ -1,6 +1,9 @@
-import "NUM" "folded" fn folded(p:i32,end:i32,top:i32) -> i32
+import "FOLD" "ordinal" fn ordinal(p:i32,end:i32) -> i32
+import "INIT" "emitFold" fn emitFold(p:i32,end:i32,t:i32,dst:i32,top:i32) -> i32
+import "FOLD" "selection" fn selection(p:i32,end:i32) -> i32
+import "NUM" "folded" fn folded(p:i32,stop:i32,top:i32,end:i32) -> i32
 import "NUM" "foldName" fn foldName(p:i32,q:i32) -> i32
-import "PCKD" "tupleAt" fn tupleAt(p:i32,end:i32) -> i32
+import "FOLD" "tupleAt" fn tupleAt(p:i32,end:i32) -> i32
 import "WIDE" "packStore" fn packStore() -> i32
 import "LEX" "rawOffset" fn rawOffset() -> i32
 import "WIDE" "split64" fn split64() -> i32
@@ -39,17 +42,17 @@ import "LEX" "set68" fn set68(i:i32) -> i32
 import "LEX" "emitLocal" fn emitLocal(i:i32) -> i32
 import "INIT" "afterPayload" fn afterPayload(dst:i32,field:i32) -> i32
 import "INIT" "tagValue" fn tagValue(dst:i32,t:i32,field:i32) -> i32
-import "INIT" "variant" fn variant(p:i32,end:i32,t:i32,isPattern:i32) -> i32
+import "FOLD" "variant" fn variant(p:i32,end:i32,t:i32,isPattern:i32) -> i32
 import "LEX" "sumType" fn sumType(t:i32) -> i32
 import "INIT" "emitNamed" fn emitNamed(row:i32,p:i32,end:i32,t:i32,dst:i32) -> i32
 import "INIT" "scalarConstant" fn scalarConstant(p:i32,q:i32,end:i32) -> i32
 import "SHAPE" "captureScalar" fn captureScalar(dst:i32,id:i32,row:i32,t:i32) -> i32
 import "TYPES" "infix" fn infix(p:i32,end:i32,top:i32,t:i32,c:i32,b:i32) -> i32
 import "TYPES" "query" fn query(k:i32,p:i32,end:i32) -> i32
-import "INIT" "fieldStart" fn fieldStart(p:i32,end:i32,field:i32) -> i32
+import "FOLD" "fieldStart" fn fieldStart(p:i32,end:i32,field:i32) -> i32
 import "CALL" "emitCall" fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
-import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
+import "FOLD" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "INIT" "zeroArgument" fn zeroArgument(dst:i32,t:i32) -> i32
 import "CALL" "argument" fn argument(p:i32,end:i32,row:i32,id:i32,n:i32,dst:i32) -> i32
 import "TYPES" "reduce" fn reduce(top:i32,strength:i32,t:i32) -> i32
@@ -80,7 +83,7 @@ import "LEX" "arrayElement" fn arrayElement(t:i32) -> i32
 import "LEX" "arrayCount" fn arrayCount(t:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
-import "INIT" "recordStart" fn recordStart(p:i32,q:i32,end:i32,t:i32) -> i32
+import "FOLD" "recordStart" fn recordStart(p:i32,q:i32,end:i32,t:i32) -> i32
 import "LEX" "fieldType" fn fieldType(id:i32) -> i32
 import "LEX" "lastField" fn lastField(id:i32) -> i32
 import "LEX" "pathType" fn pathType() -> i32
@@ -579,6 +582,42 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
         prior = top
         if operand { scalar = 0 store32(1336,p) }
         if expected<0 { expected = 0 }
+        // A projection saves the suffix cursor, destination type and
+        // selected magnitude. Nested tuple literals can consume further
+        // indices of the same suffix without reordering any effects.
+        while operand & !path & load32(1392) & (c==40) & ok() {
+            q = selection(p,end)
+            field = top
+            if q {
+                ignore = save(field,80,word(afterCall(p,end)+1,end))
+            } else { if (top>=3) & (tupleAt(p,end)==1) {
+                id = get(top-1,108)
+                if (id== -15) & (get(top-1,80)==1) {
+                    field = get(top-3,108)
+                    k = get(field,80)
+                    if peek(k,end)==46 {
+                        q = ordinal(k+1,end)
+                        ignore = save(field,80,word(k+1,end))
+                    }
+                } else { if (id== -15) | (id== -16) {
+                    q = 1
+                    ignore = save(field,80,0)
+                } }
+            } }
+            if q {
+                top = pushop(top,0)
+                ignore = save(top-1,108,field)
+                top = pushop(top,0)
+                ignore = save(top-1,108,expected)
+                top = pushop(top,0)
+                ignore = save(top-1,108,-15)
+                ignore = save(top-1,80,q)
+                if q!=1 { expected = 0 }
+                p = skip(p+1,end)
+                c = peek(p,end)
+            } else { c = -1 }
+        }
+        c = peek(p,end)
         if operand & !path & load32(1392) & (letter(c) | (c==40)) {
             q = recoveryAt(p,end)
             if q {
@@ -714,8 +753,9 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     operand = 0
                     record = 1
                     expected = 0
-                } else { if constant(p,q) {
-                    p = emitNamed(constant(p,q),q,load32(780),expected,dst)
+                } else { if constant(p,q) | foldName(p,q) | (keyword(p,q)==57) {
+                    if constant(p,q) { p = emitNamed(constant(p,q),q,load32(780),expected,dst) }
+                    else { p = emitFold(p,load32(780),expected,dst,top) }
                     dst = load32(4)
                     operand = 0
                     record = 1
@@ -817,7 +857,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         if (k==57) | foldName(p,q) {
                             q = skip(q,end)
                             if peek(q,end)!=40 { ignore = issue(9,q,1,40,0) }
-                            else { p = folded(p,afterCall(q,end),top) }
+                            else { p = folded(p,afterCall(q,end),top,end) }
                             scalar = pathType()
                             operand = 0
                         } else { if (k>=41) & (k<=45) {
@@ -899,7 +939,10 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         op = 0x086b
                     }
                     if op<0 { ignore = issue(1,p,0,0,0) }
-                    else { top = pushop(top,op) }
+                    else {
+                        top = pushop(top,op)
+
+                    }
                     if ok() { p = p+1 }
                 }
             }
@@ -921,6 +964,41 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     }
                 }
                 id = get(top-1,108)
+                if (top>0) & ((id== -15) | (id== -16)) {
+                    // Evaluate every component in order. Only the selected
+                    // value survives on the Wasm operand stack.
+                    if (c!=44) & (c!=41) { ignore = issue(24,p,0,0,0) }
+                    k = get(top-1,80)
+                    if (id== -15) & (k==1) {
+                        if record!=(get(top-2,108)>0) { ignore = issue(24,p,0,0,0) }
+                        ignore = save(top-2,80,load32(1432))
+                        ignore = save(top-1,108,-16)
+                        ignore = save(top-1,80,scalar)
+                    } else {
+                        if record { ignore = issue(24,p,0,0,0) }
+                        if id== -15 { ignore = save(top-1,80,k-1) }
+                        ignore = put(26)
+                        if (scalar==3) | (scalar< -9) { ignore = context(scalar,0,p) }
+                        if scalar< -7 { ignore = put(26) }
+                    }
+                    if c==44 {
+                        operand = 1
+                        record = 0
+                        expected = 0
+                        if (id== -15) & (k==2) { expected = get(top-2,108) }
+                        p = p+1
+                    } else {
+                        top = top-1
+                        if get(top,108)!= -16 { ignore = issue(24,p,0,0,0) }
+                        scalar = get(top,80)
+                        top = top-1
+                        store32(1432,get(top,80))
+                        record = get(top,108)>0
+                        top = top-1
+                        p = p+1
+                        if (get(top,108)==top) & (get(top,80)!=0) { p = get(top,80) }
+                    }
+                } else {
                 if (top>0) & ((id== -10) | (id== -8)) & record {
                     field = get(top-1,80)
                     if !get(field+3,84) {
@@ -1266,7 +1344,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     }
                     if (id<0) | (c==41) { p = p+1 }
                 } } } } }
-                } }
+                } } }
             } else {
                 if record { ignore = issue(24,p,0,0,0) }
                 p = infix(p,end,top,scalar,c,peek(p+1,end))

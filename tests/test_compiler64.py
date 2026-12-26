@@ -994,13 +994,15 @@ def check_project(kit,tool,out,env):
         invoke('--cache',contract_cache,out,caller)
         assert answer('0').strip()==b'42'
         settings = (header+'comptime fn square(n:i32)->i32{return n*n}\n'
-                    'comptime fn weight(n:i32)->i32{return square(n)}\n'
-                    'export area32 fn split(p:(u8,i64),*,bias:i32=weight(3))->(i32,i32)'
+                    'enum Factor{Missing,Value(i32)}\n'
+                    'comptime fn weight(n:Factor)->(i32,i32){'
+                    'return match n{Missing=>(1/0,0),Value(x)=>(x,square(x))}}\n'
+                    'export area32 fn split(p:(u8,i64),*,bias:i32=weight(Factor.Value(3)).1)->(i32,i32)'
                     '{return i32(p.0)+bias,wrap32(p.1)}')
         provider.write_text(settings)
         caller.write_text(header+'import options as opt\nexport fn run(n:i32)->i32{'
                           'store64(5,0x123456780000001fu64);'
-                          'let p=opt.split((2,i64(load32(5))));let a,b=p;return a+b}')
+                          'let p=opt.split((2,i64(load32(5))));let a,b=p;return (n,a,b).1+b}')
         invoke('--cache',contract_cache,out,caller)
         assert answer('0').strip()==b'42'
         provider.write_text(settings.replace('n*n','n+n'))

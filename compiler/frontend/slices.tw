@@ -6,10 +6,10 @@ import "LEX" "syncNames" fn syncNames(stop:i32) -> i32
 import "LEX" "borrowed" fn borrowed(t:i32) -> i32
 import "LEX" "scalarEnd" fn scalarEnd(p:i32,end:i32) -> i32
 import "LEX" "rawOffset" fn rawOffset() -> i32
-import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
+import "FOLD" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
-import "PCKD" "arrayType" fn arrayType(element:i32,n:i32) -> i32
-import "NUM" "decodeByte" fn decodeByte(p:i32,end:i32,quote:i32) -> i32
+import "FOLD" "arrayType" fn arrayType(element:i32,n:i32) -> i32
+import "FOLD" "decodeByte" fn decodeByte(p:i32,end:i32,quote:i32) -> i32
 import "SHAPE" "lengthOf" fn lengthOf(i:i32) -> i32
 import "SHAPE" "sliceBase" fn sliceBase(i:i32) -> i32
 import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32

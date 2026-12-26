@@ -1,4 +1,4 @@
-import "NUM" "declareFold" fn declareFold(p:i32,end:i32) -> i32
+import "INIT" "declareFold" fn declareFold(p:i32,end:i32) -> i32
 import "NUM" "foldName" fn foldName(p:i32,q:i32) -> i32
 import "TYPES" "areaEnd" fn areaEnd(offset:i32,t:i32) -> i32
 import "LEX" "scalarEnd" fn scalarEnd(p:i32,end:i32) -> i32
@@ -550,12 +550,14 @@ fn dataEnd(p:i32,end:i32,k:i32) -> i32 {
 // Skip a definition only while indexing data. The ordinary signature
 // pass still validates every header and its exact statement boundary.
 fn afterFunction(p:i32,end:i32) -> i32 {
+    let depth = 0
     let c = 0
     let done = 0
     while (p<end) & !done & ok() {
         p = skip(p,end)
         c = peek(p,end)
-        if c==123 { p = nextBody(p+1,end) done = 1 }
+        depth = depth+(c==40)-(c==41)
+        if (c==123) & !depth { p = nextBody(p+1,end) done = 1 }
         else { if (c==34) | (c==39) { p = afterQuote(p,end) }
         else { if p<end { p = p+1 } } }
     }
@@ -808,6 +810,7 @@ export fn run(n:i32) -> i32 {
     store32(1448,0)
     store32(1452,0)
     store32(1456,0)
+    store32(1464,0)
     store32(12,0)
     store32(16,0)
     store32(1236,0)

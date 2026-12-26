@@ -1254,10 +1254,10 @@ fn body(f:i32) -> i32 {
                 }
                 else { z = put(0xb8) z = immediate(d) }
                 if op!=55 { live = 1 sp = sp+1 }
-            } else { if op==33 {
+            } else { if (op==33) | (op==26) {
                 if !sp { z = fail(9) }
-                z = take(live)
-                z = setslot(d)
+                if !live | (op==33) { z = take(live) }
+                if op==33 { z = setslot(d) }
                 live = 0
                 sp = sp-1
             } else { if (op==40) | (op==41) | (op==45) | (op==54) | (op==58) {

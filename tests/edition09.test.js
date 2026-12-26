@@ -423,3 +423,126 @@ test('a callee parameter cannot shadow the caller while arguments are evaluated'
         ['identity(k)+identity(n)',15],['identity(identity(n+1)+n)',15]])
         assert.equal(run(start+expr+'}\nexport fn run(n:i32)->i32{return runFold(7)}'),answer,expr);
 });
+
+const areaProgram = (decl,body) => 'edition 0.9\nmemory 2 2\nframes area32 auto\n'+decl+'\nexport fn run(n:i32)->i32{'+body+'}';
+function rejectArea(decl,body,code) {
+    for (const refill of [1,512]) assert.throws(()=>translate(areaProgram(decl,body),refill),{status:code});
+}
+
+test('comptime passes and returns records, arrays, products and wide values',()=>{
+    const decl = `struct Point{x:i32,y:i32}
+comptime fn point(p:Point=Point{x:2,y:40})->Point{return p}
+comptime fn pair(p:Point)->(i32,i64){return (p.x,i64(p.y))}
+comptime fn pack(p:(i32,i64))->[2]i32{
+    const v:[2]i32=[p.0,i32(p.1)]
+    return v
+}
+comptime fn pick(v:[2]i32,*,i:i32)->i32{return v[i+0]}
+const K=pack(pair(point()))
+fn use(v:[2]i32=K)->i32{return v[0]+v[1]}
+fn forward()->(i32,i64){return pair(point())}`;
+    for(const body of [
+        'return point().x+point().y',
+        'return pick(K,i=1)+K[0]',
+        'let a,b=pair(point());return a+i32(b)',
+        'let a,b=forward();return a+i32(b)',
+        'let a=pack((2,40));return a[0]+a[1]',
+        'return use(pack(pair(point())))',
+        'return use()',
+    ]) assert.equal(run(areaProgram(decl,body)),42,body);
+    rejectArea(decl,'return pick(K,i=2)',25);
+    rejectArea(decl,'return point()',24);
+    rejectArea('comptime fn bad()->[2]i32{return [1]}','return 0',9);
+});
+
+test('constant matches check coverage and inactive arms without running their traps',()=>{
+    const decl = `enum E{A,B(i32)}
+comptime fn pick(v:E)->(i32,i32){
+    return match v{A=>(1/0,0),B(x)=>(x,2)}
+}
+comptime fn value(v:?i32)->i32{return match v{Some(x)=>x,_=>0}}
+const K=match E.B(40){A=>0,B(x)=>match E.B(2){A=>0,B(y)=>x+y}}`;
+    for(const body of [
+        'return K','let a,b=pick(E.B(40));return a+b',
+        'return value(Some(42))','return comptime(match E.A{A=>42,B(x)=>1/0})',
+    ]) assert.equal(run(areaProgram(decl,body)),42,body);
+    for(const [arms,code] of [
+        ['A=>42',34],['A=>42,A=>0,_=>0',33],['_=>42,A=>0',33],
+        ['A=>42,B(x)=>bad',4],['A=>1/0,_=>42',4],['A=>42,B(x)=>true',24],
+    ]) rejectArea(decl+'\nconst Z=match E.A{'+arms+'}','return 0',code);
+});
+
+test('literal projections preserve written effects and typed unpacking is exact',()=>{
+    const decl = 'fn tick(x:i32)->i32{store32(0,load32(0)*10+x);return x}';
+    assert.equal(run(areaProgram(decl,'let v=(tick(1),tick(2),tick(3)).1;return load32(0)+v')),125);
+    assert.equal(run(areaProgram('','return i32((1i64,42i64,3i64).1)')),42);
+    assert.equal(run(areaProgram('const K=(2,40).0','return (1,K+40).1')),42);
+    assert.equal(run(areaProgram('','let a:i64,b:u64=(40,2);return i32(a)+i32(b)')),42);
+    for(const body of ['return (1,2).2','return (1,2).0u8',
+        'let a:i64,b:u64=(1i32,2u32);return 0','let a:i64,b:u64=f();return 0',
+        'let a:i64,b:u64=(1,2);a,b=f();return 0'])
+        rejectArea('fn f()->(i32,u32){return 1,2}',body,24);
+});
+
+test('prefix flush preserves code counts across the header flag at byte 800',()=>{
+    // Prefix bytes begin at workspace offset 32. With a 704-byte export
+    // name, the code section count lands at module offset 768.
+    for(let n=700;n<=709;n++){
+        const name='x'.repeat(n);
+        const source='export fn '+name+'(n:i32)->i32{return n}';
+        const bytes=translate(source);
+        assert.deepEqual(bytes,translate(source,512));
+        assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name](42),42);
+    }
+});
+
+test('constant match shape evidence is independent of arm order',()=>{
+    for(const [a,b,body,want] of [
+        ['[0]','[1u8]','let v=V;return sizeof(v)',1],
+        ['[0]','[1u64]','let v=V;return sizeof(v)',8],
+        ['(0,42)','(1u8,2)','return V.1',42],
+        ['Some(42)','None','return comptime(match V{Some(x)=>x,None=>0})',42],
+        ['Ok(42)','Err(1)','return comptime(match V{Ok(x)=>x,Err(e)=>0})',42],
+        ['[256]','[1u8]','return 0',null]
+    ]) for(const arms of ['A=>'+a+',B=>'+b,'B=>'+b+',A=>'+a]){
+        const decl='enum E{A,B}\nconst V=match E.A{'+arms+'}';
+        if(want===null) rejectArea(decl,body,24);
+        else assert.equal(run(areaProgram(decl,body)),want,arms);
+    }
+});
+
+test('nested literal paths keep the chosen value and its literal range',()=>{
+    for(const body of [
+        'let a=(1,(40,2)).1;return a.0+a.1',
+        'let a=(4,[40,2]).1;return a[0]+a[1]',
+        'return (4,[40,2]).1[0]+2',
+        'return (40,(2,3)).1.0+40',
+        'let x:u8=(42,300).0;return i32(x)',
+        'let a,b=f();return a+b'
+    ]) assert.equal(run(areaProgram('fn f()->(i32,i32){return (0,(40,2)).1}',body)),42,body);
+    rejectArea('','let x:u8=(300,42).0;return i32(x)',24);
+    rejectArea('','return (42,18446744073709551615).0',4);
+    assert.throws(()=>run(areaProgram('','return (0,1/0).0')), WebAssembly.RuntimeError);
+    const decl = 'fn sum(p:(i32,i32))->i32{return p.0+p.1}';
+    for(const body of [
+        'return sum((1,(40,2)).1)',
+        'let a,b=(1,(40,2)).1;return a+b',
+        'let a,b=comptime((40,2));return a+b',
+        'let v=comptime((40,2));return v.0+v.1',
+        'return 2+(0,(40,2)).1.0'
+    ]) assert.equal(run(areaProgram(decl,body)),42,body);
+});
+
+test('constant and runtime payload arithmetic agree across the same inputs',()=>{
+    const body = '(e:E)->i32{return match e{A=>7,B(p)=>p.0*3+p.1}}';
+    const decl = 'enum E{A,B((i32,i32))}\ncomptime fn calc'+body+'\nfn live'+body;
+    for(const n of [-20,-1,0,1,7,250]) {
+        const call='(E.B(('+n+',12)))';
+        const code = areaProgram(decl+'\nconst Answer=calc'+call,
+            'if live'+call+'!=Answer{return 0};return Answer');
+        assert.equal(run(code),n*3+12);
+    }
+    let nested = '42';
+    for(let i=0;i<65;i++) nested='match E.A{A=>'+nested+',B=>1/0}';
+    assert.equal(run(areaProgram('enum E{A,B}\nconst Answer='+nested,'return Answer')),42);
+});

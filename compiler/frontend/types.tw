@@ -261,7 +261,8 @@ export fn resetTypes() -> i32 {
     store32(1420,0x656d6f53)
     store32(1424,0x6b4f)
     store32(1428,0x727245)
-    store32(932,3)
+    // 2 and 3 are transient literal tags in the numeric evaluator.
+    store32(932,4)
     store32(936,0)
     return 0
 }

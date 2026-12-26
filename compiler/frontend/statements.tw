@@ -1,11 +1,11 @@
-import "VALUE" "productType" fn productType(p:i32,end:i32) -> i32
+import "VALUE" "productType" fn productType(p:i32,end:i32,stage:i32) -> i32
 import "EXPR" "writeMemory" fn writeMemory(p:i32,end:i32,k:i32) -> i32
 import "SLICE" "iterate" fn iterate(p:i32,end:i32,i:i32,top:i32,root:i32,t:i32) -> i32
 import "SLICE" "sequenceEnd" fn sequenceEnd(p:i32,end:i32) -> i32
 import "SHAPE" "sliceBase" fn sliceBase(i:i32) -> i32
 import "LEX" "isArray" fn isArray(t:i32) -> i32
 import "LEX" "address69" fn address69(leaf:i32) -> i32
-import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
+import "FOLD" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "CALL" "recoveryAt" fn recoveryAt(p:i32,end:i32) -> i32
 import "TYPES" "binary" fn binary(c:i32,b:i32) -> i32
 import "CALL" "closeMatch" fn closeMatch(f:i32,owner:i32,p:i32) -> i32
@@ -18,9 +18,9 @@ import "CALL" "resultName" fn resultName(p:i32,end:i32,i:i32) -> i32
 import "CALL" "releaseScope" fn releaseScope(first:i32) -> i32
 import "LEX" "areaCall" fn areaCall(f:i32) -> i32
 import "VALUE" "variantProbe" fn variantProbe(p:i32,end:i32,k:i32) -> i32
-import "INIT" "finishShape" fn finishShape(t:i32,p:i32,end:i32) -> i32
-import "INIT" "joinArms" fn joinArms(a:i32,b:i32,p:i32,end:i32) -> i32
-import "INIT" "constructor" fn constructor(p:i32,q:i32) -> i32
+import "FOLD" "finishShape" fn finishShape(t:i32,p:i32,end:i32) -> i32
+import "FOLD" "joinArms" fn joinArms(a:i32,b:i32,p:i32,end:i32) -> i32
+import "FOLD" "constructor" fn constructor(p:i32,q:i32) -> i32
 import "EXPR" "typedHead" fn typedHead(p:i32,end:i32) -> i32
 import "LEX" "domain" fn domain(rank:i32,op:i32,l:i32,r:i32,a:i32,b:i32,p:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
@@ -42,7 +42,7 @@ import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "LEX" "borrowed" fn borrowed(t:i32) -> i32
 import "SHAPE" "transfer" fn transfer(i:i32,dst:i32,src:i32,bytes:i32) -> i32
 import "TYPES" "layoutBytes" fn layoutBytes(t:i32) -> i32
-import "INIT" "variant" fn variant(p:i32,end:i32,t:i32,isPattern:i32) -> i32
+import "FOLD" "variant" fn variant(p:i32,end:i32,t:i32,isPattern:i32) -> i32
 import "EXPR" "parseValue" fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32
 import "LEX" "memory69" fn memory69(op:i32) -> i32
 import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
@@ -92,7 +92,7 @@ import "LEX" "pathSlot" fn pathSlot() -> i32
 import "LEX" "pathType" fn pathType() -> i32
 import "EXPR" "resolvePath" fn resolvePath(p:i32,end:i32,i:i32) -> i32
 import "PCKD" "typeName" fn typeName(p:i32,end:i32) -> i32
-import "PCKD" "resultCount" fn resultCount(t:i32) -> i32
+import "FOLD" "resultCount" fn resultCount(t:i32) -> i32
 import "VALUE" "bindResults" fn bindResults(p:i32,end:i32,n:i32,fixed:i32,prepared:i32) -> i32
 import "SHAPE" "finishArea" fn finishArea(t:i32) -> i32
 import "EXPR" "parse" fn parse(p:i32,end:i32,delimiter:i32) -> i32
@@ -284,7 +284,7 @@ fn matchArms(p:i32,end:i32,base:i32,t:i32,area:i32) -> i32 {
                             }
                         }
                         if infer & (peek(p,end)==40) {
-                            j = productType(p,end)
+                            j = productType(p,end,0)
                             if j { t = j cached = 1 p = load32(948) }
                         }
                         if (t== -1) & (peek(p,end)==91) {
@@ -661,12 +661,22 @@ fn initialize(p:i32,end:i32,kind:i32,infer:i32,immutable:i32,t:i32) -> i32 {
         }
         if p!=stop { groups = 0 }
     }
-    if infer & (peek(p,end)==40) { kind = finishShape(productType(p,end),p,end) }
-    if infer & (peek(p,end)==91) {
+    if (peek(p,end)==40) & load32(1392) {
+        z = productType(p,end,3-2*infer)
+        if load32(4) {
+            if !infer & (kind!=z) { t = issue(24,p,2,kind,z) }
+            kind = z
+            p = load32(4)
+            src = pathSlot()
+            consumed = 1
+            t = -1
+        } else { if infer { kind = finishShape(z,p,end) } }
+    }
+    if infer & !consumed & (peek(p,end)==91) {
         src = inferArray(p,end,i)
         kind = pathType()
     }
-    if infer & !kind & !t {
+    if infer & !kind & !t & !consumed {
         z = constructor(p,word(p,end))
         if z {
             z = variantProbe(p,end,z)
@@ -841,6 +851,9 @@ fn componentEnd(p:i32,end:i32) -> i32 {
 fn stageProduct(p:i32,end:i32,n:i32,fixed:i32,base:i32) -> i32 {
     const first = load32(12)
     const frame = load32(920)
+    let output = 0
+    let scratch = 0
+    let actual = 0
     let j = 0
     let i = 0
     let dst = 0
@@ -874,7 +887,24 @@ fn stageProduct(p:i32,end:i32,n:i32,fixed:i32,base:i32) -> i32 {
         z = save(i,16,0)
         store32(1336,p)
         if wholeMatch(p,stop) { p = matchBinding(p,stop,base,t,fixed>0) }
-        else { p = initialize(p,stop,t+(t== -1),t== -1,fixed>0,0) }
+        else {
+        // A bare magnitude takes its type from the binding. An already
+        // typed component cannot take an implicit widening during unpacking.
+            if (t<=0) & (t!= -1) {
+                scratch = load32(920)
+                output = load32(20)
+                store32(20,0)
+                z = parseValue(p,stop,-5,-1)
+                actual = load32(4)
+                if !load32(1436) & (actual!=3) & (actual>= -9) & (actual!=t) {
+                    z = issue(24,p,2,t,actual)
+                }
+                store32(20,output)
+                store32(920,scratch)
+                store32(12,i)
+            }
+            if ok() { p = initialize(p,stop,t+(t== -1),t== -1,fixed>0,0) }
+        }
         if (t!= -1) & (localType(i)!=t) { z = issue(24,get(j,4),2,t,localType(i)) }
         p = skip(p,end)
         if p!=stop { z = issue(2,p,0,0,0) }
@@ -926,12 +956,13 @@ fn productValues(p:i32,end:i32,n:i32,fixed:i32,base:i32) -> i32 {
             stop = afterCall(p,end)-1
             q = skip(p+1,stop)
             group = peek(componentEnd(q,stop),stop)==44
+            if group & (peek(stop+1,end)==46) { group = -1 }
         }
     }
-    if group { p = stageProduct(q,stop,n,fixed,base)+1 }
+    if group==1 { p = stageProduct(q,stop,n,fixed,base)+1 }
     else { if list { p = stageProduct(p,end,n,fixed,base) }
         else {
-            if load32(1392) & wholeMatch(p,end) {
+            if load32(1392) & (wholeMatch(p,end) | (group== -1)) {
                 // A match may use column 92 for nested literals. Protect
                 // the unpublished binding plan until its value is ready.
                 while (j<n) & ok() {
@@ -942,7 +973,13 @@ fn productValues(p:i32,end:i32,n:i32,fixed:i32,base:i32) -> i32 {
                     j = j+1
                 }
                 store32(12,first+n)
-                stop = matchValue(p,end,base,-1,0)
+                if group== -1 {
+                    q = productType(p,end,3)
+                    stop = load32(4)
+                    if !resultCount(q) { z = issue(24,p,14,n,1) }
+                    if ok() { z = address69(pathSlot()) }
+                    store32(4,q)
+                } else { stop = matchValue(p,end,base,-1,0) }
                 while (j>0) & ok() {
                     j = j-1
                     z = save(3*j,92,get(first+j,4))
@@ -1385,12 +1422,24 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 } else { if load32(928)>0 { p = returnValue(stop,end,load32(928)) }
                 else {
                     if area { ignore = emitLocal(0) }
-                    if load32(928)< -7 { p = parse(stop,end,load32(928)) }
+                    if (peek(stop,end)==40) & load32(1392) {
+                        c = productType(stop,end,3)
+                        spill = load32(4)
+                    }
+                    if spill {
+                        if c>0 { ignore = issue(24,stop,2,load32(928),c) }
+                        if c< -2 { ignore = readSmall(pathSlot(),c) }
+                        else { ignore = select68(pathSlot()) }
+                        if c< -7 { ignore = select68(pathSlot()+1) }
+                        p = parse(spill,end,-1)
+                        ignore = assignable(load32(928),load32(4),stop)
+                        if (load32(928)< -2) & (load32(928)>= -7) { ignore = checked(load32(928)) }
+                    } else { if load32(928)< -7 { p = parse(stop,end,load32(928)) }
                     else {
                         p = parseValue(stop,end,0,load32(928))
                         if load32(1392) { ignore = assignable(load32(928),load32(4),stop) }
                         if load32(928)< -2 { ignore = checked(load32(928)) }
-                    }
+                    } }
                 }
                 }
                 }

@@ -10,7 +10,7 @@ import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
 import "LEX" "isArray" fn array(t:i32) -> i32
 import "LEX" "arrayCount" fn count(t:i32) -> i32
 import "LEX" "arrayElement" fn element(t:i32) -> i32
-import "PCKD" "resultCount" fn resultCount(t:i32) -> i32
+import "FOLD" "resultCount" fn resultCount(t:i32) -> i32
 import "LEX" "resultType" fn resultType(f:i32) -> i32
 
 fn put(x:i32) -> i32 {

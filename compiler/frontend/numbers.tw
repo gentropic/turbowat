@@ -1,3 +1,13 @@
+import "FOLD" "fields" fn fields(row:i32,p:i32,end:i32,indices:i32) -> i32
+import "FOLD" "indexed" fn indexed(t:i32,first:i32,kind:i32,index:i32,p:i32,inactive:i32) -> i32
+import "FOLD" "constMatch" fn constMatch(p:i32,end:i32) -> i32
+import "FOLD" "boundArm" fn boundArm(scope:i32,p:i32,q:i32,end:i32) -> i32
+import "FOLD" "openMatch" fn openMatch(i:i32,p:i32,end:i32,t:i32,x:i32,skipState:i32,scope:i32) -> i32
+import "FOLD" "finishArm" fn finishArm(i:i32,p:i32,end:i32,t:i32,x:i32,y:i32,skipState:i32) -> i32
+import "FOLD" "beginValue" fn beginValue(i:i32,p:i32,end:i32,t:i32) -> i32
+import "FOLD" "acceptValue" fn acceptValue(i:i32,p:i32,end:i32,t:i32,x:i32,y:i32) -> i32
+import "FOLD" "component" fn component(i:i32) -> i32
+import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "LEX" "boundary" fn boundary(p:i32,end:i32) -> i32
 import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
 import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
@@ -26,6 +36,7 @@ import "STREAM" "ok" fn ok() -> i32
 import "STREAM" "sourceByte" fn sourceByte(p:i32) -> i32
 import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32
+import "FOLD" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 
 // Mode 1 emits a runtime literal. Mode 0 infers the literal type.
 // A negative mode supplies the type of a wide module constant.
@@ -143,45 +154,6 @@ export fn literal(p:i32,end:i32,negative:i32,conversion:i32) -> i32 {
     return integer(p,end,negative,1,conversion)
 }
 
-fn nibble(c:i32,start:i32) -> i32 {
-    let n = c-48
-    if !digit(c) {
-        n = (c|32)-87
-        if (n<10) | (n>15) { n = issue(4,start,0,4,0) }
-    }
-    return n
-}
-
-export fn decodeByte(p:i32,end:i32,quote:i32) -> i32 {
-    const start = p
-    let c = peek(p,end)
-    let z = 0
-    p = p+1
-    if c==92 {
-        c = peek(p,end)
-        p = p+1
-        if c==120 {
-            c = 16*nibble(peek(p,end),start)+nibble(peek(p+1,end),start)
-            p = p+2
-        } else {
-            if (c!=92) & (c!=quote) & (c!=110) & (c!=114) & (c!=116) & (c!=48) { z = issue(4,start,0,2,0) }
-            if c==110 { c = 10 }
-            if c==114 { c = 13 }
-            if c==116 { c = 9 }
-            if c==48 { c = 0 }
-        }
-    } else { if (c<32) | (c>126) | (c==quote) { z = issue(4,start,0,1,0) } }
-    store32(4,c)
-    return p
-}
-
-export fn byteLiteral(p:i32,end:i32) -> i32 {
-    let z = 0
-    p = decodeByte(p+1,end,39)
-    if peek(p,end)!=39 { z = issue(4,p,1,39,0) }
-    return p+1
-}
-
 // Negative call IDs -500..-508 encode policy * 3 + operation.
 // Match the complete spelling, including the case of the operation.
 fn spelling(p:i32,n:i32) -> i32 {
@@ -260,15 +232,15 @@ export fn foldName(p:i32,q:i32) -> i32 {
     return f
 }
 
-fn foldType(p:i32,end:i32) -> i32 {
-    const k = keyword(p,word(p,end))
-    let t = -1
+// INIT resolves annotations with the ordinary type parser once per
+// definition, including structural types and computed array lengths.
+fn annotation(f:i32,p:i32) -> i32 {
+    let row = get(f+1+get(f,72),112)
     let z = 0
-    if k==7 { t = 0 }
-    if (k>=35) & (k<=40) { t = 33-k }
-    if (k==46) | (k==47) { t = 38-k }
-    if t== -1 { z = issue(9,p,6,0,0) }
-    return t
+    while (row!=0) & (get(row,56)!=p) & ok() { row = get(row,112) }
+    if !row { z = issue(9,p,6,0,0) }
+    store32(4,get(row,60))
+    return get(row,64)
 }
 
 // Operator rows for a suspended call: function, enclosing call, lexical
@@ -358,11 +330,25 @@ fn finishArgs(call:i32,p:i32) -> i32 {
     return z
 }
 
+fn expected(i:i32,base:i32,call:i32,dst:i32) -> i32 {
+    let k = 0
+    if i>base {
+        i = i-1
+        k = get(i,76)
+        dst = -1
+        if k==142 { dst = get(get(call,76)+get(2*i,108),64) }
+        if (k>=143) & (k<=145) { dst = get(2*i+1,108) }
+        if k==148 { dst = component(i) }
+        if k==150 { dst = get(2*i+1,108) if dst== -1 { dst = -14 } }
+    }
+    return dst
+}
+
 // Compile-time integer expressions share the lexer and operator descriptors
 // with runtime expressions. Use the idle, paged expression columns:
 // 76 = operator. Pairs in 80 store the operand words, pairs in 108 the
 // left type (outer width for casts) and source position for delayed faults.
-fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
+export fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
     const destination = wide
     let at = 0
     let high = 0
@@ -386,6 +372,7 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
     // cannot widen the operands of an intermediate multiplication.
     if load32(1392) { wide = 0 }
     // Validate an unused definition with typed, inactive arguments.
+    store32(1460,0)
     if verify {
         call = top+1
         skipped = -1
@@ -482,8 +469,8 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                     q = skip(q,end)
                     if peek(q,end)==58 {
                         q = skip(q+1,end)
-                        b = foldType(q,end)
-                        q = word(q,end)
+                        b = annotation(get(scope,76),q)
+                        q = load32(4)
                     }
                     q = need(q,end,61)
                     op = 143
@@ -507,6 +494,20 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
             high = 0
             t = 0
             op = -1
+            q = 0
+            if load32(1392) & ((c==40) | (c==91) | (c==123) | letter(c)) {
+                if constMatch(p,end) {
+                    b = expected(top,base,call,destination)
+                    z = save(top+2,76,149)
+                    z = save(2*top+5,108,b)
+                    top = top+2
+                    q = p+5
+                } else { q = beginValue(top,p,end,expected(top,base,call,destination)) }
+            }
+            if q {
+                if q<0 { p = ~q operand = 0 value = load32(4) t = load32(952) }
+                else { p = q top = top+1 }
+            } else {
             if c==40 { op = 0 }
             if c==33 { op = 0x0845 }
             if c==126 { op = 0x0873 }
@@ -521,7 +522,8 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                     q = word(p,end)
                     op = keyword(p,q)
                     high = 0
-                    if scope { high = foldLocal(get(scope+2,76),scope,p,q,end) }
+                    high = boundArm(scope,p,q,end)
+                    if !high & (scope!=0) { high = foldLocal(get(scope+2,76),scope,p,q,end) }
                     b = foldName(p,q)
                     if high {
                         row = 1
@@ -554,11 +556,11 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                     } else {
                         row = constant(p,q)
                         if row {
-                            row = project(row,q,end)
-                            p = load32(4)
+                            p = q
+                            if !load32(1392) { row = project(row,q,end) p = load32(4) }
                             value = get(row,68)
                             t = get(row,64)
-                            if t>0 { z = issue(24,at,0,0,0) }
+                            if (t>0) & !load32(1392) { z = issue(24,at,0,0,0) }
                             if t< -7 {
                                 if (wide!=0) & (t!=wide) { z = issue(24,at,0,0,0) }
                                 high = get(row,72)
@@ -592,8 +594,19 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                     value = load32(4)
                 }
                 operand = letter(c) & !row
-            }
+            } }
         } else {
+            if (t>3) & (c==46) {
+                row = load32(932)
+                z = save(row,64,t)
+                z = save(row,68,value)
+                row = fields(row,p,end,0)
+                p = skip(load32(4),end)
+                value = get(row,68)
+                t = get(row,64)
+                high = get(row,72)
+                c = peek(p,end)
+            }
             b = peek(p+1,end)
             op = binary(c,b)
             if load32(1392) & (op!=0) {
@@ -606,20 +619,31 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
             if op==0x0575 { if peek(p+2,end)==62 { op = 0x0576 } }
             q = 0
             if top>base { q = get(top-1,76) }
-            if q & 0xff00 {
+            if (t>3) & (c==91) {
+                z = save(top,76,151)
+                z = save(2*top,108,t)
+                z = save(2*top,80,value)
+                top = top+1
+                q = -1
+                p = p+1
+                operand = 1
+            } else { if q & 0xff00 {
                 if ((q>>8)==1) & ((op>>8)==1) { z = issue(7,p,0,1+(b==61),0) }
                 if precedence(q>>8)>=precedence(op>>8) {
                     top = top-1
                     if skipped==top+1 { skipped = 0 }
                     if (skipped!=0) & ((q==0x076d) | (q==0x076f)) { value = 1 high = 0 }
+                    if t>3 { z = issue(24,p,0,0,0) }
                     value = combine(q,top,t,value,high)
                     high = load32(948)
                     t = load32(952)
                     q = -1
                 }
             }
+            }
             if q>=0 {
                 if op {
+                    if t>3 { z = issue(24,p,0,0,0) }
                     if !skipped & (((op==0x0971) & !value) | ((op==0x0a72) & value)) { skipped = top+1 }
                     z = save(top,76,op)
                     z = save(2*top,80,value)
@@ -630,7 +654,36 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                     p = p+1+((op>>8)>8)+(((op>>8)==5) | ((op<=0x014e) & (b==61)))+(op==0x0576)
                     operand = 1
                 } else {
-                    if (q>=142) & (q<=145) {
+                    if q==151 {
+                        top = top-1
+                        t = indexed(get(2*top,108),get(2*top,80),t,value,p,skipped!=0)
+                        value = load32(4)
+                        high = load32(948)
+                        p = need(p,end,93)
+                    } else { if q==149 {
+                        p = openMatch(top-1,p,end,t,value,skipped,scope)
+                        skipped = load32(4)
+                        operand = 1
+                    } else { if q==150 {
+                        p = finishArm(top-1,p,end,t,value,high,skipped)
+                        if p<0 {
+                            p = ~p
+                            top = top-3
+                            skipped = load32(1436)
+                            t = load32(952)
+                            value = load32(4)
+                            high = load32(948)
+                        } else { skipped = load32(4) operand = 1 }
+                    } else { if q==148 {
+                        p = acceptValue(top-1,p,end,t,value,high)
+                        if p<0 {
+                            top = top-1
+                            p = ~p
+                            t = load32(952)
+                            value = load32(4)
+                            high = 0
+                        } else { operand = 1 }
+                    } else { if (q>=142) & (q<=145) {
                         top = top-1
                         if q==142 {
                             b = get(2*top,108)
@@ -641,6 +694,7 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                         store32(1436,t==2)
                         if t==2 { store32(1432,value) t = 0 }
                         if op!= -1 {
+                            if ((op>0) | (t>0)) & (op!=t) { z = issue(24,at,2,op,t) }
                             z = assignable(op,t,at)
                             if (op< -7) & (t>=-7) {
                                 high = value>>31
@@ -692,6 +746,7 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                     if top>base {
                         // Strength zero marks parentheses and calls. A
                         // binary intrinsic gains bit 7 after its comma.
+                        if (q!=0) & (t>3) { z = issue(24,p,0,0,0) }
                         if (q>0) & (q<128) {
                             if (c!=44) | (t< -7) { z = issue(4,p,0,0,0) }
                             z = save(2*(top-1),80,value)
@@ -720,7 +775,7 @@ fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                         }
                         p = p+1
                     } else { done = 1 }
-                    }
+                    } } } } }
                 }
             }
         } }
@@ -760,65 +815,21 @@ export fn evaluate(p:i32,end:i32) -> i32 {
     return p
 }
 
-export fn declareFold(p:i32,end:i32) -> i32 {
-    const f = load32(932)
-    let q = word(p,end)
+export fn folded(p:i32,stop:i32,top:i32,end:i32) -> i32 {
     let z = 0
-    let n = 0
-    let i = 0
-    let labels = 0
-    let t = 0
-    if keyword(p,q) | intrinsic(p,q) | foldName(p,q) | constant(p,q) { z = issue(10,p,5,0,0) }
-    z = save(f,56,p)
-    z = save(f,60,q-p)
-    p = skip(need(q,end,40),end)
-    while (peek(p,end)!=41) & ok() {
-        if n { p = skip(need(p,end,44),end) }
-        if peek(p,end)==42 {
-            if labels { z = issue(17,p,13,0,0) }
-            labels = 2
-            p = skip(need(p+1,end,44),end)
-        }
-        q = word(p,end)
-        if !letter(peek(p,end)) | keyword(p,q) { z = issue(10,p,5,0,0) }
-        i = n
-        while (i>0) & ok() {
-            if matches(p,q,f+i) { z = issue(10,p,5,0,0) }
-            i = i-1
-        }
-        n = n+1
-        z = save(f+n,56,p)
-        z = save(f+n,60,q-p)
-        p = skip(need(q,end,58),end)
-        t = foldType(p,end)
-        z = save(f+n,64,t)
-        p = skip(word(p,end),end)
-        z = save(f+n,72,labels)
-        if peek(p,end)==61 {
-            q = skip(p+1,end)
-            p = evaluateAs(q,end,t)
-            z = assignable(t,load32(952),q)
-            z = save(f+n,72,labels+1)
-            z = save(f+n,68,load32(4))
-            z = save(f+n,112,load32(948))
-        }
+    let row = 0
+    p = evaluateAt(p,stop,0,top+1,0)
+    if load32(952)>3 {
+        row = load32(932)
+        z = save(row,64,load32(952))
+        z = save(row,68,load32(4))
+        row = project(row,p,end)
+        p = load32(4)
+        store32(4,get(row,68))
+        store32(948,get(row,72))
+        store32(952,get(row,64))
+        if load32(952)>0 { z = issue(24,p,0,0,0) }
     }
-    p = skip(need(need(p+1,end,45),end,62),end)
-    z = save(f,64,foldType(p,end))
-    p = need(word(p,end),end,123)
-    z = save(f,68,p)
-    z = save(f,72,n)
-    z = save(f+n+1,56,end)
-    z = save(f,112,load32(1456))
-    store32(932,f+n+2)
-    z = evaluateAt(p,end,0,0,f)
-    store32(1456,f)
-    return end
-}
-
-export fn folded(p:i32,end:i32,top:i32) -> i32 {
-    let z = 0
-    p = evaluateAt(p,end,0,top+1,0)
     z = small68(load32(4))
     if load32(952)< -7 { z = small68(load32(948)) }
     return p

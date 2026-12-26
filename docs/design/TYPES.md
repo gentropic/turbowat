@@ -357,6 +357,23 @@ Missing payloads require evidence from a peer. Bare integers wait until
 all peers have contributed before defaulting to i32. Array dimensions
 are recovered after payload inference reuses that stack.
 
+The constant evaluator represents an aggregate by its type and the first
+row of an immutable child vector. A zero vector supplies implicit zeroes.
+Tagged values store the discriminant before the optional payload. The
+operator stack suspends constructors, subscripts, calls and match arms.
+Word 1460 links payload bindings for the current evaluation. Lookup checks
+the lexical call frame before exposing a binding. Word 1464 protects the
+initializer's pending parents while the shape walker uses column 92.
+Type rows start at four so the transient magnitude tags two and three
+cannot alias a named record.
+
+A scalar projection of a literal evaluates components in source order.
+Wasm `drop` removes each discarded word, including both words of a wide
+component. The retained literal keeps its own magnitude for range checking.
+Nested aggregate paths can use ordinary frame storage and checked indexing.
+A typed unpacking position requires identity even when the same two scalar
+types permit a lossless conversion on assignment.
+
 Private calls use the same temporary offset or area32 output storage as
 other aggregate results. The [area32 interface](ABI.md#interface-version-2)
 preserves result boundaries across units. No fixed result count is

@@ -1,3 +1,6 @@
+import "TYPES" "storage" fn storage(t:i32) -> i32
+import "LEX" "fail" fn fail(code:i32) -> i32
+import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
 import "LEX" "domain" fn domain(rank:i32,op:i32,l:i32,r:i32,a:i32,b:i32,p:i32) -> i32
 import "LEX" "sumType" fn sumType(t:i32) -> i32
 import "LEX" "digit" fn digit(c: i32) -> i32
@@ -16,6 +19,18 @@ import "STREAM" "save" fn save(i:i32,c:i32,x:i32) -> i32
 import "STREAM" "get" fn get(i:i32,c:i32) -> i32
 import "LEX" "unsignedOp" fn unsignedOp(op:i32) -> i32
 import "LEX" "issue" fn issue(code:i32,p:i32,kind:i32,want:i32,got:i32) -> i32
+import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
+import "LEX" "isAggregate" fn isAggregate(t:i32) -> i32
+import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
+import "LEX" "functionIndex" fn functionIndex(p:i32,q:i32) -> i32
+import "LEX" "lookup" fn lookup(p:i32,q:i32) -> i32
+import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
+import "LEX" "requireZero" fn requireZero(t:i32,p:i32) -> i32
+import "LEX" "context" fn context(t:i32,dst:i32,p:i32) -> i32
+import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
+import "TYPES" "areaEnd" fn areaEnd(offset:i32,t:i32) -> i32
+import "TYPES" "packed" fn packed(t:i32) -> i32
+import "LEX" "lacksZero" fn lacksZero(t:i32) -> i32
 
 // The frozen bridge lacks division and left shift.
 fn quotient(op:i32,a:i32,b:i32,p:i32) -> i32 {
@@ -133,7 +148,7 @@ fn apply64(op:i32,a:i32,h:i32,b:i32,k:i32,p:i32) -> i32 {
     let y = 0
     let i = 0
     let less = 0
-    let same = 0
+    let equalBits = 0
     if (op>=0x076d) & (op<=0x0770) {
         x = divide64(op&255,a,h,b,k,p)
         y = load32(952)
@@ -176,14 +191,14 @@ fn apply64(op:i32,a:i32,h:i32,b:i32,k:i32,p:i32) -> i32 {
         if op==0x0373 { x = a^b y = h^k }
         if op==0x0272 { x = a|b y = h|k }
         if (op>>8)==1 {
-            same = (a==b) & (h==k)
+            equalBits = (a==b) & (h==k)
             if op&1 { h = h^0x80000000 k = k^0x80000000 }
             less = less64(a,h,b,k)
-            if op==0x0146 { x = same }
-            if op==0x0147 { x = !same }
+            if op==0x0146 { x = equalBits }
+            if op==0x0147 { x = !equalBits }
             if (op&254)==72 { x = less }
-            if (op&254)==74 { x = !(less|same) }
-            if (op&254)==76 { x = less|same }
+            if (op&254)==74 { x = !(less|equalBits) }
+            if (op&254)==76 { x = less|equalBits }
             if (op&254)==78 { x = !less }
         }
     }
@@ -303,7 +318,157 @@ export fn number68(p:i32,end:i32) -> i32 {
 // Project an immutable value without constructing a runtime copy.
 // A null child vector denotes a zero subtree. Only its selected leaf
 // needs a temporary descriptor, in the first unused shape row.
-export fn project(row:i32,p:i32,end:i32) -> i32 {
+fn nibble(c:i32,start:i32) -> i32 {
+    let n = c-48
+    if !digit(c) {
+        n = (c|32)-87
+        if (n<10) | (n>15) { n = issue(4,start,0,4,0) }
+    }
+    return n
+}
+
+export fn decodeByte(p:i32,end:i32,quote:i32) -> i32 {
+    const start = p
+    let c = peek(p,end)
+    let z = 0
+    p = p+1
+    if c==92 {
+        c = peek(p,end)
+        p = p+1
+        if c==120 {
+            c = 16*nibble(peek(p,end),start)+nibble(peek(p+1,end),start)
+            p = p+2
+        } else {
+            if (c!=92) & (c!=quote) & (c!=110) & (c!=114) & (c!=116) & (c!=48) { z = issue(4,start,0,2,0) }
+            if c==110 { c = 10 }
+            if c==114 { c = 13 }
+            if c==116 { c = 9 }
+            if c==48 { c = 0 }
+        }
+    } else { if (c<32) | (c>126) | (c==quote) { z = issue(4,start,0,1,0) } }
+    store32(4,c)
+    return p
+}
+
+export fn byteLiteral(p:i32,end:i32) -> i32 {
+    let z = 0
+    p = decodeByte(p+1,end,39)
+    if peek(p,end)!=39 { z = issue(4,p,1,39,0) }
+    return p+1
+}
+
+// Intern inner dimensions first. Column 92 is scratch during a type
+// annotation and holds literal cursors only after the type is complete.
+export fn arrayType(element:i32,n:i32) -> i32 {
+    const end = load32(936)
+    let row = 0
+    let z = 0
+    while (row<end) & ((get(2*row,96)!=element) | (get(2*row+1,96)!=n)) { row = row+1 }
+    if row==end {
+        z = save(2*row,96,element)
+        z = save(2*row+1,96,n)
+        store32(936,end+1)
+    }
+    return 2147483647-row
+}
+
+// Keep field/result rows contiguous when an inline annotation interns
+// additional types. Count a safe upper bound only for that declaration.
+export fn reserveMembers(end:i32) -> i32 {
+    let p = load32(1348)
+    let n = load32(932)+2
+    let level = 0
+    let c = 0
+    if p {
+        store32(1348,0)
+        while (p<end) & ok() {
+            p = skip(p,end)
+            c = peek(p,end)
+            if (c==125) | ((c==41) & !level) { p = end }
+            else {
+                if c==39 { p = byteLiteral(p,end) }
+                else {
+                    if c==40 { level = level+1 }
+                    if c==41 { level = level-1 }
+                    if c==44 { n = n+1 }
+                    p = p+1
+                }
+            }
+        }
+        store32(932,n)
+    }
+    return 0
+}
+
+// Product identity is structural. Components are staged in column 92
+// by nested type parsing, or in contiguous field rows by result headers.
+// All users share the word-aligned result layout, including narrow leaves.
+export fn internProduct(base:i32,n:i32,column:i32,end:i32) -> i32 {
+    let row = load32(1344)
+    let j = 0
+    let z = 0
+    let bytes = 0
+    let flags = 1
+    let found = 0
+    let t = 0
+    while (row!=0) & ok() {
+        if (get(row,56)== -1) & (get(row,64)==n) {
+            j = 0
+            while (j<n) & (get(row+1+j,64)==get(base+j,column)) { j = j+1 }
+            if j==n { found = row }
+        }
+        row = get(row,112)
+        if found { row = 0 }
+    }
+    if !found {
+        if column==64 { row = base-1 }
+        else {
+            z = reserveMembers(end)
+            row = load32(932)
+            store32(932,row+n+1)
+        }
+        j = 0
+        while (j<n) & ok() {
+            t = get(base+j,column)
+            if packed(t) { flags = flags|2 }
+            if lacksZero(t) { flags = flags|16 }
+            j = j+1
+            z = save(row+j,56,-2)
+            z = save(row+j,64,t)
+            z = save(row+j,68,bytes)
+            z = save(row+j,72,0-(j==n))
+            bytes = areaEnd(bytes,t)
+        }
+        z = save(row,56,-1)
+        z = save(row,64,n)
+        z = save(row,68,bytes)
+        z = save(row,72,flags)
+        z = save(row,112,load32(1344))
+        store32(1344,row)
+    } else { row = found }
+    return row
+}
+
+// Find a component boundary without confusing commas in a call,
+// aggregate, byte literal or comment with the surrounding product.
+export fn partEnd(p:i32,end:i32) -> i32 {
+    let depth = 0
+    let c = 0
+    let done = 0
+    while (p<end) & !done & ok() {
+        p = skip(p,end)
+        c = peek(p,end)
+        if !depth & ((c==44) | (c==41) | (c==93) | (c==125) | (c==59)) { done = 1 }
+        else { if c==39 { p = byteLiteral(p,end) }
+        else {
+            depth = depth+((c==40) | (c==91) | (c==123))-((c==41) | (c==93) | (c==125))
+            p = p+1
+        } }
+    }
+    return p
+}
+
+export fn fields(row:i32,p:i32,end:i32,indices:i32) -> i32 {
     let t = get(row,64)
     let child = 0
     let at = 0
@@ -311,19 +476,20 @@ export fn project(row:i32,p:i32,end:i32) -> i32 {
     let n = 0
     let z = 0
     let value = 0
-    while ((peek(p,end)==46) | (peek(p,end)==91)) & ok() {
+    while ((peek(p,end)==46) | ((indices!=0) & (peek(p,end)==91))) & ok() {
         if isArray(t) {
             n = arrayCount(t)
             if peek(p,end)==91 {
                 p = skip(p+1,end)
                 at = p
-                if letter(peek(p,end)) {
+                if indices==2 { p = partEnd(p,end) child = 0 }
+                else { if letter(peek(p,end)) {
                     q = word(p,end)
                     child = constant(p,q)
                     if !child | (get(child,64)>0) | (get(child,64)< -7) { z = issue(24,p,0,0,0) }
                     child = get(child,68)
                     p = q
-                } else { p = number68(p,end) child = load32(4) }
+                } else { p = number68(p,end) child = load32(4) } }
                 if (child<0) | (child>=n) { z = issue(25,at,7,n,child) }
                 p = need(p,end,93)
                 t = arrayElement(t)
@@ -350,6 +516,7 @@ export fn project(row:i32,p:i32,end:i32) -> i32 {
                 p = q
             }
         }
+        if indices==2 { row = 0 }
         if row {
             row = get(row,68)
             if row { row = row+child }
@@ -363,4 +530,695 @@ export fn project(row:i32,p:i32,end:i32) -> i32 {
     }
     store32(4,p)
     return row
+}
+
+export fn project(row:i32,p:i32,end:i32) -> i32 {
+    return fields(row,p,end,1)
+}
+
+// An evaluated index can depend on parameters or a nested call. A
+// skipped arm checks the operands without dereferencing a dummy value.
+export fn indexed(t:i32,first:i32,kind:i32,index:i32,p:i32,inactive:i32) -> i32 {
+    let z = 0
+    let value = 0
+    let high = 0
+    if !isArray(t) | (kind>2) | (kind== -7) | (kind< -7) { z = issue(24,p,0,0,0) }
+    if !inactive & ok() {
+        if (index<0) | (index>=arrayCount(t)) { z = issue(25,p,7,arrayCount(t),index) }
+        else { if first {
+            value = get(first+index,68)
+            high = get(first+index,72)
+        } }
+    }
+    store32(4,value)
+    store32(948,high)
+    return arrayElement(t)
+}
+
+fn tupleShape(p:i32,end:i32) -> i32 {
+    let yes = 0
+    // Only commas in leading parentheses can identify this literal.
+    // Ignore argument lists and nested constructors. A comma at the
+    // outer level wins (1), otherwise peel a grouping pair first (3).
+    let depth = 0
+    let candidate = 0
+    let c = 0
+    if load32(1392) {
+        while (peek(p,end)==40) & ok() { p = skip(p+1,end) depth = depth+1 }
+        candidate = depth
+        while (depth>0) & (p<end) & (yes!=1) & ok() {
+            p = skip(p,end)
+            c = peek(p,end)
+            if (c==44) & (depth<=candidate) { yes = 1+2*(depth>1) }
+            if c==39 { p = byteLiteral(p,end) }
+            else {
+                depth = depth+((c==40) | (c==91) | (c==123))-((c==41) | (c==93) | (c==125))
+                if depth<candidate { candidate = depth }
+                p = p+1
+            }
+        }
+    }
+    return yes
+}
+
+// A literal projection is one scalar expression to an enclosing
+// initializer. Return a one-based selection, reserving zero for none.
+export fn ordinal(p:i32,end:i32) -> i32 {
+    let q = 0
+    let index = 0
+    let z = 0
+    let c = 0
+    q = word(p,end)
+    if p==q { z = issue(24,p,0,0,0) }
+    while (p<q) & ok() {
+        c = peek(p,end)-48
+        if (c<0) | (c>9) | (index>214748363) { z = issue(24,p,0,0,0) }
+        index = index*10+c
+        p = p+1
+    }
+    return index+1
+}
+
+export fn selection(p:i32,end:i32) -> i32 {
+    let q = 0
+    let index = 0
+    if tupleShape(p,end)==1 {
+        q = p
+        while (peek(q,end)==40) | (peek(q,end)==44) {
+            q = partEnd(q+1,end)
+            if !ok() { q = end }
+        }
+        if (peek(q,end)==41) & (peek(q+1,end)==46) {
+            index = ordinal(q+2,end)
+        }
+    }
+    return index
+}
+
+export fn tupleAt(p:i32,end:i32) -> i32 {
+    let k = tupleShape(p,end)
+    if k==1 { if selection(p,end) { k = 0 } }
+    return k
+}
+
+// Anonymous result lists share the record layout, but have no name
+// in the type lookup chain. A negative span marks a list header.
+export fn resultCount(t:i32) -> i32 {
+    let n = 0
+    if isAggregate(t) & (t<load32(932)) {
+        if get(t,56)==-1 { n = get(t,64) }
+    }
+    return n
+}
+
+// Each aggregate row points to consecutive child descriptors. Aliases
+// share that vector. Zero denotes an empty array initializer, even for
+// arrays too large to expand into compiler records.
+export fn count(t:i32) -> i32 {
+    let n = 0
+    if isArray(t) { n = arrayCount(t) }
+    else { n = get(t,64) }
+    return n
+}
+
+// Constructor syntax is qualified. A pattern may omit its owner
+// because the subject supplies the nominal enum type.
+export fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32 {
+    let q = word(p,end)
+    let field = 0
+    let z = 0
+    store32(1340,0)
+    if get(t,56)==1400 { pattern = 1 }
+    if get(t,56)==1408 { pattern = 1 }
+    if !pattern | (peek(q,end)==46) {
+        if resolveType(p,q)!=t { z = issue(24,p,2,t,resolveType(p,q)) }
+        p = need(q,end,46)
+        q = word(p,end)
+    }
+    if ok() {
+        field = tree(p,q,t,0)
+        if field<0 { z = issue(32,p,5,0,0) }
+        else {
+            store32(1340,field)
+            q = skip(q,end)
+            if (get(field,64)!=-1)!=(peek(q,end)==40) { z = issue(36,p,5,0,0) }
+            if get(field,64)!=-1 { q = skip(q+1,end) }
+        }
+    }
+    return q
+}
+
+// All record contexts share the same type check and field order.
+// An omitted constructor name needs a known record type. A bare field
+// reuses the identifier as its value, including normal scope checks.
+export fn recordStart(p:i32,q:i32,end:i32,t:i32) -> i32 {
+    let z = 0
+    if get(t,56)== -1 { q = need(p,end,40) } else {
+    if peek(p,end)!=123 {
+        if resolveType(p,q)!=t { z = issue(24,p,2,t,resolveType(p,q)) }
+    }
+    q = need(q,end,123) }
+    return q
+}
+
+export fn fieldStart(p:i32,end:i32,field:i32) -> i32 {
+    let z = 0
+    let q = 0
+    let c = 0
+    p = skip(p,end)
+    q = word(p,end)
+    if get(field,56)!= -2 {
+    if !matches(p,q,field) { z = issue(24,p,3,field,0) }
+    c = peek(skip(q,end),end)
+    if (c!=44) & (c!=125) { p = need(q,end,58) } }
+    return p
+}
+
+// Constructor constraints exist only during inference. An absent
+// payload (-10) needs a peer. A bare magnitude (-11) can default
+// to i32. Neither tag may reach an emitted layout or public header.
+export fn constructor(p:i32,q:i32) -> i32 {
+    let k = 0
+    if load32(1392) {
+        if q-p==4 {
+            if same(p,1416,4) { k = 1 }
+            if same(p,1420,4) { k = 2 }
+        }
+        if (q-p==2) & same(p,1424,2) { k = 3 }
+        if (q-p==3) & same(p,1428,3) { k = 4 }
+        if k {
+            if (lookup(p,q)>=0) | constant(p,q) | (functionIndex(p,q)>=0) { k = 0 }
+        }
+    }
+    return k
+}
+
+// Structural sums share enum storage. The synthetic names are outside
+// the source alphabet, so a user enum cannot impersonate either ABI.
+export fn wrapper(value:i32,error:i32,end:i32) -> i32 {
+    const result = error!= -1
+    const name = 1400+8*result
+    let t = load32(1344)
+    let size = storage(value)
+    let z = 0
+    let i = 0
+    let at = 0
+    let n = 0
+    if value== -1 { size = 0 }
+    while (t!=0) & ok() {
+        if (get(t,56)==name) & (get(t+2-result,64)==value) & (get(t+1+result,64)==error) {
+            i = t
+            t = 0
+        } else { t = get(t,112) }
+    }
+    t = i
+    if !t & ok() {
+        if result { if storage(error)>size { size = storage(error) } }
+        if (size<1) | (size>2147483640) { z = fail(11) size = 0 }
+        z = reserveMembers(end)
+        t = load32(932)
+        store32(932,t+3)
+        z = save(t,56,name)
+        z = save(t,60,7)
+        z = save(t,64,0)
+        z = save(t,68,4+((size+3)& -4))
+        z = save(t,72,7)
+        z = save(t,112,load32(1344))
+        store32(1344,t)
+        i = 1
+        while i<=2 {
+            at = name+12+4*i
+            n = 4
+            if result { n = i+1 }
+            z = save(t+i,112,0)
+            z = tree(at,at+n,t,t+i+1)
+            z = save(t+i,56,at)
+            z = save(t+i,60,n)
+            z = save(t+i,68,0-t)
+            z = save(t+i,72,0)
+            z = save(t,64,i)
+            i = i+1
+        }
+        z = save(t+2-result,64,value)
+        z = save(t+1+result,64,error)
+    }
+    return t
+}
+
+// Unify structural evidence before choosing storage. A bare literal
+// (-11) can wait for its peer. An absent payload (-10) needs a peer.
+// The stack marker distinguishes an array (0), product component (>0),
+// option (-1) or the two phases of a result (-2, -3).
+fn mergeShape(a:i32,b:i32,p:i32,end:i32,finish:i32) -> i32 {
+    // INIT may be suspended in a typed default. Preserve its live parents.
+    const bottom = load32(1464)
+    let depth = bottom
+    let arrays = 0
+    let n = 0
+    let z = 0
+    let i = 0
+    let done = 0
+    let ready = 0
+    while !done & ok() {
+        if !ready {
+            if a== -10 { a = b }
+            if b== -10 { b = a }
+            if (finish==1) & (a== -10) { z = issue(54,p,0,0,0) }
+            if a== -11 { a = b }
+            if b== -11 { b = a }
+            if (finish==1) & (a== -11) { a = 0 b = 0 }
+            n = resultCount(a)
+            i = 0
+            if sumType(a) & sumType(b) {
+                if get(a,56)==get(b,56) { i = get(a,56) }
+            }
+            if (i==1400) | (i==1408) {
+                if i==1408 {
+                    z = save(depth,92,get(a+2,64))
+                    z = save(depth+1,92,get(b+2,64))
+                    depth = depth+2
+                }
+                z = save(depth,92,-1-(i==1408))
+                depth = depth+1
+                a = get(a+1+(i==1400),64)
+                b = get(b+1+(i==1400),64)
+            } else { if isArray(a) & isArray(b) {
+                if arrayCount(a)!=arrayCount(b) { z = issue(24,p,2,a,b) }
+                arrays = arrays+1
+                z = save(depth,92,arrayCount(a))
+                z = save(depth+1,92,0)
+                depth = depth+2
+                a = arrayElement(a)
+                b = arrayElement(b)
+            } else { if n {
+                if n!=resultCount(b) { z = issue(24,p,2,a,b) }
+                z = save(depth,92,a)
+                z = save(depth+1,92,b)
+                z = save(depth+2,92,1)
+                depth = depth+3
+                a = get(a+1,64)
+                b = get(b+1,64)
+            } else {
+                if a!=b {
+                    // Branch literals can use a wider common domain. Elements
+                    // of an array still require the same explicit type.
+                    if (finish==2) & !arrays & (a<=0) & (b<=0) & (a!= -1) & (b!= -1) {
+                        a = domain(1,70,a,b,0,0,p)
+                    } else { z = issue(24,p,2,a,b) }
+                }
+                ready = 1
+            } } }
+        } else { if depth==bottom { done = 1 }
+        else {
+            i = get(depth-1,92)
+            if i<=0 {
+                depth = depth-1
+                if !i { arrays = arrays-1 depth = depth-1 a = arrayType(a,get(depth,92)) }
+                if i== -1 { a = wrapper(a,-1,end) }
+                if i== -2 {
+                    z = save(depth,92,-3)
+                    b = get(depth-1,92)
+                    z = save(depth-1,92,a)
+                    a = get(depth-2,92)
+                    depth = depth+1
+                    ready = 0
+                }
+                if i== -3 { a = wrapper(get(depth-1,92),a,end) depth = depth-2 }
+            } else {
+                z = save(depth-1,92,a)
+                a = get(depth-i-2,92)
+                b = get(depth-i-1,92)
+                if i==resultCount(a) {
+                    depth = depth-i-2
+                    a = internProduct(depth+2,i,92,end)
+                } else {
+                    i = i+1
+                    z = save(depth,92,i)
+                    depth = depth+1
+                    a = get(a+i,64)
+                    b = get(b+i,64)
+                    ready = 0
+                }
+            }
+        } }
+    }
+    return a
+}
+
+export fn joinShape(a:i32,b:i32,p:i32,end:i32) -> i32 {
+    if a== -1 { a = b }
+    if a!=b { a = mergeShape(a,b,p,end,0) }
+    return a
+}
+
+export fn joinArms(a:i32,b:i32,p:i32,end:i32) -> i32 {
+    if a!=b { a = mergeShape(a,b,p,end,2) }
+    return a
+}
+
+export fn finishShape(t:i32,p:i32,end:i32) -> i32 {
+    return mergeShape(t,t,p,end,1)
+}
+
+// Aggregate expressions share the operator stack with the scalar
+// evaluator. A frame carries the type, first child, index and arity.
+// Negative type tags -2 and -3 denote inferred products and arrays.
+export fn component(i:i32) -> i32 {
+    let t = get(2*i,108)
+    const j = get(2*i,80)
+    if t<0 { if t<= -4 { t = -14 } else { t = -1 } }
+    else { if isArray(t) { t = arrayElement(t) }
+    else {
+        if sumType(t) { t = t+get(get(2*i+1,108),68) }
+        t = get(t+j+1,64)
+    } }
+    return t
+}
+
+fn stepField(i:i32,p:i32,end:i32) -> i32 {
+    const t = get(2*i,108)
+    if (t>0) & !isArray(t) & !sumType(t) {
+        p = fieldStart(p,end,t+get(2*i,80)+1)
+    }
+    return p
+}
+
+export fn beginValue(i:i32,p:i32,end:i32,t:i32) -> i32 {
+    let q = word(p,end)
+    let c = peek(p,end)
+    let n = 0
+    let z = 0
+    let first = 0
+    let shape = 0
+    let start = p
+    const probe = t== -14
+    if letter(c) {
+        shape = resolveType(p,q)
+        if shape>0 { t = shape }
+        else { if sumType(t) | probe {
+            shape = constructor(p,q)
+            if probe & (shape!=0) {
+                if shape==1 { t = wrapper(-10,-1,end) }
+                if shape==2 { t = -6 }
+                if shape==3 { t = -7 }
+                if shape==4 { t = -8 }
+            }
+        } }
+    }
+    if (c==40) | (c==91) {
+        if c==40 { shape = selection(p,end) | (tupleAt(p,end)==1) }
+        else { shape = 1 }
+        if shape {
+            if (c==91) & !isArray(t) { t = -3-2*probe }
+            if (c==40) & !resultCount(t) { t = -2-2*probe }
+        }
+    }
+    if (c==123) & (t>3) { shape = 1 }
+    if shape>0 {
+        first = load32(932)
+        if t<= -6 {
+            p = skip(need(q,end,40),end)
+            n = 1
+            store32(932,first+1)
+        } else { if sumType(t) {
+            p = variant(p,end,t,0)
+            n = get(load32(1340),64)!= -1
+            z = save(first,64,0)
+            z = save(first,68,load32(1340)-t-1)
+            store32(932,first+1+n)
+        } else {
+            if t<0 {
+                q = p
+                while ((q==start) | (peek(q,end)==44)) & ok() {
+                    q = partEnd(q+1,end)
+                    n = n+1
+                }
+            } else { n = count(t) }
+            if (c==40) | (c==91) { p = skip(p+1,end) }
+            else { p = skip(recordStart(p,q,end,t),end) }
+            if (c==91) & (peek(p,end)==93) {
+                if t<0 { z = issue(24,p,0,0,0) }
+                else { z = requireZero(t,p) }
+                first = 0
+                n = 0
+                p = p+1
+            } else {
+                if n>2147483647-first { z = issue(11,p,0,0,0) }
+                else { store32(932,first+n) }
+            }
+        }
+        }
+        z = save(i,76,148)
+        z = save(2*i,108,t)
+        z = save(2*i+1,108,first)
+        z = save(2*i,80,0)
+        z = save(2*i+1,80,n)
+        if n { p = stepField(i,p,end) }
+        else { store32(4,first) store32(952,t) p = ~p }
+    } else { p = 0 }
+    return p
+}
+
+export fn acceptValue(i:i32,p:i32,end:i32,t:i32,x:i32,y:i32) -> i32 {
+    const first = get(2*i+1,108)
+    const n = get(2*i+1,80)
+    let j = get(2*i,80)
+    let kind = get(2*i,108)
+    let want = component(i)
+    let row = first+j+sumType(kind)
+    let z = 0
+    let base = 0
+    if want== -14 {
+        want = t
+        if (t==2) | (t==3) | (t< -9) { want = -11 }
+    } else {
+    if want== -1 { want = t if t==2 { want = 0 } }
+    t = context(t,want,p)
+    store32(1436,t==2)
+    if t==2 { store32(1432,x) t = 0 }
+    if ((want>0) | (t>0)) & (want!=t) { z = issue(24,p,2,want,t) }
+    z = assignable(want,t,p)
+    if (want< -7) & (t>= -7) { y = x>>31 if t== -2 { y = 0 } }
+    }
+    z = save(row,64,want)
+    z = save(row,68,x)
+    z = save(row,72,y)
+    j = j+1
+    if j<n {
+        z = save(2*i,80,j)
+        p = stepField(i,skip(need(p,end,44),end),end)
+    } else {
+        if kind== -6 { kind = wrapper(want,-1,end) }
+        if kind== -7 { kind = wrapper(want,-10,end) }
+        if kind== -8 { kind = wrapper(-10,want,end) }
+        if (kind== -2) | (kind== -4) {
+            base = load32(932)
+            store32(932,base+1+n)
+            j = 0
+            while (j<n) & ok() {
+                z = save(base+j+1,64,get(first+j,64))
+                j = j+1
+            }
+            kind = internProduct(base+1,n,64,end)
+        }
+        if (kind== -3) | (kind== -5) {
+            j = 0
+            while (j<n) & ok() {
+                want = joinShape(want,get(first+j,64),p,end)
+                j = j+1
+            }
+            kind = arrayType(want,n)
+        }
+        if isArray(kind) { p = need(p,end,93) }
+        else { if resultCount(kind) | sumType(kind) { p = need(p,end,41) }
+        else { p = need(p,end,125) } }
+        store32(4,first)
+        store32(952,kind)
+        p = ~p
+    }
+    return p
+}
+
+// A pending match owns a binder slot followed by its operator. Link
+// binders explicitly so suspended calls cannot expose a caller's names.
+export fn constMatch(p:i32,end:i32) -> i32 {
+    let yes = 0
+    if load32(1392) & (peek(p,end)==109) & (word(p,end)==p+5) {
+        yes = (peek(p+1,end)==97) & (peek(p+2,end)==116) & (peek(p+3,end)==99) & (peek(p+4,end)==104)
+    }
+    if yes { p = skip(p+5,end) yes = letter(peek(p,end)) | (peek(p,end)==40) }
+    return yes
+}
+
+export fn boundArm(scope:i32,p:i32,q:i32,end:i32) -> i32 {
+    let i = load32(1460)
+    let hit = 0
+    let at = 0
+    while (i!=0) & !hit & ok() {
+        at = get(2*i-2,108)
+        if (scope==get(2*i,80)) & (at>0) {
+            if (word(at,end)-at==q-p) & same(p,at,q-p) { hit = i-1 }
+        }
+        i = get(2*i+1,80)
+    }
+    return hit
+}
+
+// m contains subject, saved activity and coverage. Each pattern has
+// one evidence row. Defer literal checks until all arm types are known.
+fn nextPattern(i:i32,p:i32,end:i32) -> i32 {
+    const m = get(2*i,108)
+    const owner = get(m,64)
+    const first = get(m,68)
+    const n = count(owner)
+    let tag = 0
+    let active = 0
+    let at = p
+    let z = 0
+    let field = 0
+    let j = 0
+    z = save(2*i-2,108,0)
+    if (peek(p,end)==95) & (word(p,end)==p+1) {
+        tag = -1
+        while (j<n) & ok() {
+            if !get(m+3+j,56) { tag = n }
+            z = save(m+3+j,56,1)
+            j = j+1
+        }
+        if tag<0 { z = issue(33,p,5,0,0) }
+        active = !get(m+1,56)
+        p = p+1
+    } else {
+        p = variant(p,end,owner,1)
+        if ok() {
+            field = load32(1340)
+            tag = field-owner-1
+            if get(m+3+tag,56) { z = issue(33,at,5,0,0) }
+            z = save(m+3+tag,56,1)
+            active = tag==get(first,68)
+            if !first { active = !tag }
+            if get(field,64)!= -1 {
+                at = word(p,end)
+                if !letter(peek(p,end)) | keyword(p,at) { z = issue(10,p,5,0,0) }
+                if (peek(p,end)!=95) | (at!=p+1) { z = save(2*i-2,108,p) }
+                z = save(2*i-1,108,get(field,64))
+                z = save(2*i-2,80,0)
+                z = save(2*i-1,80,0)
+                if (first!=0) & active & !get(m,72) {
+                    z = save(2*i-2,80,get(first+1,68))
+                    z = save(2*i-1,80,get(first+1,72))
+                }
+                p = need(at,end,41)
+            }
+        }
+    }
+    z = save(m+1,56,get(m+1,56) | active)
+    z = save(m+1,60,m+3+tag)
+    store32(4,0-(!active | (get(m,72)!=0)))
+    return skip(need(need(p,end,61),end,62),end)
+}
+
+export fn openMatch(i:i32,p:i32,end:i32,t:i32,x:i32,skipState:i32,scope:i32) -> i32 {
+    const m = load32(932)
+    let n = 0
+    let z = 0
+    if !sumType(t) { z = issue(35,p,0,0,0) }
+    if ok() {
+        n = count(t)
+        if n>2147483643-m { z = issue(11,p,0,0,0) }
+        store32(932,m+4+n)
+        z = save(m,64,t)
+        z = save(m,68,x)
+        z = save(m,72,skipState)
+        z = save(m+1,56,0)
+        z = save(m+1,64,-1)
+        while (n>=0) & ok() {
+            z = save(m+3+n,56,0)
+            z = save(m+3+n,60,0)
+            n = n-1
+        }
+        z = save(i,76,150)
+        z = save(2*i,108,m)
+        z = save(2*i,80,scope)
+        z = save(2*i+1,80,load32(1460))
+        store32(1460,i)
+        p = skip(need(p,end,123),end)
+        z = save(m,56,p)
+        if peek(p,end)==125 { z = issue(34,p,0,0,t+1) }
+        if ok() { p = nextPattern(i,p,end) }
+    }
+    return p
+}
+
+export fn finishArm(i:i32,p:i32,end:i32,t:i32,x:i32,y:i32,skipState:i32) -> i32 {
+    const m = get(2*i,108)
+    const owner = get(m,64)
+    const n = count(owner)
+    let row = get(m+1,60)
+    let want = get(2*i+1,108)
+    let common = get(m+1,64)
+    let j = 0
+    let z = 0
+    z = save(row,60,p)
+    z = save(row,64,t)
+    z = save(row,68,x)
+    if !skipState {
+        z = save(m+2,64,t)
+        z = save(m+2,68,x)
+        z = save(m+2,72,y)
+    }
+    if ((want== -1) | (want== -14)) & (t!=2) & (t!=3) & (t>= -9) {
+        if common== -1 { common = t }
+        else { if t!=common {
+            if (common>0) | (t>0) { common = joinArms(common,t,p,end) }
+            else { common = domain(1,70,common,t,0,0,p) }
+        } }
+        z = save(m+1,64,common)
+    }
+    if peek(p,end)!=125 { p = skip(need(p,end,44),end) }
+    if peek(p,end)==125 {
+        // Replay after all structural evidence is known. A nested
+        // probe passes its incomplete shape to its enclosing match.
+        if (want== -1) & (common>0) {
+            want = finishShape(common,p,end)
+            z = save(2*i+1,108,want)
+            z = save(m+1,56,0)
+            while (j<=n) & ok() {
+                z = save(m+3+j,56,0)
+                z = save(m+3+j,60,0)
+                j = j+1
+            }
+            if ok() { p = nextPattern(i,get(m,56),end) }
+        } else {
+        if (want== -14) & (common>0) { j = n+1 }
+        if (want== -1) | (want== -14) { want = common if want== -1 { want = 0 } }
+        while (j<=n) & ok() {
+            row = m+3+j
+            if (j<n) & !get(row,56) { z = issue(34,p,0,0,owner+1+j) }
+            if get(row,60) {
+                t = context(get(row,64),want,get(row,60))
+                store32(1436,t==2)
+                if t==2 { store32(1432,get(row,68)) t = 0 }
+                if ((t>0) | (want>0)) & (t!=want) { z = issue(24,get(row,60),2,want,t) }
+                z = assignable(want,t,get(row,60))
+            }
+            j = j+1
+        }
+        x = 0
+        y = 0
+        if !get(m,72) {
+            x = get(m+2,68)
+            y = get(m+2,72)
+            t = get(m+2,64)
+            if (want< -7) & (t>= -7) { y = x>>31 if (t== -2) | (t==3) { y = 0 } }
+        }
+        store32(1460,get(2*i+1,80))
+        store32(1436,get(m,72))
+        store32(4,x)
+        store32(948,y)
+        store32(952,want)
+        p = ~(p+1)
+        }
+    } else { if ok() { p = nextPattern(i,p,end) } }
+    return p
 }

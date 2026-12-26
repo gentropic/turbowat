@@ -8,7 +8,7 @@ import "LEX" "memoryType" fn memoryType(t:i32) -> i32
 import "LEX" "syncNames" fn syncNames(stop:i32) -> i32
 import "TYPES" "symbol" fn symbol(p:i32,end:i32,slot:i32) -> i32
 import "LEX" "memory69" fn memory69(op:i32) -> i32
-import "INIT" "variant" fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32
+import "FOLD" "variant" fn variant(p:i32,end:i32,t:i32,pattern:i32) -> i32
 import "LEX" "constant" fn constant(p:i32,q:i32) -> i32
 import "INIT" "emitInit" fn emitInit(row:i32,dst:i32) -> i32
 import "LEX" "need" fn need(p:i32,end:i32,c:i32) -> i32
@@ -19,7 +19,7 @@ import "LEX" "emitIndex" fn emitIndex(i:i32) -> i32
 import "TYPES" "checked" fn checked(t:i32) -> i32
 import "NUM" "policyName" fn policyName(p:i32,q:i32) -> i32
 import "NUM" "intrinsic" fn intrinsic(p:i32,q:i32) -> i32
-import "NUM" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
+import "FOLD" "byteLiteral" fn byteLiteral(p:i32,end:i32) -> i32
 import "SHAPE" "capture" fn capture(dst:i32,t:i32,src:i32) -> i32
 import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
 import "LEX" "small68" fn small68(n:i32) -> i32

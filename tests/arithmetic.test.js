@@ -107,7 +107,8 @@ test('aggregate and product boundaries preserve whole ranges',()=>{
     assert.equal(program('return i32(f(18446744073709551615))','fn f(v:u64)->u64{return v}'),-1);
     const pair = 'fn f()->(i8,u32){return -1,4294967295}\n';
     const result = '\nreturn i32(a>>32)+i32(b>>32)';
-    assert.equal(program('let a:i64,b:u64=f()'+result,pair),-1);
+    assert.throws(()=>program('let a:i64,b:u64=f()'+result,pair),/error 24/);
+    assert.equal(program('let x,y=f();let a=i64(x);let b=u64(y)'+result,pair),-1);
     assert.equal(program('let a,b=g()'+result,pair+'fn g()->(i64,u64){return f()}'),-1);
     assert.equal(program('let a:[2]u32=[0,4294967295]\nreturn i32(a[1])'),-1);
     assert.equal(program('let p=P{x:4294967295}\nreturn i32(p.x)','struct P{x:u32}'),-1);
