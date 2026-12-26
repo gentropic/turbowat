@@ -200,7 +200,7 @@ test('public interfaces retain signed defaults, wide values and packed records',
     } finally { fs.rmSync(dir,{recursive:true}); }
 });
 
-const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp'),uniq:load('uniq'),cut:load('cut'),ls:load('ls'),find:load('find')} : {};
+const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp'),uniq:load('uniq'),cut:load('cut'),ls:load('ls'),find:load('find'),mkdir:load('mkdir')} : {};
 
 // files maps a name to bytes, or to {data,failAt,closeFails}. outputs does the
 // same for created files, with {limit,closeFails,refuse}, and collects results.
@@ -997,6 +997,48 @@ test('find walks trees, passes over links and survives any failure',{skip},()=>{
         same(got,2,'','twbox: invalid arguments\n');
         assert.deepEqual(got.ops,[]);
     }
+});
+
+test('mkdir -p survives other processes and reports any failure',{skip},()=>{
+    // race: the k-th mkdir finds that someone else has just made it.
+    function make(args,{failAt=Infinity,race=Infinity,code='EACCES'}={}) {
+        const made = new Set(['.','old']), ops = [], err = [];
+        const clean = p=>p.toString().split('/').filter((x,i)=>x && (x!=='.' || !i)).join('/') || '.';
+        const io = {
+            stat(p) { return made.has(clean(p)) ? {kind:2,dev:1,ino:1} : null; },
+            mkdir(p) {
+                const n = clean(p), up = n.includes('/') ? n.slice(0,n.lastIndexOf('/')) : '.', k = ops.length;
+                ops.push(p.toString());
+                const fail = c=>{ throw Object.assign(Error(c),{code:c}); };
+                if (k===failAt) fail(code);
+                if (made.has(n)) fail('EEXIST');
+                if (!made.has(up)) fail('ENOENT');
+                made.add(n);
+                if (k===race) fail('EEXIST');
+            },
+            error(b) { err.push(b[0]); return 1; }
+        };
+        const status = execute.units(apps.mkdir,args,io);
+        return {status,ops,made:[...made].sort(),err:Buffer.from(err).toString()};
+    }
+    const args = ['-p','old/a/b//c'], clean = make(args), whole = ['.','old','old/a','old/a/b','old/a/b/c'];
+    assert.deepEqual([clean.status,clean.made,clean.err],[0,whole,'']);
+    assert.deepEqual(clean.ops,['old/a/b//c','old/a/b','old/a','old/a/b','old/a/b//c']);
+    for (let k=0;k<clean.ops.length;k++) {
+        const raced = make(args,{race:k});
+        assert.deepEqual([raced.status,raced.made,raced.err],[0,whole,'']);
+        for (const code of ['EACCES','ENOSPC','EEXIST','ENOENT']) {
+            const bad = make(args,{failAt:k,code}), what = code+' '+k;
+            // ENOENT on the way up is the normal answer.
+            if (code==='ENOENT' && k<2) { assert.equal(bad.status,0,what); continue; }
+            if (bad.status===0) { assert.deepEqual(bad.made,whole,what); continue; }
+            assert.equal(bad.status,1,what);
+            assert.ok(bad.err.startsWith('twbox: '+clean.ops[k]+': '),what+bad.err);
+        }
+    }
+    // Existing directories are accepted whatever the host answers.
+    assert.deepEqual(make(['-p','old'],{failAt:0}).status,0);
+    assert.deepEqual(make(['old'],{failAt:0}).err,'twbox: old: output error\n');
 });
 
 test('both commands agree with the existing TWBox applets',{skip},()=>{

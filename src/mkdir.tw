@@ -1,0 +1,121 @@
+edition 0.9
+memory 2 2
+frames area32 auto
+import libwat.stdio as io
+import libwat.fs as fs
+import messages
+include libwat.memory
+include libwat.pathio
+
+// Standalone mkdir. Creates each operand as a directory, with -p also the
+// missing directories above it.
+//
+// Raw memory holds the operand, from offset zero. Every path tried is a
+// prefix of it.
+
+const Capacity = 65536
+
+fn attempt(n:i32) -> Result(void,fs.FileError) {
+    if !stagePathBytes(0,0,n) { return Err(fs.FileError.InvalidPath) }
+    return fs.mkdir(n)
+}
+
+// Whether the prefix leads to a directory, through links or not.
+fn present(n:i32) -> bool {
+    if !stagePathBytes(0,0,n) { return false }
+    let about = fs.stat(n) catch _ { return false }
+    return fs.isDirectory(about)
+}
+
+// The end of the first component after n.
+fn beyond(n:i32, size:i32, windows:bool) -> i32 {
+    let inside = false
+    while n < size {
+        let c = load8(n)
+        if c == '/' || (windows && c == '\\') {
+            if inside { return n }
+        } else {
+            inside = true
+        }
+        n += 1
+    }
+    return n
+}
+
+fn complain(n:i32, reason:fs.FileError) -> i32 {
+    let at = io.pathOffset(n)
+    for i in 0..n { _ = io.putByte(at+i,load8(i)) }
+    return match reason {
+        Exists => messages.existsError(n),
+        Missing => messages.parentError(n),
+        _ => messages.destinationError(n)
+    }
+}
+
+// The length of the parent of a prefix, or None if the operand does not
+// name one.
+fn parent(n:i32) -> ?i32 {
+    if !stagePathBytes(0,0,n) { return None }
+    let up = fs.dirname(n) catch _ { return None }
+    // A plain name has the parent dot, which is not a prefix.
+    if up >= n || fs.getByte(0) != load8(0) { return None }
+    return Some(up)
+}
+
+// Create the operand and whatever is missing above it. A failure to create
+// is ignored where a directory is found, whoever made it.
+fn createAll(size:i32) -> i32 {
+    let n = size
+    // Up to the first prefix whose parent exists.
+    while true {
+        attempt(n) catch e {
+            if present(n) { break }
+            let missing = match e { Missing => true, _ => false }
+            if !missing { return complain(n,e) }
+            n = parent(n) orelse return complain(n,e)
+            continue
+        }
+        break
+    }
+    // And down again.
+    let windows = fs.windowsPaths()
+    while n < size {
+        n = beyond(n,size,windows)
+        attempt(n) catch e {
+            if present(n) { continue }
+            return complain(n,e)
+        }
+    }
+    return 0
+}
+
+fn create(size:i32) -> i32 {
+    attempt(size) catch e { return complain(size,e) }
+    return 0
+}
+
+export fn run(seed:i32) -> i32 {
+    let parents = false
+    let name = io.nextArg(0,Capacity)
+    while name > 1 && io.getByte(0) == '-' {
+        if name == 2 && io.getByte(1) == '-' {
+            name = io.nextArg(0,Capacity)
+            break
+        }
+        for i in 1..name { if io.getByte(i) != 'p' { return messages.usage() } }
+        parents = true
+        name = io.nextArg(0,Capacity)
+    }
+    if name == -1 { return messages.usage() }
+    let status = 0
+    while name != -1 {
+        // Too long to hold. Earlier operands have been created.
+        if name < 0 { return messages.usage() }
+        for i in 0..name { store8(i,io.getByte(i)) }
+        let failed = 0
+        if parents { failed = createAll(name) } else { failed = create(name) }
+        if failed != 0 { status = failed }
+        name = io.nextArg(0,Capacity)
+    }
+    return status
+}

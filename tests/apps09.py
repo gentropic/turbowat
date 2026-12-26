@@ -403,7 +403,7 @@ def main(tool):
         check_helpers(tool, temp, env)
         check_filesystem(tool, temp, env)
         apps = {}
-        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'uniq', 'cut', 'ls', 'find', 'limited', 'limited-grep', 'limited-tail', 'limited-uniq',
+        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'uniq', 'cut', 'ls', 'find', 'mkdir', 'limited', 'limited-grep', 'limited-tail', 'limited-uniq',
                      'limited-cut', 'limited-find'):
             apps[name] = temp/(name + '.exe')
             entry = ROOT/f'src/{name}.tw'
@@ -908,6 +908,48 @@ def main(tool):
         check('find', ['gone', 'plain'], (1, b'plain\n', bad('gone')))
         check('find', ['plain', '-newer', 'gone'], (1, b'', bad('gone')))
         check('find', ['plain', '-delete'], (2, b'', USAGE))
+        # mkdir: arguments, status, new directories and messages.
+        taken, orphan = ': already exists', ': parent directory does not exist'
+        cases = [
+            (['new'], 0, ['new'], []), (['new', 'k\u00e9y \u6f22'], 0, ['new', 'k\u00e9y \u6f22'], []), (['new/'], 0, ['new'], []),
+            (['old'], 1, [], ['old' + taken]), (['file'], 1, [], ['file' + taken]), (['a/b'], 1, [], ['a/b' + orphan]),
+            (['a/b', 'c', 'old', 'c/d'], 1, ['c', 'c/d'], ['a/b' + orphan, 'old' + taken]),
+            (['-p', 'a/b/c'], 0, ['a', 'a/b', 'a/b/c'], []), (['-p', 'old', 'old/x//y///'], 0, ['old/x', 'old/x/y'], []),
+            (['-p', './a/./b/.'], 0, ['a', 'a/b'], []), (['-pp', '-p', '--', '-p'], 0, ['-p'], []),
+            (['-p', 'file'], 1, [], ['file' + taken]), (['-p', 'way/z/k'], 0, ['old/z', 'old/z/k'], []), (['-p', 'way', 'way/'], 0, [], []),
+            (['-p', '.', '..', '/'], 0, [], []), (['-p', 'x/' * 60 + 'x'], 0, ['x' + '/x'*i for i in range(61)], []),
+            (['-p', 'file/x/y', 'z'], 1, ['z'], None), ([''], 1, [], None), (['-p', ''], 1, [], None),
+            ([], 2, [], ['invalid arguments']), (['-p'], 2, [], ['invalid arguments']), (['-m', 'x'], 2, [], ['invalid arguments'])]
+        if sys.platform == 'win32':
+            cases += [(['-p', 'a\\b/c\\'], 0, ['a', 'a/b', 'a/b/c'], []), (['a\\b'], 1, [], ['a\\b' + orphan])]
+        else:
+            cases += [(['-p', 'a\\b/c'], 0, ['a\\b', 'a\\b/c'], []), (['-p', 'gone'], 1, [], ['gone' + taken]), (['-p', 'n/../m'], 0, ['n', 'm'], [])]
+
+        def compare_mkdir(number, args, code, new, errors, absolute):
+            home = temp/f'mkdir-{number}'
+            (home/'old').mkdir(parents=True)
+            (home/'file').write_bytes(b'kept')
+            before = {'old', 'file', 'way'}
+            if sys.platform == 'win32':
+                subprocess.run([os.environ['COMSPEC'], '/d', '/c', 'mklink', '/J', 'way', home/'old'], cwd=home, check=True, capture_output=True)
+            else:
+                os.symlink('old', home/'way')
+                os.symlink('nowhere', home/'gone')
+                before.add('gone')
+            if absolute:
+                args = [args[0], *(f'{home}/{x}' for x in args[1:])]
+            got = subprocess.run([apps['mkdir'], *args], capture_output=True, cwd=home, env=env, timeout=60)
+            after = {str(x.relative_to(home)).replace(os.sep, '/') for x in (*home.rglob('*'),)}
+            after = {x for x in after if not x.startswith('way/')}
+            assert (got.returncode, got.stdout, after) == (code, b'', before | set(new)), (args, got, after)
+            assert (home/'file').read_bytes() == b'kept'
+            if errors is not None and not absolute:
+                assert got.stderr.decode() == ''.join(f'twbox: {x}\n' for x in errors), (args, got)
+            assert bool(got.stderr) == bool(code), (args, got)
+        for args, code, new, errors in cases:
+            pending.append(pool.submit(compare_mkdir, len(pending), args, code, new, errors, False))
+            if args[:1] == ['-p'] and len(args) > 1 and '/' not in args and '' not in args:
+                pending.append(pool.submit(compare_mkdir, len(pending), args, code, new, errors, True))
         for app in ('wc', 'cat', 'uniq'):
             if app == 'uniq':
                 check(app, [''], (1, b'', bad('')))

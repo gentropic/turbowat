@@ -31,7 +31,7 @@ TWMAKE=path/to/twmake node --test tests/apps09.test.js
 ~~~
 
 The first command checks these native programs, sort, grep, uniq, cut,
-ls, find, tail, tee and cp on the current host. The second runs the same units as Wasm with short transfers and
+ls, find, mkdir, tail, tee and cp on the current host. The second runs the same units as Wasm with short transfers and
 failing I/O, and compares wc and cat with the applets. It reads
 [public Wasm project output](design/HOSTS.md#portable-wasm-projects)
 from `twmake --make --wasm`. It is skipped without `TWMAKE`.
@@ -220,6 +220,24 @@ written with a trailing separator, and refuses a file written that way.
 
 ls and find share [paths.tw](../src/paths.tw) for walking and
 [order.tw](../src/order.tw) for sorting.
+
+## Standalone mkdir in 0.9
+
+[mkdir](../src/mkdir.tw) creates each operand as a directory.
+
+    mkdir [-p] DIRECTORY...
+
+With `-p` it also creates missing directories above each operand, and a
+directory that already exists is not an error, even through a link or when
+another process makes it at the same moment. It tries the whole path first
+and steps back only while a parent is missing.
+
+A failure names the path that could not be created. Directories made before
+the failure stay, the remaining operands are still tried and the final
+status is 1. An invalid command line gives status 2 before anything is
+created, except that an operand of 65,535 bytes or more is only noticed when
+it is reached. There is no `-m`, since the library cannot set permissions.
+New directories get the host's defaults.
 
 ## Standalone tail in 0.9
 

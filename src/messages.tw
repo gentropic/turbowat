@@ -46,6 +46,18 @@ export area32 fn destinationError(name:i32) -> i32 {
     return named(name,reason)
 }
 
+// A new name that is already taken.
+export area32 fn existsError(name:i32) -> i32 {
+    let reason = ": already exists\n"
+    return named(name,reason)
+}
+
+// A new name inside a directory that does not exist.
+export area32 fn parentError(name:i32) -> i32 {
+    let reason = ": parent directory does not exist\n"
+    return named(name,reason)
+}
+
 // The file holding a complete result that could not be copied further.
 export area32 fn resultKept(name:i32) -> i32 {
     let reason = ": complete result kept here\n"
