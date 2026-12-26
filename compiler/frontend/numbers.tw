@@ -1,3 +1,5 @@
+import "FOLD" "returnParts" fn returnParts(i:i32,p:i32,end:i32,t:i32) -> i32
+import "LEX" "dependencySpan" fn dependencySpan(p:i32,n:i32) -> i32
 import "FOLD" "fields" fn fields(row:i32,p:i32,end:i32,indices:i32) -> i32
 import "FOLD" "indexed" fn indexed(t:i32,first:i32,kind:i32,index:i32,p:i32,inactive:i32) -> i32
 import "FOLD" "constMatch" fn constMatch(p:i32,end:i32) -> i32
@@ -11,6 +13,7 @@ import "TYPES" "resolveType" fn resolveType(p:i32,q:i32) -> i32
 import "LEX" "boundary" fn boundary(p:i32,end:i32) -> i32
 import "LEX" "same" fn same(p:i32,q:i32,n:i32) -> i32
 import "LEX" "matches" fn matches(p:i32,q:i32,id:i32) -> i32
+import "FOLD" "converted" fn converted(value:i32,src:i32,dst:i32,p:i32) -> i32
 import "LEX" "context" fn context(t:i32,dst:i32,p:i32) -> i32
 import "LEX" "assignable" fn assignable(dst:i32,src:i32,p:i32) -> i32
 import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
@@ -376,6 +379,7 @@ export fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
     if verify {
         call = top+1
         skipped = -1
+        z = save(top,76,0)
         z = openFold(call,verify,0,0,-1,end)
         top = call+3
         while (top<call+3+get(verify,72)) & ok() {
@@ -485,6 +489,7 @@ export fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                 z = save(2*top+1,108,b)
                 top = top+1
                 p = q
+                if op==145 { top = returnParts(top,skip(q,end),end,b) }
                 skipped = 0-!c
                 state = 0
                 operand = 1
@@ -532,6 +537,7 @@ export fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                         t = get(2*high+1,108)
                         high = get(2*high+1,80)
                     } else { if b {
+                        z = save(top,76,p)
                         p = skip(need(q,end,40),end)
                         z = openFold(top+1,b,call,scope,skipped,end)
                         call = top+1
@@ -694,7 +700,7 @@ export fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
                         store32(1436,t==2)
                         if t==2 { store32(1432,value) t = 0 }
                         if op!= -1 {
-                            if ((op>0) | (t>0)) & (op!=t) { z = issue(24,at,2,op,t) }
+                            if ((op>0) | (t>0)) & (op!=t) { value = converted(value,t,op,at) }
                             z = assignable(op,t,at)
                             if (op< -7) & (t>=-7) {
                                 high = value>>31
@@ -789,6 +795,10 @@ export fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
             }
         }
     }
+    if load32(1392) & (destination>0) & (t>0) & (destination!=t) & ok() {
+        value = converted(value,t,destination,at)
+        t = destination
+    }
     if load32(1392) & (destination< -7) {
         z = assignable(destination,t,at)
         if t>=-7 {
@@ -796,6 +806,19 @@ export fn evaluateAt(p:i32,end:i32,wide:i32,base:i32,verify:i32) -> i32 {
             if t==-2 { high = 0 }
         }
         t = destination
+    }
+    if !ok() {
+        while call>base {
+            // A generated binding has no span in the consumer. Blame
+            // the nearest call in user source, retaining the full trace.
+            p = get(call-1,76)
+            if (load32(1236)>load32(804)) & (p>0) & (p<=load32(804)) { store32(1236,p) }
+            row = get(call,76)
+            z = dependencySpan(get(row,56),get(row,60))
+            b = get(2*call,80)
+            if b>=call { b = 0 }
+            call = b
+        }
     }
     store32(948,high)
     store32(952,t)
@@ -812,25 +835,5 @@ export fn evaluate(p:i32,end:i32) -> i32 {
     const start = skip(p,end)
     p = evaluateAs(start,end,0)
     if load32(952)< -7 { z = issue(24,start,0,0,0) }
-    return p
-}
-
-export fn folded(p:i32,stop:i32,top:i32,end:i32) -> i32 {
-    let z = 0
-    let row = 0
-    p = evaluateAt(p,stop,0,top+1,0)
-    if load32(952)>3 {
-        row = load32(932)
-        z = save(row,64,load32(952))
-        z = save(row,68,load32(4))
-        row = project(row,p,end)
-        p = load32(4)
-        store32(4,get(row,68))
-        store32(948,get(row,72))
-        store32(952,get(row,64))
-        if load32(952)>0 { z = issue(24,p,0,0,0) }
-    }
-    z = small68(load32(4))
-    if load32(952)< -7 { z = small68(load32(948)) }
     return p
 }

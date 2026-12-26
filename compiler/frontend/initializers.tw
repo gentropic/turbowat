@@ -1,3 +1,6 @@
+import "FOLD" "converted" fn converted(value:i32,src:i32,dst:i32,p:i32) -> i32
+import "LEX" "frameAddress" fn frameAddress(offset:i32) -> i32
+import "SHAPE" "reserveFrame" fn reserveFrame(t:i32) -> i32
 import "FOLD" "joinShape" fn joinShape(a:i32,b:i32,p:i32,end:i32) -> i32
 import "FOLD" "finishShape" fn finishShape(t:i32,p:i32,end:i32) -> i32
 import "FOLD" "fields" fn fields(row:i32,p:i32,end:i32,indices:i32) -> i32
@@ -67,11 +70,11 @@ fn callEnd(q:i32,end:i32) -> i32 {
     return need(q,end,41)
 }
 
-export fn initialType(p:i32,q:i32,end:i32) -> i32 {
+export fn initialTypeAt(p:i32,q:i32,end:i32,base:i32) -> i32 {
     let t = resolveType(p,q)
     let row = 0
     if (keyword(p,q)==57) & load32(1392) {
-        row = evaluateAt(p,callEnd(q,end),-1,0,0)
+        row = evaluateAt(p,callEnd(q,end),-1,base,0)
         t = load32(952)
         if t>3 {
             q = row
@@ -97,6 +100,10 @@ export fn initialType(p:i32,q:i32,end:i32) -> i32 {
         }
     } }
     return t
+}
+
+export fn initialType(p:i32,q:i32,end:i32) -> i32 {
+    return initialTypeAt(p,q,end,0)
 }
 
 // Clear all inactive bytes before writing the discriminant. A nested
@@ -242,6 +249,7 @@ export fn initialize(p:i32,end:i32,row:i32,t:i32) -> i32 {
             }
         }
     }
+    store32(1464,0)
     return skip(p,end)
 }
 
@@ -354,7 +362,6 @@ export fn nextPart(p:i32,end:i32,first:i32,t:i32) -> i32 {
     }
     store32(12,next)
     store32(952,t)
-    store32(1464,0)
     return p
 }
 
@@ -424,7 +431,7 @@ fn constantArray(p:i32,end:i32) -> i32 {
             if t== -1 { t = 0 }
             t = finishShape(t,first,end)
             // A payload probe may also have used the literal stack.
-            if sumType(t) { z = literalShape(start,end) }
+            if t>=3 { z = literalShape(start,end) }
         } else {
             z = evaluateAs(first,stop,0)
             t = load32(952)
@@ -538,8 +545,8 @@ fn labelName(p:i32,n:i32,marker:i32) -> i32 {
     }
     return z
 }
-fn identifier(p:i32,n:i32) -> i32 { return labelName(p,n,0) }
-fn patchLength(mark:i32) -> i32 {
+export fn identifier(p:i32,n:i32) -> i32 { return labelName(p,n,0) }
+export fn patchLength(mark:i32) -> i32 {
     const last = load32(20)
     let z = 0
     store32(20,mark)
@@ -845,19 +852,62 @@ export fn emitFold(p:i32,end:i32,t:i32,dst:i32,top:i32) -> i32 {
     return p
 }
 
-export fn scalarConstant(p:i32,q:i32,end:i32) -> i32 {
+// Materialize only the array that has to survive a runtime subscript.
+// Return its address like an ordinary aggregate call. pathStep protects
+// the temporary before evaluating another call in the index.
+export fn constantOperand(p:i32,q:i32,end:i32,top:i32,want:i32,dst:i32) -> i32 {
+    const at = p
     let row = constant(p,q)
-    let z = 0
     let t = 0
-    if !row { z = issue(3,p,5,0,0) }
-    else {
-        row = project(row,q,end)
+    let z = 0
+    let base = load32(932)
+    let temp = 0
+    if !row {
+        if (keyword(p,q)!=57) & !foldName(p,q) { z = issue(3,p,5,0,0) }
+        if ok() {
+            q = evaluateAt(p,callEnd(q,end),-1,top+1,0)
+            base = load32(932)
+            row = base
+            z = save(row,64,load32(952))
+            z = save(row,68,load32(4))
+            z = save(row,72,load32(948))
+            store32(932,base+1)
+        }
+    }
+    if ok() {
+        row = fields(row,q,end,1+2*load32(1392))
         q = load32(4)
         t = get(row,64)
-        if t>0 { z = issue(24,p,2,0,t) }
-        else { z = emitInit(row,-1) }
+        if isArray(t) & (peek(q,end)==91) {
+            temp = reserveFrame(t)
+            z = emitInit(row,temp)
+            z = frameAddress(temp)
+            store32(920,temp)
+        } else {
+            if want {
+                if t!=want {
+                    temp = converted(get(row,68),t,want,at)
+                    row = load32(932)
+                    z = save(row,64,want)
+                    z = save(row,68,temp)
+                    store32(932,row+1)
+                }
+                if (dst<0) & !top & ok() {
+                    temp = reserveFrame(want)
+                    z = emitInit(row,temp)
+                    z = frameAddress(temp)
+                    store32(920,temp)
+                } else { if ok() { dst = emitInit(row,dst) } }
+                t = 0
+            } else {
+                if t>0 { z = issue(24,at,2,0,t) }
+                if ok() { z = emitInit(row,-1) }
+            }
+        }
     }
-    store32(4,t)
+    store32(932,base)
+    store32(952,t)
+    store32(4,dst)
     return q
 }
 
@@ -953,6 +1003,14 @@ export fn declareFold(p:i32,end:i32) -> i32 {
     p = typeName(p,end)
     if load32(952)== -1 { z = issue(9,p,6,0,0) }
     z = save(f,64,load32(952))
+    // Apply the same visibility checks as runtime signatures.
+    if load32(800) & load32(808) {
+        q = load32(20)
+        store32(20,0)
+        i = 0
+        while (i<=n) & ok() { z = wireType(get(f+i,64)) i = i+1 }
+        store32(20,q)
+    }
     p = need(p,end,123)
     z = save(f,68,p)
     z = save(f,72,n)

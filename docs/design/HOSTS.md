@@ -1199,6 +1199,27 @@ include this default. This footer is separate
 from the TWI5 positional linker interface. Nominal TWI5 names use the
 logical owner even when different clients choose different aliases.
 
+### Compile-time exports
+
+Native TWMAKE uses TWH9 record kind 57 for 0.9 evaluator declarations.
+The provider checks a body even when unused. A second dependency walk
+emits the reachable closure once in dependency order. Public data already
+has typed records. The evaluator record carries a length-prefixed name
+and length-prefixed declaration spans. Between spans, tag 1 inserts
+the consumer's alias, tag 2 inserts a private name under that alias and
+tag 3 maps a length-prefixed upstream alias through its module identity.
+As for other imported types, the upstream module needs a corresponding
+import in the consumer. A private capture lives only in generated binding
+space. User code cannot spell it with a dollar sign.
+
+The worker parses those bindings separately from the caller's source.
+The header digest includes the body and captures. This can invalidate
+a caller after a formatting edit. The executable contains neither the
+binding text nor a runtime import for the evaluator. This internal
+format makes no promise of interoperability with earlier workers.
+
+### Public type visibility
+
 Edition 0.8 providers may mark a record or enum in their data prelude
 with `export`. If a public interface exposes a local type that lacks
 `export`, header generation reports `TW0051` at the provider's type

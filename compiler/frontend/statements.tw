@@ -451,18 +451,31 @@ fn matchBinding(p:i32,end:i32,base:i32,t:i32,fixed:i32) -> i32 {
 // explicit handler in a block, even if its success value is unused.
 fn callStatement(p:i32,end:i32,deferred:i32) -> i32 {
     const id = head(p,end)
-    const q = skip(load32(772),end)
+    let q = skip(load32(772),end)
     const t = pathType()
-    const temp = load32(12)
+    let temp = load32(12)
     let stop = 0
     let z = 0
-    if (peek(q,end)!=40) | (id<0) | (!deferred & (t!=1)) { z = issue(38,p,0,0,0) }
-    if family(t)==2 { z = issue(42,p,0,0,0) }
+    if load32(1392) & (load32(768)!=0) {
+        q = load32(780)
+        while ((peek(q,end)==46) | (peek(q,end)==91)) & ok() {
+            if peek(q,end)==91 { q = afterCall(q,end) }
+            else { q = skip(word(q+1,end),end) }
+            if peek(q,end)==40 {
+                stop = q
+                q = afterCall(q,end)
+            }
+        }
+        if stop { q = stop }
+    }
+    if (peek(q,end)!=40) | (id<0) | (!deferred & !load32(1392) & (t!=1)) { z = issue(38,p,0,0,0) }
+    if (family(t)==2) | (load32(1392) & (family(t)!=0)) { z = issue(42,p,0,0,0) }
     if ok() {
         stop = afterCall(q,end)
         if t>0 { p = aggregateCall(p,stop,t) }
         else { if t< -7 { p = parse(p,stop,t) } else { p = expression(p,stop) } }
         if p!=stop { z = issue(38,p,0,0,0) }
+        temp = load32(12)
         z = set68(temp)
         if t< -7 { z = set68(temp) }
         if load32(856)<=temp { store32(856,temp+1) }
@@ -471,17 +484,23 @@ fn callStatement(p:i32,end:i32,deferred:i32) -> i32 {
 }
 
 // Column 40 past the current function table holds relocatable cleanup
-// bodies. Their local indices resolve at registration, values at exit.
+// bodies. In 0.9 a deferred call has a prefix executed at registration.
+// Deferred blocks and legacy calls read their locals at exit.
 fn finishCleanup() -> i32 {
     const i = load32(1352)-1
     const stop = load32(1364)+load32(20)
     let z = save(i,8,stop)
     const base = load32(1364)
+    let cursor = base+1
     store32(920,load32(1384))
     if base==load32(1372) {
         store32(1372,stop)
         store32(1364,0)
         store32(20,load32(1368))
+        while (cursor<get(i,4)) & ok() {
+            z = put(get(cursor,40))
+            cursor = cursor+1
+        }
     } else {
         // Skip the nested definition during replay. Its containing
         // scope already emits a copy at the appropriate exit.
@@ -499,7 +518,7 @@ fn registerCleanup(p:i32,end:i32,depth:i32,failed:i32) -> i32 {
     let z = 0
     p = skip(p,end)
     if failed & !family(load32(928)) { z = issue(39,p,0,0,0) }
-    if failed & (load32(1364)!=0) { z = issue(41,p,0,0,0) }
+    if (failed | load32(1392)) & (load32(1364)!=0) { z = issue(41,p,0,0,0) }
     if ok() {
         if !load32(1352) {
             store32(1376,i)
@@ -519,13 +538,16 @@ fn registerCleanup(p:i32,end:i32,depth:i32,failed:i32) -> i32 {
         store32(20,1)
         z = save(i,0,0)
         z = save(i,4,load32(1364)+1)
+        z = save(i,8,0)
         z = save(i,12,load32(1352))
         z = save(i,16,2*depth+failed)
         store32(1352,i+1)
         store32(12,i+1)
         store32(940,-1)
         if peek(p,end)!=123 {
+            if load32(1392) { z = save(i,8,-1) }
             p = callStatement(p,end,1)
+            if get(i,8)== -1 { z = issue(38,p,0,0,0) }
             z = finishCleanup()
         }
     }
@@ -890,6 +912,16 @@ fn stageProduct(p:i32,end:i32,n:i32,fixed:i32,base:i32) -> i32 {
         else {
         // A bare magnitude takes its type from the binding. An already
         // typed component cannot take an implicit widening during unpacking.
+            if t>0 {
+                // A stored component already has a type, unlike a
+                // literal constructed with this position's context.
+                k = typedHead(p,stop)
+                actual = pathType()
+                if (k<0) & (lookup(p,word(p,stop))<0) {
+                    actual = initialType(p,word(p,stop),stop)
+                }
+                if isAggregate(actual) & (actual!=t) { z = issue(24,p,2,t,actual) }
+            }
             if (t<=0) & (t!= -1) {
                 scratch = load32(920)
                 output = load32(20)
@@ -1341,7 +1373,7 @@ export fn statements(p:i32,end:i32,area:i32) -> i32 {
                 if peek(skip(stop,end),end)==44 { p = assignNames(p,end,2*top) }
                 else {
                     jumpPos = stop
-                    if (peek(stop,end)==46) & (lookupName(p,stop,0)>=0) { jumpPos = word(stop+1,end) }
+                    if (peek(stop,end)==46) & ((lookupName(p,stop,0)>=0) | load32(1392)) { jumpPos = word(stop+1,end) }
                     if peek(skip(jumpPos,end),end)==40 {
                         jumpPos = 0
                         if load32(1392) { jumpPos = recoveryAt(p,end) }

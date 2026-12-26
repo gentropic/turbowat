@@ -379,6 +379,23 @@ other aggregate results. The [area32 interface](ABI.md#interface-version-2)
 preserves result boundaries across units. No fixed result count is
 reserved. Layout, available frame space and engine limits still apply.
 
+## Lossless structural conversion in 0.9
+
+`LEX.lossless` checks every component before either evaluator converts
+a stored value. A product preserves its arity, an array preserves its
+length and a standard sum preserves its family. Distinct nominal owners
+cannot substitute for each other. Neither the selected tag nor a small
+sample value justifies narrowing.
+
+`FOLD.converted` builds immutable rows for changed subtrees. Aliases
+keep their original rows. An implicit zero array stays compact.
+`SHAPE.adaptPath` writes disjoint frame storage. Each active layout level
+uses a source address, a destination address and a scratch local.
+An array emits one loop using the source and destination strides.
+A tagged value copies only its active payload into cleared storage.
+The traversal stack grows with type depth. Runtime work scales with
+the bytes copied. No conversion is needed on an exact path.
+
 ## Fixed arrays
 
 [PCKD](../../compiler/frontend/packed.tw) reads dimensions into paged

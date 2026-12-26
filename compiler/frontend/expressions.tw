@@ -1,7 +1,9 @@
-import "FOLD" "ordinal" fn ordinal(p:i32,end:i32) -> i32
-import "INIT" "emitFold" fn emitFold(p:i32,end:i32,t:i32,dst:i32,top:i32) -> i32
+import "CALL" "inlineSubject" fn inlineSubject(p:i32,end:i32,f:i32,want:i32,dst:i32) -> i32
+import "CALL" "armExpected" fn armExpected(p:i32,end:i32,f:i32,t:i32,top:i32) -> i32
+import "SHAPE" "adaptPath" fn adaptPath(want:i32,p:i32,out:i32) -> i32
+import "CALL" "projected" fn projected(p:i32,end:i32,i:i32,t:i32,start:i32) -> i32
+import "INIT" "constantOperand" fn constantOperand(p:i32,q:i32,end:i32,top:i32,want:i32,dst:i32) -> i32
 import "FOLD" "selection" fn selection(p:i32,end:i32) -> i32
-import "NUM" "folded" fn folded(p:i32,stop:i32,top:i32,end:i32) -> i32
 import "NUM" "foldName" fn foldName(p:i32,q:i32) -> i32
 import "FOLD" "tupleAt" fn tupleAt(p:i32,end:i32) -> i32
 import "WIDE" "packStore" fn packStore() -> i32
@@ -14,8 +16,6 @@ import "SHAPE" "finishArea" fn finishArea(t:i32) -> i32
 import "CALL" "resultName" fn resultName(p:i32,end:i32,i:i32) -> i32
 import "CALL" "payload" fn payload(slot:i32,t:i32,offset:i32,fixed:i32) -> i32
 import "CALL" "recoveryAt" fn recoveryAt(p:i32,end:i32) -> i32
-import "LEX" "syncNames" fn syncNames(stop:i32) -> i32
-import "LEX" "bindType" fn bindType(i:i32,t:i32) -> i32
 import "CALL" "releaseScope" fn releaseScope(first:i32) -> i32
 import "CALL" "endArm" fn endArm(f:i32,n:i32) -> i32
 import "CALL" "closeMatch" fn closeMatch(f:i32,owner:i32,p:i32) -> i32
@@ -44,8 +44,6 @@ import "INIT" "afterPayload" fn afterPayload(dst:i32,field:i32) -> i32
 import "INIT" "tagValue" fn tagValue(dst:i32,t:i32,field:i32) -> i32
 import "FOLD" "variant" fn variant(p:i32,end:i32,t:i32,isPattern:i32) -> i32
 import "LEX" "sumType" fn sumType(t:i32) -> i32
-import "INIT" "emitNamed" fn emitNamed(row:i32,p:i32,end:i32,t:i32,dst:i32) -> i32
-import "INIT" "scalarConstant" fn scalarConstant(p:i32,q:i32,end:i32) -> i32
 import "SHAPE" "captureScalar" fn captureScalar(dst:i32,id:i32,row:i32,t:i32) -> i32
 import "TYPES" "infix" fn infix(p:i32,end:i32,top:i32,t:i32,c:i32,b:i32) -> i32
 import "TYPES" "query" fn query(k:i32,p:i32,end:i32) -> i32
@@ -375,53 +373,6 @@ fn magnitude(t:i32,result:i32,delimiter:i32,top:i32) -> i32 {
     return context(t,result,load32(1336))
 }
 
-// Inline matches suspend the operator stack at a subject (-8) or
-// arm (-9) boundary. The same control rows serve statement matches.
-// The six scratch locals above the active scope can include an
-// unpublished initializer. Hide their names until the match ends.
-fn inlineSubject(p:i32,end:i32,f:i32,want:i32,dst:i32) -> i32 {
-    const i = load32(12)+6
-    let j = 0
-    let at = p
-    let z = 0
-    let t = 0
-    while (peek(at,end)==40) & ok() { at = skip(at+1,end) }
-    z = head(at,end)
-    t = pathType()
-    // Checked arithmetic supplies the option type only after reduction.
-    if (z<= -500) & (z>= -502) { t = 0 }
-    else {
-        if (z<0) & (lookup(at,word(at,end))<0) { t = initialType(at,word(at,end),end) }
-        if !sumType(t) { z = issue(35,at,0,0,0) }
-    }
-    if ok() {
-        while j<6 {
-            z = save(f-12+j,84,get(i-6+j,0))
-            z = save(i-6+j,0,0)
-            j = j+1
-        }
-        z = save(f-6,84,dst)
-        z = save(f-5,84,want)
-        z = save(f-3,84,-1)
-        z = save(f-2,84,0)
-        z = save(f+1,84,i)
-        z = save(f+2,84,load32(920))
-        z = save(f+3,84,t)
-        if t {
-            z = save(f+4,84,reserveFrame(t))
-            store32(1440,f+9+get(t,64))
-        } else {
-            z = save(f+4,84,load32(920))
-            store32(1440,f+9)
-        }
-        z = save(i,0,0)
-        z = save(i+1,0,0)
-        z = save(i+2,0,0)
-        store32(12,i+3)
-    }
-    return t
-}
-
 fn inlineDispatch(f:i32,p:i32) -> i32 {
     const t = get(f+3,84)
     let j = 0
@@ -582,31 +533,43 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
         prior = top
         if operand { scalar = 0 store32(1336,p) }
         if expected<0 { expected = 0 }
-        // A projection saves the suffix cursor, destination type and
-        // selected magnitude. Nested tuple literals can consume further
-        // indices of the same suffix without reordering any effects.
-        while operand & !path & load32(1392) & (c==40) & ok() {
+        // Rows i and i+1 belong to the shape walk. Keep the enclosing
+        // destination and the continuation tag in the following rows.
+        if operand & !path & load32(1392) & (c==40) {
+            if selection(p,end) {
+                q = projected(p,end,top,0,1)
+                if q {
+                    ignore = save(top+2,80,dst)
+                    ignore = save(top+2,108,expected)
+                    top = top+4
+                    path = 3
+                }
+            }
+        }
+        if path==3 {
+            end = load32(4)
+            path = 0
+            ignore = save(top-1,76,0)
+            if q>0 {
+                p = q
+                expected = 0
+                dst = -1
+                ignore = save(top-1,108,-17)
+            } else {
+                expected = -q
+                p = get(top-4,76)
+                dst = reserveFrame(expected)
+                ignore = save(top-2,76,dst)
+                ignore = save(top-1,80,expected)
+                ignore = save(top-1,108,-18)
+            }
+            c = peek(p,end)
+        }
+        if operand & !path & load32(1392) & (c==40) {
             q = selection(p,end)
-            field = top
-            if q {
-                ignore = save(field,80,word(afterCall(p,end)+1,end))
-            } else { if (top>=3) & (tupleAt(p,end)==1) {
-                id = get(top-1,108)
-                if (id== -15) & (get(top-1,80)==1) {
-                    field = get(top-3,108)
-                    k = get(field,80)
-                    if peek(k,end)==46 {
-                        q = ordinal(k+1,end)
-                        ignore = save(field,80,word(k+1,end))
-                    }
-                } else { if (id== -15) | (id== -16) {
-                    q = 1
-                    ignore = save(field,80,0)
-                } }
-            } }
             if q {
                 top = pushop(top,0)
-                ignore = save(top-1,108,field)
+                ignore = save(top-1,80,word(afterCall(p,end)+1,end))
                 top = pushop(top,0)
                 ignore = save(top-1,108,expected)
                 top = pushop(top,0)
@@ -614,8 +577,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 ignore = save(top-1,80,q)
                 if q!=1 { expected = 0 }
                 p = skip(p+1,end)
-                c = peek(p,end)
-            } else { c = -1 }
+            }
         }
         c = peek(p,end)
         if operand & !path & load32(1392) & (letter(c) | (c==40)) {
@@ -675,7 +637,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 store32(776,-1)
                 store32(768,0)
             }
-            if load32(768) {
+            if load32(768) | ((id>=0) & (wanted>0)) {
                 top = receivers(top,dst,wanted,p)
                 wanted = pathType()
                 dst = load32(4)
@@ -713,7 +675,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                 done = 1
                 p = q
             } else { if expected {
-                if pathType()!=expected { ignore = issue(24,p,2,expected,pathType()) }
+                ignore = adaptPath(expected,p,-1)
                 p = q
                 arity = layoutBytes(expected)>>2
                 if !top | (get(top-1,108)==-6) {
@@ -754,12 +716,11 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     record = 1
                     expected = 0
                 } else { if constant(p,q) | foldName(p,q) | (keyword(p,q)==57) {
-                    if constant(p,q) { p = emitNamed(constant(p,q),q,load32(780),expected,dst) }
-                    else { p = emitFold(p,load32(780),expected,dst,top) }
+                    p = constantOperand(p,q,load32(780),top,expected,dst)
                     dst = load32(4)
                     operand = 0
-                    record = 1
-                    expected = 0
+                    if pathType()>0 { path = -pathType() id = load32(12) }
+                    else { record = 1 expected = 0 }
                 } else { if isArray(expected) {
                     if c!=91 { ignore = issue(24,p,0,0,0) }
                     p = skip(p+1,end)
@@ -855,10 +816,9 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         }
                         if (k>=46) & (k<=47) { id = -393-k }
                         if (k==57) | foldName(p,q) {
-                            q = skip(q,end)
-                            if peek(q,end)!=40 { ignore = issue(9,q,1,40,0) }
-                            else { p = folded(p,afterCall(q,end),top,end) }
+                            p = constantOperand(p,q,load32(780),top,0,-1)
                             scalar = pathType()
+                            if scalar>0 { path = -scalar id = load32(12) }
                             operand = 0
                         } else { if (k>=41) & (k<=45) {
                             p = query(k,q,end)
@@ -866,8 +826,9 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             if k<=42 { scalar = -7 }
                             operand = 0
                         } else { if id==-1 {
-                            p = scalarConstant(p,q,load32(780))
-                            scalar = load32(4)
+                            p = constantOperand(p,q,load32(780),top,0,-1)
+                            scalar = pathType()
+                            if scalar>0 { path = -scalar id = load32(12) }
                             operand = 0
                         }
                         else {
@@ -880,7 +841,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                             }
                             area = areaCall(id)
                             if id>=0 {
-                                if (resultType(id)!=wanted) & ((resultType(id)>0) | (wanted>0)) { ignore = issue(24,p,2,wanted,resultType(id)) }
+                                if (resultType(id)>0) != (wanted>0) { ignore = issue(24,p,2,wanted,resultType(id)) }
                                 arity = get(id,120)-get(id-1,120)
                                 if area {
                                     dst = beginArea(id,top,dst)
@@ -964,7 +925,12 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     }
                 }
                 id = get(top-1,108)
-                if (top>0) & ((id== -15) | (id== -16)) {
+                if (top>0) & (id== -17) {
+                    q = projected(p,end,top-4,scalar,0)
+                    path = 3
+                    operand = 1
+                    record = 0
+                } else { if (top>0) & ((id== -15) | (id== -16)) {
                     // Evaluate every component in order. Only the selected
                     // value survives on the Wasm operand stack.
                     if (c!=44) & (c!=41) { ignore = issue(24,p,0,0,0) }
@@ -995,8 +961,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         store32(1432,get(top,80))
                         record = get(top,108)>0
                         top = top-1
-                        p = p+1
-                        if (get(top,108)==top) & (get(top,80)!=0) { p = get(top,80) }
+                        p = get(top,80)
                     }
                 } else {
                 if (top>0) & ((id== -10) | (id== -8)) & record {
@@ -1192,7 +1157,8 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                         store32(1436,0)
                     } else {
                         p = pattern(p,end,field)
-                        expected = wanted
+                        expected = armExpected(p,end,field,wanted,top+1)
+                        if (expected>0) & !load32(20) & (dst<0) { dst = 0 }
                         operand = 1
                         record = 0
                     }
@@ -1344,7 +1310,7 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
                     }
                     if (id<0) | (c==41) { p = p+1 }
                 } } } } }
-                } } }
+                } } } }
             } else {
                 if record { ignore = issue(24,p,0,0,0) }
                 p = infix(p,end,top,scalar,c,peek(p+1,end))
@@ -1353,6 +1319,18 @@ export fn parseValue(p:i32,end:i32,delimiter:i32,result:i32) -> i32 {
             }
         } } }
         if load32(1240)==2 { ignore = argumentDetail(prior) }
+        if record & (get(top-1,108)== -18) & (top>=4) {
+            top = top-4
+            end = get(top,80)
+            id = load32(12)
+            path = 0-get(top+3,80)
+            expected = get(top+2,108)
+            dst = get(top+2,80)
+            store32(780,end)
+            store32(920,get(top+2,76))
+            ignore = frameAddress(load32(920))
+            record = 0
+        }
         if record & (get(top-1,108)==-6) & (get(top-1,76)<=0) {
             top = top-1
             q = get(top,80)

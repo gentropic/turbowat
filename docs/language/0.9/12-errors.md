@@ -42,7 +42,7 @@ fn save(x:i32) -> ?i32 {
 
 With a void logger, zero logs 2 then 1. Otherwise log 3 then 1. A host reclaiming an entire instance after a trap must account separately for external resources.
 
-**Implemented.** [cleanup.tw](../../../examples/cleanup.tw) encodes the traces as 4221 and 231 at inputs 0 and 1. It permits an ignored integer from a deferred call. [scoped.tw](../../../examples/scoped.tw) demonstrates error translation. [cat](../../../src/twbox/cat.tw) uses failure cleanup. [Tests](../../../tests/cleanup.test.js) cover current lowering. The proposed checking obligation is stronger.
+**Implemented.** [cleanup.tw](../../../examples/cleanup.tw) encodes the traces as 4221 and 231 at inputs 0 and 1. Edition 0.9 evaluates the receiver and arguments of a deferred call at registration. Direct arguments occupy hidden locals and area arguments keep their own frame storage. A deferred block reads the places at exit. Edition 0.8 retains late evaluation. An ordinary call may ignore an integer result. A discarded option or result requires explicit handling. [scoped.tw](../../../examples/scoped.tw) demonstrates error translation. [cat](../../../src/twbox/cat.tw) uses failure cleanup. [Tests](../../../tests/cleanup.test.js) cover current lowering. The proposed checking obligation is stronger.
 
 ---
 

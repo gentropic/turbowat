@@ -1,3 +1,4 @@
+import "SHAPE" "adaptPath" fn adaptPath(want:i32,p:i32,out:i32) -> i32
 import "FOLD" "selection" fn selection(p:i32,end:i32) -> i32
 import "NUM" "foldName" fn foldName(p:i32,q:i32) -> i32
 import "INIT" "emitFold" fn emitFold(p:i32,end:i32,t:i32,dst:i32,top:i32) -> i32
@@ -258,11 +259,13 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                 if src>=0 { p = resolvePath(q,end,src) src = pathSlot() }
             }
             if src>=0 {
-                if pathType()!=t { z = issue(24,here,2,t,pathType()) }
-                if ok() {
+                if pathType()!=t {
+                    if dst<0 { stage = reserveFrame(t) dst = stage }
+                    z = adaptPath(t,here,dst)
+                } else { if ok() {
                     if load32(956) { z = transfer(i,dst,-2,size) }
                     else { z = storeLeaves(i,dst,src,size) }
-                }
+                } }
                 dst = dst+size
                 src = -1
             } else { if (call>=0) | (keyword(p,q)==49) {
@@ -274,9 +277,17 @@ export fn memoryValue(p:i32,end:i32,i:i32,t:i32,src:i32) -> i32 {
                 dst = dst+size
             } else { if constant(p,q) | foldName(p,q) | (keyword(p,q)==57) {
                 if dst<0 { stage = reserveFrame(t) dst = stage }
-                if constant(p,q) { p = emitNamed(constant(p,q),q,end,t,dst) }
-                else { p = emitFold(p,end,t,dst,0) }
-                dst = load32(4)
+                if load32(1392) {
+                    p = parseValue(p,end,0,t)
+                    z = set68(i+1)
+                    store32(956,i+1)
+                    store32(948,0)
+                    if ok() { z = transfer(i,dst,-2,size) }
+                    dst = dst+size
+                } else {
+                    p = emitNamed(constant(p,q),q,end,t,dst)
+                    dst = load32(4)
+                }
             } else {
                 if isArray(t) {
                     p = skip(need(p,end,91),end)
@@ -417,11 +428,7 @@ export fn bindResults(p:i32,end:i32,n:i32,fixed:i32,prepared:i32) -> i32 {
             if local | foldName(p,word(p,end)) | (keyword(p,word(p,end))==57) {
                 t = initialType(p,word(p,end),end)
                 if resultCount(t) {
-                    width = reserveFrame(t)
-                    if local { p = emitNamed(local,word(p,end),end,t,width) }
-                    else { p = emitFold(p,end,t,width,0) }
-                    z = frameAddress(width)
-                    store32(920,width)
+                    p = parseValue(p,end,0,t)
                 }
             }
         }
@@ -502,40 +509,6 @@ export fn bindResults(p:i32,end:i32,n:i32,fixed:i32,prepared:i32) -> i32 {
     return p
 }
 
-// Reserve the destination before calling. The callee may return a
-// pointer into its released frame, so no second call may intervene.
-fn widenList(p:i32,end:i32,t:i32,src:i32) -> i32 {
-    const base = reserveFrame(t)
-    const i = load32(12)
-    let j = 0
-    let off = 0
-    let kind = 0
-    let z = 0
-    p = aggregateCall(p,end,src)
-    z = set68(i)
-    store32(956,i)
-    if load32(856)<i+3 { store32(856,i+3) }
-    while (j<resultCount(t)) & ok() {
-        j = j+1
-        off = base+get(t+j,68)
-        kind = fieldType(src+j)
-        store32(948,get(src+j,68)>>2)
-        z = transfer(i,off,-2,layoutBytes(kind))
-        if (kind>=-7) & (fieldType(t+j)< -7) {
-            z = frameAddress(off+4)
-            if load8(863) { z = put(173) }
-            if kind==-2 { z = small68(0) }
-            else { z = select68(pathSlot()) z = small68(31) z = put(117) }
-            z = memory69(54)
-        }
-    }
-    store32(956,0)
-    z = frameAddress(base)
-    return p
-}
-
-// Stage components in declaration order. A forwarded list has a distinct
-// anonymous header, so compare the ordered component types explicitly.
 // Probe the components without publishing names or emitting effects.
 // Hidden local rows store the outer cursor and completed child types.
 // The expression, match and array stacks remain available to each leaf.
@@ -623,8 +596,8 @@ fn returnList(p:i32,end:i32,t:i32) -> i32 {
             if !lossless(fieldType(t+j),fieldType(src+j)) { z = issue(24,p,-j,fieldType(t+j),fieldType(src+j)) }
         }
         if ok() {
-            if layoutBytes(t)==layoutBytes(src) { p = aggregateCall(p,end,src) }
-            else { p = widenList(p,end,t,src) }
+            if !load32(1392) { t = src }
+            p = aggregateCall(p,end,t)
         }
     } else {
         z = allocateArray(i,t)
@@ -669,7 +642,7 @@ export fn returnValue(p:i32,end:i32,t:i32) -> i32 {
     if (peek(p,end)==40) & load32(1392) {
         z = productType(p,end,3)
         if load32(4) {
-            if z!=t { here = issue(24,p,2,t,z) }
+            if z!=t { here = adaptPath(t,p,-1) }
             p = load32(4)
             src = pathSlot()
             z = address69(src)
@@ -688,7 +661,7 @@ export fn returnValue(p:i32,end:i32,t:i32) -> i32 {
         if src>=0 {
             here = p
             p = resolvePath(q,end,src)
-            if pathType()!=t { z = issue(24,here,2,t,pathType()) }
+            z = adaptPath(t,here,-1)
             src = pathSlot()
         }
         if (src>=0) & (load32(956)!=0) {
@@ -842,7 +815,7 @@ export fn inferArray(p:i32,end:i32,i:i32) -> i32 {
             if i<0 { cached = ~load32(948) store32(1436,t== -1) }
             else { t = finishShape(t,first,end) }
             if t== -1 { t = 0 }
-            if sumType(t) { z = literalShape(p,end) }
+            if isAggregate(t) { z = literalShape(p,end) }
         } else {
             p = parse(first,stop,-2)
             if p!=stop { z = issue(9,p,1,44,0) }

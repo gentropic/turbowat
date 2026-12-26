@@ -29,7 +29,7 @@ fn price(x:?i32) -> i32 {
 
 `price(None)` yields 3. Removing the `None` arm fails exhaustiveness checking. Adding a case to a public enum requires rechecking consumers. No implicit fallthrough.
 
-**Implemented.** [Enums](../../../examples/enums.tw) and [dispatch](../../design/TYPES.md#tagged-enum-storage-and-dispatch) include nested matches and table lowering. Current record literals require declaration order. Edition 0.9 accepts matches in bindings, returns, conditions, operators, arguments, array elements and assignments. A whole inferred match gathers evidence from its arms before emitting their values. For example, `[None]` and `[Some(7u64)]` agree on the same array type in either arm order. Missing payload evidence such as `[None]` alone requires an annotation (TW0054). This draft uses explicit `return match` in candidate code. [Wrapper interning](../../../compiler/frontend/packed.tw#L143) is specialized today.
+**Implemented.** [Enums](../../../examples/enums.tw) and [dispatch](../../design/TYPES.md#tagged-enum-storage-and-dispatch) include nested matches and table lowering. Current record literals require declaration order. Edition 0.9 accepts matches in bindings, returns, conditions, operators, arguments, array elements and assignments. A whole inferred match gathers evidence from its arms before emitting their values. For example, `[None]` and `[Some(7u64)]` agree on the same array type in either arm order. Missing payload evidence such as `[None]` alone requires an annotation (TW0054). This draft uses explicit `return match` in candidate code. [Wrapper interning](../../../compiler/frontend/packed.tw) is specialized today.
 
 ---
 

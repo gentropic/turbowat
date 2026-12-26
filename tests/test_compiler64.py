@@ -1008,6 +1008,36 @@ def check_project(kit,tool,out,env):
         provider.write_text(settings.replace('n*n','n+n'))
         invoke('--cache',contract_cache,out,caller)
         assert answer('0').strip()==b'39'
+        # Compile-time exports carry their provider's dependencies. A
+        # private helper edit must invalidate an already cached caller.
+        settings = (header+'export comptime fn f(x:i32,*,d:i32=2)->[2]i32{return [plus(x),d]}\n'
+                    'comptime fn plus(x:i32)->i32{return x+K}\nconst K=1')
+        use = (header+'import options as opt\nconst K=99\nconst V=opt.f(39)\n'
+               'export fn run(n:i32)->i32{let a=opt.f(39);let b:[2]i64=a;return i32(b[n])+V[1]}')
+        provider.write_text(settings)
+        caller.write_text(use)
+        args = ('--cache',contract_cache,out,caller)
+        invoke(*args)
+        assert answer('0').strip()==b'42'
+        assert b'up to date' in invoke(*args)
+        provider.write_text(settings.replace('x+K','x+K+1'))
+        invoke(*args)
+        assert answer('0').strip()==b'43'
+        caller.write_text(use.replace('opt.f(39)','opt.plus(39)'))
+        invoke(*args,success=False)
+        provider.write_text(header+'export comptime fn f(n:i32)->i32{return 42/n}')
+        caller.write_text(header+'import options as opt\nconst K=opt.f(0)\nexport fn run(n:i32)->i32{return K}')
+        err = json.loads(invoke('--diagnostics=json',*args,success=False))
+        assert (err['code'],err['line'],err['column'],err['dependencies'])==('TW0004',4,9,['K','opt.f']),err
+        provider.write_text(header+'struct Hidden{x:i32}\nexport comptime fn f(x:Hidden)->i32{return x.x}')
+        assert b'TW0051' in invoke(*args,success=False)
+        provider.write_text(header+'export struct Id{x:i32}\nexport comptime fn value(p:Id)->i32{return p.x}')
+        caller.write_text(header+'import options as opt\nexport fn run(n:i32)->i32{return opt.value(opt.Id{x:42})}')
+        invoke(*args)
+        assert answer('0').strip()==b'42'
+        caller.write_text(header+'import options as opt\nfn opt.Id.foo(p:opt.Id)->i32{return p.x}\n'
+                          'export fn run(n:i32)->i32{let p=opt.Id{x:n};return p.foo()}')
+        assert b'TW0010' in invoke(*args,success=False)
         (root/'geometry').mkdir()
         point = root/'geometry/point.tw'
         main = root/'main.tw'

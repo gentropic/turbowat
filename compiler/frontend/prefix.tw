@@ -231,7 +231,7 @@ fn reason(code:i32) -> i32 {
     if code==49 { z = chunk(0x61636f6c) z = chunk(0x6d69206c) z = chunk(0x74726f70) z = chunk(0x71657220) z = chunk(0x65726975) z = chunk(0x57542073) z = chunk(0x454b414d) z = chunk(0x6f727020) z = chunk(0x7463656a) z = chunk(0x706e6920) z = chunk(0x7475) }
     if code==48 { z = chunk(0x74736f70) z = chunk(0x20786966) z = chunk(0x65726564) z = chunk(0x65726566) z = chunk(0x2065636e) z = chunk(0x75716572) z = chunk(0x73657269) z = chunk(0x72206120) z = chunk(0x72656665) z = chunk(0x65636e65) } // postfix dereference requires a reference
     if code==43 { z = chunk(0x61766e69) z = chunk(0x2064696c) z = chunk(0x2d465455) z = chunk(0x6e692038) z = chunk(0x756f7320) z = chunk(0x20656372) z = chunk(0x6c20726f) z = chunk(0x72657469) z = chunk(0x6c61) } // invalid UTF-8 in source or literal
-    if code==42 { z = chunk(0x646e6168) z = chunk(0x6320656c) z = chunk(0x6e61656c) z = chunk(0x65207075) z = chunk(0x726f7272) z = chunk(0x6e692073) z = chunk(0x62206120) z = chunk(0x6b636f6c) } // handle cleanup errors in a block
+    if code==42 { z = chunk(0x646e6168) z = chunk(0x6f20656c) z = chunk(0x78652072) z = chunk(0x63696c70) z = chunk(0x796c7469) z = chunk(0x73696420) z = chunk(0x64726163) z = chunk(0x66206120) z = chunk(0x696c6c61) z = chunk(0x20656c62) z = chunk(0x75736572) z = chunk(0x746c) } // handle or explicitly discard a fallible result
     if code==39 { z = chunk(0x64727265) z = chunk(0x72656665) z = chunk(0x71657220) z = chunk(0x65726975) z = chunk(0x6e612073) z = chunk(0x74706f20) z = chunk(0x616e6f69) z = chunk(0x726f206c) z = chunk(0x73657220) z = chunk(0x20746c75) z = chunk(0x75746572) z = chunk(0x6e72) } // errdefer requires an optional or result return
     if code==32 { z = chunk(0x6e6b6e75) z = chunk(0x206e776f) z = chunk(0x69726176) z = chunk(0x746e61) } // unknown variant
     if code==33 { z = chunk(0x6c707564) z = chunk(0x74616369) z = chunk(0x616d2065) z = chunk(0x20686374) z = chunk(0x6d7261) } // duplicate match arm
@@ -416,6 +416,50 @@ fn hint(code:i32,json:i32) -> i32 {
     return z
 }
 
+// Keep dependency paths independent of the small one-line detail buffer.
+// Names are identifiers. Stream whole chunks before the excerpt is drawn.
+fn trace(json:i32,compact:i32) -> i32 {
+    let i = load32(1468)
+    let p = 0
+    let n = 0
+    let z = 0
+    let more = 0
+    if i {
+        if compact { z = chunk(0x205b20) }
+        else {
+            if json {
+                z = letters(0x64222c22) z = letters(0x6e657065) z = letters(0x636e6564)
+                z = letters(0x22736569) z = letters(0x225b3a)
+            } else { z = letters(0x205b20) }
+        }
+        while i {
+            if more {
+                if compact { z = chunk(0x203e2d20) }
+                else { if json { z = letters(0x222c22) } else { z = letters(0x203e2d20) } }
+            }
+            p = get(i,56)-load32(0)
+            n = get(i,60)
+            while n>0 {
+                if compact { z = chunk(write(0,p)) }
+                else {
+                    if load32(1260)>=65536 {
+                        z = write(-6,load32(1260)-16384)
+                        store32(1260,16384)
+                    }
+                    z = escaped(write(0,p),json)
+                }
+                n = n-1
+                p = p+1
+            }
+            i = get(i,64)
+            more = 1
+        }
+        if compact { z = chunk(0x5d20) }
+        else { if json { z = letters(0x5d22) } else { z = letters(0x5d20) } }
+    }
+    return z
+}
+
 fn report(code:i32,offset:i32,line:i32,col:i32,msg:i32) -> i32 {
     let json = (load32(1256)&1)==0
     let n = 0
@@ -470,7 +514,11 @@ fn report(code:i32,offset:i32,line:i32,col:i32,msg:i32) -> i32 {
         msg = msg+1
     }
     z = hint(code,json)
-    if json { z = letters(0x7d22) }
+    z = trace(json,0)
+    if json {
+        if load32(1468) { z = emitByte(125) }
+        else { z = letters(0x7d22) }
+    }
     else {
         z = emitByte(10)
         z = excerpt(offset,col,n,end,code==43)
@@ -605,6 +653,7 @@ fn detail(code:i32,offset:i32) -> i32 {
             } else { i = load32(1304) }
         }
     }
+    if !load32(1256) & !load32(1312) { z = trace(0,1) }
     if load32(1252)==768 { store32(764,0x2e2e2e20) }
     store32(1252,load32(1252)-32)
     store32(1268,line)
@@ -625,9 +674,10 @@ export fn render(mode:i32) -> i32 {
         store32(1240,get(i+2,52))
         store32(1244,get(i+3,52))
         store32(1248,get(i+4,52))
+        store32(1468,get(i+5,52))
         z = detail(get(i,52),get(i+1,52))
         z = report(get(i,52),get(i+1,52),load32(1268),load32(1272),load32(1276))
-        i = i+5
+        i = i+6
         if i<end { z = write(-6,load32(1260)) }
     }
     return z

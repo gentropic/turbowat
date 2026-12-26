@@ -2300,6 +2300,47 @@ fn bindValue(p:i32) -> i32 {
     }
     return p+4+n
 }
+// Instantiate the provider's lexical references in the binding region.
+// No constant function becomes a runtime import or a native graph edge.
+fn evaluator(r:i32,provider:i32,alias:i32,p:i32,end:i32) -> i32 {
+    let z = 0
+    while (p<end) & ok() {
+        if end-p<4 { z = fail(1) }
+        else {
+            const n = load32(p)
+            p = p+4
+            if (n<0) | (n>end-p) { z = fail(1) }
+            else {
+                z = append(p,n)
+                p = p+n
+                if p<end {
+                    if end-p<4 { z = fail(1) }
+                    else {
+                        const kind = load32(p)
+                        p = p+4
+                        let prefix = alias
+                        if kind==3 {
+                            if end-p<4 { z = fail(1) }
+                            else {
+                                const size = load32(p)
+                                p = p+4
+                                if (size<1) | (size>end-p) { z = fail(1) }
+                                else { prefix = peer(r,provider,p,p+size) p = p+size }
+                            }
+                        } else { if (kind!=1) & (kind!=2) { z = fail(1) } }
+                        if ok() {
+                            z = append(prefix,token(prefix)-prefix)
+                            z = put(46)
+                            if kind==2 { z = put(36) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return put(10)
+}
+
 fn binding(r:i32,provider:i32,alias:i32,h:i32) -> i32 {
     const k = load32(h+16)
     const end = load32(h+20)
@@ -2307,6 +2348,7 @@ fn binding(r:i32,provider:i32,alias:i32,h:i32) -> i32 {
     const n = load32(h+8)-a
     const function = (k==9) | (k==10)
     let z = 0
+    if k==57 { return evaluator(r,provider,alias,load32(h+12),end) }
     if function {
         z = ascii(0x6f706d69)
         z = ascii(0x22207472)

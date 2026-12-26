@@ -1,3 +1,12 @@
+import "INIT" "initialTypeAt" fn initialTypeAt(p:i32,q:i32,end:i32,base:i32) -> i32
+import "LEX" "sumType" fn sumType(t:i32) -> i32
+import "SHAPE" "reserveFrame" fn reserveFrame(t:i32) -> i32
+import "FOLD" "partEnd" fn partEnd(p:i32,end:i32) -> i32
+import "FOLD" "tupleAt" fn tupleAt(p:i32,end:i32) -> i32
+import "FOLD" "finishShape" fn finishShape(t:i32,p:i32,end:i32) -> i32
+import "FOLD" "constructor" fn constructor(p:i32,q:i32) -> i32
+import "INIT" "initialType" fn initialType(p:i32,q:i32,end:i32) -> i32
+import "INIT" "nextPart" fn nextPart(p:i32,end:i32,first:i32,t:i32) -> i32
 import "LEX" "digit" fn digit(c:i32) -> i32
 import "LEX" "lineBefore" fn lineBefore(p:i32) -> i32
 import "PCKD" "readSmall" fn readSmall(i:i32,t:i32) -> i32
@@ -300,6 +309,21 @@ export fn receivers(top:i32,dst:i32,wanted:i32,p:i32) -> i32 {
     let id = 0
     let op = 0
     let z = 0
+    // A whole result conversion uses the same continuation as a
+    // projection. Keep the returned address until its new layout is ready.
+    id = load32(776)
+    if (id>=0) & !n & (wanted>0) {
+        op = resultType(id)
+        if (op>0) & (op!=wanted) {
+            z = save(top,80,wanted)
+            z = save(top+1,76,~dst)
+            z = save(top+1,80,load32(780))
+            z = save(top+1,108,-5)
+            wanted = op
+            dst = -1
+            top = top+2
+        }
+    }
     while (n>0) & ok() {
         n = n-1
         id = get(load32(932)+n,112)
@@ -603,10 +627,45 @@ export fn needsAddress(top:i32) -> i32 {
 // A direct result feeding an area argument is an ephemeral address.
 // Snapshot it now. In the opposite direction expand the completed area
 // into leaves while its storage is still live.
+// Split only the outer deferred call, after argument evaluation and
+// reordering. Direct parameters are Wasm words. Area arguments already
+// have their own contiguous copy, which stays live until scope exit.
+fn freezeArguments(id:i32,area:i32) -> i32 {
+    const i = load32(1352)-1
+    const first = load32(12)
+    let next = first
+    let j = get(id-1,120)
+    let z = 0
+    if (i>=0) & (get(i,8)== -1) & (load32(20)!=0) {
+        if area { store32(1384,load32(920)) }
+        else {
+            while (j<get(id,120)) & ok() {
+                next = next+(layoutBytes(fieldType(get(j,124)))>>2)
+                j = j+1
+            }
+            store32(12,next)
+            if load32(856)<next { store32(856,next) }
+            while (next>first) & ok() {
+                next = next-1
+                z = save(next,0,0)
+                z = set68(next)
+            }
+        }
+        z = save(i,4,load32(1364)+load32(20))
+        z = save(i,8,0)
+        while (next<load32(12)) & ok() {
+            z = emitLocal(next)
+            next = next+1
+        }
+    }
+    return z
+}
+
 export fn emitCall(id:i32,top:i32,dst:i32,area:i32) -> i32 {
     let ignore = 0
     const t = resultType(id)
     if id>=0 {
+        if !top & load32(1392) & (load32(1364)!=0) { ignore = freezeArguments(id,area) }
         if area { dst = endArea(id,top) }
         if t>0 { if needsAddress(top) { top = 0 } }
         if area {
@@ -908,4 +967,135 @@ export fn recoveryAt(p:i32,end:i32) -> i32 {
            (word(q,end)==q+6) { at = -q }
     }
     return at
+}
+
+// A literal inside a larger expression uses the same shape walker as
+// a binding. Continue scalar leaves on EXPR's own operator stack. The
+// suspended expression retains its output cursor and frame reservation.
+fn partKind(p:i32,end:i32,base:i32) -> i32 {
+    const q = word(p,end)
+    let t = 0
+    let id = 0
+    if letter(peek(p,end)) {
+        id = head(p,end)
+        if (id>=0) | (lookup(p,q)>=0) { t = load32(952) }
+        else { t = initialTypeAt(p,q,end,base) }
+    }
+    return t
+}
+
+// Inline matches suspend the operator stack at a subject (-8) or
+// arm (-9) boundary. The same control rows serve statement matches.
+// The six scratch locals above the active scope can include an
+// unpublished initializer. Hide their names until the match ends.
+export fn inlineSubject(p:i32,end:i32,f:i32,want:i32,dst:i32) -> i32 {
+    const i = load32(12)+6
+    let j = 0
+    let at = p
+    let z = 0
+    let t = 0
+    while (peek(at,end)==40) & ok() { at = skip(at+1,end) }
+    z = head(at,end)
+    t = load32(952)
+    // Checked arithmetic supplies the option type only after reduction.
+    if (z<= -500) & (z>= -502) { t = 0 }
+    else {
+        if (z<0) & (lookup(at,word(at,end))<0) { t = initialType(at,word(at,end),end) }
+        if !sumType(t) { z = issue(35,at,0,0,0) }
+    }
+    if ok() {
+        while j<6 {
+            z = save(f-12+j,84,get(i-6+j,0))
+            z = save(i-6+j,0,0)
+            j = j+1
+        }
+        z = save(f-6,84,dst)
+        z = save(f-5,84,want)
+        z = save(f-3,84,-1)
+        z = save(f-2,84,0)
+        z = save(f+1,84,i)
+        z = save(f+2,84,load32(920))
+        z = save(f+3,84,t)
+        if t {
+            z = save(f+4,84,reserveFrame(t))
+            store32(1440,f+9+get(t,64))
+        } else {
+            z = save(f+4,84,load32(920))
+            store32(1440,f+9)
+        }
+        z = save(i,0,0)
+        z = save(i+1,0,0)
+        z = save(i+2,0,0)
+        store32(12,i+3)
+    }
+    return t
+}
+
+// During a type-only walk of a nested match the pattern binder is
+// already in scope. An aggregate arm supplies its nominal type here.
+// Typed replay constructs the selected arm at its final destination.
+export fn armExpected(p:i32,end:i32,f:i32,t:i32,top:i32) -> i32 {
+    let z = 0
+    if !load32(20) & (t<=0) & !get(f-2,84) {
+        z = partKind(p,end,top)
+        if isAggregate(z) {
+            t = z
+            z = save(f-5,84,t)
+        }
+    }
+    return t
+}
+
+export fn projected(p:i32,end:i32,i:i32,t:i32,start:i32) -> i32 {
+    let z = 0
+    let k = 0
+    let leaf = 0
+    let q = p
+    let first = load32(12)
+    let stop = end
+    if start {
+        // Retain the streaming drop path for scalar-only tuples.
+        while !k & ok() & ((q==p) | (peek(q,end)==44)) {
+            q = skip(q+1,end)
+            stop = partEnd(q,end)
+            k = (peek(q,stop)==91) | (tupleAt(q,stop)!=0) | (constructor(q,word(q,stop))!=0)
+            if !k { k = isAggregate(partKind(q,stop,i+4)) }
+            q = stop
+        }
+        if !k { p = 0 }
+        else {
+            z = save(i,76,p)
+            z = save(i,80,end)
+            z = save(i,108,first)
+            z = save(i+1,76,load32(20))
+            z = save(i+1,80,load32(920))
+            store32(20,0)
+            end = afterCall(p,end)
+            z = save(i+1,108,end)
+            t = 0
+        }
+    } else {
+        first = get(i,108)
+        end = get(i+1,108)
+        if (t==2) | (t==3) | (t< -9) { t = -11 }
+    }
+    if p {
+        p = nextPart(p,end,first,t)
+        while (p>=0) & ok() {
+            stop = partEnd(p,end)
+            t = partKind(p,stop,i+4)
+            if isAggregate(t) { p = nextPart(stop,end,first,t) }
+            else { store32(4,end) leaf = p p = -1 }
+        }
+        if leaf { p = leaf }
+        else { if ok() {
+            t = finishShape(load32(952),get(i,76),end)
+            store32(20,get(i+1,76))
+            store32(920,get(i+1,80))
+            store32(12,first)
+            store32(4,end)
+            p = -t
+        } }
+    }
+    return p
 }

@@ -253,7 +253,10 @@ export fn word(p:i32,end:i32) -> i32 {
         i = load32(32+(bucket(p,q)&127))
         while (i!=0) & ok() {
             if (get(i,72)==8) & matchName(i,56,p,q) {
-                q = identifier(q+1,end)
+                // Only generated bindings may refer to private captures.
+                q = q+1
+                if (p>load32(804)) & (peek(q,end)==36) { q = q+1 }
+                q = identifier(q,end)
                 i = 0
             } else { i = get(i,112) }
         }
@@ -662,10 +665,59 @@ fn fitsLiteral(x:i32,t:i32,p:i32) -> i32 {
 }
 
 // No literal exception applies to an already typed product component.
-export fn lossless(dst:i32,src:i32) -> i32 {
+fn scalarFits(dst:i32,src:i32) -> i32 {
     let valid = dst==src
     if load32(1392) & (dst<=0) & (src<=0) & (dst!=-7) & (src!=-7) & (dst!=-1) & (src!=-1) {
         if width(dst)>width(src) { valid = !isUnsigned(dst) | isUnsigned(src) }
+    }
+    return valid
+}
+
+// Structural widening is a type decision, independent of the stored
+// value (even an inactive variant). Visit an array element type once.
+// Scratch above the type arena is proportional to nesting depth.
+export fn lossless(dst:i32,src:i32) -> i32 {
+    const base = load32(932)
+    let top = base
+    let valid = 1
+    let j = 0
+    let z = 0
+    let done = 0
+    while valid & !done & ok() {
+        if dst!=src {
+            if (dst<3) | (src<3) | !load32(1392) { valid = scalarFits(dst,src) }
+            else { if isArray(dst) | isArray(src) {
+                valid = isArray(dst) & isArray(src)
+                if valid { valid = !borrowed(dst) & (arrayCount(dst)==arrayCount(src)) }
+                if valid {
+                    dst = arrayElement(dst)
+                    src = arrayElement(src)
+                }
+            } else {
+                j = get(dst,56)
+                valid = (j==get(src,56)) & ((j== -1) | (j==1400) | (j==1408))
+                j = get(dst,64)
+                valid = valid & (j==get(src,64))
+                if valid {
+                    z = save(top,56,dst)
+                    z = save(top,60,src)
+                    z = save(top,64,j)
+                    top = top+1
+                    src = dst
+                }
+            } }
+        }
+        if (dst==src) | (dst<3) | (src<3) {
+            if dst!=src { valid = valid & scalarFits(dst,src) }
+            if top==base { done = 1 }
+            else {
+                j = get(top-1,64)
+                dst = get(get(top-1,56)+j,64)
+                src = get(get(top-1,60)+j,64)
+                if j==1 { top = top-1 }
+                else { z = save(top-1,64,j-1) }
+            }
+        }
     }
     return valid
 }
@@ -784,4 +836,22 @@ export fn chunk(x:i32) -> i32 {
     }
     store32(1252,p)
     return 0
+}
+
+// Prepend an immutable source span while the failing evaluator and
+// declaration stacks are still intact. The trace survives error recovery.
+export fn dependencySpan(p:i32,n:i32) -> i32 {
+    const i = load32(932)
+    const next = load32(1468)
+    let z = 0
+    if (n>0) & (p>=load32(0)) & (i<2147483647) {
+        if !next | (get(next,56)!=p) {
+            store32(932,i+1)
+            z = save(i,56,p)
+            z = save(i,60,n)
+            z = save(i,64,next)
+            store32(1468,i)
+        }
+    }
+    return z
 }

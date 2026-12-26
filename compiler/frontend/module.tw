@@ -1,3 +1,7 @@
+import "LEX" "valueWord" fn valueWord(x:i32) -> i32
+import "INIT" "identifier" fn identifier(p:i32,n:i32) -> i32
+import "INIT" "patchLength" fn patchLength(mark:i32) -> i32
+import "LEX" "dependencySpan" fn dependencySpan(p:i32,n:i32) -> i32
 import "INIT" "declareFold" fn declareFold(p:i32,end:i32) -> i32
 import "NUM" "foldName" fn foldName(p:i32,q:i32) -> i32
 import "TYPES" "areaEnd" fn areaEnd(offset:i32,t:i32) -> i32
@@ -181,7 +185,9 @@ fn remember(p:i32) -> i32 {
     z = save(i+2,52,load32(1240))
     z = save(i+3,52,load32(1244))
     z = save(i+4,52,load32(1248))
-    store32(1316,i+5)
+    z = save(i+5,52,load32(1468))
+    store32(1468,0)
+    store32(1316,i+6)
     store32(16,0)
     store32(1236,0)
     store32(1240,0)
@@ -678,6 +684,113 @@ fn dependency(row:i32,n:i32) -> i32 {
     return found
 }
 
+// Header 57 carries a validated evaluator declaration. Parts are literal
+// spans followed by a relocation: 1 provider, 2 private capture, or 3
+// upstream alias. Body bytes never become part of the caller's source.
+fn wireEvaluator(row:i32,n:i32) -> i32 {
+    const mark = load32(20)
+    const end = get(row,24)
+    const first = get(row,28)
+    let z = valueWord(0)
+    let p = first
+    let q = 0
+    let from = get(row,20)
+    let prev = 0
+    let c = 0
+    let i = 0
+    let k = 0
+    let at = 0
+    z = valueWord(57)
+    z = identifier(first,get(row,48))
+    if get(row,120) { from = skip(from+6,end) }
+    while (p<end) & ok() {
+        p = skip(p,end)
+        c = peek(p,end)
+        if (c==34) | (c==39) { p = afterQuote(p,end) }
+        else { if letter(c) | digit(c) {
+            q = word(p,end)
+            k = 0
+            if p==first { k = 2-get(row,120) }
+            else { if letter(c) & (prev!=46) & (peek(skip(q,end),end)!=58) {
+                if (get(row,36)!=48) | ((prev!=123) & (prev!=44)) {
+                    i = get(dataBucket(p,q,n),104)
+                    while (i!=0) & !k & ok() {
+                        if get(i,48)==q-p { if same(p,get(i,28),q-p) {
+                            if !foldBound(row,p,q) { k = 2-get(i,120) } }
+                        }
+                        i = get(i,116)
+                    }
+                    at = p
+                    while (at<q) & (peek(at,q)!=46) { at = at+1 }
+                    if at<q { k = 3 }
+                }
+            } }
+            if k {
+                z = identifier(from,p-from)
+                z = valueWord(k)
+                from = p
+                if k==3 { z = identifier(p,at-p) from = at+1 }
+            }
+            p = q
+        } else { p = p+1 } }
+        prev = c
+    }
+    z = identifier(from,end-from)
+    return patchLength(mark)
+}
+
+// The ordinary data pass has already checked every definition. Walk
+// just the reachable closure of exported functions in dependency order.
+// Public constants/types already have typed records. Private captures
+// get an unspellable binding and are shared once by all exported roots.
+fn publishEvaluators(n:i32) -> i32 {
+    let i = 1
+    let j = 0
+    let k = 0
+    let z = 0
+    while (i<=n) & ok() {
+        z = save(i,32,get(i,28)+get(i,48))
+        z = save(i,40,2*(get(i,120) & (get(i,36)!=57)))
+        i = i+1
+    }
+    i = 1
+    while (i<=n) & ok() {
+        if get(i,120) & !get(i,40) {
+            j = i
+            z = save(j,44,0)
+            while (j!=0) & ok() {
+                z = save(j,40,1)
+                k = dependency(j,n)
+                if k { z = save(k,44,j) j = k }
+                else {
+                    z = wireEvaluator(j,n)
+                    z = save(j,40,2)
+                    j = get(j,44)
+                }
+            }
+        }
+        i = i+1
+    }
+    return z
+}
+
+// A worker receives data and evaluator records before runtime imports.
+// Only the private binding region uses this grammar.
+fn boundData(p:i32,end:i32) -> i32 {
+    let q = 0
+    let z = 0
+    p = declarations(p,end)
+    while (convention(p,end)==57) & ok() {
+        q = skip(p+8,end)
+        if convention(q,end)!=8 { z = fail(22) }
+        q = skip(q+2,end)
+        p = afterFunction(q,end)
+        if ok() { store32(808,0) p = declareFold(q,p) }
+        p = declarations(boundary(p,end),end)
+    }
+    return p
+}
+
 fn orderedData(p:i32,end:i32) -> i32 {
     let n = 0
     let i = 0
@@ -694,9 +807,10 @@ fn orderedData(p:i32,end:i32) -> i32 {
         if (k==2) | (k==18) | (k==48) | (k==57) {
             n = n+1
             z = save(n,20,p)
+            z = save(n,120,p!=q)
             first = skip(word(q,end),end)
             if k==57 {
-                if (p!=q) | (keyword(first,word(first,end))!=8) { z = issue(9,first,1,0x6e66,0) }
+                if keyword(first,word(first,end))!=8 { z = issue(9,first,1,0x6e66,0) }
                 first = skip(first+2,end)
             }
             q = word(first,end)
@@ -734,20 +848,31 @@ fn orderedData(p:i32,end:i32) -> i32 {
             while (j!=0) & ok() {
                 z = save(j,40,1)
                 q = dependency(j,n)
-                if q {
+                if !ok() {
+                    if q { z = dependencySpan(get(q,28),get(q,48)) }
+                } else { if q {
                     z = save(q,44,j)
                     j = q
                 } else { if ok() {
-                    if get(j,36)==57 { q = declareFold(get(j,28),get(j,24)) }
+                    if get(j,36)==57 { store32(808,get(j,120)) q = declareFold(get(j,28),get(j,24)) }
                     else { q = declarations(get(j,20),get(j,24)) }
                     if ok() & (q!=get(j,24)) { z = issue(15,q,0,1,0) }
-                    z = save(j,40,2)
-                    j = get(j,44)
-                } }
+                    if ok() {
+                        z = save(j,40,2)
+                        j = get(j,44)
+                    }
+                } } }
+                if !ok() {
+                    while j {
+                        z = dependencySpan(get(j,28),get(j,48))
+                        j = get(j,44)
+                    }
+                }
             }
         }
         i = i+1
     }
+    if load32(800) & ok() { z = publishEvaluators(n) }
     return start
 }
 
@@ -811,6 +936,7 @@ export fn run(n:i32) -> i32 {
     store32(1452,0)
     store32(1456,0)
     store32(1464,0)
+    store32(1468,0)
     store32(12,0)
     store32(16,0)
     store32(1236,0)
@@ -909,7 +1035,7 @@ export fn run(n:i32) -> i32 {
             bindings = bindings+1
         }
         if bindings>=start+n-8 { ignore = fail(22) }
-        else { bindings = declarations(bindings+1,start+n-8) }
+        else { bindings = boundData(bindings+1,start+n-8) }
     }
     if load32(1392) { p = orderedData(p,end) }
     else { p = declarations(p,end) }

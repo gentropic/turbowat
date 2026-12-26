@@ -546,3 +546,99 @@ test('constant and runtime payload arithmetic agree across the same inputs',()=>
     for(let i=0;i<65;i++) nested='match E.A{A=>'+nested+',B=>1/0}';
     assert.equal(run(areaProgram('enum E{A,B}\nconst Answer='+nested,'return Answer')),42);
 });
+
+test('literal and folded aggregate paths compose with surrounding operands',()=>{
+    const f = 'comptime fn f()->[2]i32{return [40,2]}';
+    for (const [decl,body] of [
+        ['', 'return 2+(4,[40,2]).1[0]'],
+        ['fn plus(n:i32)->i32{return n+2}', 'return plus((4,[40,2]).1[0])'],
+        [f,'return f()[0+1]+40'], [f,'return f()[n]+2'],
+        [f,'let v=f()[n];return v+2'],
+        [f,'return 2+(4,comptime(f())).1[n]'],
+        ['const V=[[40,2],[0,1]]','let a=V[n];return a[0]+a[1]'],
+        ['comptime fn rows()->[2][2]i32{return [[40,2],[0,1]]}\n'+
+         'fn plus(a:[2]i32)->i32{return a[0]+a[1]}','return plus(rows()[n+0])'],
+        ['comptime fn pair()->(i32,i32){return 40,2}','let a,b=pair();return a+b'],
+    ]) assert.equal(run(areaProgram(decl,body)),42,body);
+    const tick='fn tick(x:i32)->i32{store32(0,load32(0)*10+x);return x}';
+    assert.equal(run(areaProgram(tick,'let v=10+(tick(1),[tick(2),tick(3)]).1[tick(0)];return load32(0)+v')),1242);
+    for(const n of [-1,2]) assert.throws(()=>run(areaProgram(f,'return 2+f()[n]'),n),WebAssembly.RuntimeError);
+});
+
+test('lossless stored aggregate conversions use the component types on every path',()=>{
+    const {backend,filter}=require('../compiler');
+    const x64=backend('x86_64',compiler);
+    for(const [decl,body] of [
+        ['','let a:i8=-2;let p=(a,[44u8,1u8]);let v:(i64,[2]u64)=p;return i32(v.0+i64(v.1[0]))'],
+        ['','let p=(40u8,2);let v:(u32,i64)=(0,0);v=p;return i32(v.0)+i32(v.1)'],
+        ['','let a=[[1,2],[40,4]];let b:[2][2]i64=a;return i32(b[0][1]+b[1][0])'],
+        ['fn f(a:[2]i64)->i32{return i32(a[1])}','let v=[1,42];return f(v)'],
+        ['fn f()->[2]i32{return [40,2]}\nfn g()->[2]i64{return f()}','let v=g();return i32(v[0]+v[1])'],
+        ['fn f()->(i64,i64){let p=(40,2);return p}','let v=f();return i32(v.0+v.1)'],
+        ['const A=[40,2]\nconst B:[2]i64=A','let c:[2]i64=A;return i32(B[0]+c[1])'],
+        ['comptime fn f(a:[2]i64)->i32{return i32(a[1])}\nconst A=[0,42]','return f(A)'],
+        ['','let a:?i32=Some(42);let b:?i64=a;return match b{Some(x)=>i32(x),None=>0}'],
+        ['','let a:Result(i32,u8)=Err(42);let b:Result(i64,u32)=a;return match b{Ok(x)=>0,Err(e)=>i32(e)}'],
+    ]) {
+        const src=areaProgram(decl,body);
+        assert.equal(run(src),42,body);
+        assert.ok(filter(x64,translate(src)).length>0,body);
+    }
+    for(const body of [
+        'let a=[1,2];let b:[2]u64=a','let a=[1,2];let b:[1]i64=a',
+        'let a=[1,2];let b:[2]i16=a','let a=(true,1);let b:(i32,i64)=a',
+        'let a:Result(i32,i32)=Ok(42);let b:Result(i64,u64)=a',
+        'let p=(1,2);let a:i64,b:i64=p',
+        'let v=[1,2];let a:[2]i64,b:i32=(v,0)'
+    ]) rejectArea('',body+';return 0',24);
+    rejectArea('struct A{x:i32}\nstruct B{x:i32}','let a=[A{x:1}];let b:[1]B=a;return 0',24);
+});
+
+test('inferred match shapes survive other aggregate elements and pattern bindings',()=>{
+    const decl='struct P{x:i32}\nenum E{A,B(i32)}\nfn o(n:i32)->?i32{return Some(n+42)}\nfn mp(x:i32)->P{return P{x:x}}';
+    for(const body of [
+        'let a=[match o(n){Some(v)=>P{x:v},None=>P{x:7}},P{x:0}];return a[0].x',
+        'let a=(match o(n){Some(v)=>mp(v),None=>mp(7)},1);return a.0.x',
+        'let a=(match o(n){Some(v)=>E.B(v),None=>E.A},1);return match a.0{A=>0,B(x)=>x}',
+    ]) assert.equal(run(areaProgram(decl,body)),42);
+});
+
+test('deferred calls capture now, blocks observe places on exit',()=>{
+    const mark='fn mark(x:i32)->i32{store32(0,load32(0)*10+x);return x}';
+    for(const [decl,body] of [
+        [mark,'let x=42;defer mark(x);x=2'],
+        [mark,'let x=2;defer {let _=mark(x)};x=42'],
+        [mark,'defer mark(mark(4)-2)'],
+        [mark,'let x=2;defer mark(x);x=4;defer mark(x);x=5'],
+        ['fn mark(x:[1]u8)->i32{store32(0,i32(x[0]));return 0}','let a=[42u8];defer mark(a);a[0]=0'],
+        ['struct P{x:i32}\nfn P.mark(self:P)->i32{store32(0,self.x);return 0}','let p=P{x:42};defer p.mark();p.x=0'],
+        ['fn mark(x:i64)->i32{store32(0,i32(x));return 0}','let a=42i64;defer mark(a);a=0'],
+    ]) assert.equal(run(areaProgram(decl+'\nfn work()->i32{'+body+';return 0}','let _=work();return load32(0)')),42,body);
+});
+
+test('dependency paths preserve order, close cycles and stream long JSON output',()=>{
+    const names=Array.from({length:120},(_,i)=>'LongName'+i);
+    for(const [decl,dependencies] of [
+        ['const A=B\nconst B=C\nconst C=A',['A','B','C','A']],
+        ['const A=B\nconst B=f(0)\ncomptime fn f(n:i32)->i32{return g(n)}\n'+
+         'comptime fn g(n:i32)->i32{return 42/n}',['A','B','f','g']],
+        [names.map((v,i)=>'const '+v+'='+(names[i+1]||'1/0')).join('\n'),names]
+    ]) for(const block of [1,512]){
+        const src=Buffer.from(areaProgram(decl,'return 0'));
+        assert.throws(()=>compile(src,compiler,block,undefined,undefined,{file:'chain.tw',diagnostics:'json'}),e=>{
+            assert.deepEqual(JSON.parse(e.message).dependencies,dependencies);
+            return true;
+        });
+        if(dependencies.length<10) assert.throws(()=>translate(src,block),new RegExp(dependencies.join(' -> ')));
+    }
+});
+
+test('standalone calls evaluate once and require explicit failure handling',()=>{
+    const decl='struct P{x:i32}\nfn P.mark(p:P,v:i32)->i32{store32(0,p.x+v);return v}';
+    assert.equal(run(areaProgram(decl,'let p=P{x:40};p.mark(2);return load32(0)')),42);
+    for(const t of ['?i32','Result(i32,u8)']){
+        const f='fn f()->'+t+'{return '+(t[0]==='?'?'None':'Err(1)')+'}';
+        rejectArea(f,'f();return 0',42);
+        rejectArea(f,'defer f();return 0',42);
+    }
+});

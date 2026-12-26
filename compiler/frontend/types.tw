@@ -225,6 +225,15 @@ export fn symbol(p:i32,end:i32,slot:i32) -> i32 {
     let q = word(p,end)
     let ignore = 0
     if (slot<0) & (peek(q,end)==46) {
+        // A qualified owner came from the generated binding region.
+        // A consumer may use its methods but cannot add more.
+        if load32(1392) & (p<=load32(804)) {
+            ignore = p
+            while (ignore<q) & ok() {
+                if peek(ignore,end)==46 { ignore = issue(10,p,5,0,0) }
+                else { ignore = ignore+1 }
+            }
+        }
         if (lookupName(p,q,0)<0) | !letter(peek(q+1,end)) { ignore = issue(10,p,5,0,0) }
         if sumType(resolveType(p,q)) | (load32(1392) & isAggregate(resolveType(p,q))) {
             if tree(q+1,word(q+1,end),resolveType(p,q),0)>=0 { ignore = issue(10,q+1,5,0,0) }

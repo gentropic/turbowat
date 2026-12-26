@@ -1,3 +1,4 @@
+import "LEX" "lossless" fn lossless(dst:i32,src:i32) -> i32
 import "TYPES" "storage" fn storage(t:i32) -> i32
 import "LEX" "fail" fn fail(code:i32) -> i32
 import "LEX" "keyword" fn keyword(p:i32,stop:i32) -> i32
@@ -476,7 +477,19 @@ export fn fields(row:i32,p:i32,end:i32,indices:i32) -> i32 {
     let n = 0
     let z = 0
     let value = 0
-    while ((peek(p,end)==46) | ((indices!=0) & (peek(p,end)==91))) & ok() {
+    let scanning = 1
+    while scanning & ((peek(p,end)==46) | ((indices!=0) & (peek(p,end)==91))) & ok() {
+        // Runtime readers can fold a constant prefix. Leave the first
+        // computed subscript to the normal checked path evaluator.
+        if (indices==3) & (peek(p,end)==91) {
+            at = skip(p+1,end)
+            q = word(at,end)
+            scanning = (q>at) & (peek(skip(q,end),end)==93)
+            if letter(peek(at,end)) {
+                if (lookup(at,q)>=0) | !constant(at,q) { scanning = 0 }
+            } else { if (peek(at,end)==48) & (q>at+1) { scanning = 0 } }
+        }
+        if scanning {
         if isArray(t) {
             n = arrayCount(t)
             if peek(p,end)==91 {
@@ -520,6 +533,7 @@ export fn fields(row:i32,p:i32,end:i32,indices:i32) -> i32 {
         if row {
             row = get(row,68)
             if row { row = row+child }
+        }
         }
     }
     if !row {
@@ -979,15 +993,95 @@ export fn beginValue(i:i32,p:i32,end:i32,t:i32) -> i32 {
     return p
 }
 
+// Immutable vectors may be shared by many constants. Build only
+// changed subtrees, using destination rows as a pending work list.
+// An implicit all-zero array retains its compact representation.
+export fn converted(value:i32,src:i32,dst:i32,p:i32) -> i32 {
+    let out = load32(932)
+    let next = out
+    let row = out
+    let n = 0
+    let i = 0
+    let t = 0
+    let z = 0
+    if !lossless(dst,src) { z = issue(24,p,2,dst,src) }
+    if (value!=0) & ok() {
+        z = save(row,64,dst)
+        z = save(row,68,value)
+        next = next+1
+        while (row<next) & ok() {
+            value = get(row,68)
+            dst = get(row,64)
+            if (dst>0) & (value!=0) {
+                z = save(row,68,next)
+                i = 0
+                if isArray(dst) { n = arrayCount(dst) }
+                else {
+                    n = get(dst,64)
+                    if sumType(dst) {
+                        i = 1
+                        n = 1+(get(dst+1+get(value,68),64)!= -1)
+                        z = save(next,64,0)
+                        z = save(next,68,get(value,68))
+                        next = next+1
+                    }
+                }
+                while (i<n) & ok() {
+                    if isArray(dst) { t = arrayElement(dst) }
+                    else { if sumType(dst) { t = get(dst+1+get(value,68),64) }
+                    else { t = get(dst+i+1,64) } }
+                    src = get(value+i,64)
+                    z = save(next,64,t)
+                    z = save(next,68,get(value+i,68))
+                    if t< -7 {
+                        if src< -7 { z = save(next,72,get(value+i,72)) }
+                        else { z = save(next,72,(get(value+i,68)>>31)&(0-(src!= -2))) }
+                    }
+                    if src==t { z = save(next,56,1) }
+                    else { z = save(next,56,0) }
+                    next = next+1
+                    i = i+1
+                }
+            }
+            row = row+1
+            while (row<next) & get(row,56) & ok() { row = row+1 }
+        }
+        store32(932,next)
+        value = get(out,68)
+    }
+    return value
+}
+
+// A comma return is the same product builder without an enclosing
+// pair of parentheses. Complement its arity to mark the missing closer.
+export fn returnParts(i:i32,p:i32,end:i32,t:i32) -> i32 {
+    const n = resultCount(t)
+    let z = 0
+    if n {
+        if peek(partEnd(p,end),end)==44 {
+            z = save(i,76,148)
+            z = save(2*i,108,t)
+            z = save(2*i+1,108,load32(932))
+            store32(932,load32(932)+n)
+            z = save(2*i,80,0)
+            z = save(2*i+1,80,~n)
+            i = i+1
+        }
+    }
+    return i
+}
+
 export fn acceptValue(i:i32,p:i32,end:i32,t:i32,x:i32,y:i32) -> i32 {
     const first = get(2*i+1,108)
-    const n = get(2*i+1,80)
+    let n = get(2*i+1,80)
+    const bare = n<0
     let j = get(2*i,80)
     let kind = get(2*i,108)
     let want = component(i)
     let row = first+j+sumType(kind)
     let z = 0
     let base = 0
+    if bare { n = ~n }
     if want== -14 {
         want = t
         if (t==2) | (t==3) | (t< -9) { want = -11 }
@@ -996,7 +1090,7 @@ export fn acceptValue(i:i32,p:i32,end:i32,t:i32,x:i32,y:i32) -> i32 {
     t = context(t,want,p)
     store32(1436,t==2)
     if t==2 { store32(1432,x) t = 0 }
-    if ((want>0) | (t>0)) & (want!=t) { z = issue(24,p,2,want,t) }
+    if ((want>0) | (t>0)) & (want!=t) { x = converted(x,t,want,p) }
     z = assignable(want,t,p)
     if (want< -7) & (t>= -7) { y = x>>31 if t== -2 { y = 0 } }
     }
@@ -1029,9 +1123,9 @@ export fn acceptValue(i:i32,p:i32,end:i32,t:i32,x:i32,y:i32) -> i32 {
             }
             kind = arrayType(want,n)
         }
-        if isArray(kind) { p = need(p,end,93) }
+        if !bare { if isArray(kind) { p = need(p,end,93) }
         else { if resultCount(kind) | sumType(kind) { p = need(p,end,41) }
-        else { p = need(p,end,125) } }
+        else { p = need(p,end,125) } } }
         store32(4,first)
         store32(952,kind)
         p = ~p
