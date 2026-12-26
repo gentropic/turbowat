@@ -30,8 +30,8 @@ python tests/apps09.py TWMAKE
 TWMAKE=path/to/twmake node --test tests/apps09.test.js
 ~~~
 
-The first command checks these native programs, sort, grep, tail and tee
-on the current host. The second runs the same units as Wasm with short transfers and
+The first command checks these native programs, sort, grep, tail, tee
+and cp on the current host. The second runs the same units as Wasm with short transfers and
 failing I/O, and compares wc and cat with the applets. It reads
 [public Wasm project output](design/HOSTS.md#portable-wasm-projects)
 from `twmake --make --wasm`. It is skipped without `TWMAKE`.
@@ -115,6 +115,28 @@ An output that fails is named once, as in `twbox: NAME: output error`, and
 closed. The rest still receive every byte, stdout included, and the final
 status is 1. tee stops reading once no output is left. A failed read ends
 the copy and keeps what was already written.
+
+## Standalone cp in 0.9
+
+[cp](../src/cp.tw) copies one file to another name, or any number of files
+into a directory. `--` ends the options and there are no others. `-` is a
+file with that name. It copies contents only, without permissions or times.
+
+libwat cannot tell whether two names mean the same file, and opening a
+destination empties it. cp therefore compares an existing destination with
+the source first. Equal contents are left alone with status 0, which covers
+`cp a ./a`, links and names differing only in case on Windows. Different
+contents cannot be the same file, unless it changes during the comparison.
+A source that cannot be reread, such as a pipe, needs a new destination.
+
+libwat cannot recognise a directory either. If the last operand cannot be
+opened as a file, cp tries the source's last component inside it. With
+several sources or a final `/` it does only that. Two sources with the same
+last component overwrite each other in order.
+
+An unreadable source is reported before its destination is opened. A copy
+that fails halfway leaves the part already written. Each failure is named,
+the other sources are still copied, and the final status is 1.
 
 ## Try it
 

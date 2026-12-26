@@ -186,7 +186,7 @@ def main(tool):
         temp = Path(temp)
         check_helpers(tool, temp, env)
         apps = {}
-        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'limited', 'limited-grep', 'limited-tail'):
+        for name in ('wc', 'cat', 'sort', 'grep', 'tail', 'tee', 'cp', 'limited', 'limited-grep', 'limited-tail'):
             apps[name] = temp/(name + '.exe')
             entry = ROOT/f'src/{name}.tw'
             if name.startswith('limited'):
@@ -343,6 +343,76 @@ def main(tool):
             assert (home/'a').read_bytes() == data
         for args in (['-x', 'old'], ['-ax', 'old'], ['--append', 'old']):
             tee(args, (2, b'', USAGE), b'q', old, old)
+
+        def compare_cp(number, args, status, err, changed, setup=None):
+            # A small tree of its own. changed holds what the copy adds or replaces.
+            home = temp/f'cp-{number}'
+            before = {'a': b'alpha\n', 'b': files['random'], 'empty': b'', '-': b'dash', 'one/deep': b'deep', 'caf\u00e9': b'accent',
+                      'one/a': b'other', 'near': files['random'][:-1] + b'\0', 'longer': files['random'] + b'x'}
+            for name, data in before.items():
+                (home/name).parent.mkdir(parents=True, exist_ok=True)
+                (home/name).write_bytes(data)
+            (home/'two').mkdir()
+            if setup:
+                setup(home)
+                before = {p.relative_to(home).as_posix(): p.read_bytes() for p in home.rglob('*') if p.is_file()}
+            got = subprocess.run([apps['cp'], *args], capture_output=True, cwd=home, env=env, timeout=60)
+            assert (got.returncode, got.stdout, got.stderr) == (status, b'', err), (args, got, status, err)
+            found = {p.relative_to(home).as_posix(): p.read_bytes() for p in home.rglob('*') if p.is_file()}
+            assert found == before | changed, (args, {k for k in found.keys() | before if found.get(k) != (before | changed).get(k)})
+
+        def cp(args, changed={}, status=0, err=b'', setup=None):
+            pending.append(pool.submit(compare_cp, len(pending), args, status, err, changed, setup))
+
+        data = files['random']
+        cp(['b', 'new'], {'new': data})
+        cp(['b', 'a'], {'a': data})
+        cp(['a', 'b'], {'b': b'alpha\n'})
+        cp(['empty', 'a'], {'a': b''})
+        cp(['a', 'empty'], {'empty': b'alpha\n'})
+        cp(['empty', 'new'], {'new': b''})
+        cp(['b', 'near'], {'near': data})
+        cp(['b', 'longer'], {'longer': data})
+        cp(['longer', 'b'], {'b': data + b'x'})
+        cp(['a', 'one/a'], {'one/a': b'alpha\n'})
+        cp(['caf\u00e9', '\u6f22 x'], {'\u6f22 x': b'accent'})
+        # Into directories, with and without a final slash.
+        for directory in ('two', 'two/', './two'):
+            cp(['one/deep', directory], {'two/deep': b'deep'})
+            cp(['a', 'one/deep', '-', 'empty', directory],
+               {'two/a': b'alpha\n', 'two/deep': b'deep', 'two/-': b'dash', 'two/empty': b''})
+        cp(['a', 'one'], {'one/a': b'alpha\n'})
+        # Names of the same file must never lose its contents.
+        for args in (['b', 'b'], ['b', './b'], ['one/../b', 'b'], ['b', '.'], ['b', './'], ['one/deep', 'one'],
+                     ['b', 'a', '.'], ['-', '-'], ['-', './-']):
+            cp(args)
+        cp(['b', 'link'], setup=lambda home: os.link(home/'b', home/'link'))
+        if sys.platform == 'win32':
+            cp(['b', 'B'])
+            cp(['one\\deep', 'two'], {'two/deep': b'deep'})
+            cp(['.\\one/..\\one\\deep', 'two\\'], {'two/deep': b'deep'})
+            cp(['one\\deep', 'one'])
+        else:
+            cp(['b', 'link'], setup=lambda home: os.symlink('b', home/'link'))
+            cp(['x\\y', 'two'], {'two/x\\y': b'back'}, setup=lambda home: (home/'x\\y').write_bytes(b'back'))
+            cp(['b', '/dev/full'], {}, 1, bad('/dev/full', 'output error'))
+            cp(['b', '/dev/null'])
+        cp(['--', 'a', 'new'], {'new': b'alpha\n'})
+        cp(['-', 'new'], {'new': b'dash'})
+        cp(['a', '-'], {'-': b'alpha\n'})
+        # Failures name the operand and leave everything else alone.
+        cp(['gone', 'a'], {}, 1, bad('gone'))
+        cp(['gone', 'new'], {}, 1, bad('gone'))
+        cp(['two', 'new'], {}, 1, bad('two'))
+        cp(['two', 'a'], {}, 1, bad('two'))
+        cp(['', 'a'], {}, 1, bad(''))
+        cp(['a', ''], {}, 1, bad('', 'output error'))
+        cp(['a', 'gone/x'], {}, 1, bad('gone/x', 'output error'))
+        cp(['a', 'gone/'], {}, 1, bad('gone/a', 'output error'))
+        cp(['a', 'gone', 'two', 'one/deep', 'two'], {'two/a': b'alpha\n', 'two/deep': b'deep'}, 1, bad('gone') + bad('two'))
+        cp(['a', 'one/deep', 'b'], {}, 1, bad('b/a', 'output error') + bad('b/deep', 'output error'))
+        for args in ([], ['a'], ['--', 'a'], ['-r', 'a', 'new'], ['--help'], ['-f', 'a', 'b']):
+            cp(args, {}, 2, USAGE)
         for app in ('wc', 'cat'):
             check(app, ['', 'plain'] if app == 'cat' else ['-l', ''],
                   (1, files['plain'] if app == 'cat' else b'', bad('')))

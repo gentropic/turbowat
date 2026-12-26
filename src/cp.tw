@@ -1,0 +1,265 @@
+edition 0.9
+memory 2 16384
+frames area32 auto
+import libwat.stdio as io
+import libwat.blocks as blocks
+import messages
+include libwat.blockio
+
+// Standalone cp. Copies one file to another, or several into a directory.
+//
+// Opening a destination empties it, and two names can mean the same file.
+// An existing destination is therefore compared with its source first. Equal
+// contents need no copy, and different contents cannot be the same file.
+//
+// Raw memory holds two comparison windows, then one record per operand: the
+// length of its name and the name.
+
+const NoInput = -1
+const Capacity = 65536
+// Diagnostics are written below the name.
+const Reserved = 60
+const Unopened = -2
+const Other = 4096
+const Records = 8192
+const Header = 4
+
+// Refused means the destination could not be opened, so nothing changed.
+enum Fault { Input, Refused, Output, Memory }
+
+// The bytes [at,at+size), then a slash and [leaf,leaf+leafSize) if joined.
+struct Path { at:i32, size:i32, joined:bool, leaf:i32, leafSize:i32 }
+
+fn after(record:i32) -> i32 { return record+Header+((load32(record)+3)&~3) }
+
+// Append the name libwat holds. Returns the new end of the records.
+fn remember(end:i32, name:i32) -> ?i32 {
+    _ = try reserveSpan(end,Header+name+3)
+    store32(end,name)
+    for i in 0..name { store8(end+Header+i,io.getByte(i)) }
+    return Some(after(end))
+}
+
+fn named(record:i32) -> Path {
+    return Path{at:record+Header,size:load32(record),joined:false,leaf:0,leafSize:0}
+}
+
+fn length(path:Path) -> i32 {
+    if !path.joined { return path.size }
+    return path.size+1+path.leafSize
+}
+
+// Write a path into the libwat buffer.
+fn place(path:Path, to:i32) {
+    for i in 0..path.size { _ = io.putByte(to+i,load8(path.at+i)) }
+    if path.joined {
+        _ = io.putByte(to+path.size,'/')
+        for i in 0..path.leafSize { _ = io.putByte(to+path.size+1+i,load8(path.leaf+i)) }
+    }
+}
+
+fn openSource(path:Path) -> i32 {
+    let size = length(path)
+    place(path,0)
+    // libwat reads - as stdin. Here it is a file like any other.
+    if size == 1 && io.getByte(0) == '-' {
+        _ = io.putByte(0,'.')
+        _ = io.putByte(1,'/')
+        _ = io.putByte(2,'-')
+        size = 3
+    }
+    return match io.openInput(size) { Ok(handle) => handle, Err(_) => Unopened }
+}
+
+fn closeSource(handle:i32) -> bool {
+    io.closeInput(handle) catch _ { return false }
+    return true
+}
+
+// Whether two inputs hold the same bytes. Reads may end anywhere.
+fn same(source:i32, target:i32) -> Result(bool,Fault) {
+    let p = 0
+    let filled = 0
+    let q = Other
+    let limit = Other
+    while true {
+        if p == filled {
+            p = 0
+            filled = readBlockAt(source,0) catch e {
+                return Err(match e { Input => Fault.Input, Memory => Fault.Memory })
+            }
+        }
+        if q == limit {
+            q = Other
+            // Some hosts open a directory and then refuse to read it.
+            limit = readBlockAt(target,Other) catch e {
+                return Err(match e { Input => Fault.Refused, Memory => Fault.Memory })
+            }
+        }
+        if p == filled || q == limit { return Ok(p == filled && q == limit) }
+        while p+4 <= filled && q+4 <= limit && load32(p) == load32(q) {
+            p += 4
+            q += 4
+        }
+        while p < filled && q < limit {
+            if load8(p) != load8(q) { return Ok(false) }
+            p += 1
+            q += 1
+        }
+    }
+    return Ok(false)
+}
+
+fn send(output:i32, count:i32) -> Result(void,Fault) {
+    _ = io.writeOutput(output,0,count) catch _ { return Err(Fault.Output) }
+    return Ok
+}
+
+// first bytes of the source are already at raw offset zero.
+fn transfer(source:i32, output:i32, first:i32) -> Result(void,Fault) {
+    if first == 0 { return Ok }
+    for i in 0..first { _ = io.putByte(i,load8(i)) }
+    try send(output,first)
+    while true {
+        let chunk = io.readChunk(source,NoInput) catch _ { return Err(Fault.Input) }
+        let count = match chunk { Some(n) => n, None => 0 }
+        if count == 0 { break }
+        try send(output,count)
+    }
+    return Ok
+}
+
+// Read before opening the destination, so an unreadable source such as a
+// directory leaves nothing behind.
+fn write(source:i32, to:Path) -> Result(void,Fault) {
+    let first = readBlockAt(source,0) catch e {
+        return Err(match e { Input => Fault.Input, Memory => Fault.Memory })
+    }
+    place(to,0)
+    // Give append explicitly. An omitted imported bool default can trap.
+    let output = io.openOutput(length(to),false) catch _ { return Err(Fault.Refused) }
+    let sent = transfer(source,output,first)
+    let closed = io.closeOutput(output)
+    try sent
+    _ = closed catch _ { return Err(Fault.Output) }
+    return Ok
+}
+
+fn copy(from:Path, to:Path) -> Result(void,Fault) {
+    if length(to) >= Capacity-Reserved { return Err(Fault.Refused) }
+    let source = openSource(from)
+    if source == Unopened { return Err(Fault.Input) }
+    // A destination that cannot be read is missing, or is not this source.
+    let target = openSource(to)
+    if target != Unopened {
+        let equal = same(source,target)
+        _ = closeSource(target)
+        let closed = closeSource(source)
+        if try equal { return Ok }
+        if !closed { return Err(Fault.Input) }
+        source = openSource(from)
+        if source == Unopened { return Err(Fault.Input) }
+    }
+    let written = write(source,to)
+    let closed = closeSource(source)
+    try written
+    if !closed { return Err(Fault.Input) }
+    return Ok
+}
+
+// The last component of a name. A backslash separates components on Windows
+// alone, where the same name with slashes opens the same file.
+fn leaf(record:i32) -> i32 {
+    let start = record+Header
+    let end = start+load32(record)
+    let slash = start
+    let back = start
+    for p in start..end {
+        if load8(p) == '/' { slash = p+1 }
+        if load8(p) == '\\' { back = p+1 }
+    }
+    if back <= slash { return slash }
+    for p in start..end {
+        let c = load8(p)
+        if c == '\\' { c = '/' }
+        _ = io.putByte(p-start,c)
+    }
+    let probe = io.openInput(end-start) catch _ { return slash }
+    _ = closeSource(probe)
+    return back
+}
+
+fn inside(directory:Path, record:i32) -> Path {
+    let at = leaf(record)
+    let path = directory
+    // Keep the root directory's only slash.
+    if load8(path.at+path.size-1) == '/' { path.size -= 1 }
+    path.joined = true
+    path.leaf = at
+    path.leafSize = record+Header+load32(record)-at
+    return path
+}
+
+fn fail(fault:Fault, from:Path, to:Path) -> i32 {
+    let input = match fault { Input => true, _ => false }
+    let memory = match fault { Memory => true, _ => false }
+    if memory { return messages.memoryError() }
+    let path = to
+    if input { path = from }
+    let size = length(path)
+    if size >= Capacity-Reserved { return messages.outputError() }
+    place(path,io.pathOffset(size))
+    if input { return messages.inputError(size) }
+    return messages.destinationError(size)
+}
+
+fn deliver(record:i32, last:i32, many:bool) -> i32 {
+    let from = named(record)
+    let to = named(last)
+    // An empty name must not turn into the root directory.
+    let empty = to.size == 0
+    let directory = many || (!empty && load8(to.at+to.size-1) == '/')
+    if !directory || empty {
+        copy(from,to) catch e {
+            let refused = match e { Refused => true, _ => false }
+            if !refused || empty { return fail(e,from,to) }
+            // Perhaps it is a directory. If not, blame the name given.
+            copy(from,inside(to,record)) catch second {
+                let again = match second { Refused => true, _ => false }
+                if again { return fail(second,from,to) }
+                return fail(second,from,inside(to,record))
+            }
+            return 0
+        }
+        return 0
+    }
+    let path = inside(to,record)
+    copy(from,path) catch e { return fail(e,from,path) }
+    return 0
+}
+
+export fn run(seed:i32) -> i32 {
+    let name = io.nextArg(0,Capacity)
+    if name > 1 && io.getByte(0) == '-' {
+        if name != 2 || io.getByte(1) != '-' { return messages.usage() }
+        name = io.nextArg(0,Capacity)
+    }
+    let end = Records
+    let last = Records
+    let operands = 0
+    while name != NoInput {
+        if name < NoInput || io.pathOffset(name) < Reserved { return messages.usage() }
+        last = end
+        end = remember(end,name) orelse return messages.memoryError()
+        operands += 1
+        name = io.nextArg(0,Capacity)
+    }
+    if operands < 2 { return messages.usage() }
+    let status = 0
+    let record = Records
+    while record < last {
+        if deliver(record,last,operands > 2) != 0 { status = 1 }
+        record = after(record)
+    }
+    return status
+}

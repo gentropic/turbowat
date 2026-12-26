@@ -1,4 +1,4 @@
-// Run the edition 0.9 wc, cat, sort, grep, tail and tee as Wasm with controlled
+// Run the edition 0.9 stream programs as Wasm with controlled
 // transfers and injected failures. Set TWMAKE to a native tool built from this tree.
 //
 //     TWMAKE=build/twmake.exe node --test tests/apps09.test.js
@@ -107,7 +107,7 @@ test('public interfaces retain signed defaults, wide values and packed records',
     } finally { fs.rmSync(dir,{recursive:true}); }
 });
 
-const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee')} : {};
+const apps = tool ? {wc:load('wc'),cat:load('cat'),sort:load('sort'),grep:load('grep'),tail:load('tail'),tee:load('tee'),cp:load('cp')} : {};
 
 // files maps a name to bytes, or to {data,failAt,closeFails}. outputs does the
 // same for created files, with {limit,closeFails,refuse}, and collects results.
@@ -423,6 +423,88 @@ test('tee checks every argument before opening a file',{skip},()=>{
     const got = run('tee',many,{input:'y',outputs:all});
     same(got,0,'y');
     assert.deepEqual(closes(got),many);
+});
+
+// One set of names for reading and writing. Truncation is immediate, so a
+// destination opened over its own source would lose the bytes.
+function copying(args,disk,{refuse=[],limits={},options={}}={}) {
+    const files = {}, outputs = {};
+    for (const [name,data] of Object.entries(disk)) {
+        files[name] = typeof data==='string' ? {data} : data;
+        outputs[name] = files[name];
+    }
+    for (const name of refuse) outputs[name] = {refuse:true};
+    for (const [name,limit] of Object.entries(limits)) outputs[name] = Object.assign(files[name] ?? {},{limit});
+    const got = run('cp',args,{files,outputs,...options});
+    return {...got,created:got.events.filter(e=>e.startsWith('create ')).map(e=>e.slice(7)),outputs};
+}
+
+test('cp compares before it replaces for any transfer size',{skip},()=>{
+    const text = Buffer.from(Array.from({length:9001},(_,i)=>(i*i>>3)&255)).toString('latin1');
+    const bytes = Buffer.from(text,'latin1');
+    for (const [read,write] of [[1,4096],[7,3],[4095,4096],[4096,4096]]) {
+        let got = copying(['a','new'],{a:{data:bytes}},{options:{read,write}});
+        same(got,0,'');
+        assert.equal(got.outputs.new.data,text);
+        // Equal contents are never opened for writing.
+        got = copying(['a','b'],{a:{data:bytes},b:{data:bytes}},{options:{read,write}});
+        same(got,0,'');
+        assert.deepEqual(got.created,[]);
+        assert.deepEqual(got.closed.sort(),['a','b']);
+        for (const other of [bytes.subarray(0,9000),Buffer.concat([bytes,Buffer.from('x')]),Buffer.from(bytes).fill(1,9000),
+                Buffer.from(bytes).fill(1,4096,4097),Buffer.alloc(0)]) {
+            got = copying(['a','b'],{a:{data:bytes},b:{data:other}},{options:{read,write}});
+            same(got,0,'');
+            assert.deepEqual(got.created,['b']);
+            assert.equal(got.outputs.b.data,text);
+        }
+    }
+    same(copying(['a','a'],{a:'self'}),0,'');
+    assert.deepEqual(copying(['a','a'],{a:'self'}).created,[]);
+});
+
+test('cp never opens a destination after an unreadable source',{skip},()=>{
+    const disk = {b:'keep',bad:{data:'abc',failAt:0}};
+    for (const from of ['gone','bad']) for (const to of ['b','new']) {
+        const got = copying([from,to],disk);
+        same(got,1,'',inputError(from));
+        assert.deepEqual(got.created,[]);
+    }
+    // A failure while comparing, and one halfway through the copy.
+    let got = copying(['late','b'],{b:'0123456789',late:{data:'0123456789',failAt:4}},{options:{read:4}});
+    same(got,1,'',inputError('late'));
+    assert.deepEqual(got.created,[]);
+    got = copying(['late','new'],{late:{data:'0123456789',failAt:4}},{options:{read:4}});
+    same(got,1,'',inputError('late'));
+    assert.equal(got.outputs.new.data,'0123');
+    // A destination that cannot be compared to the end stays untouched.
+    got = copying(['a','b'],{a:'0123456789',b:{data:'0123456789',failAt:4}},{refuse:['b/a'],options:{read:4}});
+    same(got,1,'',outputError('b'));
+    assert.ok(!got.events.includes('create b'));
+});
+
+test('cp falls back to a directory and names what failed',{skip},()=>{
+    const disk = {'x/a':'one',b:'two'};
+    let got = copying(['x/a','d'],disk,{refuse:['d']});
+    same(got,0,'');
+    assert.deepEqual(got.created,['d/a']);
+    got = copying(['x/a','b','gone','d/'],disk,{limits:{'d/a':1}});
+    same(got,1,'',outputError('d/a')+inputError('gone'));
+    assert.deepEqual([got.outputs['d/a'].data,got.outputs['d/b'].data],['o','two']);
+    same(copying(['b','d'],disk,{refuse:['d','d/b']}),1,'',outputError('d'));
+    same(copying(['b','/'],disk),0,'');
+    assert.deepEqual(copying(['b','/'],disk).created,['/b']);
+    // An empty destination is not the root directory.
+    got = copying(['b',''],disk);
+    same(got,1,'',outputError(''));
+    assert.deepEqual(got.created,[]);
+    got = copying(['b','new'],disk,{limits:{new:3},options:{write:2}});
+    same(got,0,'');
+    got = run('cp',['b','new'],{files:{b:'two'},outputs:{new:{closeFails:true}}});
+    same(got,1,'',outputError('new'));
+    // The joined name is too long to pass to libwat.
+    const long = 'n'.repeat(40000);
+    same(copying([long,'d'.repeat(40000)+'/'],{[long]:'x'}),1,'','twbox: I/O error\n');
 });
 
 test('both commands agree with the existing TWBox applets',{skip},()=>{
