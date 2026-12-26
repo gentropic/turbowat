@@ -10,7 +10,7 @@ Every output is checked against an expectation computed here. Prints the
 minimum, median and maximum in seconds. Differences smaller than the spread
 between runs mean nothing. Uses the standard library alone.
 """
-import argparse, os, random, statistics, subprocess, sys, tempfile, time
+import argparse, os, random, re, statistics, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +43,8 @@ def main():
         ('wc -m multibyte', 'wc', ['-m'], 'utf8', b'%d\n' % len(data['utf8'].decode())),
         ('grep -c', 'grep', ['-c', 'abc'], 'shuffled',
          b'%d\n' % sum(b'abc' in x for x in data['shuffled'].splitlines())),
+        ('grep -cE', 'grep', ['-cE', '(ab|cd)+e.*[m-p]$'], 'shuffled',
+         b'%d\n' % sum(bool(re.search(b'(ab|cd)+e.*[m-p]$', x)) for x in data['shuffled'].splitlines())),
     ]
     with tempfile.TemporaryDirectory() as temp:
         temp = Path(temp)

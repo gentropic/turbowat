@@ -1,20 +1,28 @@
 edition 0.9
-memory 4 16384
+memory 8 16384
 frames area32 auto
 import libwat.stdio as io
 import libwat.blocks as blocks
 import messages
+import regex
 
-// Standalone grep for fixed strings. Selects lines containing the pattern.
+// Standalone grep. Selects lines matching a fixed string or a POSIX basic
+// or extended regular expression over bytes.
 //
 // Raw memory holds, from offset zero:
 //
-//     output staging | pattern | input name | text window
+//     output staging | pattern | input name | program | sets | stack |
+//     transitions | text window
 //
 // The window holds the unfinished line and the block that follows it, so
 // memory grows with the longest line and not with the input.
+//
+// An expression runs as a set of program nodes advanced by each byte. Every
+// distinct set gets a number and a row of transitions, filled in when first
+// needed. A full table is emptied and begun again. Each byte costs at most
+// one pass over the program, whatever the pattern.
 
-struct Options { fixed:bool, invert:bool, number:bool, count:bool, quiet:bool }
+struct Options { fixed:bool, extended:bool, invert:bool, number:bool, count:bool, quiet:bool }
 
 // What the lines so far have led to. used is the staged output.
 struct Progress { used:i32, selected:i64, stop:Stop }
@@ -28,7 +36,22 @@ const Capacity = 65536
 const Staging = 4096
 const PatternAt = 4096
 const NameAt = 69632
-const Window = 135168
+const ProgramAt = 135168
+const SetsAt = 143360
+const StackAt = 163840
+const TableAt = 167936
+const Window = 430080
+// Bits for up to 512 nodes, then a word that is set at the start of a line.
+const SetBytes = 68
+const StartMark = 16
+const States = 256
+// Scratch space for a set under construction follows the numbered ones.
+const NewSet = 160768
+// State zero has matched and stays so until the line ends. In the column
+// for LF a transition is the verdict instead: zero selects the line.
+const Matched = 0
+const Unknown = -1
+const StatesAt = 163836
 const Newline = 10
 
 fn reserve(end:i32) -> bool {
@@ -89,6 +112,112 @@ fn contains(p:i32, end:i32, length:i32) -> bool {
     return false
 }
 
+fn hasNode(set:i32, n:i32) -> bool { return ((load32(set+4*(n>>5))>>(n&31))&1) != 0 }
+
+fn clear(set:i32) { for i in 0..SetBytes/4 { store32(set+4*i,0) } }
+
+// Add a node and all that it reaches without consuming a byte.
+fn reach(set:i32, node:i32, atStart:bool, atEnd:bool) {
+    store32(StackAt,node)
+    let depth = 1
+    while depth > 0 {
+        depth -= 1
+        let n = load32(StackAt+4*depth)
+        if hasNode(set,n) { continue }
+        let cell = set+4*(n>>5)
+        store32(cell,load32(cell)|(1<<(n&31)))
+        let op = load32(ProgramAt+12*n)
+        if op == regex.Split || op == regex.Jump {
+            store32(StackAt+4*depth,load32(ProgramAt+12*n+4))
+            depth += 1
+        }
+        if op == regex.Split {
+            store32(StackAt+4*depth,load32(ProgramAt+12*n+8))
+            depth += 1
+        }
+        if (op == regex.Begin && atStart) || (op == regex.End && atEnd) {
+            store32(StackAt+4*depth,n+1)
+            depth += 1
+        }
+    }
+}
+
+// The final node of a program accepts.
+fn accepts(set:i32, nodes:i32) -> bool { return hasNode(set,nodes-1) }
+
+fn same(a:i32, b:i32) -> bool {
+    for i in 0..SetBytes/4 { if load32(a+4*i) != load32(b+4*i) { return false } }
+    return true
+}
+
+// Number the new set, reusing the number of an equal one.
+fn intern(nodes:i32) -> i32 {
+    if accepts(NewSet,nodes) { return Matched }
+    let count = load32(StatesAt)
+    for i in 1..count { if same(SetsAt+SetBytes*i,NewSet) { return i } }
+    // Keep the first two, the match and the start of a line.
+    if count == States {
+        count = 2
+        for i in 0..256 { store32(TableAt+1024+4*i,Unknown) }
+    }
+    for i in 0..SetBytes/4 { store32(SetsAt+SetBytes*count+4*i,load32(NewSet+4*i)) }
+    for i in 0..256 { store32(TableAt+1024*count+4*i,Unknown) }
+    store32(StatesAt,count+1)
+    return count
+}
+
+// Fill in one transition. The table may be emptied on the way, so record
+// the result only while the row still belongs to this state.
+fn advance(state:i32, b:i32, nodes:i32) -> i32 {
+    let set = SetsAt+SetBytes*state
+    let before = load32(StatesAt)
+    clear(NewSet)
+    let next = 1
+    if b == Newline {
+        let atStart = load32(set+4*StartMark) != 0
+        for n in 0..nodes {
+            if hasNode(set,n) && load32(ProgramAt+12*n) == regex.End { reach(NewSet,n+1,atStart,true) }
+        }
+        if accepts(NewSet,nodes) { next = Matched }
+    } else {
+        for n in 0..nodes {
+            let node = ProgramAt+12*n
+            if hasNode(set,n) && load32(node) == regex.Byte && b >= load32(node+4) && b <= load32(node+8) {
+                reach(NewSet,n+1,false,false)
+            }
+        }
+        // A match may also begin after this byte.
+        reach(NewSet,0,false,false)
+        next = intern(nodes)
+    }
+    if load32(StatesAt) >= before { store32(TableAt+1024*state+4*b,next) }
+    return next
+}
+
+// Compile the pattern held at PatternAt and prepare its first states.
+// Returns the program size. None means it was refused.
+fn prepare(length:i32, extended:bool) -> ?i32 {
+    if length > regex.PatternBytes { return None }
+    let pattern:regex.Pattern = regex.Pattern{length:length,words:[]}
+    for i in 0..(length+3)>>2 { pattern.words[i] = load32(PatternAt+4*i) }
+    let program = try regex.compile(pattern,extended)
+    for n in 0..program.count {
+        let node = program.nodes[n]
+        store32(ProgramAt+12*n,node.op)
+        store32(ProgramAt+12*n+4,node.x)
+        store32(ProgramAt+12*n+8,node.y)
+    }
+    for i in 0..256 { store32(TableAt+4*i,Matched) }
+    store32(StatesAt,1)
+    clear(NewSet)
+    store32(NewSet+4*StartMark,1)
+    reach(NewSet,0,true,false)
+    // A pattern matching nothing at all needs no states.
+    if accepts(NewSet,program.count) { return Some(0) }
+    let _ = intern(program.count)
+    return Some(program.count)
+}
+
 // Move [from,end) down to the start of the window.
 fn compact(from:i32, end:i32) {
     let i = 0
@@ -108,12 +237,14 @@ fn fill(handle:i32, end:i32) -> Result(i32,blocks.ReadError) {
 }
 
 // name is the length of the prefix at NameAt, zero for none. Lines found
-// before a failure stay in the progress returned with it.
-fn search(handle:i32, options:Options, length:i32, name:i32, used:i32) -> Progress {
+// before a failure stay in the progress returned with it. nodes is the size
+// of the expression's program, zero for a fixed string.
+fn search(handle:i32, options:Options, length:i32, nodes:i32, name:i32, used:i32) -> Progress {
     let progress = Progress{used:used,selected:0,stop:Stop.No}
     let line = Window
     let end = Window
     let number:i64 = 0
+    let state = 1
     let more = true
     while more {
         let filled = fill(handle,end)
@@ -134,9 +265,18 @@ fn search(handle:i32, options:Options, length:i32, name:i32, used:i32) -> Progre
             end += 1
         }
         for p in fresh..end {
-            if load8(p) != Newline { continue }
+            let b = load8(p)
+            if nodes > 0 {
+                let to = load32(TableAt+1024*state+4*b)
+                if to == Unknown { to = advance(state,b,nodes) }
+                state = to
+            }
+            if b != Newline { continue }
             number += 1
-            if contains(line,p,length) != options.invert {
+            let hit = state == Matched
+            state = 1
+            if nodes == 0 { hit = contains(line,p,length) }
+            if hit != options.invert {
                 progress.selected += 1
                 if options.quiet {
                     progress.stop = Stop.Found
@@ -178,6 +318,10 @@ fn select(options:Options, n:i32) -> ?Options {
             options.fixed = true
             known = true
         }
+        if c == 'E' {
+            options.extended = true
+            known = true
+        }
         if c == 'v' {
             options.invert = true
             known = true
@@ -199,17 +343,22 @@ fn select(options:Options, n:i32) -> ?Options {
     return Some(options)
 }
 
-// Copy the pattern out of libwat. Without -F accept only text that means
-// the same as a basic regular expression, so adding those later cannot
-// change what an accepted command does.
-fn keep(n:i32, fixed:bool) -> bool {
+// Copy the pattern out of libwat. Each LF would begin another pattern.
+fn keep(n:i32) -> bool {
     for i in 0..n {
         let c = io.getByte(i)
         if c == Newline { return false }
-        if !fixed {
-            if c == '.' || c == '*' || c == '[' || c == '\\' || c == '^' || c == '$' { return false }
-        }
         store8(PatternAt+i,c)
+    }
+    return true
+}
+
+// Whether the pattern means the same as a fixed string.
+fn isPlain(n:i32, extended:bool) -> bool {
+    for i in 0..n {
+        let c = load8(PatternAt+i)
+        if c == '.' || c == '*' || c == '[' || c == '\\' || c == '^' || c == '$' { return false }
+        if extended && (c == '+' || c == '?' || c == '{' || c == '|' || c == '(' || c == ')') { return false }
     }
     return true
 }
@@ -227,7 +376,7 @@ fn label(name:i32) -> i32 {
 }
 
 // Status 0 means a line was selected, 1 none, 2 that something failed.
-fn grep(options:Options, length:i32) -> i32 {
+fn grep(options:Options, length:i32, nodes:i32) -> i32 {
     let name = io.nextArg(0,Capacity)
     let many = name != NoInput && io.moreArgs() != 0
     let used = 0
@@ -240,7 +389,7 @@ fn grep(options:Options, length:i32) -> i32 {
         if !bad {
             let prefix = 0
             if many { prefix = label(name) }
-            let progress = search(handle,options,length,prefix,used)
+            let progress = search(handle,options,length,nodes,prefix,used)
             let closed = io.endInput(handle) == 0
             let code = match progress.stop { No => 0, Found => 1, Output => 2, Memory => 3, Input => 4 }
             if code == 1 { return 0 }
@@ -273,7 +422,7 @@ fn grep(options:Options, length:i32) -> i32 {
 
 // Options come before the pattern. -- ends them.
 export fn run(seed:i32) -> i32 {
-    let options = Options{fixed:false,invert:false,number:false,count:false,quiet:false}
+    let options = Options{fixed:false,extended:false,invert:false,number:false,count:false,quiet:false}
     let n = io.nextArg(0,Capacity)
     while isOption(n) {
         if n == 2 && io.getByte(1) == '-' {
@@ -283,6 +432,12 @@ export fn run(seed:i32) -> i32 {
         options = select(options,n) orelse return messages.usage()
         n = io.nextArg(0,Capacity)
     }
-    if n < 0 || !keep(n,options.fixed) { return messages.usage() }
-    return grep(options,n)
+    if n < 0 || (options.fixed && options.extended) || !keep(n) { return messages.usage() }
+    let nodes = 0
+    if !options.fixed && !isPlain(n,options.extended) {
+        nodes = prepare(n,options.extended) orelse return messages.patternError()
+        // An expression matching the empty string selects every line.
+        if nodes == 0 { n = 0 }
+    }
+    return grep(options,n,nodes)
 }

@@ -60,17 +60,29 @@ value, so no pointer into another unit's buffer is kept.
 
 ## Standalone grep in 0.9
 
-[grep](../src/grep.tw) prints the lines containing a fixed string. It has
-no multicall applet. `-v` selects the other lines, `-n` adds line numbers,
+[grep](../src/grep.tw) prints the lines matching a pattern. It has no
+multicall applet. `-v` selects the other lines, `-n` adds line numbers,
 `-c` prints a count per input and `-q` prints nothing and stops at the
 first match. Options combine and come before the pattern. `--` ends them,
 `-` is stdin, and several inputs prefix each line with their name.
 
-Regular expressions are not implemented. A pattern containing any of
-`. * [ \ ^ $` is refused with status 2 unless `-F` says to take it
-literally, so adding expressions later cannot change an accepted command.
-A pattern cannot contain LF. Matching compares bytes, and binary input
-is treated as text.
+The pattern is a POSIX basic regular expression, extended with `-E` or a
+fixed string with `-F`. Matching compares bytes as in the C locale, so `.`
+is one byte of a UTF-8 character. Binary input is treated as text. A
+pattern cannot contain LF.
+
+Groups, repeats up to 255, bracket expressions with ranges and named
+classes, and anchors work. Back-references, collating elements and common
+extensions such as `\|`, `\+`, `\w` and `\<` are refused with status 2, as
+is anything POSIX leaves undefined, such as `a**` or `(|a)`. A pattern is
+limited to 1,024 bytes, 512 program nodes and 32 nested groups. Fixed
+strings have no such limit.
+
+[regex](../src/regex.tw) returns the compiled program by value. grep runs
+all alternatives together and remembers the transitions it has seen, so
+time grows with the input and never exponentially with the pattern.
+`python tests/grep09.py TWMAKE` compares generated expressions with a
+reference matcher, and with `--gnu` also with the host's grep.
 
 Status 0 means a line was selected and 1 none. Status 2 reports a usage
 error, failed I/O or exhausted memory, even if other inputs matched. A

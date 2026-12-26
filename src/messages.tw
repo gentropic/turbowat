@@ -50,3 +50,9 @@ export area32 fn memoryError() -> i32 {
     let _ = say(text)
     return 1
 }
+
+export area32 fn patternError() -> i32 {
+    let text = "twbox: invalid or unsupported pattern\n"
+    let _ = say(text)
+    return 2
+}

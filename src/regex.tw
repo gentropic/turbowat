@@ -1,0 +1,470 @@
+edition 0.9
+memory 2 2
+frames area32 auto
+
+// Compile a POSIX basic or extended regular expression over bytes into a
+// small program. The caller runs it against its own text. Anything POSIX
+// leaves undefined, and every extension, is refused instead of guessed at.
+//
+// Raw memory holds the pattern, the parser's cells and the nodes. Repeats
+// parse their operand again for each copy. Limits bound that work: 1,024
+// pattern bytes, 512 nodes and 32 nested groups.
+
+export const Nodes = 512
+export const PatternBytes = 1024
+
+// Byte consumes a byte from x to y. Split continues at both x and y, Jump
+// at x. Begin and End hold at the edges of a line. Others go to the next.
+export const Byte = 0
+export const Split = 1
+export const Jump = 2
+export const Begin = 3
+export const End = 4
+export const Accept = 5
+
+export struct Node { op:i32, x:i32, y:i32 }
+export struct Program { count:i32, nodes:[512]Node }
+// Packed low byte first.
+export struct Pattern { length:i32, words:[256]i32 }
+
+const CountAt = 1024
+const LengthAt = 1028
+const ExtendedAt = 1032
+const SetAt = 1040
+const NodesAt = 2048
+const Deepest = 32
+const MostRepeats = 255
+const Unlimited = -1
+// Target of a branch that is not known yet.
+const Pending = -1
+
+enum Token { Finish, Literal, Any, Bracket, Open, Close, Bar, Star, Plus, Maybe, Brace, First, Last, Bad }
+
+// What precedes a token within its branch. Basic syntax depends on it.
+enum Place { Start, Anchored, Inside }
+
+struct Range { least:i32, most:i32, next:i32 }
+
+fn length() -> i32 { return load32(LengthAt) }
+fn extended() -> bool { return load32(ExtendedAt) != 0 }
+fn count() -> i32 { return load32(CountAt) }
+
+fn at(p:i32) -> i32 {
+    if p < length() { return load8(p) }
+    return -1
+}
+
+fn emit(op:i32, x:i32, y:i32) -> bool {
+    let n = count()
+    if n >= Nodes { return false }
+    store32(NodesAt+12*n,op)
+    store32(NodesAt+12*n+4,x)
+    store32(NodesAt+12*n+8,y)
+    store32(CountAt,n+1)
+    return true
+}
+
+fn isSpecial(c:i32) -> bool {
+    if c == '.' || c == '[' || c == ']' || c == '*' || c == '^' || c == '$' || c == '\\' || c == '/' { return true }
+    return extended() && (c == '(' || c == ')' || c == '{' || c == '}' || c == '+' || c == '?' || c == '|')
+}
+
+// The token at p, its byte if literal, and where the next begins.
+fn token(p:i32, place:Place) -> (Token,i32,i32) {
+    let c = at(p)
+    let start = match place { Start => true, Anchored => false, Inside => false }
+    let inside = match place { Start => false, Anchored => false, Inside => true }
+    if c == -1 { return Token.Finish,0,p }
+    if c == '.' { return Token.Any,0,p+1 }
+    if c == '[' { return Token.Bracket,0,p+1 }
+    if c == '\\' {
+        let e = at(p+1)
+        if e != -1 && isSpecial(e) { return Token.Literal,e,p+2 }
+        if !extended() {
+            if e == '(' { return Token.Open,0,p+2 }
+            if e == ')' { return Token.Close,0,p+2 }
+            // A stray \} is refused like a repeat with nothing before it.
+            if e == '{' || e == '}' { return Token.Brace,0,p+2 }
+        }
+        return Token.Bad,0,p+1
+    }
+    if extended() {
+        if c == '^' { return Token.First,0,p+1 }
+        if c == '$' { return Token.Last,0,p+1 }
+        if c == '(' { return Token.Open,0,p+1 }
+        if c == ')' { return Token.Close,0,p+1 }
+        if c == '|' { return Token.Bar,0,p+1 }
+        if c == '*' { return Token.Star,0,p+1 }
+        if c == '+' { return Token.Plus,0,p+1 }
+        if c == '?' { return Token.Maybe,0,p+1 }
+        if c == '{' { return Token.Brace,0,p+1 }
+        return Token.Literal,c,p+1
+    }
+    if c == '*' && inside { return Token.Star,0,p+1 }
+    if c == '^' && start { return Token.First,0,p+1 }
+    if c == '$' {
+        if at(p+1) == -1 || (at(p+1) == '\\' && at(p+2) == ')') { return Token.Last,0,p+1 }
+    }
+    return Token.Literal,c,p+1
+}
+
+fn include(lo:i32, hi:i32) {
+    for c in lo..hi+1 {
+        let cell = SetAt+4*(c>>5)
+        store32(cell,load32(cell)|(1<<(c&31)))
+    }
+}
+
+fn includes(c:i32) -> bool { return ((load32(SetAt+4*(c>>5))>>(c&31))&1) != 0 }
+
+fn named(p:i32, name:[]u8) -> bool {
+    for i,c in name { if at(p+i) != i32(c) { return false } }
+    return at(p+name.len) == ':' && at(p+name.len+1) == ']'
+}
+
+// Add a class such as [:digit:], with p after its colon. None is unknown.
+fn addClass(p:i32) -> ?i32 {
+    let alpha = "alpha"
+    let digit = "digit"
+    let alnum = "alnum"
+    let upper = "upper"
+    let lower = "lower"
+    let space = "space"
+    let blank = "blank"
+    let punct = "punct"
+    let print = "print"
+    let graph = "graph"
+    let cntrl = "cntrl"
+    let hex = "xdigit"
+    if named(p,hex) {
+        include('0','9')
+        include('A','F')
+        include('a','f')
+        return Some(p+8)
+    }
+    let known = false
+    if named(p,alpha) || named(p,alnum) || named(p,upper) {
+        include('A','Z')
+        known = true
+    }
+    if named(p,alpha) || named(p,alnum) || named(p,lower) {
+        include('a','z')
+        known = true
+    }
+    if named(p,digit) || named(p,alnum) {
+        include('0','9')
+        known = true
+    }
+    if named(p,space) {
+        include(9,13)
+        include(' ',' ')
+        known = true
+    }
+    if named(p,blank) {
+        include(9,9)
+        include(' ',' ')
+        known = true
+    }
+    if named(p,punct) {
+        include(33,47)
+        include(58,64)
+        include(91,96)
+        include(123,126)
+        known = true
+    }
+    if named(p,print) {
+        include(32,126)
+        known = true
+    }
+    if named(p,graph) {
+        include(33,126)
+        known = true
+    }
+    if named(p,cntrl) {
+        include(0,31)
+        include(127,127)
+        known = true
+    }
+    if !known { return None }
+    return Some(p+7)
+}
+
+// Read a bracket expression into the set, with p after its opening.
+fn bracket(p:i32) -> ?i32 {
+    for i in 0..8 { store32(SetAt+4*i,0) }
+    let negated = at(p) == '^'
+    if negated { p += 1 }
+    let first = true
+    while first || at(p) != ']' {
+        let c = at(p)
+        if c == -1 { return None }
+        first = false
+        if c == '[' {
+            let kind = at(p+1)
+            if kind == '.' || kind == '=' { return None }
+            if kind == ':' {
+                p = try addClass(p+2)
+                // A class cannot begin a range.
+                if at(p) == '-' && at(p+1) != ']' { return None }
+                continue
+            }
+        }
+        let last = c
+        p += 1
+        if at(p) == '-' && at(p+1) != ']' {
+            last = at(p+1)
+            if last == '[' && (at(p+2) == '.' || at(p+2) == '=' || at(p+2) == ':') { return None }
+            if last < c { return None }
+            p += 2
+        }
+        include(c,last)
+    }
+    if negated { for i in 0..8 { store32(SetAt+4*i,~load32(SetAt+4*i)) } }
+    return Some(p+1)
+}
+
+// Match one byte of the set. A line never contains LF, so leave it out.
+fn emitSet() -> bool {
+    store32(SetAt,load32(SetAt)&~(1<<10))
+    let from = count()
+    let c = 0
+    while c < 256 {
+        if !includes(c) {
+            c += 1
+            continue
+        }
+        let lo = c
+        while c < 256 && includes(c) { c += 1 }
+        // Every range offers the next one. The last offer is a dead end.
+        if !emit(Split,count()+1,count()+3) || !emit(Byte,lo,c-1) || !emit(Jump,Pending,0) { return false }
+    }
+    // An empty byte range never matches.
+    if !emit(Byte,1,0) { return false }
+    settle(from)
+    return true
+}
+
+// Point the pending branches from a node onwards at the next node.
+fn settle(from:i32) {
+    for n in from..count() {
+        let node = NodesAt+12*n
+        if load32(node) == Jump && load32(node+4) == Pending { store32(node+4,count()) }
+        if load32(node) == Split && load32(node+8) == Pending { store32(node+8,count()) }
+    }
+}
+
+// Where the group opened before p ends, just after its closing.
+fn groupEnd(p:i32) -> ?i32 {
+    let depth = 1
+    while depth > 0 {
+        let kind,_,next = token(p,Place.Inside)
+        let change = match kind {
+            Open => 1, Close => -1, Finish => 2, Bad => 2, Bracket => 3,
+            Literal => 0, Any => 0, Bar => 0, Star => 0, Plus => 0, Maybe => 0, Brace => 0, First => 0, Last => 0
+        }
+        if change == 2 { return None }
+        if change == 3 { next = try bracket(next) }
+        if change == 1 || change == -1 { depth += change }
+        p = next
+    }
+    return Some(p)
+}
+
+fn number(p:i32) -> (i32,i32) {
+    let value = 0
+    let start = p
+    while at(p) >= '0' && at(p) <= '9' && value <= MostRepeats {
+        value = 10*value+at(p)-'0'
+        p += 1
+    }
+    if p == start { return -1,p }
+    return value,p
+}
+
+// Read {m}, {m,} or {m,n} with p after the opening.
+fn interval(p:i32) -> ?Range {
+    let least,next = number(p)
+    let most = least
+    if least < 0 || least > MostRepeats { return None }
+    if at(next) == ',' {
+        let limit,after = number(next+1)
+        most = limit
+        next = after
+        if most > MostRepeats || (most != Unlimited && most < least) { return None }
+    }
+    if !extended() {
+        if at(next) != '\\' { return None }
+        next += 1
+    }
+    if at(next) != '}' { return None }
+    return Some(Range{least:least,most:most,next:next+1})
+}
+
+fn repeats(p:i32) -> ?Range {
+    let kind,_,next = token(p,Place.Inside)
+    let code = match kind {
+        Star => 1, Plus => 2, Maybe => 3, Brace => 4,
+        Finish => 0, Literal => 0, Any => 0, Bracket => 0, Open => 0, Close => 0, Bar => 0, First => 0, Last => 0, Bad => 0
+    }
+    if code == 0 { return Some(Range{least:1,most:1,next:p}) }
+    let range = Range{least:0,most:Unlimited,next:next}
+    if code == 2 { range.least = 1 }
+    if code == 3 { range.most = 1 }
+    if code == 4 { range = try interval(next) }
+    // Repeating a repeat is undefined.
+    let again,_,_ = token(range.next,Place.Inside)
+    let twice = match again {
+        Star => true, Plus => true, Maybe => true, Brace => true,
+        Finish => false, Literal => false, Any => false, Bracket => false, Open => false, Close => false,
+        Bar => false, First => false, Last => false, Bad => false
+    }
+    if twice { return None }
+    return Some(range)
+}
+
+// Emit one copy of the item at p. Returns where it ends.
+fn item(p:i32, place:Place, depth:i32) -> ?i32 {
+    let kind,byte,next = token(p,place)
+    let code = match kind {
+        Literal => 1, Any => 2, Bracket => 3, Open => 4,
+        Finish => 0, Close => 0, Bar => 0, Star => 0, Plus => 0, Maybe => 0, Brace => 0, First => 0, Last => 0, Bad => 0
+    }
+    if code == 1 && emit(Byte,byte,byte) { return Some(next) }
+    if code == 2 {
+        for i in 0..8 { store32(SetAt+4*i,-1) }
+        if emitSet() { return Some(next) }
+    }
+    if code == 3 {
+        let end = try bracket(next)
+        if emitSet() { return Some(end) }
+    }
+    if code == 4 && depth < Deepest {
+        let end = try groupEnd(next)
+        let inner = try alternatives(next,depth+1)
+        let close,_,after = token(inner,Place.Inside)
+        let closed = match close {
+            Close => true,
+            Finish => false, Literal => false, Any => false, Bracket => false, Open => false, Bar => false, Star => false,
+            Plus => false, Maybe => false, Brace => false, First => false, Last => false, Bad => false
+        }
+        if closed && after == end { return Some(end) }
+    }
+    return None
+}
+
+// Where an item ends, without emitting it.
+fn itemEnd(p:i32, place:Place) -> ?i32 {
+    let kind,_,next = token(p,place)
+    let code = match kind {
+        Literal => 1, Any => 1, Bracket => 2, Open => 3,
+        Finish => 0, Close => 0, Bar => 0, Star => 0, Plus => 0, Maybe => 0, Brace => 0, First => 0, Last => 0, Bad => 0
+    }
+    if code == 0 { return None }
+    if code == 2 { return bracket(next) }
+    if code == 3 { return groupEnd(next) }
+    return Some(next)
+}
+
+fn repeated(p:i32, place:Place, depth:i32) -> ?i32 {
+    let range = try repeats(try itemEnd(p,place))
+    if range.most == 0 {
+        // Check the operand, then drop it. One node keeps the work bounded.
+        let from = count()
+        let _ = try item(p,place,depth)
+        store32(CountAt,from)
+        if !emit(Jump,from+1,0) { return None }
+        return Some(range.next)
+    }
+    for i in 0..range.least { let _ = try item(p,place,depth) }
+    let from = count()
+    if range.most == Unlimited {
+        if !emit(Split,from+1,Pending) { return None }
+        let _ = try item(p,place,depth)
+        if !emit(Jump,from,0) { return None }
+    }
+    for i in range.least..range.most {
+        if !emit(Split,count()+1,Pending) { return None }
+        let _ = try item(p,place,depth)
+    }
+    settle(from)
+    return Some(range.next)
+}
+
+// Items up to a bar, a closing or the end. At least one is required.
+fn branch(p:i32, depth:i32) -> ?i32 {
+    let place = Place.Start
+    let start = p
+    while true {
+        let kind,_,next = token(p,place)
+        let code = match kind {
+            Finish => 0, Close => 0, Bar => 0, First => 1, Last => 2,
+            Literal => 3, Any => 3, Bracket => 3, Open => 3, Star => 3, Plus => 3, Maybe => 3, Brace => 3, Bad => 3
+        }
+        if code == 0 { break }
+        if code == 1 {
+            if !emit(Begin,0,0) { return None }
+            p = next
+            place = Place.Anchored
+            continue
+        }
+        if code == 2 {
+            if !emit(End,0,0) { return None }
+            p = next
+        } else {
+            p = try repeated(p,place,depth)
+        }
+        place = Place.Inside
+    }
+    if p == start { return None }
+    return Some(p)
+}
+
+// Whether a bar follows the branch at p before its group closes.
+fn hasBar(p:i32) -> ?bool {
+    while true {
+        let kind,_,next = token(p,Place.Inside)
+        let code = match kind {
+            Bar => 1, Finish => 2, Close => 2, Bad => 3, Open => 4, Bracket => 5,
+            Literal => 0, Any => 0, Star => 0, Plus => 0, Maybe => 0, Brace => 0, First => 0, Last => 0
+        }
+        if code == 1 { return Some(true) }
+        if code == 2 { return Some(false) }
+        if code == 3 { return None }
+        if code == 4 { next = try groupEnd(next) }
+        if code == 5 { next = try bracket(next) }
+        p = next
+    }
+    return None
+}
+
+fn alternatives(p:i32, depth:i32) -> ?i32 {
+    let from = count()
+    while try hasBar(p) {
+        let fork = count()
+        if !emit(Split,fork+1,0) { return None }
+        p = try branch(p,depth)
+        if !emit(Jump,Pending,0) { return None }
+        store32(NodesAt+12*fork+8,count())
+        p += 1
+    }
+    p = try branch(p,depth)
+    settle(from)
+    return Some(p)
+}
+
+export area32 fn compile(pattern:Pattern, isExtended:bool) -> ?Program {
+    if pattern.length < 0 || pattern.length > PatternBytes { return None }
+    for i in 0..(pattern.length+3)>>2 { store32(4*i,pattern.words[i]) }
+    store32(LengthAt,pattern.length)
+    store32(ExtendedAt,i32(isExtended))
+    store32(CountAt,0)
+    let end = try alternatives(0,0)
+    // An unmatched closing stops early.
+    if end != pattern.length || !emit(Accept,0,0) { return None }
+    let program:Program = Program{count:count(),nodes:[]}
+    for n in 0..count() {
+        let node = NodesAt+12*n
+        program.nodes[n] = Node{op:load32(node),x:load32(node+4),y:load32(node+8)}
+    }
+    return Some(program)
+}

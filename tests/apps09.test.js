@@ -22,6 +22,7 @@ const skip = !tool && 'set TWMAKE to a native tool';
 const modules = c.build();
 const library = c.compileUnit('WATIO',c.read('../src/libwat/stdio.tw'),modules);
 const blocks = c.compileUnit('libwat.blocks',c.read('../src/libwat/blocks.tw'),modules);
+const regex = c.compileUnit('regex',c.read('../src/regex.tw'),modules);
 const old = new WebAssembly.Module(c.compile(source(),modules,1));
 
 function wasmPart(bytes) {
@@ -62,6 +63,11 @@ function load(name) {
                 units[blocks.interface.unit] = blocks;
                 continue;
             }
+            if (exported.includes('compile')) {
+                assert.ok(wasm.equals(regex.wasm),'native and Node expression units differ');
+                units.regex = regex;
+                continue;
+            }
             const last = i===found.length-1, unit = last ? 'MAIN' : 'messages';
             // The test reconstructs the caller interface from the two
             // providers. Rebase each provider's local type indices once.
@@ -88,14 +94,14 @@ function load(name) {
                     ...(sig.results ? {results:sig.results.map(t=>ids[t])} : {result:ids[sig.result]})};
             });
             const exports = last ? [{fn:'run',index:0,params:[0],arity:1,result:0,form:'direct32'}] :
-                ['usage','outputError','inputError','encodingError','memoryError'].map(fn=>({fn,index:0,
+                ['usage','outputError','inputError','encodingError','memoryError','patternError'].map(fn=>({fn,index:0,
                     params:fn==='inputError'||fn==='encodingError'?[0]:[],arity:2,result:0,form:'area32'}));
             for (const e of exports) e.sourceParams = e.params.map((_,k)=>({name:'p'+k}));
             const bodies = fnIndices(wasm);
             for (const e of exports) e.index = bodies[e.fn];
             const typed = imports.some(e=>e.unit==='libwat.blocks');
             units[unit] = {wasm,interface:{...library.interface,types,unit,wasmSHA256:digest(wasm),
-                memory:typed ? {min:name==='grep'?4:2,max:16384} : {min:1,max:1},imports,exports}};
+                memory:typed ? {min:name==='grep'?8:2,max:16384} : {min:1,max:1},imports,exports}};
         }
         return units;
     } finally { fs.rmSync(out,{recursive:true}); }
@@ -294,6 +300,16 @@ test('grep output does not depend on transfer sizes',{skip},()=>{
     const want = lines.map((x,i)=>[x,i+1]).filter(([x])=>x.includes('needle')).map(([x,i])=>i+':'+x+'\n').join('');
     for (const [read,write] of [[1,1],[3,4096],[4095,5],[4096,4096]])
         same(run('grep',['-n','needle'],{input:lines.join('\n'),read,write}),0,want);
+});
+
+test('grep expressions keep their state across reads and lines',{skip},()=>{
+    const lines = Array.from({length:3000},(_,i)=>'x'.repeat(i%9)+(i*7919%1009)+(i%3 ? 'ab' : 'ba').repeat(i%4));
+    const cases = [['-E','^x{2,4}[1-5]+(ab)+$',/^x{2,4}[1-5]+(ab)+$/],['-n','x[0-9]*b',/x[0-9]*b/],['-E','(1|9)$|^$',/(1|9)$|^$/]];
+    for (const [option,pattern,js] of cases) for (const read of [1,3,4095,4096]) {
+        const want = lines.map((x,i)=>[x,i+1]).filter(([x])=>js.test(x)).map(([x,i])=>(option==='-n' ? i+':' : '')+x+'\n').join('');
+        same(run('grep',[option,pattern],{input:lines.join('\n'),read}),0,want);
+    }
+    same(run('grep',['-E','a('],{input:'a('}),2,'','twbox: invalid or unsupported pattern\n');
 });
 
 test('both commands agree with the existing TWBox applets',{skip},()=>{

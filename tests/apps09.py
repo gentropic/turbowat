@@ -68,7 +68,7 @@ def limited(temp, app, pages):
     """A source tree whose program may only grow to the given page count."""
     tree = temp/f'limited-{app}'
     (tree/'libwat').mkdir(parents=True)
-    for name in ('messages.tw', 'libwat/blocks.tw', 'libwat/stdio.tw'):
+    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw'):
         shutil.copyfile(ROOT/'src'/name, tree/name)
     text = (ROOT/f'src/{app}.tw').read_text(encoding='utf-8')
     assert text.count(' 16384\n') == 1
@@ -198,7 +198,7 @@ def main(tool):
         check('grep', ['', 'plain'], grep('', b'', ['plain'], files, b''))
         check('grep', ['-F', 'a.*[\\^$', '-'], (0, b'a.*[\\^$\n', b''), b'abc\na.*[\\^$')
         check('grep', ['--', '-dash', '-'], (0, b'a-dash\n', b''), b'a-dash\nb')
-        for args in ([], ['-F'], ['-z', 'a'], ['a.c'], ['^a'], ['a*'], ['a\\b'], ['a$'], ['[a'], ['a\nb']):
+        for args in ([], ['-F'], ['-z', 'a'], ['-EF', 'a'], ['a\nb']):
             check('grep', args, (2, b'', USAGE))
         # Memory follows the longest line, not the input.
         check('limited-grep', ['-c', 'x'], (0, b'500000\n', b''), b'x\n'*500000)
