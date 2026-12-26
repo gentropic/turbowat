@@ -90,6 +90,14 @@ struct Module {
     U count, imported, maximum;
 };
 
+static void instruction_error(Func *f, U op, const char *why) {
+    Module *m = f->module;
+    size_t index = m->imported + (size_t)(f-m->defs);
+    fprintf(stderr,"recovery: %.*s function %zu opcode %u: %s\n",
+            (int)m->name.n,(const char *)m->name.p,index,op,why);
+    exit(1);
+}
+
 /* Blocks in compiler code have empty signatures and empty operand
  * stacks at branches. Resolve jumps once. Each block keeps a linked
  * list of forward references in the unfinished instruction operands. */
@@ -140,7 +148,16 @@ static void decode(Func *f, Slice s) {
         else if (op==40 || op==45 || op==54 || op==58) {
             number(&s);
             code[i].arg = number(&s);
-        } else need(op==69 || (op>=70 && op<=78) || (op>=106 && op<=117));
+        } else {
+            /* Check every body, including helpers this run never calls. */
+            switch (op) {
+            case 69: case 70: case 71: case 72: case 74: case 76: case 78:
+            case 106: case 107: case 108: case 109: case 111:
+            case 113: case 114: case 115: case 117:
+                break;
+            default: instruction_error(f,op,"unsupported instruction");
+            }
+        }
     }
     need(!depth && n && code[n-1].op==11);
     free(blocks);
@@ -254,6 +271,12 @@ static U write_hook(U p,U b) {
     return 0;
 }
 
+/* Interpret the sign bit without an out-of-range conversion to int32_t.
+ * The wider type also keeps INT32_MIN % -1 defined in C99. */
+static int64_t signed_word(U x) {
+    return (int64_t)(x ^ 0x80000000u) - 0x80000000u;
+}
+
 /* A call may relocate the value stack. Use indices across calls.
  * Only the trusted compiler's call depth consumes the C call stack. */
 static U *stack;
@@ -342,11 +365,19 @@ static U call(Func *f, size_t base) {
             case 106: x += y; break;
             case 107: x -= y; break;
             case 108: x *= y; break;
+            case 109: case 111: { /* i32.div_s, i32.rem_s */
+                if (!y) instruction_error(f,ins.op,"integer division by zero");
+                if (ins.op==109 && x==0x80000000u && y==UINT32_MAX)
+                    instruction_error(f,ins.op,"integer overflow");
+                int64_t lhs = signed_word(x), rhs = signed_word(y);
+                x = (U)(ins.op==109 ? lhs/rhs : lhs%rhs);
+                break;
+            }
             case 113: x &= y; break;
             case 114: x |= y; break;
             case 115: x ^= y; break;
             case 117: x = x>>31 ? ~(~x>>(y&31)) : x>>(y&31); break;
-            default: fail("unsupported instruction");
+            default: instruction_error(f,ins.op,"unsupported instruction");
             }
             stack[sp-1] = x;
         }

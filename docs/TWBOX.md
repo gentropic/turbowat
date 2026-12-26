@@ -60,6 +60,31 @@ node runtime/streams.js build/twbox/twbox.wasm echo "Hello from TurboWAT"
 node runtime/streams.js build/twbox/twbox.wasm wc -c README.md ROADMAP.md
 ```
 
+### Cross-build targets
+
+The default build writes source, Wasm, Linux x86-64 ELF and Windows x64
+PE. Use a fresh output directory for each build. `--all` adds the seven
+standalone commands to the dispatcher. It does not select platforms.
+
+~~~sh
+node tools/twbox.js build/elf --target linux --all
+node tools/twbox.js build/pe --target windows --linked
+node tools/twbox.js build/both --target linux --target windows
+node tools/twbox.js build/modules --wasm --linked --all
+~~~
+
+Repeat `--target` to combine `linux`, `windows` and `dos`. Use
+`--target all` to request all three. `--wasm` skips native generation.
+Only a requested native target loads its platform tools. A target
+failure names the command and platform on stderr. The builder finishes
+the other targets and applets and exits nonzero. A shared source or
+Wasm compilation error still stops the build. Files from previous runs
+are not removed.
+
+The 8086 near emitter has a known failure on the current dispatcher.
+Request DOS explicitly when working on that backend. The DOS measurements
+below are historical.
+
 ### Independently compiled libwat
 
 The linked build joins only the applets, application helpers and
@@ -90,19 +115,19 @@ node tools/twbox.js build/linked --linked --all
 node runtime/streams.js --units build/linked/WATIO.WAS build/linked/MAIN.WAS -- echo Hello
 ~~~
 
-The builder keeps the 5,287-byte library and 10,569-byte client Wasm
-objects and writes closed Wasm graphs under `linked/<command>/`. Load
-the remaining units in dependency order, MAIN last. The pruned dispatcher
-uses 15,690 bytes of Wasm. Its DOS, Linux and Windows images are 33,680,
-63,366 and 66,048 bytes respectively.
+The builder keeps the library and client Wasm objects and writes closed
+Wasm graphs under `linked/<command>/`. Load the remaining units in
+dependency order, MAIN last. The linked dispatcher uses 22,887 bytes of
+pruned Wasm, 90,987 bytes of Linux ELF and 93,696 bytes of Windows PE.
 
 ### Small DOS machines
 
 Linked DOS builds use a 512-byte WATIO workspace. Set `--dos-buffer BYTES`
-with `--linked` to choose 61 through 65,536 bytes. For example,
+with `--linked` to choose 61 through 65,536 bytes. This option selects
+DOS alone unless you explicitly request additional targets. For example,
 
 ~~~sh
-node tools/twbox.js build/roomy --linked --dos-buffer 4096
+node tools/twbox.js build/roomy --linked --target dos --dos-buffer 4096
 ~~~
 
 The builder compiles the DOS library separately. Saved Wasm, Linux and
@@ -175,8 +200,7 @@ the two-offset area32 calling convention. Raw Wasm lacks the original
 parameter types. Use trusted service declarations. This kit can build
 the application offline. Building AWS itself still uses the cross-kit.
 
-For all four targets together, the Node cross-builder runs the TurboWAT
-emitters without GNU tools. To assemble independent reference images,
+The Node cross-builder runs the TurboWAT emitters without GNU tools. To assemble independent reference images,
 configure [GNU ELF binutils](DEVELOPMENT.md) and add `--reference` to
 the command below with a different destination directory.
 
@@ -187,7 +211,7 @@ build/twbox/yes hello | build/twbox/head -n 3
 ```
 
 On Windows x64 use the PE executables in the `windows` subdirectory.
-The .exe files one directory above them are DOS programs. Run the
+Only explicit DOS builds write .exe files in the parent directory. Run the
 following from the repository root in PowerShell after building.
 
 ```powershell
@@ -325,9 +349,11 @@ paragraph with NOPs where AWS writes zeros.
 
 ```sh
 node --test tests/twbox.test.js
-python -m pytest -q tests/test_twbox.py
+python -m pytest -q tests/test_twbox.py -k "not dos" -m "not binutils"
 python3 tests/twbox_reference.py build/twbox /path/to/toybox
 ```
+
+Omit `-m "not binutils"` to compare the x64 reference adapters when GNU ELF tools are configured.
 
 The last command uses Linux and the `--all` build. The comparison used
 Ubuntu Toybox 0.8.9+dfsg-1.1ubuntu2 with LC_ALL=C. Twenty-four complete
@@ -343,6 +369,7 @@ and digests of the reference streams so binary pipes stay local to each OS.
 python tests/twbox_reference.py build/twbox build/twbox/reference.json --windows
 ```
 
+Run `python -m pytest tests/test_twbox.py -k dos` for the separate DOS checks.
 DOS tests run generated MZ images under Unicorn with short transfers,
 handle errors and command tails. A DOSBox-X rehearsal opened a file by name, copied 2,367,000
 binary bytes unchanged and counted the same number with `wc -c`.

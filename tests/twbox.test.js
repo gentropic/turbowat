@@ -9,6 +9,57 @@ const box = new WebAssembly.Module(c.compile(source(),modules,1));
 const WATIO = c.compileUnit('WATIO',c.read('../src/libwat/stdio.tw'),modules);
 const linked = {WATIO, MAIN:c.compileUnit('MAIN',source('twbox',true),modules)};
 
+test('libwat.blocks owns input tails and handles short or failed transfers',()=>{
+    const src=c.read('../src/libwat/blocks.tw');
+    const wasm=c.compile(src,modules,1);
+    assert.deepEqual(wasm,c.compile(src,modules,512));
+    let memory, count, sent, handle, writes;
+    function transfer(name) {
+        return (out,args)=>{
+            const p=memory.readUInt32LE(args), n=memory.readUInt32LE(args+4);
+            const buffer=memory.subarray(65536+p,65536+p+n);
+            if (name==='write') {
+                writes.push(Buffer.from(buffer));
+                memory.writeInt32LE(sent,out);
+            } else {
+                assert.equal(n,4096);
+                assert.equal(name,handle===-1 ? 'read' : 'readFile');
+                if (name==='readFile') assert.equal(memory.readInt32LE(args+8),handle);
+                buffer.fill(0xff);
+                memory.writeInt32LE(count,out);
+            }
+            return 0;
+        };
+    }
+    const platform=Object.fromEntries(['read','readFile','write'].map(k=>[k,transfer(k)]));
+    const api=new WebAssembly.Instance(new WebAssembly.Module(wasm),{platform}).exports;
+    memory=Buffer.from(api.memory.buffer);
+    // area32 next writes tag, count and 1024 words. Reuse that Block as put's input.
+    for (handle of [-1,7]) {
+        for (count of [4096,1,2,3,0,4095,-1,4097]) {
+            memory.writeInt32LE(handle,4104);
+            assert.equal(api.next(0,4104),0);
+            const failed=count<0 || count>4096;
+            assert.equal(memory.readInt32LE(0),Number(failed));
+            if (!failed) {
+                assert.equal(memory.readInt32LE(4),count);
+                assert.deepEqual(memory.subarray(8,4104),Buffer.alloc(4096).fill(255,0,count));
+            }
+        }
+    }
+    for (const size of [-1,0,3,4097]) {
+        for (sent of [1,0,-1,4]) {
+            writes=[];
+            memory.writeInt32LE(size,4);
+            memory.write('abc',8);
+            assert.equal(api.put(0,4),0);
+            assert.equal(memory.readInt32LE(0),Number(size===0 || (size===3 && sent===1)));
+            assert.deepEqual(writes.map(b=>b.toString()),size!==3 ? [] :
+                sent===1 ? ['abc','bc','c'] : ['abc']);
+        }
+    }
+});
+
 function run(args,input='',options={}) {
     // File callbacks keep mutable handle state and must run only once.
     const {app=options.open ? linked : box,read=4096,write=4096,limit=Infinity}=options;

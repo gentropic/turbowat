@@ -79,7 +79,15 @@ The [packer](../tools/pack_recovery.py) follows both unit manifests and
 adds the two seed routes, the recovery scripts, instructions and a
 two-unit application. Python is only used for packaging and testing.
 
-On Linux x86-64, test the archive with the standard library alone.
+On Linux x86-64 with a C99 compiler, run the interpreter checks and
+both recovery routes directly from the checkout. The test creates a
+fresh archive under a temporary directory.
+
+~~~sh
+python3 tests/test_recovery.py --checkout
+~~~
+
+To test an existing trusted archive directly, use
 
 ~~~sh
 python3 tests/test_recovery.py build/twseed.tar
@@ -89,7 +97,7 @@ Append the prepared [cross-build directory](#standalone-linux-compiler)
 as a second argument to compare the compiler and example ELF against
 Node. The test extracts into two separate temporary roots. The frozen
 route excludes the historical C frontend and its header. The source
-route excludes every Wasm binary. It checks both generations, compares
+route excludes every Wasm binary. It checks all three generations, compares
 the two kits, runs the example, and verifies rejection of a truncated
 seed and a mismatch between seed and source. Use trusted archives only.
 
@@ -109,6 +117,12 @@ frontend and platform checks, so select the relevant cases explicitly.
 ~~~sh
 node --test --test-skip-pattern='8086|nested returns, loop jumps|DOS|extended overlays|resident filter packaging|wide function indices|rebuild (dos|near|[a-z]+86$)' tests/compiler.test.js tests/initializers.test.js tests/memory.test.js tests/borrow.test.js tests/wide.test.js tests/slices.test.js tests/fixed.test.js tests/enums.test.js tests/cleanup.test.js tests/prune.test.js tests/twbox.test.js
 ~~~
+
+Run `python -m pytest tests/test_compiler64.py tests/test_twbox.py -k "not dos" -m "not binutils"`
+for the full x64 compiler and TWBox checks without DOS or a reference
+assembler. The [TWBox tests](../tests/test_twbox.py) also build from a
+copy with the DOS tools absent and check the exit status and remaining
+outputs when a requested backend is unavailable.
 
 Keep DOS recovery testing for work specifically targeting that platform.
 The optional command is `python -m pytest -m recovery48 tests/test_toolchain.py tests/test_twbox.py`.
@@ -572,9 +586,9 @@ or equivalent area32 imports, two fixed memory pages and a direct
 `run(i32) -> i32`. The driver passes zero and exits with the return value.
 The Node CLI, native `tw.exe build` and Windows TWMAKE all use the
 [TurboWAT adapter](../compiler/backend/win64.tw). The native tools
-require only Windows. The all-target reference build separately assembles
-the Windows adapter with GNU ELF AS and LD for byte comparison. Select
-that reference path explicitly with `node tools/twbox.js DIR --all --reference`.
+require only Windows. The reference build separately assembles the Windows
+adapter with GNU ELF AS and LD for byte comparison. Select that path
+with `node tools/twbox.js DIR --all --target windows --reference`.
 
 ~~~powershell
 node tools/twbox.js build/twbox --wasm
@@ -698,7 +712,11 @@ tests with the last TWMAKE and checks application output against Node.
 ### Independent checks
 
 The [cross-host test](../tests/test_compiler64.py) has three phases.
-Use an isolated directory for its generated files. Run prepare and
+Use an isolated directory for its generated files. The full `prepare`
+builds modern TWBox fixtures and tests the x64 backends and decoder.
+Use `prepare-all-backends` instead to include every backend source in
+the Wasm comparison corpus without changing the TWBox targets.
+Run prepare and
 relink in the same build environment. Run verify with Python 3 on
 Linux x86-64. It copies the executable to a temporary directory and
 runs two native rebuilds and a reordered graph with an unusable PATH.
@@ -717,6 +735,14 @@ python tests/test_compiler64.py prepare-language build/language
 python3 tests/test_compiler64.py verify-language build/language
 python tests/test_compiler64.py relink build/language
 ~~~
+
+On Linux x86-64, `verify-language` also runs the checkout recovery test
+and compares the recovered twc byte for byte with the prepared compiler.
+Use the same source revision for both commands. If CC (default cc) is
+unavailable, verification reports a skip and the native checks alone
+cannot establish recovery. Run the explicit checkout test on a C99 host
+before claiming recovery. Changes to the [interpreter subset](runbooks/SEED.md#instructions-available-during-recovery)
+must cover decoding, execution and the relevant traps.
 
 For Windows language parity, choose a fresh directory. The verifier uses
 an empty PATH for the standalone tools, compares two native rebuilds,

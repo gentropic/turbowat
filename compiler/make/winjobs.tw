@@ -188,6 +188,26 @@ fn validPath(p:i32) -> i32 {
         if sameFile(dir,cache) { valid = 0 }
         store8(base,saved)
     }
+    if !valid & (length(p)>0) {
+        // Source, tool and output must be outside the cache directory
+        store32(1024,0x72756f53)
+        store32(1028,0x202c6563)
+        store32(1032,0x6c6f6f74)
+        store32(1036,0x646e6120)
+        store32(1040,0x74756f20)
+        store32(1044,0x20747570)
+        store32(1048,0x7473756d)
+        store32(1052,0x20656220)
+        store32(1056,0x7374756f)
+        store32(1060,0x20656469)
+        store32(1064,0x20656874)
+        store32(1068,0x68636163)
+        store32(1072,0x69642065)
+        store32(1076,0x74636572)
+        store32(1080,0xa79726f)
+        store32(1084,0x0)
+        valid = error(64,1024)
+    }
     return valid
 }
 fn join(a:i32,b:i32,c:i32,d:i32) -> i32 {

@@ -341,7 +341,8 @@ export fn keyword(p:i32,stop:i32) -> i32 {
             if (lo==0x6c636564) & (hi==0x657261) { k = 15 } // declare
         }
     }
-    if load32(1392) & ((k==53) | (k==54)) { k = 0 }
+    // Only the generated binding tail can declare legacy namespaces in 0.9.
+    if load32(1392) & (((k==53) & (p<=load32(804))) | (k==54)) { k = 0 }
     return k
 }
 

@@ -35,6 +35,8 @@ For example, calling `geom.origin()` fails if `origin` is a point value. Two mod
 
 **Implemented.** [Native TWMAKE](../../design/HOSTS.md#local-project-input) resolves local imports from an entry file. It derives labels and signatures from provider declarations. A provider header pass evaluates array bounds, exported constants and parameter defaults in 0.9 modules, including records, arrays, variants and wide integer values. For example, a public default of `Bias` keeps the provider's value when a caller also declares `Bias`. Providers emit typed records for exported functions, constants, records and enums. TWMAKE maps nominal references to consumer aliases and caches verified headers when a cache directory is supplied. The frontend orders 0.9 data declarations by dependency and diagnoses cycles with TW0050. The [positional ABI](../../design/ABI.md) is unchanged. Explicit foreign bindings remain available under [19](19-boundaries.md).
 
+A 0.9 consumer can use an exported function in a legacy provider namespace, for example `io.utf8.size(65)`. The generated interface preserves the owner and excludes private helpers. A provider must export the local types it exposes, including those inside `Result` and arrays. TWMAKE reports TW0051 at the missing export.
+
 **Open.** Package key allocation, coexisting revisions, re-exports, opaque types, serialized interface format and mutually dependent module groups require independent designs. Application builds must record the identity mapping used.
 
 ---

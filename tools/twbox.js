@@ -23,40 +23,91 @@ function source(command='twbox',linked=false) {
     return Buffer.from(parts.join('\n')+'\n');
 }
 
-function images(specs,tools,modules) {
-    const graph = require('../compiler/interface').checkUnits(new Map(Object.entries(specs)),{streams:true});
-    const link = require('./area64');
-    const linux = link(graph,specs,tools.x64,'elf',modules);
-    const windows = link(graph,specs,tools.x64,'pe',modules);
-    const {bridge,live} = tools.dosLink(specs.MAIN);
-    const plan = Buffer.from([...live.keys()].join('\n')+'\n');
-    const dos = require('./near')(tools.near,plan,{checked:Object.fromEntries(live),bridge,capacity:65536});
-    return {linux,windows,dos,dosLayout:bridge.sizes};
+function nativeTools(modules,bytes) {
+    // Share each backend across applets, including the resized DOS library.
+    let x64, app64, win64, near, streams86, link;
+    return {
+        get x64() { return x64 ??= c.backend('x86_64',modules); },
+        get app64() { return app64 ??= c.backend('app64',modules); },
+        get win64() { return win64 ??= c.backend('win64',modules); },
+        get near() { return near ??= c.backend('near',modules); },
+        get streams86() { return streams86 ??= c.backend('streams86',modules); },
+        get dosLink() { return link ??= require('./area86').watio(modules,bytes); }
+    };
 }
 
-module.exports = {source,commands,images};
+function images(specs,tools,modules) {
+    const graph = require('../compiler/interface').checkUnits(new Map(Object.entries(specs)),{streams:true});
+    let dos;
+    function layout() { return dos ??= tools.dosLink(specs.MAIN); }
+    return {
+        get linux() { return require('./area64')(graph,specs,tools.x64,'elf',modules); },
+        get windows() { return require('./area64')(graph,specs,tools.x64,'pe',modules); },
+        get dos() {
+            const {bridge,live} = layout();
+            const plan = Buffer.from([...live.keys()].join('\n')+'\n');
+            return require('./near')(tools.near,plan,{checked:Object.fromEntries(live),bridge,capacity:65536});
+        },
+        get dosLayout() { return layout().bridge.sizes; }
+    };
+}
+
+// --all selects commands. Repeated --target selects native formats.
+function selectTargets(opts) {
+    const targets = new Set();
+    const names = ['linux','windows','dos'];
+    let index;
+    while ((index=opts.indexOf('--target'))>=0) {
+        const name = opts.splice(index,2)[1];
+        if (name==='all') names.forEach(t=>targets.add(t));
+        else if (names.includes(name)) targets.add(name);
+        else throw Error('--target requires linux, windows, dos or all');
+    }
+    if (opts.includes('--wasm')) {
+        if (targets.size || opts.includes('--reference') || opts.includes('--dos-buffer'))
+            throw Error('--wasm cannot select native targets or options');
+        return [];
+    }
+    if (opts.includes('--dos-buffer')) {
+        if (targets.size && !targets.has('dos')) throw Error('--dos-buffer requires a DOS target');
+        targets.add('dos');
+    }
+    return targets.size ? [...targets] : ['linux','windows'];
+}
+
+// Keep building independent images after a target failure, but never
+// report success for a partial build.
+function emitTargets(name,targets,result,write) {
+    for (const target of targets) {
+        try {
+            write(target,result[target]);
+        } catch (error) {
+            console.error(name+' ('+target+'): '+error.message);
+            process.exitCode = 1;
+        }
+    }
+}
+
+module.exports = {source,commands,images,nativeTools,selectTargets,emitTargets};
 
 if (require.main===module) {
     const [dir,...opts] = process.argv.slice(2);
+    const targets = selectTargets(opts);
+    const linked = opts.includes('--linked');
+    const reference = opts.includes('--reference');
     const index = opts.indexOf('--dos-buffer');
     let bytes;
     if (index>=0) {
         bytes = Number(opts.splice(index,2)[1]);
-        if (!opts.includes('--linked') || opts.includes('--wasm') ||
-            !Number.isInteger(bytes) || bytes<61 || bytes>65536)
+        if (!linked || !Number.isInteger(bytes) || bytes<61 || bytes>65536)
             throw Error('--dos-buffer requires --linked and 61..65536 bytes for TWBox');
     }
-    if (!dir || opts.some(s=>!['--all','--wasm','--reference','--linked'].includes(s)))
-        throw Error('Usage: node tools/twbox.js DIR [--all] [--wasm] [--reference | --linked [--dos-buffer BYTES]]');
+    if (!dir || dir.startsWith('--') || opts.some(s=>!['--all','--wasm','--reference','--linked'].includes(s)))
+        throw Error('Usage: node tools/twbox.js DIR [--all] [--wasm | --target linux|windows|dos|all] [--reference | --linked [--dos-buffer BYTES]]');
+    if (linked && reference) throw Error('Reference linker requires a single unit');
     fs.mkdirSync(dir,{recursive:true});
     const modules = c.build();
-    const tools = opts.includes('--wasm') ? null :
-        {near:c.backend('near',modules),streams86:c.backend('streams86',modules),
-         app64:c.backend('app64',modules),x64:c.backend('x86_64',modules),win64:c.backend('win64',modules)};
-    if (tools) fs.mkdirSync(path.join(dir,'windows'),{recursive:true});
-    const linked = opts.includes('--linked');
-    if (linked && tools) tools.dosLink = require('./area86').watio(modules,bytes);
-    if (linked && opts.includes('--reference')) throw Error('Reference linker requires a single unit');
+    const tools = nativeTools(modules,bytes);
     function save(stem,unit) {
         fs.writeFileSync(path.join(dir,stem+'.WAS'),unit.wasm);
         fs.writeFileSync(path.join(dir,stem+'.WAS.twi'),JSON.stringify(unit.interface)+'\n');
@@ -77,14 +128,22 @@ if (require.main===module) {
             fs.mkdirSync(path.join(dir,folder),{recursive:true});
             for (const [id,spec] of live) save(path.join(folder,id),spec);
         } else fs.writeFileSync(stem+'.wasm',unit.wasm);
-        if (tools) {
-            const {dos,linux,windows,dosLayout} = linked ? images({WATIO,MAIN:unit},tools,modules) :
-                require('./stream-images')(unit,tools,opts.includes('--reference'));
-            if (linked) fs.writeFileSync(stem+'.layout.json',JSON.stringify(dosLayout));
-            fs.writeFileSync(stem+'.exe',dos);
-            fs.writeFileSync(stem,linux,{mode:0o755});
-            fs.writeFileSync(path.join(dir,'windows',name+'.exe'),windows);
-            console.log(name,'Wasm',unit.wasm.length,'DOS',dos.length,'Linux',linux.length,'Windows',windows.length);
-        }
+        if (!targets.length) continue;
+        const result = linked ? images({WATIO,MAIN:unit},tools,modules) :
+            require('./stream-images')(unit,tools,reference);
+        const sizes = [name,'Wasm',unit.wasm.length];
+        emitTargets(name,targets,result,(target,image)=>{
+            if (target==='windows') {
+                fs.mkdirSync(path.join(dir,'windows'),{recursive:true});
+                fs.writeFileSync(path.join(dir,'windows',name+'.exe'),image);
+            } else if (target==='linux') {
+                fs.writeFileSync(stem,image,{mode:0o755});
+            } else {
+                if (linked) fs.writeFileSync(stem+'.layout.json',JSON.stringify(result.dosLayout));
+                fs.writeFileSync(stem+'.exe',image);
+            }
+            sizes.push(target,image.length);
+        });
+        console.log(...sizes);
     }
 }

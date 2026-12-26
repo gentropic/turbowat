@@ -285,6 +285,23 @@ fn validPath(p:i32) -> i32 {
             }
         }
     }
+    if !valid & (length(p)>0) {
+        // Source or output path is reserved for a cache file
+        store32(1024,0x72756f53)
+        store32(1028,0x6f206563)
+        store32(1032,0x756f2072)
+        store32(1036,0x74757074)
+        store32(1040,0x74617020)
+        store32(1044,0x73692068)
+        store32(1048,0x73657220)
+        store32(1052,0x65767265)
+        store32(1056,0x6f662064)
+        store32(1060,0x20612072)
+        store32(1064,0x68636163)
+        store32(1068,0x69662065)
+        store32(1072,0xa656c)
+        valid = error(64,1024)
+    }
     return valid
 }
 fn join(a:i32,b:i32,c:i32,d:i32) -> i32 {
