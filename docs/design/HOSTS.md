@@ -900,6 +900,13 @@ and then its trailer. It rejects missing terminators, trailing data,
 duplicate units, unresolved imports and mismatched calls. Named output
 uses the same temporary file and rename as the compiler.
 
+A unit calling a built-in `platform` service on either x64 host needs
+`memory 2 2` and 65,536 bytes of frame space (`frames area32 auto`).
+Other units in the same program can grow independently. An incompatible
+layout produces `TW0072` at the importing declaration with the logical
+unit, service and required layout. An explicit provider named `platform`
+continues to take precedence over built-in services.
+
 ### Cross-unit type diagnostics
 
 When a resolved export disagrees with the caller, native TWMAKE prints
@@ -1068,6 +1075,15 @@ source header. Both the typed header digest and the unit input digest
 include this default. This footer is separate
 from the TWI5 positional linker interface. Nominal TWI5 names use the
 logical owner even when different clients choose different aliases.
+
+Edition 0.8 providers may mark a record or enum in their data prelude
+with `export`. If a public interface exposes a local type that lacks
+`export`, header generation reports `TW0051` at the provider's type
+declaration. This includes nested payloads and method owners. A legacy
+namespace with exported functions gets one owner record (kind 53,
+count zero). The private binding tail declares that qualified owner
+before its functions. This preserves `io.utf8.scan` and leaves
+`namespace` available as an identifier in 0.9 source.
 
 #### Typed headers
 

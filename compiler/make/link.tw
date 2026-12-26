@@ -858,11 +858,28 @@ fn platform(p:i32,n:i32) -> i32 {
     }
     return valid
 }
+fn serviceLayout(r:i32,p:i32,n:i32,sig:i32) -> i32 {
+    const start = free()
+    const json = load32(1092)>=4
+    let z = 0
+    if json { z = jsonStart() }
+    z = quoted(load32(r+4),load32(r+8),json)
+    z = ascii(0x706d6920) z = ascii(0x7374726f) z = ascii(0x616c7020) z = ascii(0x726f6674) z = ascii(0x2e6d)
+    z = quoted(p,n,json)
+    z = ascii(0x69687720) z = ascii(0x72206863) z = ascii(0x69757165) z = ascii(0x20736572) z = ascii(0x6f6d656d) z = ascii(0x32207972) z = ascii(0x61203220) z = ascii(0x6120646e) z = ascii(0x35353620) z = ascii(0x622d3633) z = ascii(0x20657479) z = ascii(0x6d617266) z = ascii(0x61702065) z = ascii(0x74697472) z = ascii(0x6e6f69) // requires memory 2 2 and a 65536-byte frame partition
+    if json { z = ascii(0x2c22) } else { z = put(10) }
+    z = declaration(r,sig,0,json)
+    if json { z = put(125) }
+    z = put(10)
+    return linkFailure(start)
+}
 fn serviceEdge(r:i32,e:i32,p:i32,n:i32,sig:i32) -> i32 {
     let z = 0
     const args = load32(sig+12)
-    if (load32(r+16)!=2) | (load32(r+20)!=2) | (load32(r+24)!=65536) |
-       (n<1) | (n>8) | (load32(sig)!=1) | (load32(sig+4)!=4*args) |
+    if (load32(r+16)!=2) | (load32(r+20)!=2) | (load32(r+24)!=65536) {
+        z = serviceLayout(r,p,n,sig)
+    }
+    if (n<1) | (n>8) | (load32(sig)!=1) | (load32(sig+4)!=4*args) |
        (load32(sig+8)!=4) { z = fail(3) }
     let i = 0
     while (i<=args) & ok() {
@@ -1985,6 +2002,7 @@ fn binding(r:i32,provider:i32,alias:i32,h:i32) -> i32 {
         z = append(a,n)
         z = ascii(0x6e662022)
     }
+    if k==53 { z = ascii(0x656d616e) z = ascii(0x63617073) z = put(101) }
     if k==18 { z = ascii(0x75727473) z = ascii(0x7463) }
     if k==48 { z = ascii(0x6d756e65) }
     if k==2 { z = ascii(0x736e6f63) z = put(116) }
@@ -1993,7 +2011,7 @@ fn binding(r:i32,provider:i32,alias:i32,h:i32) -> i32 {
     z = put(46)
     z = append(a,n)
     let p = load32(h+12)
-    if k==2 {
+    if k==53 { p = p+4 } else { if k==2 {
         z = put(58)
         p = bindType(r,provider,alias,p,end)
         p = bindValue(p)
@@ -2032,7 +2050,7 @@ fn binding(r:i32,provider:i32,alias:i32,h:i32) -> i32 {
             }
             if results>1 { z = put(41) }
         } else { z = put(125) }
-    }
+    } }
     if p!=end { z = fail(1) }
     return put(10)
 }

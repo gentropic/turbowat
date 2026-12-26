@@ -1,0 +1,46 @@
+edition 0.9
+memory 2 2
+frames area32 auto
+import "platform" "read" fn read(p:i32,n:i32)->i32
+import "platform" "readFile" fn readFile(p:i32,n:i32,handle:i32)->i32
+import "platform" "write" fn write(p:i32,n:i32)->i32
+
+// Value transfers keep the fixed platform buffer private to this unit.
+// Clients can grow their own memory independently. stdio owns handle I/O.
+const Bytes = 4096
+
+export enum ReadError { ReadFailed }
+
+// Bytes are packed low byte first. next zero-fills the unused tail.
+export struct Block { count:i32, words:[1024]i32 }
+
+// handle comes from stdio.openInput, where -1 is stdin. A block with
+// count zero is the end. An option here would cost another copy.
+export area32 fn next(handle:i32) -> Result(Block,ReadError) {
+    let got = -1
+    if handle == -1 { got = read(0,Bytes) }
+    if handle >= 0 { got = readFile(0,Bytes,handle) }
+    if got < 0 || got > Bytes { return Err(ReadError.ReadFailed) }
+    let block:Block = Block{count:got,words:[]}
+    for i in 0..(got+3)>>2 { block.words[i] = load32(4*i) }
+    // A short read can leave bytes from a previous transfer in the last word.
+    let partial = got & 3
+    if partial != 0 {
+        let last = got >> 2
+        block.words[last] = block.words[last] & ((1 << (8*partial))-1)
+    }
+    return Ok(block)
+}
+
+// Write the whole block to stdout. A stalled stream is a failure.
+export area32 fn put(block:Block) -> bool {
+    if block.count < 0 || block.count > Bytes { return false }
+    for i in 0..(block.count+3)>>2 { store32(4*i,block.words[i]) }
+    let p = 0
+    while p < block.count {
+        let sent = write(p,block.count-p)
+        if sent <= 0 || sent > block.count-p { return false }
+        p += sent
+    }
+    return true
+}

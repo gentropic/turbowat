@@ -409,7 +409,9 @@ export fn declareNamespace(p:i32,end:i32) -> i32 {
         chain = 32+(bucket(p,q)&127)
         z = save(t,56,p)
         z = save(t,60,q-p)
+        z = save(t,64,0)
         z = save(t,72,8)
+        if load32(800) { z = save(t,84,0) }
         z = save(t,112,load32(chain))
         store32(chain,t)
         store32(932,t+1)
@@ -444,6 +446,9 @@ export fn declareType(p:i32,end:i32,variants:i32) -> i32 {
                 store32(1348,p)
                 z = save(t,64,0)
                 z = save(t,72,7*variants)
+                // Header jobs never enter statement parsing. Borrow the
+                // control stack column for visibility until serialization.
+                if load32(800) { z = save(t,84,(p<=load32(804)) & !load32(808)) }
             } else { if variants {
                 z = save(t,64,i-t)
                 p = skip(q,end)

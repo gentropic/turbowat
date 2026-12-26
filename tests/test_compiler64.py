@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def prepare(folder, *, language_only=False, all_backends=False):
     folder.mkdir(parents=True, exist_ok=True)
     for source in [ROOT/'src/echo.tw', ROOT/'examples/edition09.tw', ROOT/'examples/inferred.tw', ROOT/'examples/labels.tw', ROOT/'examples/unpack.tw', ROOT/'examples/enums.tw', ROOT/'examples/cleanup.tw', ROOT/'examples/scoped.tw', ROOT/'examples/text.tw', ROOT/'src/libwat/stdio.tw',
-                   ROOT/'src/libwat/layout.tw', ROOT/'src/libwat/fixed.tw',
+                   ROOT/'src/libwat/layout.tw', ROOT/'src/libwat/fixed.tw', ROOT/'src/libwat/blocks.tw',
                    *ROOT.glob('compiler/frontend/*.tw'), *ROOT.glob('compiler/make/*.tw'),
                    *ROOT.glob('examples/abi/*.tw'), *ROOT.glob('examples/streams/*.tw'), ROOT/'tools/twmake.sh', *ROOT.glob('tools/*.units'),
                    ROOT/'compiler/backend/pe64.tw', ROOT/'compiler/backend/app64.tw', ROOT/'compiler/backend/x86_64.tw',
@@ -764,6 +764,104 @@ def check_link_diagnostics(kit, tool, out, wd, env):
     print('Native clean and cached cross-unit diagnostics and output preservation verified')
 
 
+def check_library_project(invoke,answer,main,other,out,cache,env):
+    # The provider pins 0.8. Both project defaults must keep its names,
+    # nominal error payload and multi-result functions intact.
+    client = """edition 0.9
+memory 2 16
+frames area32 auto
+import libwat.stdio as io
+export fn run(n:i32)->i32 {
+    let r:Result(i32,io.IOError)=io.openInput(-1)
+    let h=match r { Ok(handle)=>handle, Err(e)=>90 }
+    let bad=io.openInput(0)
+    let failed=match bad { Ok(v)=>0, Err(e)=>match e {
+        OpenFailed=>1, ReadFailed=>2, WriteFailed=>3, CloseFailed=>4
+    } }
+    let size=io.utf8.size(8364)
+    let state,c=io.utf8.step(0,65)
+    if h != -1 || failed != 1 || size != 3 || state != 0 { return 91 }
+    return io.writeByte(c)
+}
+"""
+    main.write_bytes(client.encode())
+    args = ('--cache',cache,out,main)
+    for opts in [(),('--edition=0.9',)]:
+        invoke(*opts,out,main)
+        assert answer()==b'A'
+        invoke(*opts,*args)
+        assert b'up to date' in invoke(*opts,*args)
+        assert answer()==b'A'
+    main.write_bytes(client.replace('io.utf8.size(8364)','io.utf8.valid(65,1)').encode())
+    invoke(*args,success=False)
+
+    for edition in ['0.8','0.9']:
+        main.write_text('edition 0.9\nframes area32 auto\nimport other\n'
+                        'export fn run(n:i32)->i32{let r=other.check()\nreturn 0}')
+        src = (f'edition {edition}\nframes area32 auto\nenum Hidden{{Bad}}\n'
+               'export area32 fn check()->Result(i32,Hidden){return Ok(1)}\n')
+        other.write_bytes(src.encode())
+        err = json.loads(invoke('--diagnostics=json',*args,success=False))
+        assert err['code']=='TW0051' and err['file']==str(other),err
+        assert err['offset']==src.index('Hidden') and 'Hidden' in err['message'],err
+        other.write_bytes(src.replace('enum Hidden','export enum Hidden').encode())
+        invoke(*args)
+        assert answer('40')==b'0\n'
+
+    # A hidden type in an exported field or method owner must fail in
+    # the provider even when the importing unit only uses another export.
+    main.write_bytes(b'edition 0.9\nimport other\nexport fn run(n:i32)->i32{return other.answer(n)}')
+    for declaration in ('export struct Box{parts:[2]Hidden}',
+                        'export area32 fn Hidden.read()->i32{return 42}'):
+        src = ('edition 0.8\nframes area32 auto\nstruct Hidden{x:i32}\n'
+               f'{declaration}\nexport fn answer(n:i32)->i32{{return n+2}}\n')
+        other.write_bytes(src.encode())
+        err = json.loads(invoke('--diagnostics=json',*args,success=False))
+        assert err['code']=='TW0051' and err['offset']==src.index('Hidden'),err
+        other.write_bytes(src.replace('struct Hidden','export struct Hidden').encode())
+        invoke(*args)
+        assert answer('40')==b'42\n'
+
+    for layout in ('memory 2 16\nframes area32 auto','memory 2 2\nframes 32768 area32 auto'):
+        src = (f'edition 0.9\n{layout}\n'
+               'import "platform" "write" fn write(p:i32,n:i32)->i32\n'
+               'export fn run(n:i32)->i32{return write(0,1)}\n')
+        main.write_bytes(src.encode())
+        err = json.loads(invoke('--diagnostics=json',*args,success=False))
+        assert err['code']=='TW0072' and err['file']==str(main) and err['line']==4,err
+        for part in ('MAIN','platform.write','memory 2 2','65536'):
+            assert part in err['message'],err
+        assert b'platform.write' in invoke(out,main,success=False)
+    err = json.loads(invoke('--diagnostics=json','--cache',cache,cache/'image.key',main,success=False))
+    assert err['code']=='TW0064' and 'cache' in err['message'],err
+
+    # A growing client can use the fixed-size service through a typed
+    # by-value interface. A short tail must not include a previous read.
+    main.write_bytes(b"""edition 0.9
+memory 2 16
+frames area32 auto
+import libwat.blocks as b
+fn transfer()->Result(i32,b.ReadError) {
+    while true {
+        let block = try b.next(-1)
+        if block.count == 0 { return Ok(0) }
+        if block.count == 1 && block.words[0] > 255 { return Ok(2) }
+        if !b.put(block) { return Ok(3) }
+    }
+    return Ok(4)
+}
+export fn run(n:i32)->i32 {
+    if memgrow(3) < 0 { return 5 }
+    return match transfer() { Ok(code)=>code, Err(e)=>6 }
+}
+""")
+    invoke(*args)
+    assert b'up to date' in invoke(*args)
+    for n in (0,1,4095,4096,4097,8195):
+        data=(bytes(range(256))*33)[:n]
+        assert subprocess.check_output([out],input=data,env=env,timeout=10)==data
+
+
 def check_project(kit,tool,out,env):
     # Compile original files on disk. The host supplies no signatures.
     def invoke(*args, success=True):
@@ -982,9 +1080,11 @@ def check_project(kit,tool,out,env):
         invoke(*old,success=False)
         assert b'up to date' in invoke(*new)
         assert answer('40')==b'42\n'
-        for file in ('layout','fixed'):
+        for file in ('layout','fixed','stdio','blocks'):
             (root/'libwat').mkdir(exist_ok=True)
             shutil.copyfile(kit/f'src/libwat/{file}.tw',root/f'libwat/{file}.tw')
+        check_library_project(invoke,answer,main,other,out,cache,env)
+
         def exercise(program):
             main.write_bytes(('edition 0.9\n'+program).encode())
             invoke(out,main)

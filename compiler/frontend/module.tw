@@ -473,9 +473,11 @@ fn declarations(p:i32,end:i32) -> i32 {
     while more & ok() {
         q = p
         k = convention(p,end)
-        if load32(1392) & (k==9) {
+        if k==9 {
             q = skip(p+6,end)
             k = convention(q,end)
+            // Legacy providers can publish types from their data prelude.
+            if !load32(1392) & (k!=18) & (k!=48) { k = 9 }
         }
         more = (k==2) | (k==18) | (k==48) | (k==53)
         if more {

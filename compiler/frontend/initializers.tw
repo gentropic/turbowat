@@ -443,6 +443,7 @@ fn wireType(t:i32) -> i32 {
                 t = get(t+1,64)
                 more = 1
             } else {
+                if get(t,84) { z = issue(51,nameAt,5,0,0) }
                 z = valueWord(2)
                 z = identifier(nameAt,get(t,60))
             } }
@@ -485,7 +486,30 @@ export fn wireData(row:i32,kind:i32) -> i32 {
     }
     return patchLength(mark)
 }
+// A legacy namespace is visible only through its exported members.
+// Publish its owner once, before the first such binding. Type methods
+// already have a declaration and use the same qualified lookup path.
+fn wireOwner(f:i32) -> i32 {
+    const p = get(f,20)
+    const end = p+get(f,24)
+    const q = word(p,end)
+    let z = 0
+    let t = 0
+    if q<end {
+        t = lookupName(p,q,0)
+        if t>=0 {
+            if get(t,72)==8 {
+                if !get(t,84) {
+                    z = wireData(t,53)
+                    z = save(t,84,1)
+                }
+            } else { if get(t,84) { z = issue(51,get(t,56),5,0,0) } }
+        }
+    }
+    return z
+}
 export fn wireFunction(f:i32) -> i32 {
+    const owner = wireOwner(f)
     const mark = load32(20)
     let z = valueWord(0)
     let i = get(f-1,120)
