@@ -17,8 +17,7 @@ and the older assembly paths below still use their existing interfaces.
 described below, independently of the applets. Both share
 [diagnostics](../src/messages.tw) and import libwat. Build them like echo
 with native TWMAKE. Output, diagnostics and exit status match the
-multicall commands. `wc -m` is several times slower than the applet
-because it decodes in the client, one library call per byte.
+multicall commands.
 
 ~~~sh
 python tests/apps09.py TWMAKE
@@ -47,8 +46,8 @@ Text and tables live in the program's own memory, declared to grow to 1 GiB. Eac
 costs its length plus eight bytes. Ordering is a merge sort without
 recursion. Numeric keys, fields and external merging are not implemented.
 
-[blocks](../src/blocks.tw) passes 4 KiB blocks by value, so no pointer
-into another unit's buffer is kept. It stands in for a libwat equivalent.
+[libwat.blocks](LIBWAT.md#local-project-imports) passes 4 KiB blocks by
+value, so no pointer into another unit's buffer is kept.
 
 ## Try it
 

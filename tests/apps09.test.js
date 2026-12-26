@@ -21,7 +21,7 @@ const tool = process.env.TWMAKE && path.resolve(process.env.TWMAKE);
 const skip = !tool && 'set TWMAKE to a native tool';
 const modules = c.build();
 const library = c.compileUnit('WATIO',c.read('../src/libwat/stdio.tw'),modules);
-const blocks = c.compileUnit('blocks',c.read('../src/blocks.tw'),modules);
+const blocks = c.compileUnit('libwat.blocks',c.read('../src/libwat/blocks.tw'),modules);
 const old = new WebAssembly.Module(c.compile(source(),modules,1));
 
 function wasmPart(bytes) {
@@ -59,7 +59,7 @@ function load(name) {
             }
             if (exported.includes('put')) {
                 assert.ok(wasm.equals(blocks.wasm),'native and Node block units differ');
-                units.blocks = blocks;
+                units[blocks.interface.unit] = blocks;
                 continue;
             }
             const last = i===found.length-1, unit = last ? 'MAIN' : 'messages';
@@ -75,9 +75,9 @@ function load(name) {
             for (const e of exports) e.index = bodies[e.fn];
             // Type numbers are local to a provider. A program importing
             // block types may use nothing but i32 from the other units.
-            const typed = imports.some(e=>e.unit==='blocks');
+            const typed = imports.some(e=>e.unit==='libwat.blocks');
             if (typed) for (const e of imports)
-                assert.ok(e.unit==='blocks' || [...e.params,e.result].every(t=>t===0));
+                assert.ok(e.unit==='libwat.blocks' || [...e.params,e.result].every(t=>t===0));
             units[unit] = {wasm,interface:{...(typed ? blocks : library).interface,unit,wasmSHA256:digest(wasm),
                 memory:typed ? {min:2,max:16384} : {min:1,max:1},imports,exports}};
         }

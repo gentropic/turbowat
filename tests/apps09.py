@@ -68,7 +68,7 @@ def limited(temp, pages):
     """A source tree whose sort may only grow to the given page count."""
     tree = temp/'limited'
     (tree/'libwat').mkdir(parents=True)
-    for name in ('blocks.tw', 'messages.tw', 'libwat/stdio.tw'):
+    for name in ('messages.tw', 'libwat/blocks.tw', 'libwat/stdio.tw'):
         shutil.copyfile(ROOT/'src'/name, tree/name)
     text = (ROOT/'src/sort.tw').read_text(encoding='utf-8')
     assert text.count('memory 2 16384\n') == 1

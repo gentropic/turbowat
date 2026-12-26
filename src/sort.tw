@@ -2,7 +2,7 @@ edition 0.9
 memory 2 16384
 frames area32 auto
 import libwat.stdio as io
-import blocks
+import libwat.blocks as blocks
 import messages
 
 // Standalone sort. Orders the lines of every input by unsigned byte value.
