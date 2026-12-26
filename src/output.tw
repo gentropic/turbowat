@@ -1,0 +1,194 @@
+// Include after importing libwat.stdio as io, libwat.fs as fs, libwat.blocks
+// as blocks and messages. Sends staged output to stdout or to a named file
+// that may also be an input. The unit's own data starts at raw offset Work.
+//
+// A new file is written directly and removed if that fails. An existing one
+// keeps its links, owner and permissions, so it is rewritten and not replaced
+// by rename. The whole result first goes to a temporary file beside it. Until
+// that is complete the old contents are untouched, and if the final copy
+// fails the temporary file is kept and named.
+include staging
+
+const HandleAt = 4096
+const TargetAt = 4100
+const FreshAt = 4104
+const AttemptAt = 4108
+const LengthAt = 4112
+const NameAt = 4116
+const NameBytes = 4076
+const Work = 8192
+
+const Stdout = -1
+const Unopened = -2
+const Attempts = 100
+
+fn useStdout() {
+    store32(HandleAt,Stdout)
+    store32(TargetAt,Unopened)
+    store32(LengthAt,-1)
+}
+
+// Remember the name libwat holds at [p,n) for openOutput.
+fn useFile(p:i32, n:i32) -> bool {
+    useStdout()
+    if n-p > NameBytes { return false }
+    for i in p..n { store8(NameAt+i-p,io.getByte(i)) }
+    store32(LengthAt,n-p)
+    store32(HandleAt,Unopened)
+    return true
+}
+
+fn stageName() -> i32 {
+    for i in 0..load32(LengthAt) { _ = fs.putByte(i,load8(NameAt+i)) }
+    return load32(LengthAt)
+}
+
+// Stage the temporary name for the current attempt in the same directory.
+fn stageTemporary() -> Result(i32,fs.FileError) {
+    let left = try fs.dirname(stageName())
+    let stem = ".twbox-"
+    for i,b in stem { _ = fs.putByte(left+1+i,b) }
+    _ = fs.putByte(left+8,'0'+load32(AttemptAt)/10)
+    _ = fs.putByte(left+9,'0'+load32(AttemptAt)%10)
+    return fs.join(left,9)
+}
+
+fn taken(e:fs.FileError) -> bool { return match e { Exists => true, _ => false } }
+
+fn createTemporary() -> bool {
+    for i in 0..Attempts {
+        store32(AttemptAt,i)
+        let size = stageTemporary() catch _ { return false }
+        let handle = fs.createExclusive(size) catch e {
+            if taken(e) { continue }
+            return false
+        }
+        store32(HandleAt,handle)
+        return true
+    }
+    return false
+}
+
+fn removeTemporary() {
+    let size = stageTemporary() catch _ { return }
+    fs.remove(size) catch _ { return }
+}
+
+fn released(handle:i32) -> bool {
+    fs.close(handle) catch _ { return false }
+    return true
+}
+
+// Prepare the destination without changing an existing file.
+fn openOutput() -> bool {
+    if load32(HandleAt) == Stdout { return true }
+    let created = fs.createExclusive(stageName()) catch e {
+        if !taken(e) { return false }
+        let target = fs.openUpdate(stageName()) catch _ { return false }
+        store32(FreshAt,0)
+        let about = fs.info(target) catch _ {
+            _ = released(target)
+            return false
+        }
+        // A device or pipe has no contents to protect.
+        if !fs.isRegular(about) {
+            store32(HandleAt,target)
+            return true
+        }
+        store32(TargetAt,target)
+        if createTemporary() { return true }
+        _ = released(target)
+        store32(TargetAt,Unopened)
+        return false
+    }
+    store32(FreshAt,1)
+    store32(HandleAt,created)
+    return true
+}
+
+fn flush(count:i32) -> bool {
+    let handle = load32(HandleAt)
+    if handle == Stdout { return writeBlockAt(0,count) }
+    if handle == Unopened { return false }
+    for i in 0..count { _ = io.putByte(i,load8(i)) }
+    _ = io.writeOutput(handle,0,count) catch _ { return false }
+    return true
+}
+
+// Undo everything after a failure. The named file is as it was.
+fn dropOutput() {
+    let handle = load32(HandleAt)
+    let target = load32(TargetAt)
+    store32(HandleAt,Unopened)
+    store32(TargetAt,Unopened)
+    if handle >= 0 { _ = released(handle) }
+    if target >= 0 {
+        _ = released(target)
+        if handle >= 0 { removeTemporary() }
+    } else {
+        if handle >= 0 && load32(FreshAt) != 0 { fs.remove(stageName()) catch _ { return } }
+    }
+}
+
+fn pour(from:i32, to:i32) -> bool {
+    fs.truncate(to) catch _ { return false }
+    while true {
+        let chunk = io.readChunk(from,-1) catch _ { return false }
+        let count = chunk orelse break
+        _ = io.writeOutput(to,0,count) catch _ { return false }
+    }
+    return true
+}
+
+// Tell where the complete result is when the final copy failed.
+fn keepTemporary() {
+    let size = stageTemporary() catch _ { return }
+    let at = io.pathOffset(size)
+    for i in 0..size { _ = io.putByte(at+i,fs.getByte(i)) }
+    _ = messages.resultKept(size)
+}
+
+// Finish the named file. After false it has been dropped or named as kept.
+fn closeOutput() -> bool {
+    let handle = load32(HandleAt)
+    let target = load32(TargetAt)
+    if handle == Stdout { return true }
+    if target < 0 {
+        store32(HandleAt,Unopened)
+        if released(handle) { return true }
+        if load32(FreshAt) != 0 { fs.remove(stageName()) catch _ { return false } }
+        return false
+    }
+    store32(HandleAt,Unopened)
+    store32(TargetAt,Unopened)
+    if !released(handle) {
+        _ = released(target)
+        removeTemporary()
+        return false
+    }
+    let size = stageTemporary() catch _ {
+        _ = released(target)
+        return false
+    }
+    let from = fs.openRead(size) catch _ {
+        _ = released(target)
+        removeTemporary()
+        return false
+    }
+    let poured = pour(from,target)
+    let ended = released(from)
+    if !released(target) || !poured || !ended {
+        keepTemporary()
+        return false
+    }
+    removeTemporary()
+    return true
+}
+
+fn outputFailed() -> i32 {
+    let size = load32(LengthAt)
+    if size < 0 { return messages.outputError() }
+    let at = io.pathOffset(size)
+    for i in 0..size { _ = io.putByte(at+i,load8(NameAt+i)) }
+    return messages.destinationError(size)
+}

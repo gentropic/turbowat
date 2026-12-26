@@ -69,7 +69,7 @@ def limited(temp, app, pages):
     """A source tree whose program may only grow to the given page count."""
     tree = temp/f'limited-{app}'
     (tree/'libwat').mkdir(parents=True)
-    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw', 'libwat/blockio.tw', 'libwat/memory.tw', 'staging.tw'):
+    for name in ('messages.tw', 'regex.tw', 'libwat/blocks.tw', 'libwat/stdio.tw', 'libwat/blockio.tw', 'libwat/memory.tw', 'libwat/fs.tw', 'staging.tw', 'output.tw'):
         shutil.copyfile(ROOT/'src'/name, tree/name)
     text = (ROOT/f'src/{app}.tw').read_text(encoding='utf-8')
     assert text.count(' 16384\n') == 1
@@ -439,8 +439,8 @@ def main(tool):
             tee(['a', '/dev/full', 'b'], (1, data, b'twbox: /dev/full: output error\n'), data, {}, {'a': data, 'b': data})
             home = temp/'full'
             home.mkdir()
-            with open('/dev/full', 'wb') as full:
-                got = subprocess.run([apps['tee'], 'a'], input=data, stdout=full, stderr=subprocess.PIPE,
+            with open('/dev/full', 'wb') as device:
+                got = subprocess.run([apps['tee'], 'a'], input=data, stdout=device, stderr=subprocess.PIPE,
                                      cwd=home, env=env, timeout=60)
             assert (got.returncode, got.stderr) == (1, b'twbox: I/O error\n'), got
             assert (home/'a').read_bytes() == data
@@ -540,7 +540,7 @@ def main(tool):
                 check('uniq', ['-c'], (0, uniq('c', data), b''), data)
         check('uniq', ['-cs99999999999999999999'], (0, b'      2 a\n', b''), b'a\nb')
         check('uniq', ['-c'], (0, b'10000000 \n', b''), b'\n'*10000000)
-        for args in (['-x'], ['-f'], ['-f', ''], ['-fx'], ['-s-1'], ['-c1'], ['plain', 'out'], ['--count'], ['-', '-c']):
+        for args in (['-x'], ['-f'], ['-f', ''], ['-fx'], ['-s-1'], ['-c1'], ['plain', 'out', 'more'], ['--count']):
             check('uniq', args, (2, b'', USAGE))
             assert not (temp/'out').exists()
         # Memory follows the longest lines, not a run or the input.
@@ -591,6 +591,82 @@ def main(tool):
         # Memory follows the longest line.
         check('limited-cut', ['-b1'], (0, b'x\n'*1000000, b''), b'x\n'*1000000)
         check('limited-cut', ['-b1'], (1, b'', b'twbox: out of memory\n'), b'z'*600000)
+
+        def compare_output(number, app, args, before, changed, status, err, setup, verify, stdin):
+            home = temp/f'output-{number}'
+            (home/'folder').mkdir(parents=True)
+            for name, data in before.items():
+                (home/name).write_bytes(data)
+            if setup:
+                setup(home)
+            before = {p.relative_to(home).as_posix(): p.read_bytes() for p in home.rglob('*') if p.is_file()}
+            try:
+                got = subprocess.run([apps[app], *args], input=stdin, capture_output=True, cwd=home, env=env, timeout=60)
+                assert (got.returncode, got.stdout, got.stderr) == (status, b'', err), (app, args, got)
+                # Nothing else changes and no temporary file stays behind.
+                found = {p.relative_to(home).as_posix(): p.read_bytes() for p in home.rglob('*') if p.is_file()}
+                assert found == before | changed, (app, args, sorted(found), sorted(before | changed))
+                if verify:
+                    verify(home)
+            finally:
+                for p in home.iterdir():
+                    os.chmod(p, 0o700)
+
+        def output(app, args, before, changed={}, status=0, err=b'', setup=None, verify=None, stdin=b''):
+            pending.append(pool.submit(compare_output, len(pending), app, args, before, changed, status, err, setup, verify, stdin))
+
+        lines = b''.join(b'%d\n' % rng.randrange(500) for _ in range(30000))
+        done = ordered([lines])
+        for args in (['-o', 'x', 'x'], ['-ox', 'x'], ['-uox', 'x'], ['-r', '-o', './x', 'x'], ['-o', 'x', '--', 'folder/../x']):
+            want = ordered([lines], 'u' if '-uox' in args else 'r' if '-r' in args else '')
+            output('sort', args, {'x': lines}, {'x': want})
+        output('sort', ['-o', 'x', 'y', 'x', 'y'], {'x': lines, 'y': b'7\n8'}, {'x': ordered([b'7\n8', lines, b'7\n8'])})
+        output('sort', ['-o', 'new'], {}, {'new': done}, stdin=lines)
+        output('sort', ['-o', 'folder/caf\u00e9', 'x'], {'x': lines}, {'folder/caf\u00e9': done})
+        output('sort', ['-o', 'x'], {'x': lines}, {'x': b''})
+        output('sort', ['-o', '-', 'x'], {'x': lines}, {'-': done})
+        output('uniq', ['x', 'x'], {'x': done}, {'x': uniq('', done)})
+        output('uniq', ['-c', 'x', 'new'], {'x': done}, {'new': uniq('c', done)})
+        output('uniq', ['-', 'x'], {'x': b'longer than the result'}, {'x': b'a\n'}, stdin=b'a\na')
+        check('uniq', ['plain', '-'], (0, files['plain'], b''))
+        # An existing file stays the same file, seen through every link.
+        def linked(home):
+            assert (home/'link').read_bytes() == done and os.path.samefile(home/'x', home/'link')
+        output('sort', ['-o', 'link', 'x'], {'x': lines}, {'x': done, 'link': done},
+               setup=lambda home: os.link(home/'x', home/'link'), verify=linked)
+        if sys.platform != 'win32':
+            def symbolic(home):
+                assert (home/'link').is_symlink() and (home/'x').read_bytes() == done
+            output('sort', ['-o', 'link', 'x'], {'x': lines}, {'x': done, 'link': done},
+                   setup=lambda home: os.symlink('x', home/'link'), verify=symbolic)
+            def private(home):
+                assert (home/'x').stat().st_mode & 0o7777 == 0o640
+            output('sort', ['-o', 'x', 'x'], {'x': lines}, {'x': done},
+                   setup=lambda home: os.chmod(home/'x', 0o640), verify=private)
+            for app, args in (('sort', ['-o', '/dev/null', 'x']), ('uniq', ['x', '/dev/null'])):
+                output(app, args, {'x': done})
+            output('sort', ['-o', '/dev/full', 'x'], {'x': lines}, {}, 1, bad('/dev/full', 'output error'))
+        # Root may write to anything.
+        if sys.platform == 'win32' or os.geteuid():
+            output('sort', ['-o', 'x', 'x'], {'x': lines}, {}, 1, bad('x', 'output error'),
+                   setup=lambda home: os.chmod(home/'x', 0o444))
+        # A failure changes nothing, and a failed input creates nothing.
+        for app, args in (('sort', ['-o', 'folder', 'x']), ('sort', ['-ogone/new', 'x']), ('sort', ['-o', '', 'x']),
+                          ('uniq', ['x', 'folder']), ('uniq', ['x', 'gone/new']), ('uniq', ['x', ''])):
+            name = args[1] if app == 'uniq' or args[0] == '-o' else args[0][2:]
+            output(app, args, {'x': lines}, {}, 1, bad(name, 'output error'))
+        for name in ('x', 'new'):
+            output('sort', ['-o', name, 'x', 'gone'], {'x': lines}, {}, 1, bad('gone'))
+            output('sort', ['-o', name, 'x', 'folder'], {'x': lines}, {}, 1, bad('folder'))
+            output('uniq', ['gone', name], {'x': lines}, {}, 1, bad('gone'))
+            output('uniq', ['folder', name], {'x': lines}, {}, 1, bad('folder'))
+            output('limited', ['-o', name, 'x'], {'x': b'\n'*60000}, {}, 1, full[2])
+            output('limited-uniq', ['x', name], {'x': b'a\nb\n' + b'z'*600000}, {}, 1, full[2])
+        busy = {f'.twbox-0{i}': b'mine' for i in range(3)}
+        output('sort', ['-o', 'x', 'x'], {'x': lines} | busy, {'x': done})
+        for args in (['-o'], ['-o', 'a', '-o', 'b', 'x'], ['-oa', '-ob', 'x'], ['-o', 'n'*4077, 'x']):
+            output('sort', args, {'x': lines}, {}, 2, USAGE)
+        output('uniq', ['x', 'new', 'more'], {'x': lines}, {}, 2, USAGE)
         for app in ('wc', 'cat', 'uniq'):
             if app == 'uniq':
                 check(app, [''], (1, b'', bad('')))

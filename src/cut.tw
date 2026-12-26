@@ -25,6 +25,8 @@ enum Kind { Unset, Bytes, Characters, Fields }
 // mark holds the delimiter's size bytes, low byte first.
 struct Options { kind:Kind, mark:i32, size:i32, only:bool, window:i32 }
 
+fn flush(count:i32) -> bool { return writeBlockAt(0,count) }
+
 // Positions past any possible line all behave the same.
 fn number(p:i32, n:i32) -> (i32,i32) {
     let value = 0

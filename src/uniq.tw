@@ -3,8 +3,9 @@ memory 2 16384
 frames area32 auto
 import libwat.stdio as io
 import libwat.blocks as blocks
+import libwat.fs as fs
 import messages
-include staging
+include output
 
 // Standalone uniq. Writes the first line of each run of equal lines.
 //
@@ -14,7 +15,6 @@ include staging
 
 const NoInput = -1
 const Capacity = 65536
-const Window = 4096
 const CountWidth = 7
 // Memory ends at 1 GiB, so no line has this many fields or bytes.
 const Most = 1073741824
@@ -55,23 +55,23 @@ fn finish(used:i32, from:i32, end:i32, lines:i64, options:Options) -> i32 {
     return putByte(putBytes(used,from,end-from),Newline)
 }
 
-// On a failed read the runs already finished are written. The last one may
-// be incomplete, so it is not.
+// On a failed read the runs already finished go to stdout. The last one may
+// be incomplete, so it does not. A named file is left as it was.
 fn filter(input:i32, options:Options) -> Result(void,Fault) {
     let used = 0
     // The current run: its first line, where its key begins and its length.
-    let held = Window
-    let heldEnd = Window
-    let heldKey = Window
+    let held = Work
+    let heldEnd = Work
+    let heldKey = Work
     let lines:i64 = 0
-    let line = Window
-    let end = Window
+    let line = Work
+    let end = Work
     let more = true
     while more {
         let next = readBlockAt(input,end,1) catch e {
             let memory = match e { Memory => true, _ => false }
             if memory { return Err(Fault.Memory) }
-            if used > 0 && !flush(used) { return Err(Fault.Output) }
+            if load32(HandleAt) == Stdout && used > 0 && !flush(used) { return Err(Fault.Output) }
             return Err(Fault.Input)
         }
         if next == end {
@@ -101,10 +101,10 @@ fn filter(input:i32, options:Options) -> Result(void,Fault) {
         // Close the gaps before the held line and before the unread text.
         // Both then stay put until another line is held.
         let size = heldEnd-held
-        if !moveBytes(Window,held,size) || !moveBytes(Window+size,line,end-line) { return Err(Fault.Memory) }
-        heldKey -= held-Window
-        held = Window
-        heldEnd = Window+size
+        if !moveBytes(Work,held,size) || !moveBytes(Work+size,line,end-line) { return Err(Fault.Memory) }
+        heldKey -= held-Work
+        held = Work
+        heldEnd = Work+size
         end = heldEnd+end-line
         line = heldEnd
     }
@@ -148,6 +148,19 @@ fn select(options:Options, name:i32) -> ?Options {
     return Some(options)
 }
 
+// The second operand names the output, or stdout as - or when absent.
+fn selectOutput(name:i32) -> bool {
+    useStdout()
+    if io.moreArgs() == 0 { return true }
+    let room = io.pathOffset(name)
+    // Staged output passes through the start of the same buffer.
+    if room < 2*Staging { return false }
+    let size = io.nextArg(0,room)
+    if size < 0 || io.moreArgs() != 0 { return false }
+    if size == 1 && io.getByte(0) == '-' { return true }
+    return useFile(0,size)
+}
+
 export fn run(seed:i32) -> i32 {
     let options = Options{count:false,repeated:false,single:false,fields:0,bytes:0}
     let name = io.nextArg(0,Capacity)
@@ -159,14 +172,26 @@ export fn run(seed:i32) -> i32 {
         options = select(options,name) orelse return messages.usage()
         name = io.nextArg(0,Capacity)
     }
-    // An output operand could be the input itself, so none is accepted.
-    if name < NoInput || io.moreArgs() != 0 { return messages.usage() }
+    if name < NoInput { return messages.usage() }
+    // Opening moves the name to the top of the libwat buffer. The output
+    // name is read below it, so that both can still be reported.
     let input = io.openInput(name) catch _ { return messages.inputError(name) }
-    let filtered = filter(input,options)
-    let closed = io.closeInput(input)
-    _ = filtered catch e {
-        return match e { Input => messages.inputError(name), Output => messages.outputError(), Memory => messages.memoryError() }
+    let accepted = selectOutput(name)
+    if !accepted || !openOutput() {
+        _ = io.closeInput(input) catch _ { return messages.inputError(name) }
+        if !accepted { return messages.usage() }
+        return outputFailed()
     }
-    _ = closed catch _ { return messages.inputError(name) }
+    let filtered = filter(input,options)
+    let shut = io.closeInput(input)
+    _ = filtered catch e {
+        dropOutput()
+        return match e { Input => messages.inputError(name), Output => outputFailed(), Memory => messages.memoryError() }
+    }
+    _ = shut catch _ {
+        dropOutput()
+        return messages.inputError(name)
+    }
+    if !closeOutput() { return outputFailed() }
     return 0
 }
